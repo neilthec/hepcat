@@ -956,40 +956,47 @@ end subroutine
 
 
 
-def massless_two_body_chart(bridge):
-    """Reconstruct the COM phase-space point from its independent beam energy and scattering direction."""
+def massless_com_chart(bridge, legs):
+    """Keep the beam energy and outgoing momentum ratios on a massless two-incoming COM chart."""
+    if legs < 4:
+        raise ValueError("A massless scattering chart requires at least four legs.")
     module = """module hepcat_com_chart
   use iso_c_binding
   use, intrinsic :: ieee_arithmetic
   implicit none
+  integer, parameter :: nlegs=@LEGS@
   real(kind=16) :: max_change=0.0_16
 contains
   function chart_point(p) result(q)
-    real(c_double), intent(in) :: p(4,4)
-    real(kind=16) :: q(4,4), direction(3), energy, length, change
-    energy = real(p(1,1),kind=16)
-    direction = real(p(2:4,3),kind=16)
-    length = norm2(direction)
-    if (energy <= 0.0_16 .or. length <= 0.0_16) then
-      q = ieee_value(energy,ieee_quiet_nan)
+    real(c_double), intent(in) :: p(4,nlegs)
+    real(kind=16) :: q(4,nlegs), beam, total, change
+    integer :: i
+    beam = real(p(1,1),kind=16)
+    q = 0.0_16
+    q(1,1:2) = beam
+    q(4,1) = beam
+    q(4,2) = -beam
+    q(2:4,3:nlegs-1) = real(p(2:4,3:nlegs-1),kind=16)
+    q(2:4,nlegs) = -sum(q(2:4,3:nlegs-1),dim=2)
+    do i=3,nlegs
+      q(1,i) = norm2(q(2:4,i))
+    enddo
+    total = sum(q(1,3:nlegs))
+    if (beam <= 0.0_16 .or. minval(q(1,3:nlegs)) <= 0.0_16 .or. .not. all(ieee_is_finite(p))) then
+      q = ieee_value(beam,ieee_quiet_nan)
       return
     endif
-    q = 0.0_16
-    q(1,:) = energy
-    q(4,1) = energy
-    q(4,2) = -energy
-    q(2:4,3) = energy*(direction/length)
-    q(2:4,4) = -q(2:4,3)
-    change = maxval(abs(q-real(p,kind=16))) / energy
+    q(:,3:nlegs) = q(:,3:nlegs)*(2.0_16*beam/total)
+    change = maxval(abs(q-real(p,kind=16))) / beam
     max_change = max(max_change,change)
-    if (change > 16.0_16*epsilon(1.0_c_double)) q = ieee_value(energy,ieee_quiet_nan)
+    if (change > 16.0_16*epsilon(1.0_c_double)) q = ieee_value(beam,ieee_quiet_nan)
   end function
   real(c_double) function hepcat_mg_chart_delta() bind(C)
     hepcat_mg_chart_delta = real(max_change,c_double)
   end function
 end module
 """
-    return module + bridge.replace("  use iso_c_binding", "  use hepcat_com_chart").replace(
+    return module.replace("@LEGS@", str(legs)) + bridge.replace("  use iso_c_binding", "  use hepcat_com_chart").replace(
         "real(p,kind=16),", "chart_point(p),")
 
 
@@ -1056,16 +1063,18 @@ def build_precision_replay(data, output):
     shared = "-dynamiclib" if sys.platform == "darwin" else "-shared"
     run_logged([compiler, shared, "-fPIC", "-o", lib, path, obj, *archives], replay, log, deadline)
     chart = None
-    if native["Masses"] == [0.0] * 4:
+    legs = len(native["Masses"])
+    if legs >= 4 and all(m == 0 for m in native["Masses"]):
         chart = replay / ("chart_" + lib.name)
         chart_source = replay / "chart_bridge.f90"
-        chart_source.write_text(massless_two_body_chart(bridge))
+        chart_source.write_text(massless_com_chart(bridge, legs))
         run_logged([compiler, shared, "-fPIC", "-o", chart, chart_source, obj, *archives], replay, log, deadline)
     return {"Status": "READY", "Process": native["Process"], "Library": str(lib),
             "MantissaBits": 113, "FortranCompiler": compiler, "FortranFlags": flags,
             "MatrixAndArchiveSourcesSHA256": source_hashes,
             "Input": "Identical binary64 momenta promoted to binary128 at the matrix boundary.",
-            "MasslessTwoBodyChartLibrary": str(chart) if chart else None}
+            "MasslessCOMChartLibrary": str(chart) if chart else None,
+            "MasslessTwoBodyChartLibrary": str(chart) if chart and legs == 4 else None}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -77,7 +77,7 @@ class BuilderTests(unittest.TestCase):
                                input="real(kind=16) :: x\nend\n", text=True, capture_output=True)
         if probe.returncode:
             self.skipTest("Fortran binary128 is unavailable")
-        code = builder.massless_two_body_chart("") + """
+        code = builder.massless_com_chart("", 4) + """
 program test_chart
   use hepcat_com_chart
   implicit none
@@ -103,6 +103,46 @@ end program
         source = self.directory / "chart.f90"
         source.write_text(code)
         binary = self.directory / "chart"
+        subprocess.run([compiler, "-o", binary, source], cwd=self.directory, check=True)
+        subprocess.run([binary], cwd=self.directory, check=True)
+
+    def test_massless_three_body_precision_chart(self):
+        try:
+            compiler = builder.find_compiler(None)
+        except builder.ValidationSetupError as error:
+            self.skipTest(str(error))
+        probe = subprocess.run([compiler, "-x", "f95", "-fsyntax-only", "-"],
+                               input="real(kind=16) :: x\nend\n", text=True, capture_output=True)
+        if probe.returncode:
+            self.skipTest("Fortran binary128 is unavailable")
+        code = builder.massless_com_chart("", 5) + """
+program test_three_body
+  use hepcat_com_chart
+  implicit none
+  real(c_double) :: p(4,5)
+  real(kind=16) :: q(4,5)
+  integer :: i
+  p = 0
+  p(1,1:2) = 1.0_c_double
+  p(4,1:2) = [1.0_c_double,-1.0_c_double]
+  p(1,3:5) = 2.0_c_double/3
+  p(2,3:5) = [2.0_c_double,-1.0_c_double,-1.0_c_double]/3
+  p(3,4:5) = [1.0_c_double,-1.0_c_double]/sqrt(3.0_c_double)
+  q = chart_point(p)
+  if (.not.all(ieee_is_finite(q))) stop 1
+  if (maxval(abs(sum(q(:,1:2),dim=2)-sum(q(:,3:5),dim=2))) > 16*epsilon(1.0_16)) stop 2
+  do i=1,5
+    if (abs(q(1,i)**2-sum(q(2:4,i)**2)) > 16*epsilon(1.0_16)) stop 3
+  enddo
+  if (max_change<=0 .or. max_change>16*epsilon(1.0_c_double)) stop 4
+  p(1,5)=p(1,5)+1.e-10_c_double
+  q=chart_point(p)
+  if (.not.all(ieee_is_nan(q))) stop 5
+end program
+"""
+        source = self.directory / "three_body.f90"
+        source.write_text(code)
+        binary = self.directory / "three_body"
         subprocess.run([compiler, "-o", binary, source], cwd=self.directory, check=True)
         subprocess.run([binary], cwd=self.directory, check=True)
 

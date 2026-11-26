@@ -594,10 +594,25 @@ MadGraphValidationReport validate_madgraph(
 #else
     const std::string library = output + "/libhepcat_madgraph.so";
 #endif
-    auto compare_reference = [&](const std::string& reference_library, bool chart_replay) {
+    const auto masses = process.masses();
+    const bool massless_many_body = Process::leg_count > 4 &&
+        std::all_of(masses.begin(), masses.end(), [](ldouble m) { return m == 0; });
+    // For independent fixed-helicity rows and the exhaustive MG sum, promote only
+    // native outliers. Repeat every accepted comparison with the native library.
+    const bool selective = massless_many_body && config.replay_binary128 &&
+        (!config.check_polarization_sum || config.complete_polarization_sum);
+    std::vector<std::vector<std::size_t>> native_outliers(config.helicities.size() + 1);
+    madgraph_detail::Reference native(library);
+    auto compare_reference = [&](madgraph_detail::Reference& reference, bool chart_replay) {
       auto previous_rows = std::move(result.rows);
       result.rows.clear();
-      madgraph_detail::Reference reference(reference_library);
+      const bool collecting = selective && &reference == &native;
+      auto reference_at = [&](std::size_t row, std::size_t point) -> madgraph_detail::Reference& {
+        const auto& indices = native_outliers[row];
+        if (selective && !collecting && !std::binary_search(indices.begin(), indices.end(), point))
+          return native;
+        return reference;
+      };
       // All rows use the same seed, energy range and masses. Keep one accumulated
       // reference number per point, avoiding a second evaluation of every MG spin.
       const bool selected_sum = config.check_polarization_sum && !config.complete_polarization_sum;
@@ -610,7 +625,7 @@ MadGraphValidationReport validate_madgraph(
         row.helicities = helicities;
         row.expected_exact_zero = std::find(config.exact_zero_helicities.begin(),
           config.exact_zero_helicities.end(), helicities) != config.exact_zero_helicities.end();
-        if (chart_replay && !row.expected_exact_zero) {
+        if (chart_replay && !massless_many_body && !row.expected_exact_zero) {
           result.rows.push_back(previous_rows.at(result.rows.size()));
           continue;
         }
@@ -642,6 +657,7 @@ MadGraphValidationReport validate_madgraph(
           },
           [&](const Momenta<Process::leg_count>& momenta) {
             const auto index = reference_index++;
+            const auto& evaluator = reference_at(result.rows.size(), index);
             std::vector<double> physical_momenta(4 * Process::leg_count);
             for (std::size_t slot = 0; slot < Process::leg_count; ++slot)
               for (std::size_t component = 0; component < 4; ++component)
@@ -656,16 +672,16 @@ MadGraphValidationReport validate_madgraph(
                     state[leg], config.spin2[leg], slot < Process::incoming_legs().size(),
                     process.masses()[leg] == 0);
                 }
-                return static_cast<ldouble>(reference.evaluate(physical_momenta, reference_helicities));
+                return static_cast<ldouble>(evaluator.evaluate(physical_momenta, reference_helicities));
               });
             if (selected_sum) reference_totals.at(index) += sector;
             return sector;
-          }, comparison, progress);
+          }, comparison, progress, collecting ? &native_outliers[result.rows.size()] : nullptr);
         result.rows.push_back(row);
       }
       const bool all_zero = std::all_of(result.rows.begin(), result.rows.end(),
           [](const MadGraphHelicityReport& row) { return row.expected_exact_zero; });
-      if (config.check_polarization_sum && chart_replay && !all_zero) {
+      if (config.check_polarization_sum && chart_replay && !massless_many_body && !all_zero) {
         result.rows.push_back(previous_rows.back());
       } else if (config.check_polarization_sum) {
         MadGraphHelicityReport summed;
@@ -699,9 +715,9 @@ MadGraphValidationReport validate_madgraph(
               for (std::size_t slot=0; slot<Process::leg_count; ++slot)
                 for (std::size_t mu=0; mu<4; ++mu)
                   momenta[4*slot+mu]=static_cast<double>(point[config.leg_order[slot]][mu]);
-              return config.normalization * static_cast<ldouble>(reference.evaluate_sum(momenta));
+              return config.normalization * static_cast<ldouble>(reference_at(result.rows.size(), index++).evaluate_sum(momenta));
             },
-            sum_options, progress);
+            sum_options, progress, collecting ? &native_outliers[result.rows.size()] : nullptr);
         }
         result.rows.push_back(summed);
       }
@@ -718,7 +734,7 @@ MadGraphValidationReport validate_madgraph(
         "Every requested massless-helicity comparison agrees.")
         : "At least one requested helicity comparison did not pass; inspect its first failing point.";
     };
-    compare_reference(library, false);
+    compare_reference(native, false);
     if (config.replay_binary128 && result.status == "FAIL") {
       std::ostringstream raw;
       write_madgraph_validation_report_json(raw, result);
@@ -729,21 +745,22 @@ MadGraphValidationReport validate_madgraph(
       result.precision_build_json = madgraph_detail::read_text(output + "/precision-result.json");
       if (replay == 0) {
         const auto basename = library.substr(library.find_last_of('/') + 1);
-        compare_reference(output + "/precision/" + basename, false);
-        result.message += " Replayed the same points, helicities and MadGraph sources with 113-bit arithmetic.";
-        const auto masses = process.masses();
-        if (result.status == "FAIL" && masses.size() == 4 &&
+        madgraph_detail::Reference wide(output + "/precision/" + basename);
+        compare_reference(wide, false);
+        result.message += " Rechecked discrepancies using the same points, helicities and MadGraph sources with 113-bit arithmetic.";
+        if (result.status == "FAIL" && masses.size() >= 4 &&
             std::all_of(masses.begin(), masses.end(), [](ldouble m) { return m == 0; }) &&
-            std::all_of(result.rows.begin(), result.rows.end(), [](const MadGraphHelicityReport& row) {
-              return row.report.passed || (row.expected_exact_zero && row.report.evaluation_errors == 0);
+            std::all_of(result.rows.begin(), result.rows.end(), [&](const MadGraphHelicityReport& row) {
+              return row.report.passed || ((massless_many_body || row.expected_exact_zero) && row.report.evaluation_errors == 0);
             })) {
           std::ostringstream unprojected;
           write_madgraph_validation_report_json(unprojected, result);
           result.unprojected_precision_report = unprojected.str();
-          compare_reference(output + "/precision/chart_" + basename, true);
-          result.message += " For symbolic zero sectors, reconstructed the massless two-body COM chart "
-              "at 113 bits using the sampled beam energy and outgoing direction. All original comparisons "
-              "and the maximum relative momentum component correction are recorded.";
+          madgraph_detail::Reference chart(output + "/precision/chart_" + basename);
+          compare_reference(chart, true);
+          result.message += " Reconstructed the massless COM kinematics at 113 bits for the reference replay "
+              "using the sampled beam energy and outgoing momentum ratios. The HEPCAT values use the original "
+              "momenta. Both earlier comparisons and the maximum component change over beam energy are recorded.";
         }
       } else {
         const auto replay_log = madgraph_detail::read_tail(log);

@@ -203,15 +203,40 @@ For four massive vectors, the final reduction proposes shorter spinor tensors on
 
 ### Run the five-point Standard Model example in C++
 
-For five massive external vectors and scalars with three or four vector legs, the constructor
-can reconstruct missing single-pole numerators from the lower-point amplitudes. It chooses
-one scalar leg and sews the complete three- and four-point amplitudes in each channel whose
-two-leg side contains that scalar. Such channels cannot appear together in a five-point tree.
-It keeps the remaining elementary constructive diagrams and fits any missing residue with
-local spinor products over that channel's propagator. The fit varies masses and couplings
-through the model and checks the assembled expression on fresh exact cut samples. The
-usual high-energy completion and independent validations follow. The construction report
-calls this route `LocalSinglePoleNumerators`.
+When a five-point residue fit stalls for massive vectors and scalars with at least
+three vector legs, the constructor can solve for the missing numerator at each pole.
+It chooses a common external leg, preferring a scalar, and sews the complete three-
+and four-point amplitudes for each two-leg channel containing that leg. Such channels
+cannot appear together in a five-point tree. It keeps the remaining elementary
+constructive diagrams and fits each missing residue with local spinor products over
+that channel's propagator. For five vectors it also tests whether an identical-boson
+exchange supplies a previously fitted numerator. The destination residue must agree
+before the exchange is accepted. The fit varies the model masses and couplings
+and checks the assembled amplitude on fresh exact cut samples. The construction
+report calls this route `LocalSinglePoleNumerators`.
+
+For four fermions and a massive boson the constructor can choose three legs and
+use the lower amplitudes on all three pairs among them. Every pair intersects
+the other two, so a constructive tree can contain at most one of these channels.
+This gives a second way to fix double residues when two weak-current pairings
+are present. Single-pole numerators carry the external spin degrees, including
+the specified chirality of each massless fermion. Colored processes use this
+construction on each independent color coefficient. When a lower product contains
+a spinor denominator, the constructor can fit local numerators over compatible
+pairs of physical poles. It fixes one residue at a time, then checks all residues
+together on independent masses, momenta and spins before high-energy completion.
+The dimensional fit includes masses that enter only through model couplings.
+After the existing diagram and lower-channel fits have been tried, a local
+candidate can bypass the expanded search when the ordinary high-energy
+completion succeeds on a temporary copy. This includes cases that need a
+regular contact term. The separate factorization function returns the pole
+expression before that contact term is added.
+
+At four points, the automatic massive-vector constructor can also recover when its
+seed has the right residues but the available contact terms cannot restore its
+high-energy behavior. It reconstructs each single-pole numerator directly from the
+lower-point amplitudes and repeats the high-energy fit on that continuation.
+Explicit high-energy input expressions retain their prescribed continuation.
 
 The [five-point driver](../tests/SM-5-point-construction.cpp) uses model 1 for elementary interactions and model 2 for complete four-point subamplitudes. It enumerates the external states allowed by the model and checks the notebook inventory before calculating. `hepcat-sm-five-point --family eebarAhh` constructs both photon helicities of electron-positron annihilation into a photon and two Higgs bosons. Each helicity has seven residue checks. The driver checks signed amplitudes against Feynman diagrams and exports both helicities together for CalcHEP and MadGraph comparisons. The [five-point inventory](../tests/SM-5-point/README.md) gives the sector filters and output paths.
 

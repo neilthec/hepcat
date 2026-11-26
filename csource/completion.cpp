@@ -1,6 +1,6 @@
 #include "amplitude.hpp"
 #include "four_point_numerators.hpp"
-#include "five_point_poles.hpp"
+#include "massive_pole_numerators.hpp"
 #include "native_fit.hpp"
 #include "modular_fit.hpp"
 #include "continuations.hpp"
@@ -713,6 +713,11 @@ amp_expression amplitude::channel_sum_candidate(std::optional<std::pair<int,int>
     return result;
 }
 
+bool validation_detail::has_nonpropagator_denominator(Algebra& a, Id root) {
+    expressions trees(a);
+    return !other_denominators(a, trees, trees.canonical(root)).empty();
+}
+
 validation_detail::cut_inventory validation_detail::validation_inventory(Algebra& a, const amplitude& process,
                                                                          const amp_expression& candidate) {
     expressions trees(a);
@@ -985,9 +990,9 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
     append(user);
     if (auto answer = attempt("DiagramDirections", before)) return publish(*answer);
 
-    if (vertices_model_ && options.correction_basis.empty() &&
+    if (particles_.size() == 5 && vertices_model_ && options.correction_basis.empty() &&
         (references_ == generation_references::automatic || references_ == generation_references::physical))
-        if (auto answer = five_point_local_poles(a, *this, *vertices_model_, work.report)) {
+        if (auto answer = massive_local_poles(a, *this, *vertices_model_, work.report)) {
             work.report.route = "LocalSinglePoleNumerators";
             return publish(*answer);
         }
@@ -1089,6 +1094,18 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
     } catch (const std::invalid_argument&) {
     }
     if (model_candidate) return publish(*model_candidate);
+    // Keep the inexpensive successful diagram and channel fits first. An
+    // independently energy-completable local solution can bypass the expanded
+    // search. Preserve the factorization-stage result for the public API.
+    std::optional<Id> local_candidate;
+    if (particles_.size() == 5 && vertices_model_ && options.correction_basis.empty() &&
+        (references_ == generation_references::automatic || references_ == generation_references::physical)) {
+        local_candidate = fermion_local_poles(a, *this, *vertices_model_, work.report);
+        if (local_candidate && can_complete_local_energy(amp_expression(a, *local_candidate, masses_), options.workers)) {
+            work.report.route = "LocalPoleNumerators";
+            return publish(*local_candidate);
+        }
+    }
     before = work.basis.size();
     std::vector<Id> lifts;
     for (const auto& p : products) {
@@ -1192,6 +1209,10 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
                     if (auto answer = attempt("ShiftedChannels", snapshot.size())) return publish(*answer);
                 }
     if (auto answer = massive_shift()) return publish(*answer);
+    if (local_candidate) {
+        work.report.route = "LocalPoleNumerators";
+        return publish(*local_candidate);
+    }
     throw std::runtime_error("factorization unresolved: no combination of available corrections passed all " +
                              std::to_string(work.cuts.size()) + " physical channels");
 }

@@ -1,6 +1,8 @@
-#include "five_point_poles.hpp"
+#include "massive_pole_numerators.hpp"
 #include "chart_scalar.hpp"
 #include "modular_fit.hpp"
+#include "high_energy_contacts.hpp"
+#include "permutation_sum.hpp"
 #include "validation_inventory.hpp"
 
 #include <algorithm>
@@ -26,11 +28,13 @@ struct edge {
 // Enumerate tensors of the declared external spin degrees. Momentum conservation
 // eliminates the last slash momentum. Endpoint Dirac equations eliminate an
 // adjacent slash on the same leg. Scalars have no spinor endpoints.
-std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int budget) {
+std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int budget,
+                                 const std::vector<int> &chirality) {
     const int count = static_cast<int>(spins.size());
     auto endpoint = [&](int i, int ch) {
         return a.call("Spinor",
-                      {a.atom("\"Spin\""), a.atom(ch ? "\"Square\"" : "\"Angle\""), a.integer(i + 1)});
+                      {a.atom(a.masses()[i] == a.integer(0) ? "\"Helicity\"" : "\"Spin\""),
+                       a.atom(ch ? "\"Square\"" : "\"Angle\""), a.integer(i + 1)});
     };
     auto momentum = [&](int i) { return a.call("Mom", {a.integer(i + 1)}); };
     std::vector<edge> edges;
@@ -64,6 +68,16 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
                                                 {i, j, 2,
                                                  a.call("SpinorChain", {endpoint(i, ch), momentum(k),
                                                                         momentum(l), endpoint(j, ch)})});
+    if (!chirality.empty()) {
+        auto wrong_helicity = [&](int leg, Id endpoint) {
+            return a.masses()[leg] == a.integer(0) &&
+                   chirality[leg] != (a.node(endpoint).args[1] == a.atom("\"Angle\"") ? 1 : -1);
+        };
+        edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const edge &e) {
+            const auto &ends = a.node(e.chain).args;
+            return wrong_helicity(e.first, ends.front()) || wrong_helicity(e.last, ends.back());
+        }), edges.end());
+    }
     std::vector<tensor> result;
     std::set<Id> seen;
     auto append = [&](Id x, int degree) {
@@ -98,6 +112,11 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
         }
     };
     build(build, 0, budget);
+    if (!chirality.empty() && std::find(spins.begin(), spins.end(), 2) != spins.end())
+        std::stable_sort(result.begin(), result.end(), [&](tensor x, tensor y) {
+            return std::make_pair(x.insertions, a.cost(x.expression)) <
+                   std::make_pair(y.insertions, a.cost(y.expression));
+        });
     return result;
 }
 
@@ -274,7 +293,7 @@ std::optional<unsigned> residual_phase(Algebra &a, const cut &channel, Id seed, 
 }
 
 ids scalar_weights(Algebra &a, const cut &channel, Id seed, const std::set<Id> &masses, Id unit,
-                   const bindings &point, unsigned phase, bool include_ratios) {
+                   const bindings &point, unsigned phase, bool include_ratios, bool fermions) {
     scalar_support support(a, channel.propagator);
     auto factors = support.factors(seed, channel.target, masses, unit);
     chart_detail::Parameters values(a, 0, point);
@@ -299,32 +318,35 @@ ids scalar_weights(Algebra &a, const cut &channel, Id seed, const std::set<Id> &
         std::set<Id> seen(originals.begin(), originals.end());
         for (Id mass : masses)
             if (mass != unit && mass != a.integer(0))
-                for (int exponent : {-2, 2})
+                for (int exponent : {-2, 2, -1, 1}) {
+                    if (!fermions && std::abs(exponent) == 1)
+                        continue;
                     for (Id q : originals) {
                         Id next = a.mul({q, a.pow(mass, exponent), a.pow(unit, -exponent)});
                         if (seen.insert(next).second)
                             factors.push_back(next);
                     }
+                }
     }
     return factors;
 }
 
 std::optional<Id> pole_correction(Algebra &a, const cut &channel, Id seed, const std::vector<tensor> &tensors,
                                   const std::set<Id> &masses, Id unit, int spinor_pairs, const samples &points,
-                                  const samples &controls, bool include_ratios, factorization_report &report) {
+                                  const samples &controls, bool include_ratios, bool fermions, factorization_report &report) {
     if (agrees(a, channel, seed, {points[0], points[1]}, 17015, report))
         return a.integer(0);
     const auto phase = residual_phase(a, channel, seed, points[0]);
     if (!phase)
         return {};
-    const auto factors = scalar_weights(a, channel, seed, masses, unit, points[0], *phase, include_ratios);
+    const auto factors = scalar_weights(a, channel, seed, masses, unit, points[0], *phase, include_ratios, fermions);
     if (factors.empty())
         return {};
     ids columns;
     for (auto t : tensors) {
-        // At five points the numerator of a single pole has mass dimension one.
+        // A single propagator increases the numerator dimension from 4 - n to 6 - n.
         columns.push_back(a.mul({t.expression, a.pow(channel.propagator, -1),
-                                 a.pow(unit, 1 - spinor_pairs - t.insertions), factors.front()}));
+                                 a.pow(unit, 6 - static_cast<int>(a.masses().size()) - spinor_pairs - t.insertions), factors.front()}));
     }
     auto support = fit_tensors(a, channel, seed, columns, points[0], 23124, false, report);
     if (!support || support->columns.empty())
@@ -369,6 +391,30 @@ std::optional<Id> pole_correction(Algebra &a, const cut &channel, Id seed, const
     return {};
 }
 
+// A completed correction can be transported between cuts related by an
+// identical-boson exchange. The seed need not respect that exchange off shell,
+// so verify the transported correction on the destination cut before using it.
+std::optional<Id> exchange_correction(Algebra &a, const cut &channel, Id seed,
+                                      const std::vector<cut> &channels, const ids &completed,
+                                      const std::vector<std::vector<int>> &permutations,
+                                      const samples &controls, factorization_report &report) {
+    std::vector<int> labels(a.masses().size());
+    std::iota(labels.begin(), labels.end(), 1);
+    for (std::size_t j = 1; j < completed.size(); ++j) {
+        const auto &other = channels[j - 1];
+        if (completed[j] == a.integer(0) || other.shell.mass != channel.shell.mass)
+            continue;
+        for (const auto &order : permutations) {
+            if (permute_current(a, other.propagator, labels, order) != channel.propagator)
+                continue;
+            const auto trial = permute_current(a, completed[j], labels, order);
+            if (trial && agrees(a, channel, a.add({seed, *trial}), controls, 43513, report))
+                return trial;
+        }
+    }
+    return {};
+}
+
 samples model_points(Algebra &a, const model &vertices, const ids &roots, const std::vector<unsigned> &starts) {
     std::set<std::string> names;
     std::set<Id> seen;
@@ -401,56 +447,163 @@ samples model_points(Algebra &a, const model &vertices, const ids &roots, const 
         }
     return result;
 }
-} // namespace
+// A five-point tree with two poles has two disjoint two-leg channels. When a
+// lower product uses a reference denominator on its own cut, a sum of its
+// off-shell extensions can introduce a nonlocal boundary. Reconstruct from
+// local tensors over one pole or a compatible pair. Each successive fit
+// preserves earlier residues because its denominators exclude earlier cuts.
+std::optional<Id> fit_physical_pairs(Algebra &a, const std::vector<cut> &channels, Id seed,
+                                     const std::vector<tensor> &tensors, const std::set<Id> &masses,
+                                     Id unit, int spinor_pairs, const samples &points,
+                                     const samples &controls, factorization_report &report) {
+    for (std::size_t i = 0; i < channels.size(); ++i) {
+        const auto &c = channels[i];
+        if (agrees(a, c, seed, {points[0], points[1]}, 17015, report))
+            continue;
+        std::set<Id> present;
+        auto visit = [&](auto self, Id x) -> void {
+            if (present.insert(x).second)
+                for (Id child : a.node(x).args)
+                    self(self, child);
+        };
+        visit(visit, c.target);
+        visit(visit, seed);
+        ids neighbors;
+        for (std::size_t j = i + 1; j < channels.size(); ++j) {
+            const auto &other = channels[j];
+            if (!other.supplied || !present.count(other.propagator))
+                continue;
+            const auto &pair = other.shell.legs;
+            if (std::none_of(c.shell.legs.begin(), c.shell.legs.end(), [&](int leg) {
+                    return std::find(pair.begin(), pair.end(), leg) != pair.end();
+                }))
+                neighbors.push_back(other.propagator);
+        }
+        std::optional<Id> correction;
+        for (int degree = 0; degree <= 2 && !correction; ++degree) {
+            std::vector<tensor> basis;
+            for (const auto &t : tensors)
+                if (t.insertions <= degree)
+                    basis.push_back(t);
+            for (Id other : neighbors)
+                for (const auto &t : tensors)
+                    if (t.insertions <= degree)
+                        // A second propagator lowers the mass dimension by two.
+                        basis.push_back({a.mul({t.expression, a.pow(other, -1)}), t.insertions - 2});
+            correction = pole_correction(a, c, seed, basis, masses, unit, spinor_pairs, points, controls,
+                                         true, true, report);
+        }
+        if (!correction)
+            return {};
+        seed = a.add({seed, *correction});
+    }
+    return seed;
+}
 
-std::optional<Id> five_point_local_poles(Algebra &a, const amplitude &process, const model &vertices,
-                                         factorization_report &report) {
-    if (process.particles().size() != 5 || vertices.is_feynman())
+std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const model &vertices,
+                                factorization_report &report, const std::vector<int> &cover,
+                                bool physical_pairs) {
+    const int count = static_cast<int>(process.particles().size());
+    if ((count != 4 && count != 5) || vertices.is_feynman())
         return {};
     std::vector<int> spins;
-    int anchor = 0, vectors = 0;
+    int anchor = 0, vectors = 0, fermions = 0;
     Id unit = a.integer(0);
     for (const auto &name : process.particles()) {
         const auto &p = vertices.particle(name);
-        if (p.color != 1 || p.mass == "0" || (p.spin2 != 0 && p.spin2 != 2))
+        if (p.spin2 < 0 || p.spin2 > 2 || (p.mass == "0" && p.spin2 != 1))
+            return {};
+        if (cover.empty() && (p.color != 1 || p.spin2 == 1))
             return {};
         spins.push_back(p.spin2);
         if (p.spin2 == 0)
             anchor = static_cast<int>(spins.size());
-        else {
-            if (!vectors)
-                unit = a.parse(p.mass);
+        else if (p.spin2 == 1)
+            ++fermions;
+        else
             ++vectors;
-        }
+        if (unit == a.integer(0) && p.mass != "0" && (!cover.empty() || p.spin2 == 2))
+            unit = a.parse(p.mass);
     }
-    if (!anchor || vectors < 3 || process.factorization_products().empty())
+    if (!cover.empty()) {
+        if (count != 5 || fermions != 4 || (cover.size() != 1 && cover.size() != 3))
+            return {};
+        if (vectors == 1)
+            unit = a.masses()[std::find(spins.begin(), spins.end(), 2) - spins.begin()];
+        anchor = cover.front();
+    } else if (vectors < 3 || (count == 4 && vectors != 4))
         return {};
+    if (unit == a.integer(0) || process.factorization_products().empty())
+        return {};
+    if (!anchor) {
+        // Prefer the least repeated mass. More exchanges of the remaining
+        // identical vectors can then reuse a verified numerator.
+        const auto &masses = a.masses();
+        auto frequency = [&](Id m) { return std::count(masses.begin(), masses.end(), m); };
+        anchor = 1 + static_cast<int>(std::min_element(masses.begin(), masses.end(),
+                        [&](Id x, Id y) { return frequency(x) < frequency(y); }) - masses.begin());
+    }
     try {
         const auto inventory =
             validation_detail::validation_inventory(a, process, amp_expression("0", process.external_masses()));
         // At five points the short side is a pair. Channels containing one
-        // fixed external leg cannot coexist in a tree. Use the complete 3 x 4
-        // products there. Use the ordinary constructive diagrams for the rest.
+        // fixed external leg cannot coexist in a tree. The same holds for
+        // the three pairs of a triangle. Include the full lower products on
+        // these cuts and the elementary constructive diagrams on the rest.
         auto anchored = [&](const numerator_shell &shell) {
             const auto &legs = shell.legs;
-            bool contains = std::find(legs.begin(), legs.end(), anchor) != legs.end();
-            return legs.size() == 2 ? contains : !contains;
+            auto in_pair = [&](int leg) {
+                const bool listed = std::find(legs.begin(), legs.end(), leg) != legs.end();
+                return legs.size() == 2 ? listed : !listed;
+            };
+            if (cover.size() == 3)
+                return std::count_if(cover.begin(), cover.end(), in_pair) == 2;
+            return in_pair(anchor);
         };
-        ids seed_terms;
-        for (const auto &c : inventory.channels)
-            if (anchored(c.shell))
-                seed_terms.push_back(c.target);
-        for (const auto &row : process.diagrams())
-            if (std::none_of(row.shells.begin(), row.shells.end(), anchored))
-                seed_terms.push_back(validation_detail::import_expression(a, row.expression));
-        Id seed = validation_detail::validation_inventory(
-                      a, process, amp_expression(a, a.add(seed_terms), process.external_masses()))
-                      .final;
+        Id seed = a.integer(0);
+        if (count == 5) {
+            ids seed_terms;
+            for (const auto &c : inventory.channels)
+                if (anchored(c.shell) &&
+                    (!physical_pairs || !validation_detail::has_nonpropagator_denominator(a, c.target)))
+                    seed_terms.push_back(c.target);
+            for (const auto &row : process.diagrams())
+                if (std::none_of(row.shells.begin(), row.shells.end(), anchored)) {
+                    Id diagram = validation_detail::import_expression(a, row.expression);
+                    if (!physical_pairs || !validation_detail::has_nonpropagator_denominator(a, diagram))
+                        seed_terms.push_back(diagram);
+                }
+            seed = validation_detail::validation_inventory(
+                       a, process, amp_expression(a, a.add(seed_terms), process.external_masses())).final;
+        }
         std::set<Id> masses(a.masses().begin(), a.masses().end());
         ids roots{seed};
         for (const auto &c : inventory.channels) {
             roots.push_back(c.target);
             masses.insert(a.parse(c.shell.mass));
+        }
+        if (fermions) {
+            // A mass can enter through a Yukawa or gauge coupling even when no
+            // propagator carries it. It still counts in dimensional homogeneity.
+            std::set<Id> active;
+            auto visit = [&](auto self, Id x) -> void {
+                if (active.insert(x).second)
+                    for (Id child : a.node(x).args)
+                        self(self, child);
+            };
+            for (Id x : roots) visit(visit, x);
+            Id vector_mass = a.integer(0);
+            const auto original_count = masses.size();
+            for (const auto &particle : vertices.particles()) {
+                if (particle.mass == "0") continue;
+                Id m = a.parse(particle.mass);
+                if (!active.count(m)) continue;
+                masses.insert(m);
+                if (particle.spin2 == 2 && vector_mass == a.integer(0))
+                    vector_mass = m;
+            }
+            if (!vectors && vector_mass != a.integer(0) && masses.size() > original_count)
+                unit = vector_mass;
         }
         roots.insert(roots.end(), masses.begin(), masses.end());
         const auto points =
@@ -459,18 +612,51 @@ std::optional<Id> five_point_local_poles(Algebra &a, const amplitude &process, c
         const auto final_controls = model_points(a, vertices, roots, {77});
         if (points.size() < 2 || controls.empty() || final_controls.empty())
             return {};
-        const auto directions = spin_tensors(a, spins, vectors == 3 ? 2 : 1);
-        ids completed{seed};
-        for (const auto &c : inventory.channels) {
-            auto correction = pole_correction(a, c, seed, directions, masses, unit, vectors, points, controls,
-                                              vectors == 3, report);
-            if (!correction)
-                return {};
-            completed.push_back(*correction);
+        std::vector<int> chirality;
+        if (fermions) {
+            const auto weights = external_spin_weights(a, seed);
+            if (!weights || weights->size() != spins.size()) return {};
+            for (std::size_t i = 0; i < spins.size(); ++i)
+                if (std::abs((*weights)[i]) != spins[i]) return {};
+            chirality = *weights;
         }
-        Id result = a.add(completed);
-        // Every fitted numerator has only its own simple denominator. Check
-        // the assembled expression on every cut, including zero residues.
+        const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
+        const auto directions = spin_tensors(a, spins, fermions || vectors == 3 ? 2 : 1, chirality);
+        std::vector<std::vector<int>> permutations;
+        if (vectors == 5) {
+            std::vector<int> order(spins.size());
+            std::iota(order.begin(), order.end(), 1);
+            while (std::next_permutation(order.begin(), order.end())) {
+                bool allowed = order[anchor - 1] == anchor;
+                for (std::size_t i = 0; allowed && i < order.size(); ++i)
+                    allowed = process.particles()[i] == process.particles()[order[i] - 1];
+                if (allowed)
+                    permutations.push_back(order);
+            }
+        }
+        Id result;
+        if (physical_pairs) {
+            auto fitted = fit_physical_pairs(a, inventory.channels, seed, directions, masses, unit, pairs,
+                                             points, controls, report);
+            if (!fitted)
+                return {};
+            result = *fitted;
+        } else {
+            ids completed{seed};
+            for (const auto &c : inventory.channels) {
+                auto correction = permutations.empty() ? std::optional<Id>{}
+                    : exchange_correction(a, c, seed, inventory.channels, completed, permutations, controls, report);
+                if (!correction)
+                    correction = pole_correction(a, c, seed, directions, masses, unit, pairs, points, controls,
+                                                 count == 4 || vectors != 4, fermions != 0, report);
+                if (!correction)
+                    return {};
+                completed.push_back(*correction);
+            }
+            result = a.add(completed);
+        }
+        // Check the full expression on every cut, including zero residues, with
+        // parameter assignments and chart samples held out of every fit.
         for (const auto &c : inventory.channels)
             if (!agrees(a, c, result, final_controls, 99357, report))
                 return {};
@@ -483,5 +669,61 @@ std::optional<Id> five_point_local_poles(Algebra &a, const amplitude &process, c
         // Models with parameters outside the exact rational charts retain the ordinary completion path.
         return {};
     }
+}
+} // namespace
+
+std::optional<Id> massive_local_poles(Algebra &a, const amplitude &process, const model &vertices,
+                                      factorization_report &report) {
+    return attempt_cover(a, process, vertices, report, {}, false);
+}
+
+std::optional<Id> fermion_local_poles(Algebra &a, const amplitude &process, const model &vertices,
+                                      factorization_report &report) {
+    if (vertices.is_feynman() || process.particles().size() != 5)
+        return {};
+    std::vector<int> fermions, colored;
+    int boson = 0;
+    for (std::size_t i = 0; i < process.particles().size(); ++i) {
+        const auto &p = vertices.particle(process.particles()[i]);
+        const int leg = static_cast<int>(i + 1);
+        if (p.spin2 == 1) {
+            fermions.push_back(leg);
+            if (p.color != 1)
+                colored.push_back(leg);
+        } else if (p.mass != "0") {
+            boson = leg;
+        }
+    }
+    if (fermions.size() != 4 || !boson)
+        return {};
+    const auto cuts =
+        validation_detail::validation_inventory(a, process, amp_expression("0", process.external_masses()));
+    for (const auto &c : cuts.channels) {
+        if (!c.supplied || c.shell.legs.size() != 2 || !validation_detail::has_nonpropagator_denominator(a, c.target))
+            continue;
+        // The three other legs give the maximal collection of mutually
+        // intersecting pairs disjoint from the two legs of this cut.
+        std::vector<int> opposite;
+        for (int leg = 1; leg <= 5; ++leg)
+            if (std::find(c.shell.legs.begin(), c.shell.legs.end(), leg) == c.shell.legs.end())
+                opposite.push_back(leg);
+        if (auto result = attempt_cover(a, process, vertices, report, opposite, true))
+            return result;
+    }
+    std::vector<std::vector<int>> covers;
+    if (colored.size() == 2)
+        covers.push_back({colored[0], colored[1], boson});
+    for (int leg : fermions)
+        covers.push_back({leg});
+    for (std::size_t i = 0; i < fermions.size(); ++i)
+        for (std::size_t j = i + 1; j < fermions.size(); ++j) {
+            std::vector<int> triangle{fermions[i], fermions[j], boson};
+            if (triangle != covers.front())
+                covers.push_back(std::move(triangle));
+        }
+    for (const auto &cover : covers)
+        if (auto result = attempt_cover(a, process, vertices, report, cover, false))
+            return result;
+    return {};
 }
 } // namespace hepcat

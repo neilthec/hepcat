@@ -52,6 +52,12 @@ tests/results/native-reduce-build/hepcat-sm-five-point --list
 tests/results/native-reduce-build/hepcat-sm-five-point --family eebarAhh
 ```
 
+Use `--family WpWmWpWmh` for the four-W and Higgs example. The constructor
+sews the elementary and lower-point constructive models and reconstructs any
+missing pole numerators before testing the high-energy bound. For a colored
+example with two fermion pairs, use `--family uubarenebarWp`. The signed
+Feynman comparison starts after the constructor has produced its candidate.
+
 Use `--sector TwoFermionHiggs` for a sector, or omit the selection to work through
 the entire list. Each family uses one worker by default. The program constructs and
 reduces every helicity multiset independently, checks the physical residues,
@@ -60,6 +66,15 @@ independent Feynman calculation. Each complete family also runs CalcHEP for the
 polarization sum and MadGraph for the labeled photon/gluon helicities and their
 sum. The numerical comparisons default to 100,000 points. Use `--seed N` to
 repeat a draw. The seed also appears in the saved comparisons.
+
+For an entirely massless final and initial state, MadGraph validation can replay
+numerical outliers at 113-bit precision. It first uses the original momenta. If
+rounding in those inputs still affects the comparison, it reconstructs the
+massless center-of-mass kinematics from the sampled beam energy and outgoing
+momentum ratios. A change larger than 16 binary64 machine epsilons times the
+beam energy rejects the point. HEPCAT's original squared amplitude must agree
+at the requested tolerance. The MadGraph report retains the native and
+unprojected higher-precision results and records the largest input adjustment.
 
 Each invocation prints its directory under `tests/results/spinas-output/SM-5-point`.
 A family's directory contains the validated native expressions in exact C++ input,

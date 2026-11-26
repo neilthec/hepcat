@@ -2,6 +2,7 @@
 #include "high_energy_chart.hpp"
 #include "high_energy_contacts.hpp"
 #include "vector_compact.hpp"
+#include "massive_pole_numerators.hpp"
 #include "native_fit.hpp"
 #include "modular_fit.hpp"
 #include "chart_scalar.hpp"
@@ -17,6 +18,11 @@ namespace hepcat {
 namespace {
 using Q = mpq_class;
 using point = std::map<Id, Q>;
+
+struct exhausted_contact_basis : std::runtime_error {
+    exhausted_contact_basis() : std::runtime_error(
+        "high-energy completion unresolved: no local correction in the available basis passed the growth bound") {}
+};
 
 struct high_energy_fit {
     Algebra& a;
@@ -238,6 +244,27 @@ void amplitude::bind_model_parameters(Algebra& a, Id seed, high_energy_options& 
         if (!resolved.count(key)) throw std::invalid_argument("model does not declare " + key);
 }
 
+// Some valid continuations require a regular contact term. Test the ordinary
+// high-energy construction on a temporary copy before bypassing a wider pole
+// search. An unsuccessful trial leaves the active construction untouched.
+bool amplitude::can_complete_local_energy(const amp_expression& candidate, std::size_t workers) const {
+    amplitude trial = *this;
+    high_energy_options options;
+    options.workers = workers;
+    try {
+        trial.complete_energy_components(candidate, options);
+        return true;
+    } catch (const exhausted_contact_basis&) {
+        return false;
+    } catch (const residue_singular&) {
+        return false;
+    } catch (const residue_unsupported&) {
+        return false;
+    } catch (const std::invalid_argument&) {
+        return false;
+    }
+}
+
 const amp_expression& amplitude::complete_high_energy(std::size_t workers) {
     high_energy_options options;
     options.workers = workers;
@@ -249,11 +276,37 @@ const amp_expression& amplitude::complete_high_energy(const high_energy_options&
         // factorization on a previously unprepared process.
         auto staged = *this;
         staged.complete_factorization(options.workers);
-        staged.complete_high_energy(*staged.completed_, options);
+        staged.complete_high_energy(options);
         *this = std::move(staged);
         return *high_energy_result_;
     }
-    return complete_high_energy(*completed_, options);
+    try {
+        return complete_high_energy(*completed_, options);
+    } catch (const exhausted_contact_basis &) {
+        // The automatic four-vector seed can have correct residues and a regular
+        // remainder outside the contact basis. Reconstruct the simple poles
+        // directly, then determine the remaining contact from its energy growth.
+        // An explicit input expression or a user-supplied fitting basis keeps
+        // its original meaning.
+        if (!vertices_model_ || !channels_model_ || particles_.size() != 4 ||
+            !options.correction_basis.empty() || !options.parameter_points.empty() ||
+            (references_ != generation_references::physical && references_ != generation_references::automatic))
+            throw;
+        Algebra a;
+        std::vector<Id> masses;
+        for (const auto &mass : masses_) masses.push_back(a.parse(mass));
+        a.setKinematics(std::move(masses), {});
+        auto fitted = report_;
+        const auto alternative = massive_local_poles(a, *this, *vertices_model_, fitted);
+        if (!alternative) throw;
+        amplitude staged = *this;
+        staged.completed_.emplace(a, *alternative, masses_);
+        staged.complete_high_energy(*staged.completed_, options);
+        fitted.route = "LocalSinglePoleNumerators";
+        staged.report_ = std::move(fitted);
+        *this = std::move(staged);
+        return *high_energy_result_;
+    }
 }
 
 const amp_expression& amplitude::complete_high_energy(const amp_expression& expression,
@@ -415,7 +468,6 @@ const amp_expression& amplitude::complete_energy_components(const amp_expression
         if (work.basis.size() > before)
             if (auto x = work.solve(stage.first)) return publish(*x);
     }
-    throw std::runtime_error("high-energy completion unresolved: no local correction in the available basis "
-                             "passed the growth bound");
+    throw exhausted_contact_basis();
 }
 } // namespace hepcat

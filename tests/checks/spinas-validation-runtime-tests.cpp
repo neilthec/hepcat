@@ -315,6 +315,17 @@ int main() {
       !wrong.passed && wrong.status == "FAIL" && wrong.mismatches == 100000
       && wrong.compared_points == 100000 && wrong.generated_points == 100000
       && wrong.evaluation_errors == 0 && wrong.maximum_relative_error == ldouble(0.5));
+    // Sparse precision replay uses zero-based ordinals to reproduce the same random points.
+    auto replay_options = options;
+    replay_options.points = 5;
+    std::size_t ordinal = 0;
+    std::vector<std::size_t> outliers;
+    const auto sparse = compare_squared_amplitudes(masses, incoming, value,
+      [&](const Momenta<4>& point) { return (++ordinal % 2 ? 1 : 2) * value(point); },
+      replay_options, nullptr, &outliers);
+    check("precision replay selects exactly the failed comparisons",
+      sparse.mismatches == 2 && outliers == std::vector<std::size_t>({1,3}));
+
     check("a mismatch preserves the first point and both raw results",
       wrong.has_first_failure && wrong.first_failure.point_index == 1
       && wrong.first_failure.reference_value == 2 * wrong.first_failure.hepcat_value
