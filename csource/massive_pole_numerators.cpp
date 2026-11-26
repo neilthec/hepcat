@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <numeric>
 #include <set>
+#include <tuple>
 
 namespace hepcat {
 namespace {
@@ -29,14 +30,14 @@ struct edge {
 // eliminates the last slash momentum. Endpoint Dirac equations eliminate an
 // adjacent slash on the same leg. Scalars have no spinor endpoints.
 std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int budget,
-                                 const std::vector<int> &chirality) {
+                                 const std::vector<int> &chirality, const std::vector<int> &order) {
     const int count = static_cast<int>(spins.size());
     auto endpoint = [&](int i, int ch) {
         return a.call("Spinor",
-                      {a.atom(a.masses()[i] == a.integer(0) ? "\"Helicity\"" : "\"Spin\""),
-                       a.atom(ch ? "\"Square\"" : "\"Angle\""), a.integer(i + 1)});
+                      {a.atom(a.masses()[order[i]] == a.integer(0) ? "\"Helicity\"" : "\"Spin\""),
+                       a.atom(ch ? "\"Square\"" : "\"Angle\""), a.integer(order[i] + 1)});
     };
-    auto momentum = [&](int i) { return a.call("Mom", {a.integer(i + 1)}); };
+    auto momentum = [&](int i) { return a.call("Mom", {a.integer(order[i] + 1)}); };
     std::vector<edge> edges;
     for (int i = 0; i < count; ++i)
         if (spins[i])
@@ -70,7 +71,7 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
                                                                         momentum(l), endpoint(j, ch)})});
     if (!chirality.empty()) {
         auto wrong_helicity = [&](int leg, Id endpoint) {
-            return a.masses()[leg] == a.integer(0) &&
+            return a.masses()[order[leg]] == a.integer(0) &&
                    chirality[leg] != (a.node(endpoint).args[1] == a.atom("\"Angle\"") ? 1 : -1);
         };
         edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const edge &e) {
@@ -93,7 +94,7 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
             if (remaining >= 2)
                 for (int k = 0; k < count - 1; ++k)
                     for (int l = k + 1; l < count - 1; ++l)
-                        append(a.mul({product, a.call("MomProd", {a.integer(k + 1), a.integer(l + 1)})}),
+                        append(a.mul({product, a.call("MomProd", {a.integer(order[k] + 1), a.integer(order[l] + 1)})}),
                                budget - remaining + 2);
             return;
         }
@@ -502,7 +503,7 @@ std::optional<Id> fit_physical_pairs(Algebra &a, const std::vector<cut> &channel
 
 std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const model &vertices,
                                 factorization_report &report, const std::vector<int> &cover,
-                                bool physical_pairs) {
+                                bool physical_pairs, std::vector<int> order = {}) {
     const int count = static_cast<int>(process.particles().size());
     if ((count != 4 && count != 5) || vertices.is_feynman())
         return {};
@@ -621,7 +622,16 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
             chirality = *weights;
         }
         const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
-        const auto directions = spin_tensors(a, spins, fermions || vectors == 3 ? 2 : 1, chirality);
+        if (order.empty()) {
+            order.resize(count);
+            std::iota(order.begin(), order.end(), 0);
+        }
+        std::vector<int> degrees, helicities;
+        for (int leg : order) {
+            degrees.push_back(spins[leg]);
+            if (fermions) helicities.push_back(chirality[leg]);
+        }
+        const auto directions = spin_tensors(a, degrees, fermions || vectors == 3 ? 2 : 1, helicities, order);
         std::vector<std::vector<int>> permutations;
         if (vectors == 5) {
             std::vector<int> order(spins.size());
@@ -696,6 +706,22 @@ std::optional<Id> fermion_local_poles(Algebra &a, const amplitude &process, cons
     }
     if (fermions.size() != 4 || !boson)
         return {};
+    // Pivot on the same spin tensors when an input lists the quark pair first
+    // or last. Only the enumeration order changes. Every spinor and momentum
+    // still carries its original external label and every residue its sign.
+    std::vector<int> order(5);
+    std::iota(order.begin(), order.end(), 0);
+    auto spin_key = [&](int leg) {
+        const auto &p = vertices.particle(process.particles()[leg]);
+        return std::make_tuple(p.spin2 != 1, std::abs(p.color), p.mass == "0");
+    };
+    std::stable_sort(order.begin(), order.end(), [&](int l, int r) { return spin_key(l) < spin_key(r); });
+    auto try_cover = [&](const std::vector<int> &cover, bool physical_pairs) -> std::optional<Id> {
+        if (!std::is_sorted(order.begin(), order.end()))
+            if (auto answer = attempt_cover(a, process, vertices, report, cover, physical_pairs, order))
+                return answer;
+        return attempt_cover(a, process, vertices, report, cover, physical_pairs);
+    };
     const auto cuts =
         validation_detail::validation_inventory(a, process, amp_expression("0", process.external_masses()));
     for (const auto &c : cuts.channels) {
@@ -707,7 +733,7 @@ std::optional<Id> fermion_local_poles(Algebra &a, const amplitude &process, cons
         for (int leg = 1; leg <= 5; ++leg)
             if (std::find(c.shell.legs.begin(), c.shell.legs.end(), leg) == c.shell.legs.end())
                 opposite.push_back(leg);
-        if (auto result = attempt_cover(a, process, vertices, report, opposite, true))
+        if (auto result = try_cover(opposite, true))
             return result;
     }
     std::vector<std::vector<int>> covers;
@@ -722,7 +748,7 @@ std::optional<Id> fermion_local_poles(Algebra &a, const amplitude &process, cons
                 covers.push_back(std::move(triangle));
         }
     for (const auto &cover : covers)
-        if (auto result = attempt_cover(a, process, vertices, report, cover, false))
+        if (auto result = try_cover(cover, false))
             return result;
     return {};
 }

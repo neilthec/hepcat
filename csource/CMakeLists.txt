@@ -115,11 +115,14 @@ if(BUILD_TESTING)
         add_test(NAME sm_five_point_compatible_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family uubarenebarWp --native-only --points 10000 --seed 76817)
+        add_test(NAME sm_five_point_tensor_order COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --family udbarmnmbarZ --native-only --points 10000 --seed 76817)
         add_test(NAME sm_five_point_spectator_mass COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family ssbarssbarh --native-only --points 10000 --seed 76817)
         set_tests_properties(sm_five_point_vector_poles sm_five_point_fermion_poles
-                             sm_five_point_compatible_poles sm_five_point_spectator_mass
+                             sm_five_point_compatible_poles sm_five_point_spectator_mass sm_five_point_tensor_order
                              PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_fermion_radiation COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"

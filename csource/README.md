@@ -220,7 +220,9 @@ use the lower amplitudes on all three pairs among them. Every pair intersects
 the other two, so a constructive tree can contain at most one of these channels.
 This gives a second way to fix double residues when two weak-current pairings
 are present. Single-pole numerators carry the external spin degrees, including
-the specified chirality of each massless fermion. Colored processes use this
+the specified chirality of each massless fermion. The fit orders its spin tensors
+by spin, color representation and masslessness, so reordering the external
+particles retains their labels and fermionic signs. Colored processes use this
 construction on each independent color coefficient. When a lower product contains
 a spinor denominator, the constructor can fit local numerators over compatible
 pairs of physical poles. It fixes one residue at a time, then checks all residues
