@@ -1098,11 +1098,16 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
     // independently energy-completable local solution can bypass the expanded
     // search. Preserve the factorization-stage result for the public API.
     std::optional<Id> local_candidate;
+    bool tried_radiation = false;
     if (particles_.size() == 5 && vertices_model_ && options.correction_basis.empty() &&
         (references_ == generation_references::automatic || references_ == generation_references::physical)) {
         local_candidate = fermion_local_poles(a, *this, *vertices_model_, work.report);
+        if (!local_candidate) {
+            tried_radiation = true;
+            local_candidate = fermion_radiation_poles(a, *this, *vertices_model_, work.report);
+        }
         if (local_candidate && can_complete_local_energy(amp_expression(a, *local_candidate, masses_), options.workers)) {
-            work.report.route = "LocalPoleNumerators";
+            work.report.route = tried_radiation ? "RadiationPoleNumerators" : "LocalPoleNumerators";
             return publish(*local_candidate);
         }
     }
@@ -1210,10 +1215,11 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
                 }
     if (auto answer = massive_shift()) return publish(*answer);
     if (local_candidate) {
-        work.report.route = "LocalPoleNumerators";
+        work.report.route = tried_radiation ? "RadiationPoleNumerators" : "LocalPoleNumerators";
         return publish(*local_candidate);
     }
-    if (vertices_model_ && options.correction_basis.empty() && references_ != generation_references::keep) {
+    if (!tried_radiation && vertices_model_ && options.correction_basis.empty() &&
+        references_ != generation_references::keep) {
         if (auto answer = fermion_radiation_poles(a, *this, *vertices_model_, work.report)) {
             work.report.route = "RadiationPoleNumerators";
             return publish(*answer);
