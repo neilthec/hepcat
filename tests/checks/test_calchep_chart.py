@@ -1,4 +1,4 @@
-"""Check the physical two-body reconstruction used for sparse CalcHEP precision replays."""
+"""Check the physical phase-space reconstruction used for sparse CalcHEP precision replays."""
 import csv
 from decimal import Decimal, localcontext
 import importlib.util
@@ -57,6 +57,28 @@ class TwoBodyReplayTests(unittest.TestCase):
         self.write([(1125, wrong)])
         with self.assertRaisesRegex(ValueError, 'rounding'):
             chart.chart_points(self.input, self.chart, self.masses)
+
+    def test_three_outgoing_masses_and_four_momentum_conservation(self):
+        self.keys = [f'p{i}_{j}' for i in range(1, 6) for j in range(4)]
+        masses = [0, 0, 4, 3, 12]
+        point = [11.5, 0, 0, 11.5, 11.5, 0, 0, -11.5, 5, 3.0000000000000004, 0, 0,
+                 5, 0, 4, 0, 13, -3, -4, 0]
+        self.write([(23, point)])
+        changes = chart.chart_points(self.input, self.chart, masses)
+        self.assertGreater(changes[23], 0)
+        with localcontext() as ctx, self.chart.open() as stream:
+            ctx.prec = 70
+            row = next(csv.DictReader(stream))
+            vectors = [[Decimal(row[f'p{i}_{j}']) for j in range(4)] for i in range(1, 6)]
+            for v, mass in zip(vectors, masses):
+                self.assertLess(abs(v[0]**2 - sum(x*x for x in v[1:]) - mass**2), Decimal('1e-44'))
+            for j in range(4):
+                self.assertLess(abs(sum(v[j] for v in vectors[:2]) - sum(v[j] for v in vectors[2:])),
+                                Decimal('1e-44'))
+        point[-2] = -3.99
+        self.write([(23, point)])
+        with self.assertRaises(ValueError):
+            chart.chart_points(self.input, self.chart, masses)
 
     def test_nonfinite_and_duplicate_evaluations_are_rejected(self):
         for rows in ('1,NaN', '1,-0.01', '1,0.1\n1,0.2'):

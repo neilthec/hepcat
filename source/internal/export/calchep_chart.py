@@ -1,4 +1,4 @@
-"""Replay both independent squared amplitudes at the same binary128 two-body phase-space point."""
+"""Replay both independent squared amplitudes at the same binary128 phase-space point."""
 import csv
 from decimal import Decimal, localcontext
 import hashlib
@@ -14,13 +14,36 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def outgoing_momenta(old, masses, energy):
+    # Keep the independent outgoing directions and momentum ratios. Spatial
+    # closure fixes the last vector; total energy fixes a single radial scale.
+    vectors = [old[i:i+3] for i in range(9, len(old)-3, 4)]
+    vectors.append([-sum(v[j] for v in vectors) for j in range(3)])
+    norms = [sum(x*x for x in vector) for vector in vectors]
+    scale = Decimal(1)
+    for _ in range(16):
+        energies = [(mass*mass + scale*scale*p2).sqrt() for mass, p2 in zip(masses, norms)]
+        if any(e == 0 for e in energies):
+            raise ValueError('Degenerate outgoing momentum.')
+        residual = sum(energies) - energy
+        if abs(residual) <= energy * Decimal('1e-65'):
+            return [x for e, v in zip(energies, vectors) for x in [e, *(scale*y for y in v)]]
+        slope = sum(scale*p2/e for p2, e in zip(norms, energies))
+        if slope == 0:
+            break
+        scale -= residual/slope
+        if scale <= 0:
+            break
+    raise ValueError('Unable to recover the outgoing energies on shell.')
+
+
 def chart_points(source, destination, masses):
     """Keep the sampled beam momentum and scattering direction, reconstruct the dependent components."""
     changes = {}
     with localcontext() as ctx, source.open(newline='') as inp, destination.open('w', newline='') as out:
         ctx.prec = 80
         m = [Decimal(float(x)) for x in masses]
-        keys = [f'p{i}_{j}' for i in range(1, 5) for j in range(4)]
+        keys = [f'p{i}_{j}' for i in range(1, len(m)+1) for j in range(4)]
         rows = csv.DictReader(inp)
         writer = csv.writer(out)
         writer.writerow(['point', *keys])
@@ -29,17 +52,21 @@ def chart_points(source, destination, masses):
             beam = old[3]
             e1, e2 = [(beam**2 + x**2).sqrt() for x in m[:2]]
             energy = e1 + e2
-            if beam <= 0 or energy <= m[2] + m[3]:
-                raise ValueError('Invalid incoming beam or two-body threshold.')
-            radius = ((energy-m[2]-m[3])*(energy+m[2]+m[3])*
-                      (energy-m[2]+m[3])*(energy+m[2]-m[3])).sqrt() / (2*energy)
-            direction = old[9:12]
-            norm = sum(x*x for x in direction).sqrt()
-            if not norm:
-                raise ValueError('Degenerate scattering direction.')
-            vec = [radius*x/norm for x in direction]
-            q = [e1, 0, 0, beam, e2, 0, 0, -beam, (radius**2+m[2]**2).sqrt(), *vec,
-                 (radius**2+m[3]**2).sqrt(), *[-x for x in vec]]
+            if len(m) < 4 or beam <= 0 or energy <= sum(m[2:]):
+                raise ValueError('Invalid incoming beam or final-state threshold.')
+            if len(m) == 4:
+                radius = ((energy-m[2]-m[3])*(energy+m[2]+m[3])*
+                          (energy-m[2]+m[3])*(energy+m[2]-m[3])).sqrt() / (2*energy)
+                direction = old[9:12]
+                norm = sum(x*x for x in direction).sqrt()
+                if not norm:
+                    raise ValueError('Degenerate scattering direction.')
+                vec = [radius*x/norm for x in direction]
+                outgoing = [(radius**2+m[2]**2).sqrt(), *vec,
+                            (radius**2+m[3]**2).sqrt(), *[-x for x in vec]]
+            else:
+                outgoing = outgoing_momenta(old, m[2:], energy)
+            q = [e1, 0, 0, beam, e2, 0, 0, -beam, *outgoing]
             index = int(row['point'])
             shift = max(abs(x-y) for x, y in zip(old, q)) / energy
             if shift > COMPONENT_LIMIT or index in changes:
@@ -69,11 +96,13 @@ def build_spinas(chart, export, include, config, manifest, gxx, run):
     target.mkdir()
     header = Path(__file__).with_name('spinas-quad.hpp')
     shutil.copyfile(header, target / header.name)
-    math = re.compile(r'\bstd::(abs|acos|arg|atan2|copysign|cos|floor|fma|frexp|hypot|ldexp|polar|sin|sqrt|to_string)\b')
+    math = re.compile(r'\bstd::(abs|acos|arg|atan2|copysign|cos|floor|fma|frexp|hypot|ldexp|log|polar|pow|sin|sqrt|to_string)\b')
     sources = sorted(include.glob('*.h'))
     units = ['cmatrix', 'cvector', 'particle', 'sproduct', 'propagator']
     sources += [include.parent / 'source' / (name + '.cpp') for name in units]
     sources += [export / name for name in ('spinas-runtime.hpp', 'process.hpp', 'process.cpp')]
+    if (export / "spinas-conditioning.hpp").is_file():
+        sources.append(export / "spinas-conditioning.hpp")
     hashes = {}
     for source in sources:
         if source.name in hashes:
@@ -101,7 +130,7 @@ int main(int argc, char** argv) {
     auto parameters = process.get_parameters();
     @WIDTHS@
     process.set_parameters(parameters);
-    const std::array<int,4> order{@ORDER@};
+    const std::array<int,@LEGS@> order{@ORDER@};
     std::ifstream in(argv[1]);
     std::ofstream out(argv[2]);
     std::string line, value;
@@ -125,6 +154,7 @@ int main(int argc, char** argv) {
 }
 '''
     (target / 'main.cpp').write_text(driver.replace('@CLASS@', manifest['Class']).replace('@ORDER@', order)
+                                      .replace('@LEGS@', str(len(config['LegOrder'])))
                                       .replace('@WIDTHS@', widths).replace('@NORMALIZATION@', normalize))
     executable = target / 'evaluate'
     run([gxx, '-std=gnu++23', '-I'+str(target), '-include', 'spinas-quad.hpp',
@@ -163,9 +193,9 @@ def build_calchep(chart, old, commands, run):
  if(!in || !out) return 13;
  fgets(line,sizeof line,in); fputs("point,calchep\\n",out);
  while(fgets(line,sizeof line,in)){
-   char* end=NULL; unsigned id=strtoul(line,&end,10); REAL physical[16],momenta[16];
-   for(int i=0;i<16;i++){if(*end!=',')return 14;physical[i]=strtoflt128(end+1,&end);}
-   for(int i=0;i<4;i++)for(int j=0;j<4;j++)momenta[4*i+j]=physical[4*order[i]+j];
+   char* end=NULL; unsigned id=strtoul(line,&end,10); REAL physical[4*legs],momenta[4*legs];
+   for(int i=0;i<4*legs;i++){if(*end!=',')return 14;physical[i]=strtoflt128(end+1,&end);}
+   for(int i=0;i<legs;i++)for(int j=0;j<4;j++)momenta[4*i+j]=physical[4*order[i]+j];
    int error=0;*wide=nanq("");
    double result=interface->sqme(1,@GG@,momenta,NULL,&error);
    if(error || !finiteq(*wide) || *wide<0 || (double)*wide!=result) return 15;
@@ -198,7 +228,7 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     run([spinas, points, chart/'spinas.csv'], chart, chart/'spinas.log')
     ch, library = build_calchep(chart, output, commands, run)
     ch_input = digest(points)
-    run([ch,library,points,output/'parameters.csv',chart/'calchep.csv',str(tolerance),'4'],
+    run([ch,library,points,output/'parameters.csv',chart/'calchep.csv',str(tolerance),str(len(order))],
         chart, chart/'calchep.log')
     if cpp_input != ch_input or cpp_input != source_hash or digest(points) != source_hash:
         raise ValueError('The common chart input changed.')

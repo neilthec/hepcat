@@ -398,7 +398,7 @@ def main():
         'SymbolicCFiles': symbolic_hashes, 'ToolSHA256': sha256(Path(__file__)),
         'Kinematics': 'Common binary64 momenta are reused exactly; no projection or correction.',
         'WidthPolicy': 'Private reference widths and width flags zero; SPINAS propagator widths disabled.'}
-    if (not complete and count == 4 and native_reproduced and args.require_captured_values
+    if (not complete and count >= 4 and native_reproduced and args.require_captured_values
             and extended['MantissaBits'] == 113 and extended['Errors'] == 0 and extended['Mismatches']):
         # Only a common input to the two independently compiled implementations can
         # resolve a nonzero-amplitude mismatch attributed to rounded kinematics.
@@ -417,7 +417,7 @@ def main():
         except (OSError, ValueError, ArithmeticError, RuntimeError, TimeoutError) as exc:
             summary['SameChartReplay'] = {'Status': 'ERROR', 'Message': str(exc)}
         summary['Kinematics'] = ('Native, GCC53 and GCC128 retain the exact native binary64 input. '
-            'SameChartReplay reconstructs the same two-body event from its beam momentum and outgoing direction '
+            'SameChartReplay reconstructs the same event from the beam momentum and independent outgoing directions and momentum ratios '
             'and evaluates both SPINAS and CalcHEP on common binary128 momenta.')
         summary['Status'] = 'PRECISION_REPLAY_PASS' if complete else 'PRECISION_REPLAY_FAIL'
     (output / 'compiler-commands.json').write_text(json.dumps(commands, indent=2) + '\n')

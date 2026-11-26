@@ -67,6 +67,15 @@ polarization sum and MadGraph for the labeled photon/gluon helicities and their
 sum. The numerical comparisons default to 100,000 points. Use `--seed N` to
 repeat a draw. The seed also appears in the saved comparisons.
 
+CalcHEP validation first replays discrepant points with the original momenta
+at 113-bit precision. If rounded inputs still affect the comparison, both
+SPINAS and CalcHEP can evaluate the same reconstructed center-of-mass event
+at 113 bits. The reconstruction uses the sampled beam momentum and outgoing
+momentum ratios, imposes the external masses and four-momentum conservation,
+and bounds each component change by 16 binary64 machine epsilons times the
+center-of-mass energy. The original SPINAS value must also agree at the
+requested tolerance. The precision report retains each earlier comparison.
+
 For an entirely massless final and initial state, MadGraph validation can replay
 numerical outliers at 113-bit precision. It first uses the original momenta. If
 rounding in those inputs still affects the comparison, it reconstructs the

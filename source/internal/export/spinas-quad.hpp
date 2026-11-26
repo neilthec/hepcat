@@ -31,11 +31,26 @@ inline real frexp(real x, int* exponent) { return frexpq(x,exponent); }
 inline real abs(const complex& z) { return hypotq(z.real(),z.imag()); }
 inline real arg(const complex& z) { return atan2q(z.imag(),z.real()); }
 inline complex polar(const real& radius, const real& angle) { return {radius*cosq(angle),radius*sinq(angle)}; }
-inline complex sqrt(const complex& z) {
+using std::log, std::pow;
+inline real log(real x) { return logq(x); }
+inline real pow(real x, real y) { return powq(x,y); }
+inline __complex128 quad_complex(const complex& z) {
     __complex128 x;
     __real__ x = z.real();
     __imag__ x = z.imag();
-    const auto result = csqrtq(x);
+    return x;
+}
+inline complex log(const complex& z) {
+    const auto value = clogq(quad_complex(z));
+    return {crealq(value),cimagq(value)};
+}
+inline complex pow(const complex& x, const complex& y) {
+    const auto value = cpowq(quad_complex(x),quad_complex(y));
+    return {crealq(value),cimagq(value)};
+}
+inline complex pow(const complex& x, real y) { return pow(x,complex{y,0}); }
+inline complex sqrt(const complex& z) {
+    const auto result = csqrtq(quad_complex(z));
     return {crealq(result),cimagq(result)};
 }
 inline std::string to_string(real x) {
