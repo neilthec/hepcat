@@ -131,7 +131,7 @@ if(BUILD_TESTING)
         add_test(NAME sm_four_point_receipts COMMAND "${Python3_EXECUTABLE}" -B
                  "${HEPCAT_MODEL_ROOT}/tests/benchmarks/native-sm-four-point/test-audit-results.py")
     endif()
-    foreach(family IN ITEMS sm11_eEMm sm61_UdZWp)
+    foreach(family IN ITEMS sm11_eEMm sm61_UdZWp sm41_eEWmWp sm43_uUWmWp sm44_dDWmWp)
         add_test(NAME sm_four_point_${family} COMMAND hepcat-sm-four-point --root "${HEPCAT_MODEL_ROOT}"
                  --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-four-point" --family ${family}
                  --construct-only --workers 2 --seed 41711)

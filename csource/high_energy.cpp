@@ -283,7 +283,7 @@ const amp_expression& amplitude::complete_high_energy(const high_energy_options&
     try {
         return complete_high_energy(*completed_, options);
     } catch (const exhausted_contact_basis &) {
-        // The automatic four-vector seed can have correct residues and a regular
+        // An automatic four-point seed can have correct residues and a regular
         // remainder outside the contact basis. Reconstruct the simple poles
         // directly, then determine the remaining contact from its energy growth.
         // An explicit input expression or a user-supplied fitting basis keeps

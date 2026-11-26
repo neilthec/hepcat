@@ -1,5 +1,6 @@
 #include "massive_pole_numerators.hpp"
 #include "chart_scalar.hpp"
+#include "color_basis.hpp"
 #include "modular_fit.hpp"
 #include "high_energy_contacts.hpp"
 #include "permutation_sum.hpp"
@@ -503,7 +504,8 @@ std::optional<Id> fit_physical_pairs(Algebra &a, const std::vector<cut> &channel
 
 std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const model &vertices,
                                 factorization_report &report, const std::vector<int> &cover,
-                                bool physical_pairs, std::vector<int> order = {}) {
+                                bool physical_pairs, std::vector<int> order = {},
+                                const validation_detail::cut_inventory *projected = nullptr) {
     const int count = static_cast<int>(process.particles().size());
     if ((count != 4 && count != 5) || vertices.is_feynman())
         return {};
@@ -514,7 +516,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
         const auto &p = vertices.particle(name);
         if (p.spin2 < 0 || p.spin2 > 2 || (p.mass == "0" && p.spin2 != 1))
             return {};
-        if (cover.empty() && (p.color != 1 || p.spin2 == 1))
+        if (cover.empty() && ((p.color != 1 && !projected) || (count == 5 && p.spin2 == 1)))
             return {};
         spins.push_back(p.spin2);
         if (p.spin2 == 0)
@@ -532,7 +534,8 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
         if (vectors == 1)
             unit = a.masses()[std::find(spins.begin(), spins.end(), 2) - spins.begin()];
         anchor = cover.front();
-    } else if (vectors < 3 || (count == 4 && vectors != 4))
+    } else if ((count == 5 && vectors < 3) ||
+               (count == 4 && vectors != 4 && !(vectors == 2 && fermions == 2)))
         return {};
     if (unit == a.integer(0) || process.factorization_products().empty())
         return {};
@@ -545,7 +548,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
                         [&](Id x, Id y) { return frequency(x) < frequency(y); }) - masses.begin());
     }
     try {
-        const auto inventory =
+        const auto inventory = projected ? *projected :
             validation_detail::validation_inventory(a, process, amp_expression("0", process.external_masses()));
         // At five points the short side is a pair. Channels containing one
         // fixed external leg cannot coexist in a tree. The same holds for
@@ -615,7 +618,14 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
             return {};
         std::vector<int> chirality;
         if (fermions) {
-            const auto weights = external_spin_weights(a, seed);
+            Id source = seed;
+            if (count == 4) {
+                const auto first = std::find_if(inventory.channels.begin(), inventory.channels.end(),
+                    [&](const cut &c) { return c.supplied && c.target != a.integer(0); });
+                if (first == inventory.channels.end()) return {};
+                source = first->target;
+            }
+            const auto weights = external_spin_weights(a, source);
             if (!weights || weights->size() != spins.size()) return {};
             for (std::size_t i = 0; i < spins.size(); ++i)
                 if (std::abs((*weights)[i]) != spins[i]) return {};
@@ -684,6 +694,36 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
 
 std::optional<Id> massive_local_poles(Algebra &a, const amplitude &process, const model &vertices,
                                       factorization_report &report) {
+    if (process.particles().size() == 4 && !vertices.is_feynman()) {
+        std::vector<int> colors;
+        int fermions = 0, massive_vectors = 0;
+        for (const auto &name : process.particles()) {
+            const auto &p = vertices.particle(name);
+            fermions += p.spin2 == 1;
+            massive_vectors += p.spin2 == 2 && p.mass != "0";
+            colors.push_back(p.color == 3 && name == p.antiname ? -3 : p.color);
+        }
+        if (std::any_of(colors.begin(), colors.end(), [](int c) { return std::abs(c) != 1; })) {
+            if (fermions != 2 || massive_vectors != 2) return {};
+            // Every tree pole at four points has a three-point amplitude on
+            // each side. Fit its spin numerator independently in each color
+            // tensor of the signed lower products, then restore those tensors.
+            auto cuts = validation_detail::validation_inventory(
+                a, process, amp_expression("0", process.external_masses()));
+            ids targets, terms;
+            for (const auto &c : cuts.channels) targets.push_back(c.target);
+            const auto basis = decompose_color(a, colors, targets);
+            for (std::size_t i = 0; i < basis.tensors.size(); ++i) {
+                for (std::size_t j = 0; j < cuts.channels.size(); ++j)
+                    cuts.channels[j].target = basis.coefficients[i][j];
+                auto coefficient = attempt_cover(a, process, vertices, report, {}, false, {}, &cuts);
+                if (!coefficient) return {};
+                terms.push_back(a.mul({basis.tensors[i], *coefficient}));
+            }
+            if (!terms.empty()) return a.add(terms);
+            return {};
+        }
+    }
     return attempt_cover(a, process, vertices, report, {}, false);
 }
 

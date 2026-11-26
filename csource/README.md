@@ -234,10 +234,12 @@ completion succeeds on a temporary copy. This includes cases that need a
 regular contact term. The separate factorization function returns the pole
 expression before that contact term is added.
 
-At four points, the automatic massive-vector constructor can also recover when its
-seed has the right residues but the available contact terms cannot restore its
-high-energy behavior. It reconstructs each single-pole numerator directly from the
-lower-point amplitudes and repeats the high-energy fit on that continuation.
+At four points this recovery also applies to four massive vectors or a fermion
+pair and two massive vectors. If the original pole sum requires a high-energy
+correction outside the available contact basis, the constructor reconstructs
+its single-pole numerators directly from the three-point amplitudes. For colored
+fermions it fits the signed residues separately in each independent color tensor.
+It restores those tensors and repeats the high-energy check on the full result.
 Explicit high-energy input expressions retain their prescribed continuation.
 
 The [five-point driver](../tests/SM-5-point-construction.cpp) uses model 1 for elementary interactions and model 2 for complete four-point subamplitudes. It enumerates the external states allowed by the model and checks the notebook inventory before calculating. `hepcat-sm-five-point --family eebarAhh` constructs both photon helicities of electron-positron annihilation into a photon and two Higgs bosons. Each helicity has seven residue checks. The driver checks signed amplitudes against Feynman diagrams and exports both helicities together for CalcHEP and MadGraph comparisons. The [five-point inventory](../tests/SM-5-point/README.md) gives the sector filters and output paths.
