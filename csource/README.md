@@ -234,6 +234,15 @@ completion succeeds on a temporary copy. This includes cases that need a
 regular contact term. The separate factorization function returns the pole
 expression before that contact term is added.
 
+For four fermions and one radiated massless vector, a further fallback first
+matches the exchange cuts. It reads the emission denominators from the actual
+channels. It tries spinor products on a single emission pole and a chain with
+the radiated leg at both ends on the common emission denominator. If these
+tensors cannot fit a cut, the wider numerator basis is available. The remaining
+emission cuts can share the radiated leg. The final candidate must agree on
+every cut, including held-out parameter assignments. An explicit request to
+keep independent reference spinors retains its original behavior.
+
 At four points this recovery also applies to four massive vectors or a fermion
 pair and two massive vectors. If the original pole sum requires a high-energy
 correction outside the available contact basis, the constructor reconstructs

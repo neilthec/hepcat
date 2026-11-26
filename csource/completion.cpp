@@ -1213,6 +1213,12 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
         work.report.route = "LocalPoleNumerators";
         return publish(*local_candidate);
     }
+    if (vertices_model_ && options.correction_basis.empty() && references_ != generation_references::keep) {
+        if (auto answer = fermion_radiation_poles(a, *this, *vertices_model_, work.report)) {
+            work.report.route = "RadiationPoleNumerators";
+            return publish(*answer);
+        }
+    }
     throw std::runtime_error("factorization unresolved: no combination of available corrections passed all " +
                              std::to_string(work.cuts.size()) + " physical channels");
 }

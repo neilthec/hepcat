@@ -73,7 +73,7 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
     if (!chirality.empty()) {
         auto wrong_helicity = [&](int leg, Id endpoint) {
             return a.masses()[order[leg]] == a.integer(0) &&
-                   chirality[leg] != (a.node(endpoint).args[1] == a.atom("\"Angle\"") ? 1 : -1);
+                   (chirality[leg] > 0) != (a.node(endpoint).args[1] == a.atom("\"Angle\""));
         };
         edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const edge &e) {
             const auto &ends = a.node(e.chain).args;
@@ -449,19 +449,90 @@ samples model_points(Algebra &a, const model &vertices, const ids &roots, const 
         }
     return result;
 }
+// The spin weight of a radiated vector can be carried by a single chain
+// with that vector at both ends. A slash from each emitting fermion then
+// gives the two powers of momentum allowed by the two emission denominators.
+bool closed_radiation_chain(Algebra &a, Id expression, int radiation_leg, const std::set<int> &emitters) {
+    const auto &n = a.node(expression);
+    if (n.head == "Times")
+        return std::any_of(n.args.begin(), n.args.end(), [&](Id factor) {
+            return closed_radiation_chain(a, factor, radiation_leg, emitters);
+        });
+    if (n.head != "SpinorChain" || n.args.size() != 4 || n.args.front() != n.args.back())
+        return false;
+    const auto &end = a.node(n.args.front());
+    if (end.head != "Spinor" || a.leg(end.args.back()) != radiation_leg) return false;
+    for (unsigned k : {1u, 2u}) {
+        const auto &p = a.node(n.args[k]);
+        if (p.head != "Mom" || !emitters.count(a.leg(p.args.front()))) return false;
+    }
+    return true;
+}
+
 // A five-point tree with two poles has two disjoint two-leg channels. When a
 // lower product uses a reference denominator on its own cut, a sum of its
 // off-shell extensions can introduce a nonlocal boundary. Reconstruct from
 // local tensors over one pole or a compatible pair. Each successive fit
 // preserves earlier residues because its denominators exclude earlier cuts.
-std::optional<Id> fit_physical_pairs(Algebra &a, const std::vector<cut> &channels, Id seed,
+std::optional<Id> fit_physical_pairs(Algebra &a, std::vector<cut> channels, Id seed,
                                      const std::vector<tensor> &tensors, const std::set<Id> &masses,
                                      Id unit, int spinor_pairs, const samples &points,
-                                     const samples &controls, factorization_report &report) {
+                                     const samples &controls, factorization_report &report, int radiation_leg, bool compact_radiation) {
+    auto radiates = [&](const cut &c) {
+        return std::find(c.shell.legs.begin(), c.shell.legs.end(), radiation_leg) != c.shell.legs.end();
+    };
+    if (radiation_leg) {
+        std::stable_partition(channels.begin(), channels.end(), [&](const cut &c) { return !radiates(c); });
+    }
     for (std::size_t i = 0; i < channels.size(); ++i) {
         const auto &c = channels[i];
         if (agrees(a, c, seed, {points[0], points[1]}, 17015, report))
             continue;
+        auto disjoint = [&](const cut &other) {
+            const auto &legs = other.shell.legs;
+            return std::none_of(c.shell.legs.begin(), c.shell.legs.end(), [&](int leg) {
+                return std::find(legs.begin(), legs.end(), leg) != legs.end();
+            });
+        };
+        if (radiation_leg && !radiates(c)) {
+            // On an exchange cut, the four-point lower amplitude can contain
+            // both emission denominators in the same reduced spinor expression.
+            ids inverse_poles;
+            std::set<int> emitters;
+            for (const auto &other : channels) {
+                if (!other.supplied || !radiates(other) || !disjoint(other)) continue;
+                inverse_poles.push_back(a.pow(other.propagator, -1));
+                for (int leg : other.shell.legs)
+                    if (leg != radiation_leg) emitters.insert(leg);
+            }
+            const auto common = a.mul(inverse_poles);
+            const int dimension = 2 * static_cast<int>(inverse_poles.size());
+            if (compact_radiation) {
+                std::vector<tensor> short_basis;
+                for (const auto &t : tensors) {
+                    if (t.insertions == 0)
+                        for (Id pole : inverse_poles)
+                            short_basis.push_back({a.mul({t.expression, pole}), -2});
+                    if (t.insertions == 2 && closed_radiation_chain(a, t.expression, radiation_leg, emitters))
+                        short_basis.push_back({a.mul({t.expression, common}), t.insertions - dimension});
+                }
+                if (auto correction = pole_correction(a, c, seed, short_basis, masses, unit, spinor_pairs,
+                                                      points, controls, true, true, report)) {
+                    seed = a.add({seed, *correction});
+                    continue;
+                }
+            }
+            auto basis = tensors;
+            for (auto &t : basis) {
+                t.expression = a.mul({t.expression, common});
+                t.insertions -= dimension;
+            }
+            auto correction = pole_correction(a, c, seed, basis, masses, unit, spinor_pairs, points,
+                                              controls, true, true, report);
+            if (!correction) return {};
+            seed = a.add({seed, *correction});
+            continue;
+        }
         std::set<Id> present;
         auto visit = [&](auto self, Id x) -> void {
             if (present.insert(x).second)
@@ -473,12 +544,10 @@ std::optional<Id> fit_physical_pairs(Algebra &a, const std::vector<cut> &channel
         ids neighbors;
         for (std::size_t j = i + 1; j < channels.size(); ++j) {
             const auto &other = channels[j];
-            if (!other.supplied || !present.count(other.propagator))
-                continue;
-            const auto &pair = other.shell.legs;
-            if (std::none_of(c.shell.legs.begin(), c.shell.legs.end(), [&](int leg) {
-                    return std::find(pair.begin(), pair.end(), leg) != pair.end();
-                }))
+            // A regular remainder after matching the exchange cuts may
+            // still have two emission denominators sharing the radiated leg.
+            if (other.supplied && ((radiation_leg && radiates(other)) ||
+                                   (present.count(other.propagator) && disjoint(other))))
                 neighbors.push_back(other.propagator);
         }
         std::optional<Id> correction;
@@ -505,7 +574,8 @@ std::optional<Id> fit_physical_pairs(Algebra &a, const std::vector<cut> &channel
 std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const model &vertices,
                                 factorization_report &report, const std::vector<int> &cover,
                                 bool physical_pairs, std::vector<int> order = {},
-                                const validation_detail::cut_inventory *projected = nullptr) {
+                                const validation_detail::cut_inventory *projected = nullptr, int radiation_leg = 0,
+                                bool compact_radiation = false) {
     const int count = static_cast<int>(process.particles().size());
     if ((count != 4 && count != 5) || vertices.is_feynman())
         return {};
@@ -514,7 +584,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
     Id unit = a.integer(0);
     for (const auto &name : process.particles()) {
         const auto &p = vertices.particle(name);
-        if (p.spin2 < 0 || p.spin2 > 2 || (p.mass == "0" && p.spin2 != 1))
+        if (p.spin2 < 0 || p.spin2 > 2 || (p.mass == "0" && p.spin2 != 1 && !radiation_leg))
             return {};
         if (cover.empty() && ((p.color != 1 && !projected) || (count == 5 && p.spin2 == 1)))
             return {};
@@ -531,7 +601,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
     if (!cover.empty()) {
         if (count != 5 || fermions != 4 || (cover.size() != 1 && cover.size() != 3))
             return {};
-        if (vectors == 1)
+        if (vectors == 1 && !radiation_leg)
             unit = a.masses()[std::find(spins.begin(), spins.end(), 2) - spins.begin()];
         anchor = cover.front();
     } else if ((count == 5 && vectors < 3) ||
@@ -565,7 +635,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
             return in_pair(anchor);
         };
         Id seed = a.integer(0);
-        if (count == 5) {
+        if (count == 5 && !radiation_leg) {
             ids seed_terms;
             for (const auto &c : inventory.channels)
                 if (anchored(c.shell) &&
@@ -619,7 +689,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
         std::vector<int> chirality;
         if (fermions) {
             Id source = seed;
-            if (count == 4) {
+            if (count == 4 || radiation_leg) {
                 const auto first = std::find_if(inventory.channels.begin(), inventory.channels.end(),
                     [&](const cut &c) { return c.supplied && c.target != a.integer(0); });
                 if (first == inventory.channels.end()) return {};
@@ -657,7 +727,7 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
         Id result;
         if (physical_pairs) {
             auto fitted = fit_physical_pairs(a, inventory.channels, seed, directions, masses, unit, pairs,
-                                             points, controls, report);
+                                             points, controls, report, radiation_leg, compact_radiation);
             if (!fitted)
                 return {};
             result = *fitted;
@@ -725,6 +795,28 @@ std::optional<Id> massive_local_poles(Algebra &a, const amplitude &process, cons
         }
     }
     return attempt_cover(a, process, vertices, report, {}, false);
+}
+
+std::optional<Id> fermion_radiation_poles(Algebra &a, const amplitude &process, const model &vertices,
+                                          factorization_report &report) {
+    if (vertices.is_feynman() || process.particles().size() != 5) return {};
+    int radiation_leg = 0;
+    for (std::size_t i = 0; i < process.particles().size(); ++i) {
+        const auto &p = vertices.particle(process.particles()[i]);
+        if (p.spin2 == 1) continue;
+        if (radiation_leg || p.spin2 != 2 || p.mass != "0") return {};
+        radiation_leg = static_cast<int>(i + 1);
+    }
+    if (!radiation_leg) return {};
+    std::vector<int> order;
+    for (int i = 1; i <= 5; ++i)
+        if (i != radiation_leg) order.push_back(i - 1);
+    order.push_back(radiation_leg - 1);
+    for (bool compact : {true, false})
+        if (auto result = attempt_cover(a, process, vertices, report, {radiation_leg}, true, order,
+                                        nullptr, radiation_leg, compact))
+            return result;
+    return {};
 }
 
 std::optional<Id> fermion_local_poles(Algebra &a, const amplitude &process, const model &vertices,

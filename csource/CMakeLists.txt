@@ -91,6 +91,10 @@ if(BUILD_TESTING)
     add_executable(test_construct construct_tests.cpp)
     target_link_libraries(test_construct PRIVATE hepcat_reduce)
     add_test(NAME construct COMMAND test_construct "${HEPCAT_TEST_MODELS}")
+    add_test(NAME qed_five_point_fermion_radiation COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"
+             --family eeeeA --construct-only --skip-formulas --workers 1 --points 10000 --seed 76817
+             --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/qed-five-point")
+    set_tests_properties(qed_five_point_fermion_radiation PROPERTIES LABELS integration)
     add_test(NAME qed_inventory COMMAND hepcat-qed --list)
     add_executable(hepcat-check-qed-catalog ../tests/checks/qed-factorization-catalog.cpp)
     target_include_directories(hepcat-check-qed-catalog SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
