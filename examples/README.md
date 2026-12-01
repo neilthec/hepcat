@@ -68,6 +68,44 @@ cmake --build build
 
 The generated build also contains the validators for the enabled backends.
 
+### Compare integrated cross sections
+
+The C++ example starts both integrations with pointlike 500 GeV beams and
+the same photon acceptance. Each photon must have transverse momentum of at
+least 10 GeV and absolute pseudorapidity at most 2.5. Every photon pair must
+have `Delta R` of at least 0.4. In CalcHEP, `a` aliases the photon `A`, and
+`T(a)`, `N(a)`, and `J(a,a)` implement the three cuts. In MadEvent the
+corresponding run-card entries are `pta`, `etaa`, and `draa`. CalcHEP also
+provides `j` for gluons and the four lightest quark flavors, plus `l` for
+charged leptons, including antiparticles present in the model. Only aliases
+with members in the model are created. The QED model therefore supplies `l`
+for electrons and positrons. The example applies cuts to photons.
+
+For this tree-level process the acceptance removes the soft and beam-collinear
+regions. CalcHEP uses its default three-body phase-space map and the regularization
+table is empty. The same model inputs, two pointlike beams, and the same
+acceptance define the cross section. Results fluctuate within Monte Carlo
+integration errors. Compare the cross sections in pb and use the reported
+integration errors when judging agreement.
+
+Edit `backends.photon_cuts` in the C++ example to change the shared settings
+for a new run. CalcHEP loads `calchep-session-defaults.dat` into the `results`
+folder of a fresh build and preserves saved sessions. To use a new preset with
+an existing export, configure and build into a new directory. MadEvent retains
+edits when the export settings are unchanged and archives the previous session
+when those settings change. Check the cuts in both programs if you edit a card
+or session.
+
+From the generated `eeAAA` directory, run the two integrations as follows.
+
+```sh
+# CalcHEP batch integration. The interactive equivalent is ./n_calchep.
+(cd build/results && /path/to/CalcHEP/bin/run_vegas)
+
+# At the MadEvent prompt, type: launch matched -f
+(cd build/PROC_eeAAA && ./bin/madevent)
+```
+
 The full [C++ catalog runner](../tests/QED-catalog-runner.cpp) and
 [Mathematica calculation notebook](../tests/QED-6-point-construction.nb) live in
 `tests/`. See the repository README for running the full checks.

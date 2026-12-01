@@ -132,6 +132,17 @@ def validate_config(data):
     expected_divisor = full_divisor / (2 ** len(fixed_incoming))
     if configurations and not math.isclose(divisor, expected_divisor):
         raise MadEventSetupError("InitialSpinAverage does not match the selected incoming helicities.")
+    cuts = config.get("PhotonIntegrationCuts")
+    if cuts is not None:
+        keys = {"BeamEnergy", "MinPt", "MaxAbsEta", "MinDeltaR"}
+        if not isinstance(cuts, dict) or set(cuts) != keys:
+            raise MadEventSetupError("PhotonIntegrationCuts must specify " + ", ".join(sorted(keys)))
+        cuts = {key: finite_real(value, key) for key, value in cuts.items()}
+        if (cuts["BeamEnergy"] <= max(physical_masses[:2]) or cuts["MinPt"] <= 0
+                or cuts["MaxAbsEta"] <= 0 or cuts["MinDeltaR"] < 0
+                or any(p != 22 or m != 0 for p, m in zip(pdgs[2:], physical_masses[2:]))):
+            raise MadEventSetupError("Invalid integration settings for a photon final state.")
+        config["PhotonIntegrationCuts"] = cuts
     config.update(LegOrder=order, Masses=masses, ParameterNames=names, ParameterDefaults=defaults,
                   Parameters=[{"Name": n, "Value": v} for n, v in zip(names, defaults)],
                   InitialSpinAverage=divisor, SymmetryFactor=symmetry, TimeConstraint=seconds,
@@ -306,15 +317,18 @@ def set_card_value(path, key, value):
     path.write_text(text)
 
 
-def initialize_run_cards(process):
-    """Select pointlike external beams for a newly generated numerical session."""
+def initialize_run_cards(process, config=None):
+    """Set pointlike beams and the requested photon acceptance for a new session."""
+    settings = {"lpp1": "0", "lpp2": "0", "nhel": "0", "hel_recycling": ".False."}
+    cuts = (config or {}).get("PhotonIntegrationCuts")
+    if cuts:
+        settings.update({"ebeam1": str(cuts["BeamEnergy"]), "ebeam2": str(cuts["BeamEnergy"]),
+                         "pta": str(cuts["MinPt"]), "etaa": str(cuts["MaxAbsEta"]),
+                         "draa": str(cuts["MinDeltaR"])})
+    # Existing sessions with the same settings keep their user cards.
     for filename in ("run_card.dat", "run_card_default.dat"):
         card = process / "Cards" / filename
-        # MG can choose a photon PDF for only one of two incoming particles.
-        # The exported process specifies elementary particles, not hadron beams.
-        # Existing sessions return before this initializer and keep user cards.
-        for key, value in (("lpp1", "0"), ("lpp2", "0"),
-                           ("nhel", "0"), ("hel_recycling", ".False.")):
+        for key, value in settings.items():
             set_card_value(card, key, value)
 
 
@@ -589,6 +603,8 @@ def configuration_fingerprint(config, link=None):
     payload = {k: config.get(k) for k in keys}
     if config.get("MassParameterPDGs"):
         payload["MassParameterPDGs"] = config["MassParameterPDGs"]
+    if config.get("PhotonIntegrationCuts"):
+        payload["PhotonIntegrationCuts"] = config["PhotonIntegrationCuts"]
     payload["LinkConfiguration"] = link
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
@@ -760,7 +776,7 @@ def prepare(data, root=None, refresh_generated=False):
         patch_linking(process, local_link)
         patch_event_spins(process, config)
         install_runtime_guard(process)
-        initialize_run_cards(process)
+        initialize_run_cards(process, config)
         options = process / "Cards" / "me5_configuration.txt"
         options.write_text(options.read_text() + "\n# HEPCAT: serial default; the user can select native multicore mode.\nrun_mode = 0\nnb_core = 1\nautomatic_html_opening = False\nnotification_center = False\n")
         hashes = [{"Path": str(matrix.relative_to(process)), "SHA256": hashlib.sha256(matrix.read_bytes()).hexdigest()} for matrix in matrices]

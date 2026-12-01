@@ -5,6 +5,11 @@
 #include <optional>
 
 namespace hepcat {
+// Shared acceptance for pointlike two-to-photons integration. Energies are in GeV.
+struct photon_integration_cuts {
+  double beam_energy, min_pt, max_abs_eta, min_delta_r;
+};
+
 struct external_options {
   std::filesystem::path calchep_directory, calchep_model_directory;
   unsigned calchep_model_number = 0;
@@ -24,6 +29,8 @@ struct external_options {
   bool run_calchep = true, run_madgraph = true;
   // Optional notifications on the calling thread during validate_external_project.
   std::function<void(const std::string&)> progress;
+  // Seed new CalcHEP and MadEvent sessions with the same photon cuts.
+  std::optional<photon_integration_cuts> photon_cuts;
 };
 
 void write_external_project(const spinas_project &, const model &,

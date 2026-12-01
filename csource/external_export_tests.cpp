@@ -57,7 +57,24 @@ int main(int argc, char **argv) {
       throw std::runtime_error("accepted 9999 points");
     } catch (const std::invalid_argument &) {
     }
+    o.photon_cuts = photon_integration_cuts{120.0, 12.0, 2.5, 0.25};
     write_external_project(project, elementary, o);
+    std::ifstream session_file(tmp / "calchep-session-defaults.dat");
+    std::string session{std::istreambuf_iterator<char>(session_file), {}};
+    std::ifstream madevent_file(tmp / "madevent-config.json");
+    std::string madevent{std::istreambuf_iterator<char>(madevent_file), {}};
+    if (session.find("a      | A |") == std::string::npos ||
+        session.find("l      | E, e |") == std::string::npos ||
+        session.find("j      |") != std::string::npos ||
+        session.find("T(a)          | 12") == std::string::npos ||
+        session.find("N(a)          | -2.5") == std::string::npos ||
+        session.find("J(a,a)        | 0.25") == std::string::npos ||
+        madevent.find("\"PhotonIntegrationCuts\"") == std::string::npos ||
+        madevent.find("\"BeamEnergy\": 120") == std::string::npos ||
+        madevent.find("\"MinPt\": 12") == std::string::npos ||
+        madevent.find("\"MaxAbsEta\": 2.5") == std::string::npos ||
+        madevent.find("\"MinDeltaR\": 0.25") == std::string::npos)
+      throw std::runtime_error("Shared photon settings must reach both numerical backends");
     for (const auto *path :
          {"external.cmake", "calchep-model.inc", "madevent-config.json",
           "calchep-main.cpp", "madgraph-main.cpp"})
@@ -74,6 +91,15 @@ int main(int argc, char **argv) {
       if (!r.passed())
         return 1;
     } else {
+      auto no_preset = o;
+      no_preset.photon_cuts.reset();
+      write_external_project(project, model(argv[1], 1), no_preset);
+      std::ifstream sm_session_file(tmp / "calchep-session-defaults.dat");
+      const std::string sm_session{std::istreambuf_iterator<char>(sm_session_file), {}};
+      if (sm_session.find("j      | C, D, G, S, U, c, d, s, u |") == std::string::npos ||
+          sm_session.find("l      | E, L, M, e, l, m |") == std::string::npos ||
+          sm_session.find("#Cuts") != std::string::npos)
+        throw std::runtime_error("CalcHEP must seed the model's jet and lepton aliases without imposing cuts");
 #if defined(__unix__) || defined(__APPLE__)
       // Some Fortran runtimes exit successfully before the validation report is written.
       const auto build = tmp / "build";

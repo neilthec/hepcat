@@ -7,6 +7,10 @@ MadGraph integrations. It prints the HEPCAT version and a short welcome
 message once at program startup on standard error, leaving standard output
 available for calculation results.
 
+For the numerical integration settings shared by CalcHEP and MadEvent, see
+the [QED example](../examples/README.md). It configures the photon acceptance
+and beam energy through `external_options::photon_cuts`.
+
 `hepcat::amp_expression` holds a symbolic expression, the ordered external masses, and any internal numerator shells declared for that expression. Its particle count is the length of the mass list. Labels start at 1 and all momenta are incoming. Construct it once, then call `amp.reduce()` to simplify it in place. To keep the original for comparison, copy the object before reduction. Copies share their stored expression nodes. An ordinary native process needs no Wolfram installation.
 
 ```cpp
