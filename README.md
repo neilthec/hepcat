@@ -11,7 +11,7 @@ Feynman diagrams provide an independent check of the completed amplitude.
 
 | Calculation | Mathematica | C++ |
 | --- | --- | --- |
-| Single-flavor massive QED | [QED notebook](tests/QED-6-point-construction.nb) | [QED program](tests/QED-6-point-construction.cpp) |
+| Single-flavor massive QED | [QED notebook](tests/QED-6-point-construction.nb) | [QED program](tests/QED-9-point-construction.cpp) |
 | Four-point Standard Model | [SM notebook](tests/SM-4-point-construction.nb) | [SM program](tests/SM-4-point-construction.cpp) |
 
 In Mathematica, open a notebook, evaluate **Setup**, then evaluate the process

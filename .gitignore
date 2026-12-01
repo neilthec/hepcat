@@ -14,7 +14,7 @@ __pycache__/
 
 # Only the four runnable examples are distributed here.
 /tests/*
-!/tests/QED-6-point-construction.cpp
+!/tests/QED-9-point-construction.cpp
 !/tests/QED-6-point-construction.nb
 !/tests/SM-4-point-construction.cpp
 !/tests/SM-4-point-construction.nb
