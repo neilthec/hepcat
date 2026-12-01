@@ -83,8 +83,21 @@ fiveDigests=Join[
  Function[r,{parts[r],Hash[(r[[-2]] r[[-1]]) /.
    ModelParameter[name_,modelScope,type_] :> ModelParameter[name,"SM",type],"SHA256"]}]/@fives,
  {#,Hash[0,"SHA256"]}&/@fiveZeros];
-check["all signed five-point formulas match the independently validated archive",
- Hash[SortBy[fiveDigests,First],"SHA256","HexString"]===
+(* Each replacement has an independent digest from its signed constructor
+   output. Restore the archived hashes for those rows to check the entire
+   original inventory, including every row without a replacement. *)
+promotionFile=FileNameJoin[{root,"tests","checks","fixtures","sm-five-point-promotions.tsv"}];
+promotions=StringSplit[#,"\t"]&/@Rest[ReadList[promotionFile,Record]];
+newHashes=Association[(StringRiffle[First[#],","]->Last[#])&/@fiveDigests];
+check["every promotion names a unique stored nonzero amplitude",
+ DuplicateFreeQ[First/@promotions] && AllTrue[promotions,Function[r,
+  Length[r]===3 && KeyExistsQ[newHashes,r[[1]]] && newHashes[r[[1]]]=!=Hash[0,"SHA256"]]]];
+check["promoted five-point amplitudes match their signed constructor outputs",
+ AllTrue[promotions,Function[r,IntegerString[newHashes[r[[1]]],16,64]===r[[3]]]]];
+archiveHashes=Association[(#[[1]]->FromDigits[#[[2]],16])&/@promotions];
+archivedDigests=({First[#],Lookup[archiveHashes,StringRiffle[First[#],","],Last[#]]}&/@fiveDigests);
+check["five-point catalog matches the signed archive and verified replacements",
+ Hash[SortBy[archivedDigests,First],"SHA256","HexString"]===
  "fc0ec00f4e25de8eae731950b5e26b48b51a5cb3e36681dbb874984015dd8c64"];
 (* Certify each generation transformation on the complete elementary model,
    including all equality/distinct-flavor patterns. Widths are disabled in

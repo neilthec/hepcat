@@ -25,6 +25,15 @@ for all 1,418 stored entries. The five-gluon multisets with zero, one, four
 or five negative helicities retrieve zero. Use model 1 for elementary
 diagrams and model 2 for the complete lower-point amplitudes.
 
+As the ordered-residue comparison progresses, model 2 takes the simpler
+validated expression from either construction method. The selection uses the
+complexity score of the stored amplitude, with leaf count breaking ties.
+Each replacement has a signed 100,000-point Feynman comparison. We also
+compare it directly with the previous row at two sets of model parameters
+and check that the C++ and Wolfram model readers recover the selected formula.
+The [formula digests](../checks/fixtures/sm-five-point-promotions.tsv) identify
+the replacements relative to the November 26 archive.
+
 The model uses diagonal generation mixing, massless neutrinos, and the masses
 and elementary vertices declared in `models/`. There are 1,420 multisets with
 allowed trees. Completing each photon/gluon helicity family adds the two
