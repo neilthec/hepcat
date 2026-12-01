@@ -47,17 +47,25 @@ and the complete sum.
 
 Each example prints its project path under `examples/results/qed-example/`.
 Open `process.cpp` there to see the amplitudes and `calchep-spinas.cpp` or
-`madevent-spinas.cpp` to see the enabled numerical adapters. To build all of the
-generated programs, run these commands from the generated project directory.
+`madevent-spinas.cpp` to see the enabled numerical adapters. After validation,
+the C++ example prepares the enabled numerical programs and prints their paths.
+From inside `examples/`, use these commands to launch them.
+
+```sh
+(cd results/qed-example/cpp/eeAAA/build/results && ./n_calchep)
+(cd results/qed-example/cpp/eeAAA/build/PROC_eeAAA && ./bin/madevent)
+```
+
+CalcHEP needs its numerical libraries, including `lib/n_calchep.o`. The example
+prints a build log path if it cannot prepare an enabled program. To build the
+standalone SPINAS executable or rebuild a project yourself, run these commands
+from the generated project directory.
 
 ```sh
 cmake -S . -B build
 cmake --build build
 ```
 
-With CalcHEP's numerical libraries installed, run `./n_calchep` from
-`build/results/`. With MadGraph enabled, the full build prepares
-`build/PROC_eeAAA/`. Run `./bin/madevent` from that directory to generate events.
 The generated build also contains the validators for the enabled backends.
 
 The full [C++ catalog runner](../tests/QED-catalog-runner.cpp) and
