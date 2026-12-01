@@ -16,11 +16,8 @@ Q sample_variable(const Q& value, unsigned index, unsigned variant, bool perturb
     if (!value) return 0;
     // Mix the two coordinates before choosing small rationals. Separate short
     // cycles in index and variant can impose identities among unrelated masses.
-    std::uint64_t key = (std::uint64_t(variant) << 32) | index;
-    key += 0x9e3779b97f4a7c15ULL;
-    key = (key ^ (key >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    key = (key ^ (key >> 27)) * 0x94d049bb133111ebULL;
-    key ^= key >> 31;
+    const std::uint64_t coordinate = (std::uint64_t(variant) << 32) | index;
+    const auto key = chart_detail::mix(coordinate + 0x9e3779b97f4a7c15ULL);
     const int sign = value < 0 ? -1 : 1;
     Q magnitude = abs(value);
     if (magnitude < 1) {
