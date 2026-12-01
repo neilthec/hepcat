@@ -78,6 +78,23 @@ int physical_helicity(const model_particle& p, const std::string& input, bool be
 // Stage calls and shared storage must pay for themselves in a spin sum.
 // Keep short straight-line components in the compiler register allocator.
 constexpr size_t spin_schedule_minimum = 32768;
+// Keep continuation lines short enough to follow a formula in an editor.
+std::string readable_formula(const std::string& prefix, const std::string& expression) {
+    std::istringstream input(expression);
+    std::string result = prefix;
+    std::size_t column = prefix.size();
+    for (std::string word; input >> word;) {
+        if (column + 1 + word.size() > 108) {
+            result += "\n        " + word;
+            column = 8 + word.size();
+        } else {
+            result += ' ' + word;
+            column += 1 + word.size();
+        }
+    }
+    return result + ';';
+}
+
 struct plan {
     spinas_project project;
     std::vector<leg_info> legs;
@@ -108,6 +125,15 @@ struct plan {
     std::map<std::string,std::string> derived_slots;
     std::map<std::string, size_t> scalars, chains, coefficients;
     strings coefficient_lines;
+    strings readable_parameters, readable_invariants, readable_components;
+    strings readable_momentum_lines, readable_matrix_lines, readable_matrix_products;
+    std::set<std::string> readable_names;
+    struct spin_product {
+        std::string name, constructor;
+        bool left_massive, right_massive;
+    };
+    std::map<std::string, spin_product> readable_products;
+    std::map<std::string, std::string> readable_momenta, readable_matrices;
     std::vector<std::string> functions;
     std::vector<std::string> dispatch, color_sums, color_amps;
     strings spin_declarations, spin_sums;
@@ -230,6 +256,19 @@ struct plan {
                                           [](const auto& group) { return group.size() < 2; }),
                            exchangeable.end());
     }
+    std::string particle(size_t i) const {
+        return optimized ? "particles[" + std::to_string(i) + "]" : "p" + std::to_string(i + 1);
+    }
+    std::string readable_name(std::string name) {
+        for (char& c : name)
+            if (!std::isalnum(static_cast<unsigned char>(c)) || static_cast<unsigned char>(c) >= 128)
+                c = '_';
+        if (readable_names.insert(name).second) return name;
+        for (size_t i = 2;; ++i) {
+            auto alternate = name + "_" + std::to_string(i);
+            if (readable_names.insert(alternate).second) return alternate;
+        }
+    }
     // Export independent model inputs. A dependent coupling or mass stays a
     // function of these inputs when SPINAS or the Monte Carlo changes them.
     std::string definition(Id id) {
@@ -266,7 +305,8 @@ struct plan {
         for (const auto& f : m.functions()) if (f.name==name) {
             // Recursively materialize dependencies first, once per parameter update.
             auto rhs=definition(f.definition);
-            auto slot="derived[" + std::to_string(derived_updates.size()) + "]";
+            auto slot = optimized ? "derived[" + std::to_string(derived_updates.size()) + "]"
+                                  : readable_name("param_" + name);
             derived_updates.push_back("    "+slot+" = "+rhs+";");
             derived_slots.emplace(name,slot);
             return slot;
@@ -276,6 +316,7 @@ struct plan {
             std::find(p.parameter_names.begin(), p.parameter_names.end(), name) - p.parameter_names.begin();
         if (static_cast<size_t>(index) == p.parameter_names.size()) {
             p.parameter_names.push_back(name);
+            if (!optimized) readable_parameters.push_back(readable_name("param_" + name));
             defaults.push_back(it->second.second);
             p.parameter_defaults.push_back(it->second.second.imag() == 0
                                                ? it->second.second.real()
@@ -283,14 +324,27 @@ struct plan {
             if (widths.count(it->second.first))
                 p.width_parameters.push_back(index);
         }
-        return "parameters[" + std::to_string(index) + "]";
+        return optimized ? "parameters[" + std::to_string(index) + "]" : readable_parameters[index];
     }
-    std::string cache(const std::string& expr) {
+    std::string cache(const std::string& expr, std::string label = "invariant") {
         auto [it, inserted] = scalars.emplace(expr, scalars.size());
-        auto name = "invariants[" + std::to_string(it->second) + "]";
+        if (inserted && !optimized) readable_invariants.push_back(readable_name(std::move(label)));
+        const auto name = optimized ? "invariants[" + std::to_string(it->second) + "]"
+                                    : readable_invariants[it->second];
         if (inserted)
             point_lines.push_back("    " + name + " = " + expr + ";");
         return name;
+    }
+    std::string named_momentum(const std::string& expression, const std::string& label) {
+        auto it = readable_momenta.find(expression);
+        if (it != readable_momenta.end()) return it->second;
+        auto name = readable_name(label);
+        readable_momenta.emplace(expression, name);
+        readable_momentum_lines.push_back("    const auto " + name + " = " + expression + ";");
+        return name;
+    }
+    std::string component_name(size_t i) const {
+        return optimized ? "component_" + std::to_string(i) : readable_components[i];
     }
 };
 struct endpoint {
@@ -315,6 +369,17 @@ struct compiler {
     }
     static std::string spin_index(spin_slot s) {
         return "indices[" + std::to_string(s.first) + "][" + std::to_string(s.second) + "]";
+    }
+    std::string spin_argument(endpoint e, ints& slots) {
+        if (!p.legs[e.leg].massive) return {};
+        int slot = slots[e.leg]++;
+        if (slot >= p.project.spin2[e.leg])
+            throw std::invalid_argument("too many massive spinor slots on leg " +
+                                        std::to_string(e.leg + 1));
+        include({e.leg, slot});
+        if (p.optimized) return spin_index({e.leg, slot});
+        return "ds" + std::to_string(e.leg + 1) +
+               (p.project.spin2[e.leg] == 1 ? "" : std::string(1, char('a' + slot)));
     }
     // Massive slot occurrences along a product define an arbitrary ordering of
     // the symmetric spin tensor. Every summand starts with the same slot offsets.
@@ -347,7 +412,10 @@ struct compiler {
         }
         if (point_scope)
             return p.cache(s);
-        auto [it, added] = temporaries.emplace(s, "v" + std::to_string(temporaries.size()));
+        if (!p.optimized && s.size() <= 900)
+            return "(" + s + ")";
+        auto [it, added] = temporaries.emplace(s, (p.optimized ? "v" : "subexpression_") +
+                                              std::to_string(temporaries.size()));
         if (added)
             expressions.push_back(s);
         return it->second;
@@ -420,18 +488,34 @@ struct compiler {
                                             std::to_string(mu) + "]");
                     components.push_back(terms.empty() ? "0" : join(terms, " + "));
                 }
-                return p.sums.insert("sums", "hepcat_spinas::FourMomentum{" + join(components, ", ") + "}");
+                const auto expression = "hepcat_spinas::FourMomentum{" + join(components, ", ") + "}";
+                return p.optimized ? p.sums.insert("sums", expression) : p.named_momentum(expression, "momentum");
             }
             for (long k = 0; k < std::abs(w.get_num().get_si()); ++k)
                 signed_labels.push_back((w > 0 ? 1 : -1) * static_cast<int>(i + 1));
         }
         if (signed_labels.size() == 1 && signed_labels.front() > 0)
             return "momenta[" + std::to_string(signed_labels.front() - 1) + "]";
-        return p.sums.insert("sums", "hepcat_spinas::sum_momenta(momenta, " + integer_list(signed_labels) + ")");
+        const auto expression = "hepcat_spinas::sum_momenta(momenta, " + integer_list(signed_labels) + ")";
+        if (p.optimized) return p.sums.insert("sums", expression);
+        std::string label;
+        for (int leg : signed_labels) {
+            if (leg < 0) label += label.empty() ? "minus_" : "_minus_";
+            else if (!label.empty()) label += "_plus_";
+            label += p.particle(std::abs(leg) - 1);
+        }
+        return p.named_momentum(expression, label.empty() ? "zero_momentum" : label);
     }
     std::string insertion(Id momentum, bool upper) const {
-        return p.insertions.insert("insertions", "hepcat_spinas::momentum_matrix(" + vector({momentum}) +
-                                   (upper ? ", true)" : ", false)"));
+        const auto label = vector({momentum});
+        const auto matrix = "hepcat_spinas::momentum_matrix(" + label + (upper ? ", true)" : ", false)");
+        if (p.optimized) return p.insertions.insert("insertions", matrix);
+        auto it = p.readable_matrices.find(matrix);
+        if (it != p.readable_matrices.end()) return it->second;
+        const auto name = p.readable_name(std::string(upper ? "upper_" : "lower_") + label);
+        p.readable_matrices.emplace(matrix, name);
+        p.readable_matrix_lines.push_back("    const auto " + name + " = " + matrix + ";");
+        return name;
     }
     static std::string rational(const mpq_class& q) {
         auto base = "ldouble(" + q.get_num().get_str() + ".0L)";
@@ -439,7 +523,7 @@ struct compiler {
     }
     std::string ep(endpoint s, bool left) const {
         auto fn = std::string(left ? "l" : "r") + (s.angle ? "angle" : "square");
-        return "particles[" + std::to_string(s.leg) + "]." + fn + "(" +
+        return p.particle(s.leg) + "." + fn + "(" +
                (p.legs[s.leg].massive
                     ? std::string(left ? "ls" : "rs") + ", " + (s.upper ? "true" : "false")
                     : "") +
@@ -512,6 +596,45 @@ struct compiler {
         auto probe = coordinates(end(form.probe), form.probe_on_left, nullptr, slots);
         return temporary(x + " * " + probe[0] + " + " + y + " * " + probe[1]);
     }
+    // SPINAS products take up to five individual momentum insertions.
+    // A signed unit insertion only contributes an overall sign when crossed.
+    std::optional<std::string> native_readable_chain(const Node& n, endpoint l, endpoint r,
+                                                      bool minus, ints& slots) {
+        if (n.args.size() > 7) return std::nullopt;
+        strings labels{std::to_string(l.leg + 1)};
+        strings args{l.angle ? "ANGLE" : "SQUARE", "&" + p.particle(l.leg)};
+        if (!l.upper && p.legs[l.leg].massive) args.push_back("false");
+        for (size_t j = 1; j + 1 < n.args.size(); ++j) {
+            std::vector<mpq_class> weights(perm.size());
+            momentum(n.args[j], weights);
+            auto unit = std::find_if(weights.begin(), weights.end(), [](const auto& w) { return w != 0; });
+            if (unit == weights.end() || abs(*unit) != 1 ||
+                std::any_of(unit + 1, weights.end(), [](const auto& w) { return w != 0; }))
+                return std::nullopt;
+            minus ^= *unit < 0;
+            const auto leg = static_cast<size_t>(unit - weights.begin());
+            labels.push_back(std::to_string(leg + 1));
+            args.push_back("&" + p.particle(leg));
+        }
+        labels.push_back(std::to_string(r.leg + 1));
+        args.push_back("&" + p.particle(r.leg));
+        if (!r.upper && p.legs[r.leg].massive) args.push_back("false");
+        const auto constructor = "spinas::sproduct(" + join(args, ", ") + ")";
+        auto it = p.readable_products.find(constructor);
+        if (it == p.readable_products.end()) {
+            auto name = std::string(l.angle ? "a" : "s") + join(labels, p.legs.size() < 10 ? "" : "_")
+                        + (r.angle ? "a" : "s");
+            if (!l.upper && p.legs[l.leg].massive) name += "_lower_left";
+            if (!r.upper && p.legs[r.leg].massive) name += "_lower_right";
+            it = p.readable_products.emplace(constructor,
+                 plan::spin_product{p.readable_name(name), constructor, p.legs[l.leg].massive,
+                                    p.legs[r.leg].massive}).first;
+        }
+        strings spins;
+        for (auto endpoint : {l, r})
+            if (auto spin = spin_argument(endpoint, slots); !spin.empty()) spins.push_back(spin);
+        return (minus ? "-" : "") + it->second.name + ".v(" + join(spins, ", ") + ")";
+    }
     std::string chain(const Node& n, ints& slots) {
         if (n.args.size() < 2)
             throw std::invalid_argument("SPINAS chain requires two endpoints");
@@ -519,25 +642,30 @@ struct compiler {
         const bool odd = (n.args.size() - 2) % 2 != 0;
         if ((l.angle != r.angle) != odd)
             throw std::invalid_argument("inconsistent chain endpoint chiralities");
+        const bool minus = (l.angle && !incoming(p.project, l.leg)) !=
+                           (r.angle && !incoming(p.project, r.leg));
+        if (!p.optimized)
+            if (auto native = native_readable_chain(n, l, r, minus, slots)) return *native;
         auto bra = ep(l, true);
         for (size_t j = 1; j + 1 < n.args.size(); ++j) {
             auto product = bra + " * " + insertion(n.args[j], l.angle != (j % 2 != 0));
-            bra = p.legs[l.leg].massive ? p.massive_bras.insert("massive_bras", product, true)
-                                        : p.massless_bras.insert("massless_bras", product);
+            if (p.optimized)
+                bra = p.legs[l.leg].massive ? p.massive_bras.insert("massive_bras", product, true)
+                                            : p.massless_bras.insert("massless_bras", product);
+            else
+                bra = "(" + product + ")";
         }
-        bool minus = (l.angle && !incoming(p.project, l.leg)) != (r.angle && !incoming(p.project, r.leg));
         auto s = std::string(minus ? "-(" : "(") + bra + " * " + ep(r, false) + ")";
         auto [c, new_chain] = p.chains.emplace(s, p.chains.size());
-        std::string name = "chains[" + std::to_string(c->second) + "]";
+        if (new_chain && !p.optimized)
+            p.readable_matrix_products.push_back(p.readable_name(
+                std::string(l.angle ? "angle_chain_" : "square_chain_") + std::to_string(l.leg + 1)
+                + "_" + std::to_string(r.leg + 1)));
+        const auto name = p.optimized ? "chains[" + std::to_string(c->second) + "]"
+                                      : p.readable_matrix_products[c->second];
         auto index = [&](endpoint e) {
-            if (!p.legs[e.leg].massive)
-                return std::string("0");
-            int slot = slots[e.leg]++;
-            if (slot >= p.project.spin2[e.leg])
-                throw std::invalid_argument("too many massive spinor slots on leg " +
-                                            std::to_string(e.leg + 1));
-            include({e.leg, slot});
-            return "(" + spin_index({e.leg, slot}) + " > 0)";
+            auto spin = spin_argument(e, slots);
+            return spin.empty() ? "0" : "(" + spin + " > 0)";
         };
         auto left = index(l), right = index(r);
         if (new_chain) {
@@ -605,7 +733,9 @@ struct compiler {
             std::string w = n.args.size() == 2 ? ""
                                                : " + (widths_enabled ? cdouble(0, 1) * " + mass + " * " +
                                                      scalar.emit_raw(n.args[2], slots) + " : cdouble(0, 0))";
-            return p.cache("hepcat_spinas::mass2(" + vector({n.args[0]}) + ") - " + mass + " * " + mass + w);
+            const auto channel = vector({n.args[0]});
+            return p.cache("hepcat_spinas::mass2(" + channel + ") - " + mass + " * " + mass + w,
+                           p.optimized ? "" : "pDen_" + channel);
         }
         if (h == "SpinorTrace") {
             if (n.args.size() % 2 != 0)
@@ -623,17 +753,27 @@ struct compiler {
         }
         if (h == "Times" || h == "Plus") {
             strings terms;
+            strings denominators;
             auto initial = slots;
             std::optional<ints> sum_degree;
             for (auto arg : n.args) {
                 if (h == "Plus")
                     slots = initial;
-                terms.push_back(emit(arg, slots));
+                const auto& factor = a.node(arg);
+                if (!p.optimized && h == "Times" && head(factor) == "Power" &&
+                    factor.args.size() == 2 && a.number(factor.args[1], q) && q == -1) {
+                    const auto before = slots;
+                    denominators.push_back(emit(factor.args[0], slots));
+                    if (before != slots) throw std::invalid_argument("non-polynomial massive spin tensor");
+                } else
+                    terms.push_back(emit(arg, slots));
                 if (h == "Plus" && sum_degree && *sum_degree != slots)
                     throw std::invalid_argument("inconsistent massive spin weights in sum");
                 sum_degree = slots;
             }
-            return temporary(join(terms, h == "Times" ? " * " : " + "));
+            auto value = terms.empty() ? "ldouble(1)" : join(terms, h == "Times" ? " * " : " + ");
+            for (const auto& denominator : denominators) value += " / (" + denominator + ")";
+            return temporary(value);
         }
         if (h == "Power" && n.args.size() == 2) {
             auto before = slots;
@@ -956,7 +1096,15 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                         throw std::invalid_argument("incomplete massive spin tensor on leg " +
                                                     std::to_string(i + 1));
                 size_t number = p.functions.size();
-                const auto member = "component_" + std::to_string(number);
+                if (!p.optimized) {
+                    std::string label = "amp";
+                    for (size_t i = 0; i < target.size(); ++i)
+                        if (!p.legs[i].massive && p.project.spin2[i]) label += target[i] > 0 ? "_plus" : "_minus";
+                    if (label == "amp") label = "amp_spin";
+                    if (p.colored) label += "_color" + std::to_string(ci);
+                    p.readable_components.push_back(label);
+                }
+                const auto member = p.component_name(number);
                 if (track)
                     p.conditioned_components.insert(number);
                 const auto signed_value = (sign < 0 ? "-(" : "(") + value + ")";
@@ -967,10 +1115,27 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                                  p.project.name + "::" + member + "(const Indices& indices) const {"};
                     if (!p.optimized)
                         body.insert(body.begin(), "// Twice the external spin/helicity labels: " + integer_list(target));
-                    for (size_t j = 0; j < gen.expressions.size(); ++j)
-                        body.push_back(std::string("    const ") + (track ? "Scalar" : "cdouble") + " v" +
-                                       std::to_string(j) + " = " + gen.expressions[j] + ";");
-                    body.push_back(std::string("    return ") + (sign < 0 ? "-(" : "(") + value + ");\n}");
+                    const auto signed_expression = sign < 0 ? "-(" + value + ")" : value;
+                    if (p.optimized) {
+                        for (size_t j = 0; j < gen.expressions.size(); ++j)
+                            body.push_back(std::string("    const ") + (track ? "Scalar" : "cdouble") + " v" +
+                                           std::to_string(j) + " = " + gen.expressions[j] + ";");
+                        body.push_back("    return " + signed_value + ";");
+                    } else {
+                        for (size_t i = 0; i < n && !component_zero; ++i) {
+                            for (int slot = 0; slot < slots[i]; ++slot) {
+                                const auto ds = "ds" + std::to_string(i + 1) +
+                                    (p.project.spin2[i] == 1 ? "" : std::string(1, char('a' + slot)));
+                                body.push_back("    const int " + ds + " = " +
+                                               compiler::spin_index({static_cast<int>(i), slot}) + ";");
+                            }
+                        }
+                        for (size_t j = 0; j < gen.expressions.size(); ++j)
+                            body.push_back(readable_formula("    const auto subexpression_" +
+                                           std::to_string(j) + " =", gen.expressions[j]));
+                        body.push_back(readable_formula("    return", signed_expression));
+                    }
+                    body.push_back("}");
                     p.functions.push_back(join(body, "\n"));
                     if (!p.colored) {
                         std::ostringstream loop;
@@ -1076,8 +1241,11 @@ std::string header(const plan& p) {
         << "    using Parameters = std::array<cdouble, parameter_count>;\n"
         << "    using Spins = std::array<int, leg_count>;\n    using Momenta = "
            "hepcat_spinas::Momenta<leg_count>;\n"
-        << "    " << name << "();\n    explicit " << name << "(const Parameters& values);\n"
-        << "    static Parameters default_parameters();\n    static Spins default_spins();\n"
+        << "    " << name << "();\n    explicit " << name << "(const Parameters& values);\n";
+    if (!p.readable_products.empty())
+        out << "    " << name << "(const " << name << "& other);\n"
+            << "    " << name << "& operator=(const " << name << "& other);\n";
+    out << "    static Parameters default_parameters();\n    static Spins default_spins();\n"
         << "    static constexpr std::array<std::size_t, 2> incoming_legs() { return {"
         << p.project.incoming[0] << ", " << p.project.incoming[1] << "}; }\n"
         << "    const Parameters& get_parameters() const { return parameters; }\n"
@@ -1093,13 +1261,27 @@ std::string header(const plan& p) {
            "   ldouble spin_sum() const;\n"
         << "    ldouble amp2() const { return spin_sum() * " << literal(p.project.normalization) << "; }\n"
         << "private:\n    using Indices = std::array<std::array<int, " << max_rank << ">, leg_count>;\n"
-        << "    Parameters parameters;\n    std::array<cdouble, " << p.derived_updates.size()
-        << "> derived;\n    std::array<ldouble, leg_count> external_masses{};\n"
-        << "    std::array<spinas::particle, leg_count> particles;\n    Momenta momenta;\n"
-        << "    bool ready=false, widths_enabled=true;\n"
-        << "    std::array<cdouble, " << p.scalars.size() << "> invariants;\n"
-        << "    std::array<std::array<cdouble, 4>, " << p.chains.size() << "> chains;\n"
-        << "    template<class Scalar> Scalar evaluate(const Spins&,std::size_t color_component=0) const;\n"
+        << "    Parameters parameters;\n    std::array<ldouble, leg_count> external_masses{};\n"
+        << "    Momenta momenta;\n    bool ready=false, widths_enabled=true;\n";
+    if (p.optimized) {
+        out << "    std::array<cdouble, " << p.derived_updates.size() << "> derived;\n"
+            << "    std::array<spinas::particle, leg_count> particles;\n"
+            << "    std::array<cdouble, " << p.scalars.size() << "> invariants;\n";
+    } else {
+        for (const auto& parameter : p.readable_parameters) out << "    cdouble " << parameter << ";\n";
+        for (const auto& [parameter, member] : p.derived_slots) out << "    cdouble " << member << ";\n";
+        for (size_t i = 0; i < p.legs.size(); ++i) out << "    spinas::particle " << p.particle(i) << ";\n";
+        if (!p.readable_products.empty()) out << "    bool spin_products_bound = false;\n";
+        for (const auto& entry : p.readable_products)
+            out << "    mutable spinas::sproduct " << entry.second.name << ";\n";
+        for (const auto& invariant : p.readable_invariants) out << "    cdouble " << invariant << ";\n";
+    }
+    if (p.optimized)
+        out << "    std::array<std::array<cdouble, 4>, " << p.chains.size() << "> chains;\n";
+    else
+        for (const auto& chain : p.readable_matrix_products)
+            out << "    std::array<cdouble, 4> " << chain << ";\n";
+    out << "    template<class Scalar> Scalar evaluate(const Spins&,std::size_t color_component=0) const;\n"
         << "    template<class Scalar> Scalar component(const Spins&, const Indices&,std::size_t "
            "color_component) const;\n";
     if (!p.partials.entries.empty())
@@ -1111,9 +1293,8 @@ std::string header(const plan& p) {
             << (p.conditioned_components.empty() ? "false" : "true") << ";\n";
     for (const auto& decl : p.spin_declarations) out << decl << "\n";
     for (size_t i = 0; i < p.functions.size(); ++i)
-        out << (p.conditioned_components.count(i) ? "    template<class Scalar> Scalar component_"
-                                                  : "    cdouble component_")
-            << i << "(const Indices&) const;\n";
+        out << (p.conditioned_components.count(i) ? "    template<class Scalar> Scalar " : "    cdouble ")
+            << p.component_name(i) << "(const Indices&) const;\n";
     out << "};\n} // namespace hepcat_generated\n";
     return out.str();
 }
@@ -1127,8 +1308,17 @@ std::string source(const plan& p) {
             << "    static thread_local std::vector<Scalar> values;\n"
             << "    if (values.size() < count) values.resize(count);\n    return values.data();\n}\n";
     out << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
-        << name << "::" << name << "(const Parameters& values) { set_parameters(values); }\n\n"
-        << name << "::Parameters " << name << "::default_parameters() {\n    return {\n";
+        << name << "::" << name << "(const Parameters& values) { set_parameters(values); }\n\n";
+    if (!p.readable_products.empty())
+        out << "// Spinor products point to the particles owned by each process object.\n"
+            << name << "::" << name << "(const " << name << "& other) { *this = other; }\n"
+            << name << "& " << name << "::operator=(const " << name << "& other) {\n"
+            << "    if (this != &other) {\n"
+            << "        set_widths_enabled(other.widths_enabled);\n"
+            << "        set_parameters(other.parameters);\n"
+            << "        if (other.ready) set_momenta(other.momenta);\n"
+            << "    }\n    return *this;\n}\n\n";
+    out << name << "::Parameters " << name << "::default_parameters() {\n    return {\n";
     for (size_t i = 0; i < p.defaults.size(); ++i)
         out << "        cdouble(" << literal(p.defaults[i].real()) << ", " << literal(p.defaults[i].imag())
             << "), // " << project.parameter_names[i] << "\n";
@@ -1141,18 +1331,51 @@ std::string source(const plan& p) {
         << "void " << name << "::set_parameters(const Parameters& values) {\n    ready = false;\n"
         << "    for (auto v : values) if (!hepcat_spinas::finite_complex(v)) throw "
            "std::invalid_argument(\"Nonfinite parameter.\");\n"
-        << "    parameters = values;\n" << join(p.derived_updates,"\n") << "\n    external_masses = {" << join(p.masses, ", ") << "};\n";
+        << "    parameters = values;\n";
+    for (size_t i = 0; i < p.readable_parameters.size(); ++i)
+        out << "    " << p.readable_parameters[i] << " = values[" << i << "];\n";
+    if (!p.derived_updates.empty()) out << join(p.derived_updates, "\n") << '\n';
+    out << "    external_masses = {" << join(p.masses, ", ") << "};\n";
     for (size_t i = 0; i < p.legs.size(); ++i)
         if (p.legs[i].massive && project.spin2[i] > 0)
             out << "    if (external_masses[" << i
                 << "] == 0) throw std::invalid_argument(\"Re-export to change the massive spin "
                    "representation.\");\n";
-    out << "    for (std::size_t i=0; i<leg_count; ++i) particles[i].set_mass(external_masses[i]);\n}\n\n"
+    if (p.optimized)
+        out << "    for (std::size_t i=0; i<leg_count; ++i) particles[i].set_mass(external_masses[i]);\n";
+    else
+        for (size_t i = 0; i < p.legs.size(); ++i)
+            out << "    " << p.particle(i) << ".set_mass(external_masses[" << i << "]);\n";
+    out << "}\n\n"
         << "void " << name << "::set_momenta(const Momenta& physical) {\n"
         << "    auto test = hepcat_spinas::validate_momenta(physical, external_masses, incoming_legs());\n"
         << "    if (!test.valid) throw std::invalid_argument(test.message);\n    ready = false;\n    momenta "
-           "= physical;\n"
-        << "    for (std::size_t i=0; i<leg_count; ++i) particles[i].set_momentum(momenta[i].data());\n";
+           "= physical;\n";
+    if (p.optimized)
+        out << "    for (std::size_t i=0; i<leg_count; ++i) particles[i].set_momentum(momenta[i].data());\n";
+    else
+        for (size_t i = 0; i < p.legs.size(); ++i)
+            out << "    " << p.particle(i) << ".set_momentum(momenta[" << i << "].data());\n";
+    if (!p.readable_products.empty()) {
+        out << "\n    // Refresh the spinor products for this phase-space point.\n"
+            << "    if (!spin_products_bound) {\n";
+        for (const auto& entry : p.readable_products)
+            out << "        " << entry.second.name << " = " << entry.second.constructor << ";\n";
+        out << "        spin_products_bound = true;\n    } else {\n";
+        for (const auto& entry : p.readable_products)
+            out << "        " << entry.second.name << ".update();\n";
+        out << "    }\n\n    // Fill each cache before the const amplitude calls.\n";
+        for (const auto& [key, product] : p.readable_products) {
+            const auto& name = product.name;
+            if (product.left_massive && product.right_massive)
+                out << "    for (int left : {-1, 1})\n"
+                    << "        for (int right : {-1, 1}) (void)" << name << ".v(left, right);\n";
+            else if (product.left_massive || product.right_massive)
+                out << "    for (int spin : {-1, 1}) (void)" << name << ".v(spin);\n";
+            else
+                out << "    (void)" << name << ".v();\n";
+        }
+    }
     auto declare = [&](const auto& cache, const char* type, const char* name) {
         if (!cache.entries.empty())
             out << "    std::array<" << type << ", " << cache.entries.size() << "> " << name << ";\n";
@@ -1161,6 +1384,11 @@ std::string source(const plan& p) {
     declare(p.insertions, "spinas::cmatrix", "insertions");
     declare(p.massive_bras, "std::array<spinas::cvector, 2>", "massive_bras");
     declare(p.massless_bras, "spinas::cvector", "massless_bras");
+    if (!p.readable_momentum_lines.empty())
+        out << "\n    // Propagator and compound insertion momenta.\n" << join(p.readable_momentum_lines, "\n") << '\n';
+    if (!p.readable_matrix_lines.empty())
+        out << "\n    // Chiral matrices for compound or long momentum chains.\n"
+            << join(p.readable_matrix_lines, "\n") << '\n';
     out << join(p.sums.statements, "\n") << "\n" << join(p.insertions.statements, "\n") << "\n"
         << join(p.massive_bras.statements, "\n") << "\n" << join(p.massless_bras.statements, "\n") << "\n"
         << join(p.point_lines, "\n") << "\n"
