@@ -1,9 +1,16 @@
 # Native amplitude generation, reduction, completion and validation
 
+Include [hepcat.hpp](hepcat.hpp) and link against the CMake target
+`hepcat_reduce`. The header gives you the amplitude, model, spinor identity,
+and validation interfaces, including SPINAS export and the CalcHEP and
+MadGraph integrations. It prints the HEPCAT version and a short welcome
+message once at program startup on standard error, leaving standard output
+available for calculation results.
+
 `hepcat::amp_expression` holds a symbolic expression, the ordered external masses, and any internal numerator shells declared for that expression. Its particle count is the length of the mass list. Labels start at 1 and all momenta are incoming. Construct it once, then call `amp.reduce()` to simplify it in place. To keep the original for comparison, copy the object before reduction. Copies share their stored expression nodes. An ordinary native process needs no Wolfram installation.
 
 ```cpp
-#include "amp_expression.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {
@@ -111,7 +118,7 @@ tests/results/native-reduce-build/hepcat-qed --list
 The C++ equivalent of the notebook's construction call returns the reduced, mass-tagged expression. An optional third model supplies independently generated off-shell Feynman diagrams.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {
@@ -139,7 +146,7 @@ The QED driver can validate a retrieved expression with `--retrieve`.
 Give the process its elementary model, lower-point amplitude model and, optionally, a separate CalcHEP model. Here the first two external legs are the incoming electron and positron. The stored analytic expression uses all momenta incoming.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {

@@ -51,16 +51,6 @@ Global`$HEPCATpath = sourceDirectory;
 BeginPackage["ConstructiveDiagrams`"];
 Unprotect @@ Names["ConstructiveDiagrams`*"];
 ClearAll @@ Names["ConstructiveDiagrams`*"];
-Print["----------HEPCAT----------"];
-Print[];
-Print["Version: "];
-Print["Authors: N. Christensen"];
-Print["Please cite: ..."];
-Print["Contributions by: ..."];
-Print["Instructions can be found..."];
-Print[];
-Print["We welcome contributors.  Please contact Neil if interested."];
-Print["------------------------------------"];
 Begin["ConstructiveDiagrams`"];
 
 
@@ -107,4 +97,14 @@ EndPackage[];
 With[{documentationLoader = FileNameJoin[{sourceDirectory, "internal", "HEPCAT-Documentation.wl"}]},
   If[FileExistsQ[documentationLoader], Get[documentationLoader]]
 ];
+Print["HEPCAT 0.1.0"];
+Print["High Energy Physics Constructive Amplitude Tool"];
+Print["N. Christensen"];
+If[$Notebooks,
+  Print[RawBoxes[ButtonBox["Open the HEPCAT guide in Wolfram Documentation",
+    BaseStyle -> "Link", ButtonData -> "paclet:HEPCAT/guide/HEPCAT"]]],
+  Print["Search Wolfram Documentation for HEPCAT."]
+];
+Print["Please cite HEPCAT if you use it in your research."];
+Print["We welcome contributions."];
 ]

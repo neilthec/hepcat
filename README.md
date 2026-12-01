@@ -44,6 +44,9 @@ with a different size. Lookup returns the model's particular representation.
 
 ## Build and validate in C++
 
+Use `#include "hepcat.hpp"` and link against `hepcat_reduce` in your own programs.
+The header prints a short welcome message on standard error at startup.
+
 From the repository root, with CMake 3.18 or later, a C++17 compiler and
 GMP with its C++ bindings installed, run
 
