@@ -46,19 +46,23 @@ with a different size. Lookup returns the model's particular representation.
 Use `#include "hepcat.hpp"` and link against `hepcat_reduce` in your own programs.
 The header prints a short welcome message on standard error at startup.
 
-From the repository root, with CMake 3.18 or later, a C++17 compiler and
-GMP with its C++ bindings installed, run
+With CMake 3.18 or later, a C++17 compiler and GMP with its C++ bindings
+installed, open a terminal in [the `examples/` directory](examples/) to build
+and run the QED example.
+
+```sh
+cmake -S ../csource -B results/build -DCMAKE_BUILD_TYPE=Release
+cmake --build results/build --target hepcat-qed-example
+results/build/hepcat-qed-example
+```
+
+From the repository root, use the test build for the native regression suite
+and four-point SM example.
 
 ```sh
 cmake -S csource -B tests/results/build -DCMAKE_BUILD_TYPE=Release
 cmake --build tests/results/build --parallel 2
 cmake -E chdir tests/results/build ctest -LE integration --output-on-failure
-```
-
-To run the worked QED example and the four-point SM example, run
-
-```sh
-tests/results/build/hepcat-qed-example
 tests/results/build/hepcat-sm-four-point --family sm01_uUCc
 ```
 
@@ -84,7 +88,7 @@ CalcHEP checks the polarization sum. MadGraph checks the exported helicities
 and their sum. For a QED run restricted to a single helicity, the external
 comparison uses polarized MadGraph. Specify `--seed N` to repeat a run.
 The runners print their result directory under `tests/results/spinas-output/`.
-The worked QED examples write under `tests/results/qed-example/`.
+The worked QED examples write under `examples/results/qed-example/`.
 
 The notebooks expose the installation paths and the sample count in **Setup**.
 

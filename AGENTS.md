@@ -24,9 +24,10 @@ unless the user explicitly requests that formatting.
 
 ## Treat results as disposable scratch
 
-`tests/results/` is ignored temporary output. Do not force-add generated projects,
-builds, captured runs, caches or research diagnostics from this directory to Git.
-Package loading and ordinary calculations must work when it is absent. Keep
+`tests/results/` holds generated test output. `examples/results/` holds reader
+examples’ builds and exports. Both directories are ignored. Do not force-add
+their generated projects, builds, captured runs, caches or research diagnostics
+to Git. Package loading and ordinary calculations must work without them. Keep
 handwritten source, models, regression fixtures and saved example notebooks in
 their appropriate directories outside it.
 
