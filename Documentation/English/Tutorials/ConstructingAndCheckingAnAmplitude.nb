@@ -124,11 +124,12 @@ in your own C++ program."}], "TechNoteText"],
   Cell[TextData[{"The standalone C++ five-point driver also accepts \
 --ordered-residues. For the four-W and Higgs example use --family WpWmWpWmh. \
 This builds the amplitude one physical residue at a time from lower-point \
-amplitudes. Each correction preserves all earlier residues. Use this mode for \
-massive color-singlet processes whose amplitude vanishes at large complex \
-momentum under the all-line transverse shift. The native README describes the \
-supported spin structures and the checks. An attached Feynman model is used \
-for validation after construction."}], "TechNoteText"],
+amplitudes. Each correction preserves all earlier residues. Use this mode \
+when the target vanishes at large complex momentum under an all-line \
+transverse shift. It also searches massless helicity amplitudes and matches \
+the independent color coefficients for quarks and gluons. The native README \
+describes the supported spin structures and the checks. An attached Feynman \
+model is used for validation after construction."}], "TechNoteText"],
   Cell[TextData[{"The standalone C++ example in \
 tests/QED-9-point-construction.cpp runs the QED notebook families with both \
 pole preferences. Use write_spinas_process to combine labeled helicities into \

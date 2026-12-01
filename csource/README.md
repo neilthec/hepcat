@@ -223,12 +223,15 @@ For a tree amplitude known to vanish at large complex momentum under an all-line
 This implements ordered reconstruction from lower-point amplitudes following Chen, Liu and Mahbub.
 It starts with zero. On each physical cut it fits the signed difference between the sewn
 lower-point product and the current residue. The correction can use the current propagator
-and compatible later propagators. It is therefore regular on every previously matched cut.
+and later propagators. In a spinor representation, radiation from different legs can
+produce overlapping physical denominators. The code also tries linear combinations of
+terms already present in the sewn products. Each accepted update must preserve every
+earlier residue.
 The fit uses finite-field kinematics and rational model assignments, then checks the lifted
 coefficients at fresh exact points. Three orderings based on the sewn products and the
 channel inventory compete on final expression complexity. Equivalent orders run only once.
 
-The spinors at the ends of the chains are fixed under the chosen shift. The code checks
+The shift holds both coherent massive spinors fixed. On a massless leg, it holds the angle or square spinor carrying the helicity weight fixed and shifts its partner. The code checks
 at an exact rational point that momentum is conserved and that the physical denominators
 have distinct simple deformation roots and grow quadratically. A term with `k`
 denominators can therefore contain up to `2k - 1` powers of shifted momentum in its
@@ -237,11 +240,16 @@ Vanishing of the **target** at infinity is a physical input. The separate fixed-
 energy check tests a different limit. No deformation roots or Feynman amplitudes
 are used to determine coefficients. A supplied Feynman model enters after final reduction.
 
-The current basis accepts five or more massive, color-singlet external legs of spin
-zero, one-half or one. Its vector contractions and scalar coefficients form a finite
-ansatz. An unsupported residue, an independent elementary contact of the same
-multiplicity, or exhaustion of the basis budget raises an error. Use the ordinary
-constructor for other sectors. The residue checks establish agreement at the sampled kinematics.
+The search accepts spin zero, one-half and one, including chiral massless particles.
+For colored legs it projects the entire vector of cut amplitudes onto an independent
+SU(3) color basis. A zero coefficient on one cut still constrains that component.
+The constructor restores the color tensors before checking the signed amplitude.
+For a massless pair with a massless exchange, either chiral bracket can supply a
+physical collinear pole. When the external helicities allow it, the search enumerates
+single-chirality monomials by their little-group weights and mass dimension. For
+radiation off a massive particle it can also use that leg as a reference when the
+polarization denominator is an actual physical pole. The search space is finite. An unsupported residue, an independent elementary contact of the same
+multiplicity, or exhaustion of the basis budget raises an error. The ordinary constructor remains available for an unresolved cut. The residue checks establish agreement at the sampled kinematics.
 The target's large-shift behavior requires an independent theoretical argument.
 
 When a five-point residue fit stalls for massive vectors and scalars with at least

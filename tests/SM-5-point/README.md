@@ -53,6 +53,28 @@ The number of fermions is always explicit. Massive spins and fixed chiral
 neutrinos are retained in the amplitude; only photon/gluon helicities are
 separate construction cases.
 
+## Compare the two native constructors
+
+Run both constructors on the same inventory cases, with the same seed, point count and
+worker count. For example, from the repository root:
+
+```sh
+python3 tests/SM-5-point/compare-ordered.py \
+    --binary tests/results/native-reduce-build/hepcat-sm-five-point \
+    --output tests/results/ordered-five-point \
+    --case sm5_084ff504b71a --case sm5_7b4f5da14469
+```
+
+These two cases exercise gluon radiation from a quark and five external gluons.
+Omit both `--case` arguments to run the whole inventory. Each successful row records
+the signed Feynman comparison at 100,000 points, complexity, leaf count, construction
+time and validation time in seconds. `--timeout N` records a time limit per case and
+method. A timeout or exhausted numerator search yields no validated amplitude.
+Rerun the same command to reuse completed cases from the same executable, model,
+seed and sample count. Use a separate output directory for a different selection.
+To run the independent CalcHEP and MadGraph checks for all helicities of a family,
+use the C++ driver, for example `--family uubarGhh --ordered-residues`.
+
 ## Construct and validate in C++
 
 Build the [five-point example](../SM-5-point-construction.cpp) from the repository root.

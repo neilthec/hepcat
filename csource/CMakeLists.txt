@@ -9,7 +9,7 @@ find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
-    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
+    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
@@ -138,12 +138,16 @@ if(BUILD_TESTING)
         add_test(NAME sm_five_point_vector_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family WpWmWpWmh --native-only --points 10000 --seed 85891)
-        foreach(family IN ITEMS WpWmWpWmh hhhhh eebarhhh)
+        foreach(family IN ITEMS WpWmWpWmh hhhhh eebarhhh eebarnenebarh uubarGhh WpWmAhh)
             add_test(NAME sm_five_point_ordered_${family} COMMAND hepcat-sm-five-point
                      --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                      --family ${family} --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
             set_tests_properties(sm_five_point_ordered_${family} PROPERTIES LABELS integration)
         endforeach()
+        add_test(NAME sm_five_point_ordered_chiral_gluons COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_7b4f5da14469 --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
+        set_tests_properties(sm_five_point_ordered_chiral_gluons PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_fermion_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family eebarnenebarh --native-only --points 10000 --seed 76817)

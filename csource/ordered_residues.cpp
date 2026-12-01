@@ -1,5 +1,7 @@
 #include "ordered_residues.hpp"
+#include "ordered_retained.hpp"
 #include "pole_fit.hpp"
+#include "color_basis.hpp"
 #include "high_energy_chart.hpp"
 #include <algorithm>
 #include <numeric>
@@ -82,57 +84,266 @@ bool compatible_splits(const numerator_shell &left, const numerator_shell &right
     return regions != 15 && regions != 9 && regions != 6;
 }
 
+// On a two-null-particle cut, each chiral bracket is a physical pole on one
+// branch. Enumerate rational monomials using the little-group weights and
+// the canonical dimension 4-n. All denominators use unmatched channels.
+std::vector<tensor> chiral_basis(Algebra &a, const std::vector<cut> &cuts, std::size_t current,
+                                 const std::vector<bool> &active, const std::vector<int> &weights,
+                                 int spinor_pairs) {
+    const int n = weights.size(), dimension = 4 - n;
+    std::vector<tensor> basis;
+    std::size_t visits = 0;
+    const auto count = [&] {
+        if (++visits > 64 * column_limit)
+            throw residue_unsupported("chiral monomial search budget exhausted");
+    };
+    const int total = std::accumulate(weights.begin(), weights.end(), 0);
+    for (int chirality : {1, -1}) {
+        if (total != 2 * chirality * dimension)
+            continue;
+        std::vector<int> degrees;
+        int shift_degree = 0;
+        for (int w : weights) {
+            degrees.push_back(chirality * w);
+            if (chirality * w < 0)
+                shift_degree += chirality * w;
+        }
+        if (shift_degree >= 0)
+            continue;
+        auto bracket = [&](int i, int j) {
+            auto spin = [&](int leg) {
+                return a.call("Spinor",
+                              {a.atom("\"Helicity\""), a.atom(chirality == 1 ? "\"Angle\"" : "\"Square\""),
+                               a.integer(leg + 1)});
+            };
+            return a.call("SpinorChain", {spin(i), spin(j)});
+        };
+        ids factors;
+        std::set<std::pair<int, int>> denominators;
+        auto numerator = [&](auto self, int i, int next) -> void {
+            count();
+            while (i < n && !degrees[i]) {
+                ++i;
+                next = i + 1;
+            }
+            if (i == n) {
+                if (basis.size() >= column_limit)
+                    throw residue_unsupported("chiral numerator basis budget exhausted");
+                basis.push_back({a.mul({cuts[current].propagator, a.mul(factors)}), 6 - n - spinor_pairs});
+                return;
+            }
+            for (int j = next; j < n; ++j) {
+                if (!degrees[j] || denominators.count({i, j}))
+                    continue;
+                --degrees[i];
+                --degrees[j];
+                factors.push_back(bracket(i, j));
+                self(self, i, j);
+                factors.pop_back();
+                ++degrees[i];
+                ++degrees[j];
+            }
+        };
+        auto choose = [&](auto self, std::size_t pos) -> void {
+            count();
+            const auto &ls = cuts[pos].shell.legs;
+            if (ls.size() != 2 || cuts[pos].shell.mass != "0")
+                return;
+            const int x = ls[0] - 1, y = ls[1] - 1;
+            ++degrees[x];
+            ++degrees[y];
+            denominators.emplace(x, y);
+            factors.push_back(a.pow(bracket(x, y), -1));
+            if (std::all_of(degrees.begin(), degrees.end(), [](int w) { return w >= 0; }))
+                numerator(numerator, 0, 1);
+            for (std::size_t i = pos + 1; i < cuts.size(); ++i)
+                if (active[i])
+                    self(self, i);
+            factors.pop_back();
+            denominators.erase({x, y});
+            --degrees[x];
+            --degrees[y];
+        };
+        choose(choose, current);
+    }
+    return basis;
+}
+
+// A null polarization can use the other external leg of a physical pole as
+// its reference. For a spectator s, [k|s|k> is proportional to
+// (p_s+p_k)^2-m_s^2. Only make this change when the actual cut exists.
+struct reference_chart {
+    int spectator = 0;
+    std::vector<std::size_t> poles;
+    ids sandwiches;
+};
+std::vector<reference_chart> physical_references(Algebra &a, const std::vector<cut> &cuts,
+                                                 const std::vector<int> &vectors) {
+    std::vector<reference_chart> charts;
+    for (int s = 1; s <= static_cast<int>(a.masses().size()); ++s) {
+        reference_chart chart;
+        chart.spectator = s;
+        for (int k : vectors) {
+            if (a.masses()[k - 1] != a.integer(0))
+                continue;
+            if (s == k) {
+                chart.poles.clear();
+                break;
+            }
+            std::vector<int> legs{std::min(k, s), std::max(k, s)};
+            auto it = std::find_if(cuts.begin(), cuts.end(), [&](const cut &c) {
+                return c.shell.legs == legs && a.parse(c.shell.mass) == a.masses()[s - 1];
+            });
+            if (it == cuts.end()) {
+                chart.poles.clear();
+                break;
+            }
+            chart.poles.push_back(it - cuts.begin());
+            auto spin = [&](const char *type) {
+                return a.call("Spinor", {a.atom("\"Helicity\""), a.atom(type), a.integer(k)});
+            };
+            chart.sandwiches.push_back(
+                a.call("SpinorChain", {spin("\"Square\""), a.call("Mom", {a.integer(s)}), spin("\"Angle\"")}));
+        }
+        if (!chart.poles.empty())
+            charts.push_back(std::move(chart));
+    }
+    return charts;
+}
+using tensor_cache = std::map<std::pair<int, int>, std::vector<tensor>>;
+
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
-               const std::vector<int> &vectors, const std::set<Id> &masses, Id unit, parameter_grid &points,
-               const samples &controls, const samples &audit, std::map<int, std::vector<tensor>> &tensors,
-               factorization_report &report) {
+               const std::vector<int> &vectors, const std::vector<int> &helicities, const std::set<Id> &masses,
+               Id unit, parameter_grid &points, const samples &controls, const samples &audit,
+               tensor_cache &tensors, factorization_report &report) {
     const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
     const int spinor_pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
     std::vector<int> leg_order(n);
     std::iota(leg_order.begin(), leg_order.end(), 0);
-    Id sum = a.integer(0);
+    const auto zero = a.integer(0);
+    const bool chiral = !helicities.empty() &&
+                        std::all_of(a.masses().begin(), a.masses().end(), [&](Id m) { return m == zero; }) &&
+                        std::all_of(channels.begin(), channels.end(), [](const cut &c) {
+                            return c.shell.legs.size() == 2 && c.shell.mass == "0";
+                        });
+    std::vector<bool> active;
+    if (chiral)
+        for (const auto &c : channels)
+            active.push_back(!agrees(a, c, zero, controls, 71141, report));
+    const auto references = physical_references(a, channels, vectors);
+    const bool gauge =
+        std::any_of(vectors.begin(), vectors.end(), [&](int leg) { return a.masses()[leg - 1] == zero; });
+    Id sum = zero;
     report.workers = 1;
     report.channels = channels.size();
     for (std::size_t i = 0; i < channels.size(); ++i) {
         const auto &c = channels[i];
         if (agrees(a, c, sum, controls, 11457, report))
             continue;
-        std::vector<tensor> basis;
-        std::vector<const cut *> poles{&c};
-        auto append = [&](auto self, std::size_t start, Id inverse) -> void {
-            const int k = poles.size(), budget = 2 * k - 1;
-            if (!tensors.count(budget)) {
-                auto numerators = fermions
-                                      ? spin_tensors(a, spins, budget, {}, leg_order, 0, true, column_limit)
-                                      : polarization_numerators(a, vectors, budget);
-                tensors.emplace(budget, std::move(numerators));
+        auto fit = [&](int pole_limit, int degree_limit, bool overlap,
+                       const reference_chart &ref = {}) -> std::optional<Id> {
+            std::vector<tensor> basis;
+            std::vector<const cut *> poles{&c};
+            std::vector<const cut *> normalizers;
+            ids inverse_ref;
+            for (auto pos : ref.poles) {
+                if (pos < i)
+                    return {};
+                normalizers.push_back(&channels[pos]);
+                if (pos != i) {
+                    poles.push_back(&channels[pos]);
+                    inverse_ref.push_back(a.pow(channels[pos].propagator, -1));
+                }
             }
-            if (tensors.at(budget).size() > column_limit - basis.size())
-                throw residue_unsupported("ordered residue basis budget exhausted on " +
-                                          a.format(c.propagator));
-            for (const auto &t : tensors.at(budget))
-                basis.push_back({a.mul({inverse, t.expression}), t.insertions - 2 * (k - 1)});
-            if (k >= n - 3)
-                return;
-            for (std::size_t j = start; j < channels.size(); ++j) {
-                const auto &other = channels[j];
-                if (!other.supplied || !std::all_of(poles.begin(), poles.end(), [&](const cut *p) {
-                        return compatible_splits(p->shell, other.shell, n);
-                    }))
-                    continue;
-                poles.push_back(&other);
-                self(self, j + 1, a.mul({inverse, a.pow(other.propagator, -1)}));
-                poles.pop_back();
-            }
+            auto append = [&](auto self, std::size_t start, Id inverse) -> void {
+                const int k = poles.size();
+                const int refs = ref.poles.size();
+                // Each bare reference numerator contributes one additional slash.
+                const int budget = std::min(2 * k - 1 - refs, degree_limit);
+                if (budget < 0)
+                    return;
+                const auto key = std::make_pair(ref.spectator, budget);
+                if (!tensors.count(key)) {
+                    auto numerators = fermions || !helicities.empty()
+                                          ? spin_tensors(a, spins, budget, helicities, leg_order, ref.spectator,
+                                                         !gauge, column_limit)
+                                          : polarization_numerators(a, vectors, budget);
+                    if (ref.spectator) {
+                        const Id clear = a.mul(ref.sandwiches);
+                        for (auto &t : numerators) {
+                            t.expression = a.mul({clear, t.expression});
+                            t.insertions += 2 * refs;
+                        }
+                    }
+                    tensors.emplace(key, std::move(numerators));
+                }
+                if (tensors.at(key).size() > column_limit - basis.size())
+                    throw residue_unsupported("ordered residue basis budget exhausted on " +
+                                              a.format(c.propagator));
+                for (const auto &t : tensors.at(key))
+                    basis.push_back({a.mul({inverse, t.expression}), t.insertions - 2 * (k - 1)});
+                if (k >= pole_limit)
+                    return;
+                for (std::size_t j = start; j < channels.size(); ++j) {
+                    const auto &other = channels[j];
+                    if (std::find(normalizers.begin(), normalizers.end(), &other) != normalizers.end())
+                        continue;
+                    if (!other.supplied || !std::all_of(poles.begin(), poles.end(), [&](const cut *p) {
+                            return std::find(normalizers.begin(), normalizers.end(), p) != normalizers.end() ||
+                                   compatible_splits(p->shell, other.shell, n) ||
+                                   (overlap && p->shell.legs != other.shell.legs);
+                        }))
+                        continue;
+                    poles.push_back(&other);
+                    self(self, j + 1, a.mul({inverse, a.pow(other.propagator, -1)}));
+                    poles.pop_back();
+                }
+            };
+            append(append, i + 1, a.mul(inverse_ref));
+            report.candidates += basis.size();
+            return pole_correction(a, c, sum, basis, masses, unit, spinor_pairs, points, controls, true,
+                                   fermions, report);
         };
-        append(append, i + 1, a.integer(1));
-        auto correction = pole_correction(a, c, sum, basis, masses, unit, spinor_pairs, points, controls, true,
-                                          fermions, report);
+        std::optional<Id> correction;
+        if (chiral) {
+            try {
+                auto basis = chiral_basis(a, channels, i, active, helicities, spinor_pairs);
+                if (!basis.empty())
+                    correction = pole_correction(a, c, sum, basis, masses, unit, spinor_pairs, points, controls,
+                                                 true, fermions, report);
+            } catch (const residue_unsupported &) {
+                // The ordinary spinor-tensor basis can still supply this deficit.
+            }
+        }
+        if (!correction && gauge) {
+            // A common physical reference gives low-degree polarization tensors.
+            // Its poles also obey the protection of all previously matched cuts.
+            for (int degree = 0; degree <= 2 && !correction; ++degree)
+                for (const auto &ref : references) {
+                    try {
+                        correction = fit(n - 3 + ref.poles.size(), degree, false, ref);
+                    } catch (const residue_unsupported &) {
+                    }
+                    if (correction)
+                        break;
+                }
+            for (int k = n - 3; k <= n - 2 && !correction; ++k)
+                for (int degree = 0; degree <= 2 * k - 1 && !correction; ++degree) {
+                    try {
+                        correction = fit(k, degree, true);
+                    } catch (const residue_unsupported &) {
+                        break;
+                    }
+                }
+        } else if (!correction && fermions) {
+            for (int degree = 0; degree <= 2 * (n - 3) - 1 && !correction; ++degree)
+                correction = fit(n - 3, degree, false);
+        } else if (!correction)
+            correction = fit(n - 3, 2 * (n - 3) - 1, false);
         if (!correction)
             throw residue_unsupported("ordered numerator basis did not reproduce the deficit on " +
                                       a.format(c.propagator));
         ++report.retained_updates;
-        report.candidates += basis.size();
         sum = a.add({sum, *correction});
     }
     for (const auto &c : channels)
@@ -150,12 +361,14 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     if (n < 5 || vertices.is_feynman())
         throw residue_unsupported(
             "ordered transverse reconstruction needs at least five external legs and constructive models");
-    std::vector<int> spins, vectors;
+    std::vector<int> spins, vectors, colors;
+    bool has_null = false;
     for (int i = 0; i < n; ++i) {
         const auto &p = vertices.particle(process.particles()[i]);
-        if (p.color != 1 || p.spin2 < 0 || p.spin2 > 2 || p.mass == "0")
-            throw residue_unsupported("the transverse basis supports massive color-singlet external states of "
-                                      "spin zero, one-half or one");
+        if (p.spin2 < 0 || p.spin2 > 2)
+            throw residue_unsupported("the ordered numerator basis supports spin up to one");
+        colors.push_back(p.color == 3 && process.particles()[i] == p.antiname ? -3 : p.color);
+        has_null |= a.masses()[i] == a.integer(0);
         spins.push_back(p.spin2);
         if (p.spin2 == 2)
             vectors.push_back(i + 1);
@@ -166,9 +379,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             throw residue_unsupported("an independent elementary contact requires boundary information");
     const auto inventory = validation_detail::validation_inventory(
         a, process, amp_expression("0", process.external_masses()), false);
-    auto channels = inventory.channels;
-    std::stable_sort(channels.begin(), channels.end(),
-                     [&](const cut &l, const cut &r) { return a.cost(l.target) < a.cost(r.target); });
+    const auto &channels = inventory.channels;
     ids roots = a.masses();
     std::set<Id> masses(roots.begin(), roots.end());
     for (const auto &c : channels) {
@@ -194,9 +405,8 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             masses.insert(mass);
     }
     roots.insert(roots.end(), masses.begin(), masses.end());
-    const bool symbolic = std::any_of(active.begin(), active.end(), [&](Id id) {
-        return a.node(id).head == "ModelParameter";
-    });
+    const bool symbolic =
+        std::any_of(active.begin(), active.end(), [&](Id id) { return a.node(id).head == "ModelParameter"; });
     // With numerical couplings only, the kinematic samples still vary.
     auto assignments = [&](unsigned first) {
         return symbolic ? model_points(a, vertices, roots, {first}) : samples(1);
@@ -209,55 +419,150 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     std::vector<numerator_shell> shells;
     for (const auto &channel : channels)
         shells.push_back(channel.shell);
-    if (!transverse_quadratic_channels(a, shells, controls.front()))
-        throw residue_unsupported("no nondegenerate conserved transverse shift for the physical channels");
-    const Id unit = vectors.empty() ? a.masses().front() : a.masses()[vectors.front() - 1];
-    // A term with k moving quadratic denominators admits at most 2k-1
-    // powers of momentum in its numerator if it is to vanish at infinity.
-    std::map<int, std::vector<tensor>> tensors;
-    std::vector<std::vector<cut>> orders{channels, inventory.channels};
-    std::reverse(channels.begin(), channels.end());
-    orders.push_back(std::move(channels));
-    std::set<ids> tried;
-    std::optional<ordered_result> best;
-    std::pair<std::size_t, std::size_t> best_score{};
-    std::string reason;
-    for (const auto &order : orders) {
-        ids keys;
-        for (const auto &c : order)
-            keys.push_back(c.propagator);
-        if (!tried.insert(keys).second)
-            continue;
-        factorization_report attempt;
-        try {
-            Id raw = match_order(a, order, n, spins, vectors, masses, unit, points, controls, audit, tensors,
-                                 attempt);
-            amp_expression reduced(a, raw, process.external_masses());
-            reduced.reduce();
-            const Id reduced_root = validation_detail::import_expression(a, reduced);
-            Id compact = contract_model_couplings(a, reduced_root, vertices);
-            compact = collect_scalar_factors(a, compact, 3);
-            compact = collect_simple_fractions(a, compact);
-            compact = collect_parameter_monomials(a, compact);
-            auto score = [&](Id id) {
-                return std::make_pair(reported_expression_complexity(a, id), a.cost(id));
-            };
-            if (score(reduced_root) < score(compact))
-                compact = reduced_root;
-            const auto size = score(compact);
-            if (!best || size < best_score) {
-                best = ordered_result{raw, compact};
-                best_score = size;
-                report = attempt;
+    const bool colored = std::any_of(colors.begin(), colors.end(), [](int dim) { return dim != 1; });
+    ids targets;
+    for (const auto &c : channels)
+        targets.push_back(c.target);
+    color_decomposition color =
+        colored ? decompose_color(a, colors, targets, true) : color_decomposition{{a.integer(1)}, {targets}};
+    std::vector<int> helicities;
+    if (has_null) {
+        for (const auto &row : color.coefficients) {
+            for (Id coefficient : row) {
+                if (coefficient == a.integer(0))
+                    continue;
+                const auto weights = external_spin_weights(a, coefficient);
+                if (!weights || weights->size() != spins.size())
+                    continue;
+                bool matches = true;
+                for (int i = 0; i < n; ++i)
+                    if (a.masses()[i] == a.integer(0) && std::abs((*weights)[i]) != spins[i])
+                        matches = false;
+                if (!matches)
+                    continue;
+                if (helicities.empty())
+                    helicities = *weights;
+                else
+                    for (int i = 0; i < n; ++i)
+                        if (a.masses()[i] == a.integer(0) && helicities[i] != (*weights)[i])
+                            throw residue_unsupported(
+                                "inconsistent external helicities in the sewn amplitudes");
             }
-        } catch (const residue_unsupported &e) {
-            reason = e.what();
+        }
+        if (helicities.empty()) {
+            // A zero channel supplies no spin weight. Labels describe the
+            // helicity of a massless vector; a chiral fermion uses its model row.
+            for (int i = 0; i < n; ++i) {
+                const auto &name = process.particles()[i];
+                int weight = 0;
+                if (a.masses()[i] == a.integer(0) && spins[i]) {
+                    const auto &p = vertices.particle(name);
+                    if (name.size() > 2 &&
+                        (name.substr(name.size() - 2) == ".+" || name.substr(name.size() - 2) == ".-"))
+                        weight = name.back() == '+' ? -spins[i] : spins[i];
+                    else if (spins[i] == 1 && (p.auxiliary == "L" || p.auxiliary == "R"))
+                        weight = (p.auxiliary == "L") == (name == p.name) ? 1 : -1;
+                    else
+                        throw residue_unsupported(
+                            "could not determine the massless spin weight from the lower-point model");
+                }
+                helicities.push_back(weight);
+            }
         }
     }
-    if (!best)
-        throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
-    report.channel_orders = tried.size();
-    return *best;
+    if (!transverse_quadratic_channels(a, shells, controls.front(), helicities))
+        throw residue_unsupported("no nondegenerate conserved transverse shift for the physical channels");
+    Id unit = a.integer(1);
+    for (Id mass : a.masses())
+        if (mass != a.integer(0)) {
+            unit = mass;
+            break;
+        }
+    for (int leg : vectors)
+        if (a.masses()[leg - 1] != a.integer(0)) {
+            unit = a.masses()[leg - 1];
+            break;
+        }
+    // Use the same shift and physical-pole inventory in every color coefficient.
+    // A color component with a zero target on a cut must still satisfy that cut.
+    ids retained_components, reduced_components;
+    tensor_cache tensors;
+    report.channels = channels.size();
+    report.workers = 1;
+    for (std::size_t component = 0; component < color.tensors.size(); ++component) {
+        auto original = channels;
+        for (std::size_t i = 0; i < original.size(); ++i)
+            original[i].target = color.coefficients[component][i];
+        auto sorted = original;
+        std::stable_sort(sorted.begin(), sorted.end(),
+                         [&](const cut &l, const cut &r) { return a.cost(l.target) < a.cost(r.target); });
+        std::vector<std::vector<cut>> orders{sorted, original};
+        std::reverse(sorted.begin(), sorted.end());
+        orders.push_back(std::move(sorted));
+        factorization_report selected;
+        std::set<ids> tried;
+        std::optional<ordered_result> best;
+        std::pair<std::size_t, std::size_t> best_score{};
+        std::string reason;
+        for (const auto &order : orders) {
+            ids keys;
+            for (const auto &c : order)
+                keys.push_back(c.propagator);
+            if (!tried.insert(keys).second)
+                continue;
+            factorization_report attempt;
+            try {
+                std::optional<Id> direct;
+                if (has_null || colored) {
+                    try {
+                        for (bool expand_basis : {false, true}) {
+                            factorization_report retained;
+                            direct = fit_ordered_retained(a, order, helicities, spins, expand_basis, points,
+                                                          controls, audit, retained);
+                            if (direct) {
+                                attempt = retained;
+                                break;
+                            }
+                        }
+                    } catch (const residue_unsupported &) {
+                    }
+                }
+                Id raw = direct ? *direct
+                                : match_order(a, order, n, spins, vectors, helicities, masses, unit, points,
+                                              controls, audit, tensors, attempt);
+                amp_expression reduced(a, raw, process.external_masses());
+                reduced.reduce();
+                const Id reduced_root = validation_detail::import_expression(a, reduced);
+                Id compact = contract_model_couplings(a, reduced_root, vertices);
+                compact = collect_scalar_factors(a, compact, 3);
+                compact = collect_simple_fractions(a, compact);
+                compact = collect_parameter_monomials(a, compact);
+                auto score = [&](Id id) {
+                    return std::make_pair(reported_expression_complexity(a, id), a.cost(id));
+                };
+                if (score(reduced_root) < score(compact))
+                    compact = reduced_root;
+                const auto size = score(compact);
+                if (!best || size < best_score) {
+                    best = ordered_result{raw, compact};
+                    best_score = size;
+                    selected = attempt;
+                }
+            } catch (const residue_unsupported &e) {
+                reason = e.what();
+            }
+        }
+        if (!best)
+            throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
+        report.retained_updates += selected.retained_updates;
+        report.channel_orders += tried.size();
+        report.training_samples += selected.training_samples;
+        report.validation_samples += selected.validation_samples;
+        report.candidates += selected.candidates;
+        retained_components.push_back(a.mul({color.tensors[component], best->retained_sum}));
+        reduced_components.push_back(a.mul({color.tensors[component], best->reduced}));
+    }
+    return {a.add(retained_components), a.add(reduced_components)};
 }
 
 } // namespace hepcat

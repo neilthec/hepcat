@@ -5,9 +5,11 @@
 namespace hepcat {
 struct numerator_shell;
 // Find an exact witness that every requested channel has two distinct simple
-// poles under a conserved massive all-line transverse shift with fixed endpoints.
+// poles under a conserved all-line transverse shift. Helicity weights select the fixed
+// endpoint on null legs. An empty weight list requests a fully massive chart.
 bool transverse_quadratic_channels(Algebra&, const std::vector<numerator_shell>&,
-                                   const std::map<Id,mpq_class>& parameter_values);
+                                   const std::map<Id,mpq_class>& parameter_values,
+                                   const std::vector<int>& fixed_chiralities = {});
 
 // Rows contain the coefficients of powers above E^energy_bound, one column
 // per expression. Kinematics and normalized coherent spin states vary with

@@ -1,0 +1,314 @@
+#include "ordered_retained.hpp"
+#include "modular_fit.hpp"
+#include <algorithm>
+#include <limits>
+
+namespace hepcat {
+namespace {
+using namespace pole_fit;
+// A conservative upper bound on the shifted numerator degree. Only physical
+// propagators with the quadratic-shift witness may subtract two powers.
+struct structure {
+    int degree = 0;
+    std::set<Id> poles;
+};
+class local_terms {
+    Algebra &a;
+    const std::vector<int> &weights;
+    std::set<Id> physical;
+    std::map<Id, std::optional<structure>> classified;
+    static constexpr std::size_t limit = 256;
+    std::optional<structure> inspect(Id id) {
+        const auto &n = a.node(id);
+        if (leg_independent_scalar(a, id))
+            return structure{};
+        if (n.head == "PropDen" || n.head == "MomProd" || n.head == "Mandelstahm")
+            return structure{2, {}};
+        if (n.head == "SpinorChain" && n.args.size() >= 2) {
+            int degree = static_cast<int>(n.args.size()) - 2;
+            for (auto it = n.args.begin() + 1; it < n.args.end() - 1; ++it)
+                if (a.node(*it).head != "Mom")
+                    return {};
+            for (Id endpoint : {n.args.front(), n.args.back()}) {
+                const auto &s = a.node(endpoint);
+                if (s.head != "Spinor" || s.args.size() != 3)
+                    return {};
+                if (s.args[1] != a.atom("\"Angle\"") && s.args[1] != a.atom("\"Square\""))
+                    return {};
+                const int leg = a.leg(s.args[2]) - 1;
+                if (leg < 0 || leg >= int(a.masses().size()))
+                    return {};
+                if (a.masses()[leg] == a.integer(0)) {
+                    if (a.node(s.args[0]).head != "\"Helicity\"" || weights.empty())
+                        return {};
+                    const bool angle = a.node(s.args[1]).head == "\"Angle\"";
+                    degree += angle != (weights[leg] >= 0);
+                } else if (a.node(s.args[0]).head != "\"Spin\"")
+                    return {};
+            }
+            return structure{degree, {}};
+        }
+        if (n.head == "Power" && n.args.size() == 2) {
+            mpq_class power;
+            if (!a.number(n.args[1], power) || power.get_den() != 1 || abs(power) > 32)
+                return {};
+            if (power == -1 && physical.count(n.args[0]))
+                return structure{-2, {n.args[0]}};
+            if (power <= 0)
+                return {};
+            auto value = classify(n.args[0]);
+            if (!value || !value->poles.empty())
+                return {};
+            value->degree *= power.get_num().get_si();
+            return value;
+        }
+        if (n.head != "Times" && n.head != "Plus")
+            return {};
+        structure result;
+        const bool sum = n.head == "Plus";
+        if (sum)
+            result.degree = std::numeric_limits<int>::min();
+        for (Id child : n.args) {
+            auto value = classify(child);
+            if (!value)
+                return {};
+            result.degree = sum ? std::max(result.degree, value->degree) : result.degree + value->degree;
+            for (Id pole : value->poles)
+                if (!result.poles.insert(pole).second && !sum)
+                    return {};
+        }
+        return result;
+    }
+    std::optional<structure> classify(Id id) {
+        auto it = classified.find(id);
+        if (it != classified.end())
+            return it->second;
+        return classified.emplace(id, inspect(id)).first->second;
+    }
+    // Expand only a bounded set of additive alternatives. A declined
+    // direction leaves the original target intact for all residue checks.
+    ids terms(Id id) {
+        const auto &n = a.node(id);
+        if (n.head != "Plus" && n.head != "Times")
+            return {id};
+        ids result;
+        if (n.head == "Times")
+            result.push_back(a.integer(1));
+        for (Id child : n.args) {
+            auto part = terms(child);
+            if (n.head == "Plus") {
+                if (part.empty() || part.size() + result.size() > limit)
+                    return {};
+                result.insert(result.end(), part.begin(), part.end());
+            } else {
+                if (part.empty() || result.size() > limit / part.size())
+                    return {};
+                ids product;
+                for (Id x : result)
+                    for (Id y : part)
+                        product.push_back(a.mul({x, y}));
+                result = std::move(product);
+            }
+        }
+        return result;
+    }
+
+  public:
+    local_terms(Algebra &a, const std::vector<int> &w, const std::vector<cut> &cuts) : a(a), weights(w) {
+        for (const auto &c : cuts)
+            physical.insert(c.propagator);
+    }
+    std::set<Id> poles(Id column) {
+        const auto value = classify(column);
+        if (!value)
+            throw residue_unsupported("unclassified numerator in ordered fit");
+        return value->poles;
+    }
+
+    // A regular part of a cut numerator can cancel its propagator. Enumerate
+    // the lower-degree numerators on the remaining poles with exactly the
+    // scalar factors and dimensions present in the sewn amplitude.
+    ids columns(const std::vector<cut> &cuts, const std::vector<int> &spins, bool expand_basis) {
+        std::set<Id> unique;
+        std::vector<int> legs(spins.size());
+        std::iota(legs.begin(), legs.end(), 0);
+        const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
+        std::map<int, std::vector<tensor>> numerators;
+        std::set<Id> extra;
+        for (const auto &c : cuts) {
+            std::map<std::set<Id>, ids> groups;
+            auto collect = [&](Id x, bool group) {
+                auto value = classify(x);
+                if (value && value->degree < 0 && !value->poles.empty()) {
+                    unique.insert(x);
+                    if (group)
+                        groups[value->poles].push_back(x);
+                }
+            };
+            collect(c.target, false);
+            for (Id t : terms(c.target)) {
+                collect(t, true);
+                if (!expand_basis)
+                    continue;
+                const auto shape = classify(t);
+                if (!shape || shape->poles.empty())
+                    continue;
+                const auto &node = a.node(t);
+                if (node.head != "Times")
+                    continue;
+                int numerator_dimension = 0;
+                ids scalars;
+                bool monomial = true;
+                for (Id f : node.args) {
+                    if (leg_independent_scalar(a, f)) {
+                        mpq_class number;
+                        if (!a.number(f, number))
+                            scalars.push_back(f);
+                        continue;
+                    }
+                    const auto &factor = a.node(f);
+                    Id base = f;
+                    int exponent = 1;
+                    if (factor.head == "Power") {
+                        base = factor.args.front();
+                        mpq_class power;
+                        if (!a.number(factor.args.back(), power) || power.get_den() != 1) {
+                            monomial = false;
+                            break;
+                        }
+                        exponent = power.get_num().get_si();
+                        if (exponent == -1 && shape->poles.count(base))
+                            continue;
+                    }
+                    const auto &kin = a.node(base);
+                    if (kin.head == "SpinorChain")
+                        numerator_dimension += (static_cast<int>(kin.args.size()) - 1) * exponent;
+                    else if (kin.head == "PropDen" || kin.head == "Mandelstahm" || kin.head == "MomProd")
+                        numerator_dimension += 2 * exponent;
+                    else {
+                        monomial = false;
+                        break;
+                    }
+                }
+                if (!monomial)
+                    continue;
+                auto complete = [&](int removed, Id omitted) {
+                    const int degree = numerator_dimension - 2 * removed - pairs;
+                    const int k = static_cast<int>(shape->poles.size()) - removed;
+                    if (degree < 0 || degree > 2 || degree >= 2 * k)
+                        return;
+                    if (!numerators.count(degree))
+                        numerators[degree] = spin_tensors(a, spins, degree, weights, legs, 0, true, 2048);
+                    ids coefficient = scalars;
+                    for (Id pole : shape->poles)
+                        if (!removed || pole != omitted)
+                            coefficient.push_back(a.pow(pole, -1));
+                    const Id factor = a.mul(std::move(coefficient));
+                    for (const auto &num : numerators.at(degree))
+                        if (num.insertions == degree)
+                            extra.insert(a.mul({factor, num.expression}));
+                };
+                complete(0, 0);
+                for (Id omitted : shape->poles)
+                    complete(1, omitted);
+                if (extra.size() > 2048)
+                    return {};
+            }
+            for (auto &entry : groups)
+                unique.insert(a.add(std::move(entry.second)));
+            if (unique.size() > limit)
+                return {};
+        }
+        unique.insert(extra.begin(), extra.end());
+        ids columns(unique.begin(), unique.end());
+        std::stable_sort(columns.begin(), columns.end(), [&](Id l, Id r) { return a.cost(l) < a.cost(r); });
+        return columns;
+    }
+};
+} // namespace
+
+std::optional<Id> fit_ordered_retained(Algebra &a, const std::vector<pole_fit::cut> &cuts,
+                                       const std::vector<int> &weights, const std::vector<int> &spins,
+                                       bool expand_basis, pole_fit::parameter_grid &points,
+                                       const pole_fit::samples &controls, const pole_fit::samples &audit,
+                                       factorization_report &report) {
+    using namespace pole_fit;
+    using system = fit_detail::modular_system;
+    local_terms source(a, weights, cuts);
+    const auto columns = source.columns(cuts, spins, expand_basis);
+    if (columns.empty())
+        return {};
+    std::vector<std::vector<std::size_t>> support(cuts.size());
+    for (std::size_t j = 0; j < columns.size(); ++j) {
+        const auto poles = source.poles(columns[j]);
+        for (std::size_t i = 0; i < cuts.size(); ++i)
+            if (poles.count(cuts[i].propagator))
+                support[i].push_back(j);
+    }
+    system constraints(columns.size());
+    const Id zero = a.integer(0);
+    Id retained = zero;
+    std::vector<std::size_t> next_chart(cuts.size());
+    for (std::size_t i = 0; i < cuts.size(); ++i) {
+        if (agrees(a, cuts[i], retained, controls, 11749, report))
+            continue;
+        Id candidate = retained;
+        std::size_t deficit = i;
+        bool matched = false;
+        for (std::size_t batch = 0; batch < columns.size() + 16; ++batch) {
+            // A new solution can expose an unconstrained direction on an
+            // earlier cut. Add that cut's missing constraint to the same fit.
+            ids probes;
+            for (auto j : support[deficit])
+                probes.push_back(columns[j]);
+            probes.push_back(cuts[deficit].target);
+            unsigned regular = 0;
+            for (unsigned tries = 0; tries < 64 && regular < 4; ++tries) {
+                const auto sample = next_chart[deficit]++;
+                try {
+                    auto row = modular_residue_sample(a, cuts[deficit].shell, probes, 36871 + sample,
+                                                      points[(sample / 4) % 24]);
+                    ++regular;
+                    ++report.training_samples;
+                    std::vector<system::word> dense(columns.size() + 1);
+                    for (std::size_t j = 0; j < support[deficit].size(); ++j)
+                        dense[support[deficit][j]] = row[j];
+                    dense.back() = row.back();
+                    if (!constraints.add_row(std::move(dense)))
+                        return {};
+                } catch (const residue_singular &) {
+                }
+            }
+            if (!regular)
+                return {};
+            const auto solution = constraints.solution();
+            if (!solution)
+                continue;
+            ids sum;
+            for (std::size_t j = 0; j < columns.size(); ++j)
+                if ((*solution)[j] != 0)
+                    sum.push_back(a.mul({a.exact((*solution)[j]), columns[j]}));
+            candidate = a.add(std::move(sum));
+            matched = true;
+            for (std::size_t j = i + 1; j-- > 0;)
+                if (!agrees(a, cuts[j], candidate, controls, 11749, report)) {
+                    deficit = j;
+                    matched = false;
+                    break;
+                }
+            if (matched)
+                break;
+        }
+        if (!matched)
+            return {};
+        ++report.retained_updates;
+        retained = candidate;
+    }
+    for (const auto &c : cuts)
+        if (!agrees(a, c, retained, audit, 90053, report))
+            return {};
+    report.candidates += columns.size();
+    report.rank = constraints.rank();
+    return retained;
+}
+} // namespace hepcat

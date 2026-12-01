@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Compare native five-point constructors with signed, independently sampled amplitudes."""
+import argparse
+import csv
+import fcntl
+import gzip
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+FIELDS = ("case", "sector", "family", "particles", "method", "status", "points", "seed",
+          "complexity", "leaves", "construction_s", "validation_s", "total_s", "peak_MB", "detail")
+
+
+def fingerprint(binary, root):
+    stamp = hashlib.sha256()
+    files = [binary, root / "tests/SM-5-point/inventory.json"]
+    for directory, numbers in [(root / "models", (1, 2)), (root / "tests/reference-models/calchep", (1,))]:
+        for n in numbers:
+            files.extend(sorted(directory.glob(f"*{n}.mdl")))
+    for file in files:
+        stamp.update(file.name.encode())
+        with file.open("rb") as src:
+            for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                stamp.update(chunk)
+    return stamp.hexdigest()
+
+
+def save_table(path, rows, fields):
+    pending = path.with_suffix(".tmp")
+    with pending.open("w") as stream:
+        writer = csv.DictWriter(stream, fields, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    pending.replace(path)
+
+
+def run_case(row, args, signature):
+    case, method = row["case"], row["method"]
+    directory = args.output / case / method
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt = directory / "result.json"
+    if receipt.exists():
+        old = json.loads(receipt.read_text())
+        passed = old["row"]["status"] == "PASS"
+        reuse = ((passed and (directory / "checks.tsv").is_file() and (directory / "amplitude.expr.gz").is_file())
+                 or (not passed and args.resume_failures and old.get("timeout") == args.timeout))
+        if old["signature"] == signature and reuse:
+            return old["row"]
+    log = directory / "run.log"
+    # Clear products from an older attempt before saving this case's evidence.
+    for name in ("checks.tsv", "amplitude.expr.gz"):
+        (directory / name).unlink(missing_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            cmd = [str(args.binary), "--root", str(args.root), "--case", case, "--native-only",
+                   "--workers", "1", "--points", str(args.points), "--seed", str(args.seed), "--output", tmp]
+            if method == "ordered":
+                cmd.append("--ordered-residues")
+            with log.open("w") as stream:
+                child = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT, timeout=args.timeout)
+            lines = log.read_text()
+            check = next(Path(tmp).glob(f"run-*/*/{case}.checks.tsv"), None)
+            if check:
+                shutil.copyfile(check, directory / "checks.tsv")
+            if child.returncode:
+                messages = [s.strip() for s in lines.splitlines() if "Unresolved:" in s]
+                row.update(status="UNRESOLVED", detail=messages[-1] if messages else f"driver exit {child.returncode}")
+            else:
+                counts = re.search(r"Complexity (\d+), (\d+) leaves, ([\d.]+) s total", lines)
+                stages = dict(re.findall(r"^      (.+?)  +([\d.]+) s$", lines, re.M))
+                if not check or not any(line.startswith(f"Feynman\tPASS\t{args.points}\t0\t")
+                                        for line in check.read_text().splitlines()):
+                    raise ValueError("missing signed Feynman pass or incorrect point count")
+                if method == "ordered" and "Factorization: OrderedTransverseResidues" not in lines:
+                    raise ValueError("unexpected construction route")
+                with (check.parent / (case + ".expr")).open("rb") as src, gzip.open(directory / "amplitude.expr.gz", "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                peak = re.search(r"Process peak memory\s+([\d.]+) MB", lines)
+                row.update(status="PASS", complexity=int(counts[1]), leaves=int(counts[2]), total_s=float(counts[3]),
+                           validation_s=float(stages.pop("Validate")), peak_MB=float(peak[1]) if peak else "",
+                           construction_s=round(sum(map(float, stages.values())), 2))
+    except subprocess.TimeoutExpired:
+        stage = "validation" if "    Validate\n" in log.read_text() else "construction"
+        row.update(status="TIMEOUT", detail=f"{args.timeout} s limit reached during {stage}")
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+        row.update(status="ERROR", detail=str(error))
+    pending = receipt.with_suffix(".tmp")
+    pending.write_text(json.dumps({"signature": signature, "timeout": args.timeout, "row": row}, indent=2) + "\n")
+    pending.replace(receipt)
+    return row
+
+
+def inventory(args):
+    data = json.loads((args.root / "tests/SM-5-point/inventory.json").read_text())
+    families = {f["ID"]: f["ExportName"] for f in data["Families"]}
+    groups = {}
+    for case in data["Cases"]:
+        if args.case and case["ID"] not in args.case:
+            continue
+        if args.representatives and not case["IsRepresentative"]:
+            continue
+        groups.setdefault(case["Sector"], []).append(case)
+    if args.case and set(args.case) != {c["ID"] for group in groups.values() for c in group}:
+        raise ValueError("unrecognized or unselected case")
+    for group in groups.values():
+        group.sort(key=lambda c: not c["IsRepresentative"])
+    methods = ("ordered", "standard") if args.method == "both" else (args.method,)
+    rows = []
+    for block in itertools.zip_longest(*groups.values()):
+        for c in filter(None, block):
+            for method in methods:
+                row = dict.fromkeys(FIELDS, "")
+                row.update(case=c["ID"], sector=c["Sector"], family=families[c["FamilyID"]],
+                           particles=",".join(c["Particles"]), method=method, status="PENDING",
+                           points=args.points, seed=args.seed)
+                rows.append(row)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--points", type=int, default=100000)
+    parser.add_argument("--seed", type=int, default=85891)
+    parser.add_argument("--timeout", type=int, help="Time limit in seconds per case and method")
+    parser.add_argument("--method", choices=("ordered", "standard", "both"), default="both")
+    parser.add_argument("--case", action="append", default=[])
+    parser.add_argument("--representatives", action="store_true")
+    parser.add_argument("--resume-failures", action="store_true", help="Reuse non-passes at the same time limit")
+    args = parser.parse_args()
+    args.root, args.binary, args.output = (path.resolve() for path in (args.root, args.binary, args.output))
+    if args.points < 10000 or args.seed <= 0 or (args.timeout is not None and args.timeout <= 0):
+        parser.error("use at least 10,000 points, a positive seed and a positive time limit")
+    args.output.mkdir(parents=True, exist_ok=True)
+    with (args.output / ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("another comparison is writing this directory")
+        signature = [fingerprint(args.binary, args.root), args.points, args.seed]
+        rows = inventory(args)
+        manifest = args.output / "selection.json"
+        selection = [[r["case"], r["method"]] for r in rows]
+        if manifest.exists() and json.loads(manifest.read_text()) != selection:
+            parser.error("use a separate output directory for a different selection")
+        manifest.write_text(json.dumps(selection) + "\n")
+        table = args.output / "comparison.tsv"
+        save_table(table, rows, FIELDS)
+        for i, row in enumerate(rows, 1):
+            rows[i-1] = run_case(row, args, signature)
+            save_table(table, rows, FIELDS)
+            result = rows[i-1]
+            print(f'{i}/{len(rows)} {result["family"]} {result["case"]} {result["method"]} '
+                  f'{result["status"]} {result["total_s"]}', flush=True)
+
+
+if __name__ == "__main__":
+    main()

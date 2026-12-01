@@ -618,7 +618,9 @@ std::optional<int> termwise_ceiling(const Algebra& a, Id root, Evaluation& chart
 // and transverse to P_i. Adding it to P_i preserves the two coherent
 // wavefunctions. The same null direction is available on a scalar leg.
 bool transverse_quadratic_channels(Algebra &a, const std::vector<numerator_shell> &cuts,
-                                   const std::map<Id, Q> &fixed) {
+                                   const std::map<Id, Q> &fixed, const std::vector<int> &fixed_chiralities) {
+    if (!fixed_chiralities.empty() && fixed_chiralities.size() != a.masses().size())
+        throw std::invalid_argument("one transverse spin weight is required for each leg");
     if (a.masses().size() < 5)
         return false;
     Parameters parameters(a, 0, fixed);
@@ -639,9 +641,18 @@ bool transverse_quadratic_channels(Algebra &a, const std::vector<numerator_shell
             for (std::size_t i = 0; i < n; ++i) {
                 const auto &f = frames[i];
                 p.push_back(outer(f.l, f.r) + outer(f.b, f.h));
-                const auto u = add(f.l, scale(f.b, f.spin * f.mass / wedge(f.l, f.b)));
-                const auto v = add(scale(f.h, -f.mass / wedge(f.r, f.h)), scale(f.r, f.spin));
-                q.push_back(outer(u, v));
+                if (f.mass) {
+                    const auto u = add(f.l, scale(f.b, f.spin * f.mass / wedge(f.l, f.b)));
+                    const auto v = add(scale(f.h, -f.mass / wedge(f.r, f.h)), scale(f.r, f.spin));
+                    q.push_back(outer(u, v));
+                } else {
+                    if (fixed_chiralities.empty()) return false;
+                    // At this chart point p=|l>([r|+x[h|). Hold the spinor
+                    // carrying the helicity weight fixed and shift its partner.
+                    const auto square = add(f.r, scale(f.h, f.x));
+                    q.push_back(fixed_chiralities[i] >= 0 ? outer(f.l, draw.vector())
+                                                         : outer(draw.vector(), square));
+                }
                 if (i >= 4)
                     weights[i] = draw.integer();
             }

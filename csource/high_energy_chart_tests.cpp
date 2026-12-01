@@ -104,6 +104,18 @@ int main() {
     check(!transverse_quadratic_channels(transverse, {{{1}, "2"}}, {}),
           "an external mass shell cannot produce a moving pole");
 
+    const auto null=transverse.integer(0);
+    transverse.setKinematics({mass,mass,null,null,null},{});
+    for(const auto &weights : {std::vector<int>{0,0,2,-2,1}, std::vector<int>{0,0,-2,2,-1}})
+        check(transverse_quadratic_channels(transverse,{pair12,{{3,4},"0"}},{},weights),
+              "mixed massive and chiral massless transverse shift");
+    transverse.setKinematics(std::vector<Id>(5,transverse.integer(0)),{});
+    const std::vector<int> helicities{-2,-2,-2,2,2};
+    check(transverse_quadratic_channels(transverse,{{{1,2},"0"},{{1,4},"0"},{{4,5},"0"}},{},helicities),
+          "both chiral branches and both kinds of same-helicity pair");
+    check(!transverse_quadratic_channels(transverse,{{{1,2},"0"},{{3,4,5},"0"}},{},helicities),
+          "complementary collinear cuts share deformation roots");
+
     bool rejected = false;
     try {
         high_energy_chart_rows(a, {a.call("UnknownTensor", {one})}, 0, 0, params);
