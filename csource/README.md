@@ -146,7 +146,7 @@ The call generates and reduces the tree diagrams and factorization products, com
 
 Both C++ notebooks save each amplitude in the four expression formats above. The terminal shows short amplitudes inline. Each validation table gives the check, its outcome and the number of checks or phase-space points covered.
 
-The [C++ QED example](../tests/QED-6-point-construction.cpp) constructs each selected amplitude with `amplitude::construct`. To validate the catalog entry itself, pass `--retrieve`. This calls `model::retrieve_amplitude` on model 4 (physical poles) or model 5 (spurious poles) and passes the returned expression to `amplitude::validate`. The catalog covers four through nine points. Ten-point construction can be selected with `--legs 10`.
+The [C++ QED example](../tests/QED-9-point-construction.cpp) constructs each selected amplitude with `amplitude::construct`. To validate the catalog entry itself, pass `--retrieve`. This calls `model::retrieve_amplitude` on model 4 (physical poles) or model 5 (spurious poles) and passes the returned expression to `amplitude::validate`. The catalog covers four through nine points. Ten-point construction can be selected with `--legs 10`.
 
 ```sh
 tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical \
