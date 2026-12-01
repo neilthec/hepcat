@@ -44,8 +44,9 @@ Paths in this guide are relative to the repository root.
 
 - `source/HEPCAT.wl` loads the package.
 - `csource/README.md` explains native construction, explicit identity edits,
-  signed comparisons, output formats and model scopes. The QED and SM
-  notebooks in `tests/` have standalone C++ counterparts.
+  signed comparisons, output formats and model scopes.
+- `examples/` has short QED examples in Mathematica and C++. The full QED catalog
+  runner and the SM construction examples are under `tests/`.
 - `source/HEPCAT-Base.wl` implements spinor algebra and explicit identities.
 - `source/HEPCAT-Model.wl` implements models, diagrams, factorization,
   preparation, completion, and amplitude checks.

@@ -120,6 +120,11 @@ tests/results/native-reduce-build/hepcat-derive-example models
 
 ## Construct an amplitude in C++
 
+Start with the [worked QED examples](../examples/README.md) for construction, catalog lookup,
+validation and SPINAS export. The native exporter defaults to `spinas_code_style::optimized`.
+Set `spinas_export_options::code_style` to `spinas_code_style::readable` for annotated
+helicity formulas and straightforward spin loops.
+
 From the repository root, build the native executable and list the QED examples.
 
 ```sh
@@ -149,11 +154,11 @@ int main() {
 
 The call generates and reduces the tree diagrams and factorization products, completes the residues and fixed-angle high-energy behavior, reduces the final expression and validates it. It publishes the result once all required checks pass. A failed check throws `construction_validation_error` with its report. A previously successful result remains available after a failed attempt. Physical poles are the default. To reproduce the QED spurious-pole construction, use factorization model 5 and set `options.pole_preference = hepcat::generation_references::cyclic`.
 
-### Run the QED examples and external comparisons
+### Run the full QED catalog and its external comparisons
 
 Both C++ notebooks save each amplitude in the four expression formats above. The terminal shows short amplitudes inline. Each validation table gives the check, its outcome and the number of checks or phase-space points covered.
 
-The [C++ QED example](../tests/QED-9-point-construction.cpp) constructs each selected amplitude with `amplitude::construct`. To validate the catalog entry itself, pass `--retrieve`. This calls `model::retrieve_amplitude` on model 4 (physical poles) or model 5 (spurious poles) and passes the returned expression to `amplitude::validate`. The catalog covers four through nine points. Ten-point construction can be selected with `--legs 10`.
+The [QED catalog runner](../tests/QED-catalog-runner.cpp) constructs each selected amplitude with `amplitude::construct`. To validate the catalog entry itself, pass `--retrieve`. This calls `model::retrieve_amplitude` on model 4 (physical poles) or model 5 (spurious poles) and passes the returned expression to `amplitude::validate`. The catalog covers four through nine points. Ten-point construction can be selected with `--legs 10`.
 
 ```sh
 tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical \

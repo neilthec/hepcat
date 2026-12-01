@@ -40,7 +40,7 @@ evaluated separately at the saved momenta. The four- and six-fermion processes
 use CalcHEP's standalone denominator helper for their 44 and 42 denominators.
 The SHA-256 column identifies each underlying comparison report.
 
-To repeat the comparisons, build the [native QED driver](../QED-9-point-construction.cpp)
+To repeat the comparisons, build the [native QED catalog runner](../QED-catalog-runner.cpp)
 and run it from the repository root with the paths to your installations.
 
 ```sh

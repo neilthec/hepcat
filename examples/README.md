@@ -1,0 +1,64 @@
+# QED amplitude examples
+
+The [C++ example](QED-9-point-construction.cpp) and the
+[Mathematica notebook](QED-9-point-construction.nb) work through the same
+processes. They construct electron-positron scattering and the mixed-helicity
+amplitude for annihilation into three photons. The C++ example constructs each
+distinct helicity count. The notebook reads the other counts from the catalog
+to keep the calculation short. Both exports cover all eight photon assignments.
+The last example looks up the amplitude with seven positive-helicity photons.
+The nine-point formula is large. The examples show how to print it or save
+it on request.
+
+## Run an example
+
+In Mathematica, open the notebook, evaluate **Setup**, and work down the
+notebook. For C++, run the following from the HEPCAT root.
+
+```sh
+cmake -S csource -B tests/results/build -DCMAKE_BUILD_TYPE=Release
+cmake --build tests/results/build --target hepcat-qed-example
+tests/results/build/hepcat-qed-example
+```
+
+Set `retrieve = true` in C++, or `useStoredAmplitudes = True` in Mathematica,
+to read the demonstrated three-photon expression from the model and check it again.
+Model 4 gives physical-pole expressions. Model 5 favors spurious poles. The
+mixed-helicity expression is displayed and saved as a LaTeX math fragment.
+In C++ use `plain_text()`, `latex()` or `mathematica()` to choose a form.
+In Mathematica evaluate the expression to display it, or use `TeX[expression]`
+to make a LaTeX fragment.
+
+## Generated SPINAS projects
+
+The setup settings specify the SPINAS checkout, CalcHEP installation and
+MadGraph installation. Point them to your own directories. Leave either
+optional backend path empty in C++, or set it to `None` in Mathematica,
+to skip that backend. The amplitude checks still use an independent Feynman
+model bundled with HEPCAT. If MadGraph uses a different Python from your
+shell, set `madgraph_python` in C++ to the interpreter used by `bin/mg5_aMC`.
+
+The examples select `readable` in C++ and `"Readable"` in Mathematica so you
+can follow the generated helicity formulas. Select `optimized` or
+`"Optimized"` to share more computations across the spin sum. CalcHEP compares
+the full polarization sum. MadGraph compares individual helicity assignments
+and the complete sum.
+
+Each example prints its project path under `tests/results/qed-example/`.
+Open `process.cpp` there to see the amplitudes and `calchep-spinas.cpp` or
+`madevent-spinas.cpp` to see the enabled numerical adapters. To build all of the
+generated programs, run these commands from the generated project directory.
+
+```sh
+cmake -S . -B build
+cmake --build build
+```
+
+With CalcHEP's numerical libraries installed, run `./n_calchep` from
+`build/results/`. With MadGraph enabled, the full build prepares
+`build/PROC_eeAAA/`. Run `./bin/madevent` from that directory to generate events.
+The generated build also contains the validators for the enabled backends.
+
+The full [C++ catalog runner](../tests/QED-catalog-runner.cpp) and
+[Mathematica calculation notebook](../tests/QED-6-point-construction.nb) live in
+`tests/`. See the repository README for running the full checks.

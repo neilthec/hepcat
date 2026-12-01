@@ -131,8 +131,8 @@ the independent color coefficients for quarks and gluons. The native README \
 describes the supported spin structures and the checks. An attached Feynman \
 model is used for validation after construction."}], "TechNoteText"],
   Cell[TextData[{"The standalone C++ example in \
-tests/QED-9-point-construction.cpp runs the QED notebook families with both \
-pole preferences. Use write_spinas_process to combine labeled helicities into \
+examples/QED-9-point-construction.cpp constructs a small QED family, checks \
+it, and retrieves a formula from the full QED catalog. Use write_spinas_process to combine labeled helicities into \
 a numerical process. Use write_external_project to generate the CalcHEP and \
 MadEvent integrations. validate_external_project compares the spin-summed \
 squared amplitude with CalcHEP and compares each massless helicity assignment \
