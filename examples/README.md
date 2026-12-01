@@ -2,10 +2,10 @@
 
 The [C++ example](QED-9-point-construction.cpp) and the
 [Mathematica notebook](QED-9-point-construction.nb) work through the same
-processes. They construct electron-positron scattering and the mixed-helicity
-amplitude for annihilation into three photons. The C++ example constructs each
-distinct helicity count. The notebook reads the other counts from the catalog
-to keep the calculation short. Both exports cover all eight photon assignments.
+processes. Both construct electron-positron scattering. The C++ example
+constructs the three-photon helicity amplitudes. The notebook constructs
+the mixed two-photon amplitude and uses the catalog for the three-photon
+export. Both exports cover all eight three-photon helicity assignments.
 The last example looks up the amplitude with seven positive-helicity photons.
 The nine-point formula is large. The examples show how to print it or save
 it on request.
@@ -21,8 +21,9 @@ cmake --build tests/results/build --target hepcat-qed-example
 tests/results/build/hepcat-qed-example
 ```
 
-Set `retrieve = true` in C++, or `useStoredAmplitudes = True` in Mathematica,
-to read the demonstrated three-photon expression from the model and check it again.
+Set `retrieve = true` in C++ to look up and recheck the three-photon amplitudes.
+Set `useStoredAmplitudes = False` in Mathematica to construct the mixed
+three-photon amplitude. That calculation can take several minutes.
 Model 4 gives physical-pole expressions. Model 5 favors spurious poles. The
 mixed-helicity expression is displayed and saved as a LaTeX math fragment.
 In C++ use `plain_text()`, `latex()` or `mathematica()` to choose a form.
