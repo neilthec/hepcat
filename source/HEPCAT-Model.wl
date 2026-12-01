@@ -171,22 +171,113 @@ ReadAmplitudes[file_,particleList_]:=Module[{rows,amplitudeList={},line,scope,pa
 rows=ConstructiveDiagrams`Private`readModelRows[file];
 If[FailureQ[rows],Return[rows]];
 scope=ConstructiveDiagrams`Private`modelParameterScope[file];
-Catch[
+Block[{ConstructiveDiagrams`Private`$orbitReadCache=<||>},Catch[
 Do[
 If[Length[line]>=5&&line[[3]]!="P3"&&!StringContainsQ[line[[1]],"%"],
 parsed=ConstructiveDiagrams`Private`parseModelExpression[line[[-2]],scope];
 If[FailureQ[parsed],Throw[parsed,tag]];line[[-2]]=parsed;
-parsed=ConvertAmplitude[line,particleList,scope];
+parsed=If[StringStartsQ[line[[-1]],"PendingConstructiveDerivation:"], Missing["PendingConstructiveDerivation"], ConvertAmplitude[line,particleList,scope]];
 If[FailureQ[parsed],Throw[parsed,tag]];line[[-1]]=parsed;
 AppendTo[amplitudeList,line];
 ];
 ,{line,rows}];
 (*AddOppositeHelicityAmplitudes[amplitudeList]*)
-amplitudeList,tag]
+amplitudeList,tag]]
 ]
 
 
 (* ::Input::Initialization:: *)
+(* Each Shared row lists its leaves and arithmetic operations in dependency order.
+   An operand is the one-based position of an earlier record in the same row. *)
+ConstructiveDiagrams`Private`readSharedAmplitude[text_String, readLeaf_] := Module[
+  {records, values, value, i = 0, indices, op, tag = Unique["sharedAmplitude"], fail},
+  fail[i_] := Throw[Failure["InvalidSharedAmplitude", <|"Record" -> i|>], tag];
+  If[!StringEndsQ[text, "]"], Return[Failure["InvalidSharedAmplitude", <||>]]];
+  records = StringSplit[StringDrop[StringDrop[text, 7], -1], ";", All];
+  values = CreateDataStructure["DynamicArray"];
+  Catch[
+    If[records === {}, fail[1]];
+    Do[++i;
+      value = If[StringLength[record] >= 2 && StringTake[record, {2}] === ":",
+        op = Lookup[<|"+" -> Plus, "*" -> Times, "^" -> Power|>, StringTake[record, 1], Missing[]];
+        If[MissingQ[op] || !StringMatchQ[StringDrop[record, 2],
+          RegularExpression["[0-9]+(,[0-9]+)+"]], fail[i]];
+        indices = FromDigits /@ StringSplit[StringDrop[record, 2], ","];
+        If[Min[indices] < 1 || Max[indices] >= i || (op === Power && Length[indices] =!= 2), fail[i]];
+        op @@ (values["Part", #] & /@ indices),
+        readLeaf[record]];
+      If[FailureQ[value], Throw[value, tag]];
+      values["Append", value],
+      {record, records}];
+    If[!FreeQ[value, Indeterminate | ComplexInfinity | _DirectedInfinity], fail[i]];
+    value, tag]
+];
+
+(* A signed permutation sum of an external-spinor polynomial. The projection
+   of each external polarization is applied after the particle permutation. *)
+ConstructiveDiagrams`Private`readLegOrbit[text_, masses_, read_] := Module[
+  {s, cuts, fields, groups, rules, labels, leg, decode, common, kernel,
+   fail, unique = {}, slots = {}, tag = Unique["orbit"]},
+  fail[] := Throw[Failure["InvalidLegOrbit", <||>], tag];
+  leg[x_] := If[StringMatchQ[x, DigitCharacter ..] && 1 <= FromDigits[x] <= Length[masses],
+    FromDigits[x], fail[]];
+  labels[x_] := With[{ls = leg /@ StringSplit[x, "."]},
+    If[ls === {} || !DuplicateFreeQ[ls], fail[], ls]];
+  decode[x_] := Module[{eq, rhs, from, to, insert, kind},
+    If[!StringMatchQ[x, RegularExpression["[AS][0-9]+=[0-9]+(@[0-9]+(\\.[0-9]+)*)?"]], fail[]];
+    eq = StringSplit[x, "="];
+    kind = If[StringStartsQ[First[eq], "A"], "Angle", "Square"];
+    from = leg[StringDrop[First[eq], 1]];
+    rhs = StringSplit[Last[eq], "@"]; to = leg[First[rhs]];
+    If[masses[[from]] =!= 0 || masses[[to]] =!= 0 || MemberQ[slots, {kind, from}], fail[]];
+    AppendTo[slots, {kind, from}];
+    insert = If[Length[rhs] == 1, {}, With[{ls = labels[Last[rhs]]},
+      {Mom[If[Length[ls] == 1, First[ls], Multiparticle @@ ls]]}]];
+    {kind, from} -> {to, insert}];
+  Catch[
+    If[!StringEndsQ[text, "]"], fail[]];
+    s = StringDrop[StringDrop[text, 9], -1]; cuts = Flatten[StringPosition[s, ";", 3]];
+    If[Length[cuts] =!= 6, fail[]];
+    fields = StringTake[s, #] & /@ {{1,cuts[[1]]-1},{cuts[[2]]+1,cuts[[3]]-1},
+      {cuts[[4]]+1,cuts[[5]]-1},{cuts[[6]]+1,-1}};
+    groups = If[fields[[1]] === "-", {}, Map[Function[g, Module[{ls},
+      If[!StringMatchQ[g, RegularExpression["[+-][0-9]+(\\.[0-9]+)*"]], fail[]];
+      ls = labels[StringDrop[g,1]];
+      If[Intersection[unique,ls] =!= {}, fail[]]; unique=Join[unique,ls];
+      {StringStartsQ[g,"-"], Sort[ls]}]], StringSplit[fields[[1]],","]]];
+    rules = If[fields[[2]] === "-", {}, decode /@ StringSplit[fields[[2]],","]];
+    If[!StringStartsQ[fields[[4]], "Shared["], fail[]];
+    common = read[fields[[3]]];
+    kernel = If[AssociationQ[ConstructiveDiagrams`Private`$orbitReadCache],
+      With[{key={Map[#===0 &, masses],fields[[4]]}},
+        If[!KeyExistsQ[ConstructiveDiagrams`Private`$orbitReadCache,key],
+          AssociateTo[ConstructiveDiagrams`Private`$orbitReadCache,key -> read[fields[[4]]]]];
+        ConstructiveDiagrams`Private`$orbitReadCache[key]],read[fields[[4]]]];
+    If[FailureQ[kernel] || FailureQ[common], fail[]];
+    ConstructiveDiagrams`Private`modelLegOrbit[groups, Association[rules], common, kernel], tag]
+];
+
+ConstructiveDiagrams`Private`materializeLegOrbit[
+    ConstructiveDiagrams`Private`modelLegOrbit[groups_, rules_, common_, kernel_]] :=
+  Module[{pol, project, expand},
+    pol[Spinor["Polarization", kind_, i_], left_] := Module[{entry, other, endpoint},
+      entry = rules[{kind,i}];
+      If[MissingQ[entry], Return[{1,{Spinor["Helicity",kind,i]}}]];
+      If[Last[entry] === {}, Return[{1,{Spinor["Helicity",kind,First[entry]]}}]];
+      other = If[kind === "Angle","Square","Angle"];
+      endpoint = Spinor["Helicity",other,First[entry]];
+      If[left, {1,Prepend[Last[entry],endpoint]}, {-1,Append[Last[entry],endpoint]}]];
+    pol[x_,_] := {1,{x}};
+    project[SpinorChain[x_,ms___,y_]] := With[{l=pol[x,True],r=pol[y,False]},
+      First[l] First[r] (SpinorChain @@ Join[Last[l],{ms},Last[r]])];
+    expand[perms_] := Module[{labels, sign, value},
+      labels=Flatten[MapThread[Thread[#1[[2]] -> #2] &, {groups,perms}]];
+      sign=Times @@ MapThread[If[First[#1],Signature[#2],1] &, {groups,perms}];
+      value=ConstructiveDiagrams`Private`relabelModelKinematics[kernel,labels];
+      sign (value /. chain_SpinorChain :> project[chain])];
+    common Total[expand /@ Tuples[Permutations[Last[#]] & /@ groups]]];
+ConstructiveDiagrams`Private`materializeLegOrbit[expr_] := expr;
+
 ConvertAmplitude[line_,particleList_,scope_:Automatic]:=Module[
 {masses={},res,SpinHelicity,parameterScope,segments,compactIndices,compactPattern,
  compactChain,convertSegment},
@@ -195,6 +286,14 @@ ModelParameter[_String,s_String,_String]:>s,"StandaloneConstructiveAmplitude",In
 If[!StringQ[parameterScope],Return[Failure["InvalidModelParameterScope",<||>]]];
 SpinHelicity[mass_]:=If[mass===0,"Helicity","Spin"];
 Do[AppendTo[masses,ParticleMass[line[[ii]],particleList]],{ii,1,Length[line]-2}];
+If[StringStartsQ[line[[-1]], "LegOrbit["],
+  Return[ConstructiveDiagrams`Private`readLegOrbit[line[[-1]],masses,
+    With[{prefix=Most[line]}, Function[part,ConvertAmplitude[Append[prefix,part],particleList,parameterScope]]]]]];
+If[StringStartsQ[line[[-1]], "Shared["],
+  Return[ConstructiveDiagrams`Private`readSharedAmplitude[line[[-1]],
+    With[{prefix = Most[line]}, Function[leaf,
+      If[leaf === "" || StringStartsQ[leaf, "Shared["], Failure["InvalidSharedLeaf", <||>],
+        ConvertAmplitude[Append[prefix, leaf], particleList, parameterScope]]]]]]];
 (*If[line[[4]]=!="",AppendTo[masses,ParticleMass[line[[4]],particleList]]];*)
 (* Compact brackets must not consume typed arguments such as Mom[10],
    quoted labels, or substrings of model parameter names. *)
@@ -700,7 +799,7 @@ partitions
 
 
 (* ::Subsubsection::Closed:: *)
-(*LookupAmplitude[taggedParticles_List,model_,rightSide_Boolean]*)
+(*RetreiveAmplitude[taggedParticles_List,model_,rightSide_Boolean]*)
 
 
 (* ::Input::Initialization:: *)
@@ -713,18 +812,45 @@ ConstructiveDiagrams`Private`amplitudeParticleLabelRules[tagged_List,row_List]:=
   rules
 ];
 
-LookupAmplitude[taggedParticles_List,model_,rightSide_,{i1_,i2_,i3_,i4_}]:=Module[{amp=0,i,j,k,replacements,doubleSpin,indices,buildReplacements,relabelIndex,relabelExpression},
+RetreiveAmplitude::usage = "RetreiveAmplitude[particles, model] returns the stored factor times its amplitude in the requested all-incoming leg order, or 0 if absent. RetreiveAmplitude[taggedParticles, model, rightSide, spinIndices] supplies a labeled lower amplitude for sewing.";
+
+RetreiveAmplitude[process : {___String}, model : {_List, _List, _List, _List}] := Module[
+  {rows, words, key = Sort[process], positions, row, tagged, rules, value},
+  rows = model[[2]];
+  words = DeleteCases[Drop[#, -2], ""] & /@ rows;
+  positions = Flatten[Position[words, process, {1}, Heads -> False]];
+  If[positions === {}, positions = Flatten[Position[Sort /@ words, key, {1}, Heads -> False]]];
+  If[positions === {}, Return[0]];
+  If[Length[positions] != 1, Return[Failure["AmbiguousModelAmplitude", <|"Particles" -> process|>]]];
+  row = rows[[First[positions]]];
+  If[row[[-1]] === Missing["PendingConstructiveDerivation"],
+    Return[Failure["PendingConstructiveDerivation", <|"Particles" -> process|>]]];
+  value = row[[-2]] ConstructiveDiagrams`Private`materializeLegOrbit[row[[-1]]];
+  If[words[[First[positions]]] === process, Return[value]];
+  tagged = MapIndexed[{#1, First[#2]} &, process];
+  rules = ConstructiveDiagrams`Private`amplitudeParticleLabelRules[tagged, row];
+  ConstructiveDiagrams`Private`relabelModelKinematics[value, rules] /.
+    ColorIndex[i_Integer] :> ColorIndex[i /. rules]
+];
+RetreiveAmplitude[process : {___String}, _FeynmanModel] :=
+  Failure["ConstructiveModelRequired", <|"Particles" -> process|>];
+
+ConstructiveDiagrams`Private`relabelModelKinematics[expression_,replacements_] :=
+Module[{relabelIndex,relabelSpin},
 (*Helper function*)
 relabelIndex[index_Integer]:=index/.replacements;
 relabelIndex[Multiparticle[labels___]]:=Multiparticle@@Flatten[
   (relabelIndex/@{labels})/.Multiparticle->List];
 relabelIndex[index_]:=index;
+relabelSpin[ConstructiveDiagrams`VectorSpinIndex[label_,slot_]]:=
+  ConstructiveDiagrams`VectorSpinIndex[relabelIndex[label],slot];
+relabelSpin[index_]:=index;
 (* Only particle-label positions are changed, not coefficients, powers or spin indices. *)
-relabelExpression[expression_]:=expression/.{
+expression/.{
   head:(Spinor|SpinorHat)[type:Except["Xi"],position:("Upper"|"Lower"),kind:("Angle"|"Square"),label_,spin_]:>
-    Head[head][type,position,kind,relabelIndex[label],spin],
+    Head[head][type,position,kind,relabelIndex[label],relabelSpin[spin]],
   head:(Spinor|SpinorHat)[type:Except["Xi"],kind:("Angle"|"Square"),label_,rest___]:>
-    Head[head][type,kind,relabelIndex[label],rest],
+    Head[head][type,kind,relabelIndex[label],Sequence@@(relabelSpin/@{rest})],
   Mom[label_]:>Mom[relabelIndex[label]],
   MomHat[label_]:>MomHat[relabelIndex[label]],
   MomQ[label_]:>MomQ[relabelIndex[label]],
@@ -733,7 +859,10 @@ relabelExpression[expression_]:=expression/.{
   Mandelstahm[a_,b_]:>Mandelstahm[relabelIndex[a],relabelIndex[b]],
   xFactor[labels___]:>xFactor@@(relabelIndex/@{labels}),
   xTildeFactor[labels___]:>xTildeFactor@@(relabelIndex/@{labels})
-};
+}
+];
+
+RetreiveAmplitude[taggedParticles_List,model_,rightSide_,{i1_,i2_,i3_,i4_}]:=Module[{amp=0,i,j,k,replacements,doubleSpin,indices,buildReplacements,explicitColor},
 buildReplacements[i_]:=ConstructiveDiagrams`Private`amplitudeParticleLabelRules[
   taggedParticles,model[[2,i]]];
 (*End helper function*)
@@ -749,8 +878,18 @@ If[taggedParticles[[k,1]]===model[[2,i,j]],AppendTo[replacements,j->taggedPartic
 ,{k,1,Length[taggedParticles]},{j,1,Length[model[[2,i]]]-2}];*)
 replacements=buildReplacements[i];
 (*Print[replacements];*)
-amp=relabelExpression[model[[2,i,-2]]model[[2,i,-1]]];
-If[TrueQ[ConstructiveDiagrams`Private`$colorFactorizationEnabled],
+If[model[[2,i,-1]] === Missing["PendingConstructiveDerivation"],
+  amp=Failure["PendingConstructiveDerivation", <|"Particles" -> First /@ taggedParticles|>]; Break[]];
+amp=model[[2,i,-2]] ConstructiveDiagrams`Private`materializeLegOrbit[model[[2,i,-1]]];
+explicitColor=!FreeQ[amp,_ColorDelta|_ColorGenerator|_ColorStructure|_ColorTrace];
+If[explicitColor,
+  amp=ConstructiveDiagrams`Private`colorRelabelModelAmplitude[
+    amp,taggedParticles,model[[2,i]],model,
+    If[TrueQ[ConstructiveDiagrams`Private`$colorFactorizationEnabled],
+      ConstructiveDiagrams`Private`$colorExternalLegs,{}]];
+  If[FailureQ[amp],Return[amp]]];
+amp=ConstructiveDiagrams`Private`relabelModelKinematics[amp,replacements];
+If[!explicitColor && amp=!=0 && TrueQ[ConstructiveDiagrams`Private`$colorFactorizationEnabled],
 amp=amp ConstructiveDiagrams`Private`colorLowerAmplitudeTensor[
   taggedParticles,model[[2,i]],model,
   ConstructiveDiagrams`Private`$colorExternalLegs]];
@@ -758,6 +897,7 @@ amp=amp ConstructiveDiagrams`Private`colorLowerAmplitudeTensor[
 (*Print[Sort[DeleteCases[Flatten[taggedParticles],_Integer]]];
 Print[Sort[DeleteCases[Drop[model[[2,i]],-2],""]]];*)
 ,{i,1,Length[model[[2]]]}];
+If[FailureQ[amp],Return[amp]];
 (*Determine if the last particle (with a multiparticle momentum) is a particle or antiparticle and make the indices explicit appropriately.*)
 Do[
 If[MatchQ[taggedParticles[[-1,2]],Multiparticle[__]]&&(taggedParticles[[-1,1]]===model[[1,i,2]]||taggedParticles[[-1,1]]===model[[1,i,3]]),
@@ -777,11 +917,11 @@ amp
 
 
 (* ::Input:: *)
-(*(*LookupAmplitude[{{"E",1},{"A.+",2},{"e",Multiparticle[3,4]}},sm,True,{i1,i2,i3,i4}]*)*)
+(*(*RetreiveAmplitude[{{"E",1},{"A.+",2},{"e",Multiparticle[3,4]}},sm,True,{i1,i2,i3,i4}]*)*)
 
 
 (* ::Input:: *)
-(*(*LookupAmplitude[{{"A.-",3},{"e",4},{"E",Multiparticle[1,2]}},sm,False,{i1,i2,i3,i4}]*)*)
+(*(*RetreiveAmplitude[{{"A.-",3},{"e",4},{"E",Multiparticle[1,2]}},sm,False,{i1,i2,i3,i4}]*)*)
 
 
 (* ::Subsubsection::Closed:: *)
@@ -837,7 +977,7 @@ expandExternalXFactors[newExp,n]
 
 
 (* ::Text:: *)
-(*This function uses FactorizationPartitions to create the partitions and then calls LookupAmplitude to see if each side is nonzero.  If they are, it sews them together.*)
+(*This function uses FactorizationPartitions to create the partitions and then calls RetreiveAmplitude to see if each side is nonzero.  If they are, it sews them together.*)
 
 
 (* ::Input::Initialization:: *)
@@ -881,8 +1021,10 @@ supportA={}; supportB={};
 channel[[1]]=Append[channel[[1]],{model[[1,j,2]],momenta1}];
 channel[[2]]=Append[channel[[2]],{model[[1,j,3]],momenta2}];
 (*Print[channel];*)
-amp1=ReverseMomentum[LookupAmplitude[channel[[1]],model,False,{i1,i2,i3,i4}],momenta1]//.xFactorReverseProtect/.momenta1->momenta2//.xFactorReverseProtectInverse;
-If[amp1=!=0,amp2=LookupAmplitude[channel[[2]],model,True,{i1,i2,i3,i4}]];
+amp1=RetreiveAmplitude[channel[[1]],model,False,{i1,i2,i3,i4}];
+If[FailureQ[amp1],Throw[amp1,fermionSewingTag]];
+amp1=ReverseMomentum[amp1,momenta1]//.xFactorReverseProtect/.momenta1->momenta2//.xFactorReverseProtectInverse;
+If[amp1=!=0,amp2=RetreiveAmplitude[channel[[2]],model,True,{i1,i2,i3,i4}]; If[FailureQ[amp2],Throw[amp2,fermionSewingTag]]];
 If[amp1=!=0&&amp2=!=0,(*Print[amp1];Print[amp2];*)
 supportA=MapThread[ConstructiveDiagrams`Private`factorizationThreePointSupport[#1,#2,model]&,
   {{amp1,amp2},channel}];
@@ -902,8 +1044,10 @@ channel=partitions[[i]];
 channel[[1]]=Append[channel[[1]],{model[[1,j,3]],momenta1}];
 channel[[2]]=Append[channel[[2]],{model[[1,j,2]],momenta2}];
 (*Print[channel];*)
-amp1=ReverseMomentum[LookupAmplitude[channel[[1]],model,False,{i1,i2,i3,i4}],momenta1]//.xFactorReverseProtect/.momenta1->momenta2//.xFactorReverseProtectInverse;
-If[amp1=!=0,amp2=LookupAmplitude[channel[[2]],model,True,{i1,i2,i3,i4}]];
+amp1=RetreiveAmplitude[channel[[1]],model,False,{i1,i2,i3,i4}];
+If[FailureQ[amp1],Throw[amp1,fermionSewingTag]];
+amp1=ReverseMomentum[amp1,momenta1]//.xFactorReverseProtect/.momenta1->momenta2//.xFactorReverseProtectInverse;
+If[amp1=!=0,amp2=RetreiveAmplitude[channel[[2]],model,True,{i1,i2,i3,i4}]; If[FailureQ[amp2],Throw[amp2,fermionSewingTag]]];
 If[amp1=!=0&&amp2=!=0,(*Print[amp1];Print[amp2];*)
 supportB=MapThread[ConstructiveDiagrams`Private`factorizationThreePointSupport[#1,#2,model]&,
   {{amp1,amp2},channel}];
@@ -1137,6 +1281,14 @@ factorizationExternalFermionSign[channel_List, model_List] := Module[
     Select[MapIndexed[{#1, First[#2] /. rules} &, Drop[row, -2]],
       MemberQ[species, First[#]] &]
   ], channel];
+  (* Lower coefficients use ordered particle and antiparticle state blocks,
+     as does the Feynman pairing parity. Their cross-role interleaving in a
+     stored model row has no physical phase. Partition stably: moving ports
+     within either role would change the lower state's reference, especially
+     for an internal fermion or identical external particles. No species rank,
+     declaration order or global/cut momentum label chooses those orders. *)
+  lowerWords = (Join[Select[#, Function[port, roles[First[port]] === 0]],
+      Select[#, Function[port, roles[First[port]] === 1]]] &) /@ lowerWords;
   words = Flatten[lowerWords, 1];
   If[AnyTrue[words, MemberQ[ambiguous, First[#]] &], Return[$Failed]];
   If[!AllTrue[lowerWords, With[{wordRoles = roles /@ (First /@ #)},
@@ -1621,7 +1773,7 @@ vertexStructureInstances[vertex_, incidentLegs_, md_, orientations_: <||>] := Mo
                 "InternalHelicities" -> ConstructiveDiagrams`Private`choices,
                 "ModelRow" -> row["Row"],
                 "SlotRules" -> AssociationThread[Range @ Length[ordered], Map[#["Index"] &, ordered]],
-                "Expression" -> replaceVertexIndices[row["Expression"],
+                "Expression" -> replaceVertexIndices[row["Expression"] /. orbit_ConstructiveDiagrams`Private`modelLegOrbit :> ConstructiveDiagrams`Private`materializeLegOrbit[orbit],
                   AssociationThread[Range @ Length[ordered], Map[#["Index"] &, ordered]]]
               |>
             ]
@@ -1748,7 +1900,9 @@ CreateDiagrams[externalParticles___String, model_] := Module[
   If[!AllTrue[ext, MemberQ[md["Names"], #] && !KeyExistsQ[md["InternalHelicities"], #] &],
     Return[{}]];
   raw = generateRawDiagrams[ext, md];
-  DeleteCases[attachFeynmanRules[#, ext, md] & /@ raw, Nothing]
+  With[{diagrams = DeleteCases[attachFeynmanRules[#, ext, md] & /@ raw, Nothing]},
+    If[FreeQ[diagrams, Missing["PendingConstructiveDerivation"]], diagrams,
+      Failure["PendingConstructiveDerivation", <|"Particles" -> ext|>]]]
 ];
 
 CreateDiagrams[ext_List, model_] := CreateDiagrams[Sequence @@ ext, model];
@@ -2606,6 +2760,10 @@ amplitudeParallelSignature[] := Module[{required, optional},
   required = FileNameJoin[{$amplitudeParallelSourceDirectory, #}] & /@
     {"HEPCAT.wl", "HEPCAT-Base.wl", "internal/HEPCAT-Parameters.wl", "HEPCAT-Model.wl",
       "internal/HEPCAT-Feynman.wl", "internal/HEPCAT-Color.wl", "internal/HEPCAT-SPINAS.wl",
+      "internal/HEPCAT-MadGraph.wl", "internal/HEPCAT-CovariantSources.wl",
+      "internal/HEPCAT-CovariantContacts.wl", "internal/HEPCAT-ColoredCurrents.wl",
+      "internal/HEPCAT-QCDCurrents.wl",
+      "internal/HEPCAT-MixedNullCalibration.wl", "internal/HEPCAT-MixedNullIntegration.wl", "internal/HEPCAT-MixedNullPublic.wl",
       "internal/HEPCAT-SPINAS-Optimize.wl", "internal/export/spinas-runtime.hpp"};
   optional = {"internal/proofs/laurent-proof-runtime.cpp", "internal/proofs/laurent-proof-runtime.py",
     "internal/proofs/laurent-proof-factor.py", "internal/proofs/laurent-proof-verify.py"};
@@ -5613,7 +5771,59 @@ highEnergyCertifiedScalarSeriesUncached[expression_, variable_Symbol, order_Inte
    child enough precision for later negative powers. In particular truncation
    never lowers a known leading valuation. No Normal is taken until every
    affine/spin coefficient strictly covers the requested order. *)
+SetAttributes[highEnergyJetCaptureZeroAssumptions,HoldAll];
+highEnergyJetCaptureZeroAssumptions[work_]:=Internal`InheritedBlock[{Message},Unprotect[Message];
+ Message[name:HoldPattern[MessageName[Series,"ztest"|"ztest1"]],args___]:=(AppendTo[$highEnergyJetZeroAssumptions,<|"Message"->HoldComplete[name],"Arguments"->{args}|>];Null);
+ Protect[Message];work];
+highEnergyJetCompactZeroArguments[numbers_]:=Module[{atoms,variables,forward,back,formal,compactFormal,compact,roundtrip,identity},
+ If[LeafCount[numbers]<=10000,Return[<|"Status"->"COMPLETE","Compact"->numbers,"ExactIndependentAtomIdentity"->True,"Preconditioned"->False|>]];
+ TimeConstrained[MemoryConstrained[
+  atoms=DeleteDuplicates[Cases[{numbers},atom:(Power[_,q_Rational]/;!IntegerQ[q])|_Root|_AlgebraicNumber:>atom,Infinity]];
+  variables=Table[Unique["zeroCertificateAtom"],{Length[atoms]}];forward=MapThread[Rule,{atoms,variables}];back=MapThread[Rule,{variables,atoms}];
+  formal=numbers/.forward;roundtrip=SameQ[formal/.back,numbers];If[!roundtrip,Return[Failure["ZeroAssumptionAtomRoundtrip",<||>]]];
+  compactFormal=Together/@formal;identity=And@@(Expand[Numerator[Together[#]]]===0&/@(formal-compactFormal));
+  If[!identity,Return[Failure["ZeroAssumptionFormalIdentity",<||>]]];compact=compactFormal/.back;
+  <|"Status"->"COMPLETE","Original"->numbers,"Compact"->compact,"OriginalFormal"->formal,"CompactFormal"->compactFormal,"Atoms"->atoms,"Variables"->variables,"ForwardRules"->forward,"BackRules"->back,"ExactAtomRoundtrip"->roundtrip,"ExactIndependentAtomIdentity"->identity,"Preconditioned"->True|>,
+  268435456,Failure["ZeroAssumptionCompactionMemory",<||>]],8,Failure["ZeroAssumptionCompactionClock",<||>]]];
+highEnergyJetCertifyZeroAssumptions[]:=Module[{record,arguments,numbers,compaction,compact,reduced,key,cacheHit,tag=Unique["wholeSeriesCertificate"]},Catch[
+ Do[record=$highEnergyJetZeroAssumptions[[index]];arguments=record["Arguments"]/.HoldPattern[System`HoldCompleteForm[item_]]:>item;numbers=Flatten[arguments];
+  If[numbers==={}||Length[numbers]>64||!AllTrue[numbers,NumericQ[#]&&FreeQ[#,_Real]&&ConstructiveDiagrams`Private`residueFiniteQ[#]&],Throw[Failure["UnsupportedSeriesZeroAssumption",<|"Event"->index,"Arguments"->numbers|>],tag]];
+  compaction=highEnergyJetCompactZeroArguments[numbers];If[FailureQ[compaction],Throw[compaction,tag]];compact=compaction["Compact"];
+  If[Length[compact]>64||LeafCount[compact]>10000||!AllTrue[compact,NumericQ[#]&&FreeQ[#,_Real]&&ConstructiveDiagrams`Private`residueFiniteQ[#]&],Throw[Failure["UnsupportedCompactedSeriesZeroAssumption",<|"Event"->index,"OriginalArguments"->numbers,"Compaction"->compaction|>],tag]];
+  key=Apply[HoldComplete,compact];cacheHit=KeyExistsQ[$highEnergyJetZeroProofCache,key];
+  reduced=If[cacheHit,$highEnergyJetZeroProofCache[[Key[key]]],TimeConstrained[MemoryConstrained[Quiet[Check[RootReduce[compact],$Failed]],67108864,$Failed],2,$TimedOut]];
+  If[!ListQ[reduced]||!AllTrue[reduced,#===0&],Throw[Failure["UnprovedSeriesZeroAssumption",<|"Event"->index,"Arguments"->numbers,"CompactArguments"->compact,"ExactValues"->reduced|>],tag]];
+  If[!cacheHit,AssociateTo[$highEnergyJetZeroProofCache,key->reduced]];
+  AppendTo[$highEnergyJetZeroCertificates,<|"Message"->record["Message"],"AssumedZeroArguments"->numbers,"ExactValues"->reduced,"Method"->"ExactAlgebraicRootReduction","NumericalTolerance"->None,"ExactIndependentAtomCompaction"->compaction,"Event"->index,"ReusedIdenticalExactArgumentProof"->cacheHit|>];$highEnergyJetProvedEvents=index,
+ {index,$highEnergyJetProvedEvents+1,Length[$highEnergyJetZeroAssumptions]}];True,tag]];
+highEnergyJetCertifiedCore[core_,mapped_,variable_Symbol,spins_List,unknowns_List,order_Integer,precision_Integer,seconds_]:=Module[{before=AbsoluteTime[],raw,certification,report,record},
+ Block[{$highEnergyJetZeroAssumptions={},$highEnergyJetZeroCertificates={},$highEnergyJetZeroProofCache=<||>,$highEnergyJetProvedEvents=0},
+  raw=highEnergyJetCaptureZeroAssumptions[core[mapped,variable,spins,unknowns,order,precision,seconds]];certification=highEnergyJetCertifyZeroAssumptions[];
+  report=Which[certification=!=True,Failure["JetUncertifiedWholeArithmeticAssumption",<|"Reason"->certification,"NativeJetResult"->raw|>],
+   AssociationQ[raw]&&$highEnergyJetZeroAssumptions==={},raw,
+   AssociationQ[raw],Join[raw,<|"ZeroAssumptionCertificates"->Join[Lookup[raw,"ZeroAssumptionCertificates",{}],$highEnergyJetZeroCertificates],"WholeJetZeroAssumptionCertificates"->$highEnergyJetZeroCertificates|>],
+   FailureQ[raw],Failure[First[raw],Join[raw[[2]],<|"WholeJetZeroAssumptionCertificates"->$highEnergyJetZeroCertificates|>]],True,raw];
+  report]];
+highEnergyJetRemainingTime[]:=If[$highEnergyJetExpansionDeadline===Infinity,Infinity,Max[0,$highEnergyJetExpansionDeadline-AbsoluteTime[]]];
+highEnergyJetRetryableResourceQ[report_]:=MatchQ[report,Failure["JetIncompleteCoverage",_Association]]||
+ (MatchQ[report,Failure["JetTimeConstraint",_Association]]&&MemberQ[{"JetSpinRing","Coverage"},Lookup[report[[2]],"Phase",None]]);
+
+(* A direct typed-atom caller retains its literal small allowance. Only the
+   bounded expansion wrapper shares a larger allowance across its two passes. *)
+highEnergyJetEffectiveParentDeadline[requested_] := Min[requested,
+  If[ValueQ[$highEnergyJetParentDeadline] &&
+    ($highEnergyJetParentDeadline===Infinity || NumericQ[$highEnergyJetParentDeadline]),
+    $highEnergyJetParentDeadline,Infinity]];
 highEnergyLaurentJetCoefficients[mapped_, variable_Symbol, spins_List, unknowns_List,
+    order_Integer, precision_Integer:12, seconds_:30] := Module[{deadline},
+  deadline=highEnergyJetEffectiveParentDeadline[AbsoluteTime[]+seconds];
+  Block[{$highEnergyJetExpansionDeadline=deadline},
+    TimeConstrained[highEnergyJetCertifiedCore[highEnergyLaurentJetCoefficientsNative,
+      mapped,variable,spins,unknowns,order,precision,Min[seconds,highEnergyJetRemainingTime[]]],
+      Max[0,highEnergyJetRemainingTime[]],Failure["JetCertificateTimeConstraint",<||>]]]
+];
+
+highEnergyLaurentJetCoefficientsNative[mapped_, variable_Symbol, spins_List, unknowns_List,
     order_Integer, precision_Integer:12, seconds_:30] := Module[
   {tag=Unique["laurentJet"],phase="Input",started=AbsoluteTime[],completed=0,
    products=0,cacheEntries=0,atom,walkMemo,polyMemo,fieldMemo,lowerMemo,result,work},
@@ -5805,16 +6015,14 @@ highEnergyLaurentJetEligibleQ[mapped_, spinVariables_List] := Module[{degrees,bo
 ];
 
 highEnergyLaurentJetExpansion[mapped_, variable_Symbol, spinVariables_List,
-    unknowns_List, order_Integer] := Module[{report, second, started = AbsoluteTime[]},
-  report = highEnergyLaurentJetCoefficients[mapped, variable, spinVariables, unknowns,
-    order, Max[12,order+8], 30];
-  (* A missed truncation order is never a zero coefficient. Retry the same
-     complete coefficient field once with more native scalar precision. *)
-  If[MatchQ[report,Failure["JetIncompleteCoverage",_Association]] &&
-      AbsoluteTime[]-started < 20,
-    second=highEnergyLaurentJetCoefficients[mapped,variable,spinVariables,unknowns,
-      order,Max[24,order+16],Max[1,30-(AbsoluteTime[]-started)]];report=second];
-  report
+    unknowns_List, order_Integer] := Module[{deadline=highEnergyJetEffectiveParentDeadline[AbsoluteTime[]+90],report},
+  Block[{$highEnergyJetExpansionDeadline=deadline},TimeConstrained[
+    report=highEnergyJetCertifiedCore[highEnergyLaurentJetCoefficientsNative,
+      mapped,variable,spinVariables,unknowns,order,Max[12,order+8],Min[30,highEnergyJetRemainingTime[]]];
+    If[highEnergyJetRetryableResourceQ[report] && highEnergyJetRemainingTime[]>0,
+      report=highEnergyJetCertifiedCore[highEnergyLaurentJetCoefficientsNative,
+        mapped,variable,spinVariables,unknowns,order,Max[24,order+16],Min[90,highEnergyJetRemainingTime[]]]];
+    report,Max[0,highEnergyJetRemainingTime[]],Failure["JetExpansionTimeConstraint",<||>]]]
 ];
 
 completionHELaurentJetRows[mapped_, variable_Symbol, spinVariables_List,
@@ -5867,7 +6075,7 @@ highEnergyScalarCoefficientSeries[mapped_, variable_Symbol, spinVariables_List,
         "CertifiedSeriesZeroAssumptions"->jet["ZeroAssumptionCertificates"],
         "LaurentJetCertificate"->jet["Certificate"],"NumericalSpinSamples"->0,
         "ElapsedTime"->AbsoluteTime[]-started|>]];
-    If[MatchQ[jet,Failure["JetUncertifiedAtomSeries",_Association]],
+    If[MatchQ[jet,Failure["JetUncertifiedAtomSeries"|"JetUncertifiedWholeArithmeticAssumption",_Association]],
       Return[<|"Status"->"UNRESOLVED","Reason"->"UncertifiedScalarJetSeries",
         "ScalarSeriesDiagnostic"->jet|>]]];
   polynomial = amplitudeCoherentPolynomialRules[mapped, spinVariables, 10];
@@ -6029,7 +6237,7 @@ highEnergyCheckPlan[expr_, metadata_Association, samples_Integer, seed_Integer,
 ];
 
 highEnergyCheckSample[expr_, metadata_Association, sample_Integer, seed_Integer,
-    parameterRules_List, bound_, deadline_] := Module[
+    parameterRules_List, bound_, deadline_] := Block[{$highEnergyJetParentDeadline=highEnergyJetEffectiveParentDeadline[deadline]},Module[
   {started = AbsoluteTime[], remaining, chart, result, completed = False},
   remaining = If[deadline === Infinity, Infinity, Max[0, deadline - started]];
   result = If[remaining > 0, TimeConstrained[
@@ -6046,7 +6254,7 @@ highEnergyCheckSample[expr_, metadata_Association, sample_Integer, seed_Integer,
       "CheckExecution" -> <|"KernelID" -> $KernelID, "ElapsedTime" -> AbsoluteTime[] - started|>|>,
     If[AssociationQ[chart] && KeyExistsQ[chart, "ConstraintBasisRescaling"],
       KeyTake[chart, "ConstraintBasisRescaling"], <||>], result]
-];
+]];
 
 highEnergyCheckReportFromPlan[plan_Association, sampleRows_List] := Module[
   {base = plan["Base"], samples = plan["RequestedSamples"], results, completed,
@@ -7299,7 +7507,7 @@ completionHighEnergyResourceMetrics[input_, channels_: {}, correctionBasis_: Aut
    before catalog construction or fitting. A short displayed center can seed
    hundreds of coupled columns. The multiplier follows actual massive spin
    components and the unchanged model-consistent parameter assignments. *)
-completionFactorizationResourceMetrics[input_,channelInput_,model_,requested_Association] := Module[
+completionFactorizationResourceMetrics[input_,channelInput_,model_,requested_Association, forceSourceAdmission_:False] := Module[
   {basis=Lookup[requested,"CorrectionBasis",Automatic],metrics,degrees,eligible,
    rawRows,preparedRows,expressionLeaves,channelLeaves,preparedLeaves,sourceMetrics,
    sourceLeaves=0,sourceSlots=0,basisLeaves=0,sets={},assignmentCount=1,
@@ -7307,7 +7515,12 @@ completionFactorizationResourceMetrics[input_,channelInput_,model_,requested_Ass
   metrics=amplitudeResourceMetrics[input,channelInput,
     Lookup[requested,"ExternalParticles",Automatic],If[ListQ[basis],Length[basis],Automatic]];
   degrees=Values[Lookup[metrics,"CoherentSpinDegrees",<||>]];
-  eligible=Lookup[metrics,"CoherentComponents",1]>=27 && AnyTrue[degrees,#>=2&];
+  (* Higher-point tensors with two massive spin-one legs already require
+     nine coherent components. Include their consumed continuation sources
+     while retaining the established four-point and spin-half policies. *)
+  eligible=TrueQ[forceSourceAdmission] || AnyTrue[degrees,#>=2&] &&
+    (Lookup[metrics,"CoherentComponents",1]>=27 ||
+      Lookup[metrics,"ExternalParticles",4]>=5 && Lookup[metrics,"CoherentComponents",1]>=9);
   If[!eligible,Return[Join[metrics,<|"FactorizationSourceWorkAdmitted"->False,
     "FactorizationSourceWorkLeaves"->0,
     "FactorizationSourceMetricScope"->"EstablishedSmallOrDegreeOneOnlyTensorPolicy"|>]]];
@@ -7350,6 +7563,36 @@ completionFactorizationResourceMetrics[input_,channelInput_,model_,requested_Ass
     "FactorizationSourceWorkLeaves"->weighted,
     "FactorizationSourceMetricScope"->sourceScope,
     "FactorizationResourceResolutionPhase"->"BeforeCatalogConstructionAndCoreDeadline"|>]
+];
+
+
+(* This diagnostic is consulted only after an unresolved retained-remainder
+   fit actually times out. Its one renewed allowance uses the same measured
+   source heuristic; it does not change successful small-job defaults. *)
+completionFactorizationTimeoutRecovery[input_,channels_,model_,requested_Association,report_] := Module[
+  {metrics,resolution,allowance,sourceLeaves,displayLeaves},
+  If[Lookup[requested,"TimeConstraint",Automatic]=!=Automatic,
+    Return[<|"Eligible"->False,"Reason"->"ExplicitTimeConstraint"|>]];
+  If[!AssociationQ[report] || Lookup[report,"Status",None]=!="UNRESOLVED" ||
+      Lookup[report,"PreparationRemainderFit",None]=!=Missing["RemainderFitTimeout"],
+    Return[<|"Eligible"->False,"Reason"->"NoUnresolvedRetainedFitTimeout"|>]];
+  If[Lookup[requested,"CorrectionBasis",Automatic]=!=Automatic,
+    Return[<|"Eligible"->False,"Reason"->"ExplicitCorrectionBasis"|>]];
+  metrics=completionFactorizationResourceMetrics[input,channels,model,requested,True];
+  sourceLeaves=Lookup[metrics,"FactorizationRetainedSourceLeaves",0];
+  displayLeaves=Lookup[metrics,"ExpressionLeaves",0];
+  If[Lookup[metrics,"ExternalParticles",4]<5 || sourceLeaves<=displayLeaves ||
+      Lookup[metrics,"FactorizationRetainedSourceSlots",0]<1,
+    Return[<|"Eligible"->False,"Reason"->"NoLargerRetainedHigherPointSourceWork",
+      "Metrics"->metrics|>]];
+  resolution=amplitudeAutomaticSettings["Factorization",requested,metrics];
+  allowance=Lookup[resolution["Settings"],"TimeConstraint",None];
+  If[!NumericQ[allowance] || !TrueQ[0<allowance<Infinity],
+    Return[<|"Eligible"->False,"Reason"->"NoFiniteSourceAllowance"|>]];
+  <|"Eligible"->True,"Reason"->"RetainedRemainderFitTimeout",
+    "FailureEvidence"->Missing["RemainderFitTimeout"],
+    "TimeConstraint"->allowance,"ResourcePolicy"->resolution["ResourcePolicy"],
+    "Scope"->"OneFailureOnlyRenewedAllowanceWithOriginalTargetsAndValidation"|>
 ];
 
 amplitudeAutomaticFitSamples[metrics_Association] := Max[4,
@@ -7426,14 +7669,16 @@ amplitudeAutomaticSettings[stage_String, requested_Association, metrics_Associat
 
 (* Resource-only retries use the same original amplitudes and channel targets.
    An explicitly supplied numeric cap or clock is never increased. *)
-amplitudeAutomaticFactorization[input_, channelInput_, model_, supplied_List] := Block[{$completionAutomaticCorrectionTermCeiling = None}, Module[
+amplitudeAutomaticFactorization[input_, channelInput_, model_, supplied_List] := Block[{$completionAutomaticCorrectionTermCeiling = None,
+  $completionOrdinarySourceClosure = False}, Module[
   {requested = Join[Association[Options[CompleteFactorization]], Association[Reverse[supplied]]],
    resolution, metrics, settings, originalOutput, details, automaticKeys, resolvedSupplied,
    started = AbsoluteTime[],
    budget, remaining, cap, ceiling, report, attempts = {}, needed, diagnostics, retry, next,
    automaticSamples, numericOptions, core, measured, automaticPole, initialPole, poleMode,
    recordedChoices, poleFallbackPending, attemptCap, effectiveCap, bestReport = Missing["NotValidated"],
-   bestRank = {Infinity, Infinity}, candidateRank, physicalOnly, normalizedCandidate, rows, requestedPole, annotateOutcome},
+   bestRank = {Infinity, Infinity}, candidateRank, physicalOnly, normalizedCandidate, rows, requestedPole, annotateOutcome,
+   timeoutRecovery = Missing["NotNeeded"], timeoutRecoveryUsed = False, recoveryDecision, recoveryElapsed},
   requested["RandomSeed"] = amplitudeResolveRandomSeed[requested["RandomSeed"]];
   resolvedSupplied = Normal[requested];
   originalOutput = Lookup[requested, "Output", "Amplitude"];
@@ -7498,6 +7743,7 @@ amplitudeAutomaticFactorization[input_, channelInput_, model_, supplied_List] :=
     attemptCap = cap;
     report = Block[{$completionAutomaticFitSamples = automaticSamples,
       $completionAutomaticPoleSearch = automaticPole,
+      $completionOrdinarySourceClosure = TrueQ[timeoutRecoveryUsed],
       $completionAutomaticCorrectionTermCeiling = If[MemberQ[automaticKeys, "MaxCorrectionTerms"], ceiling, None]},
       completionFactorizationCore[input, channelInput, model, Sequence @@ Normal[numericOptions]]];
     If[!AssociationQ[report], If[AssociationQ[bestReport], Break[], Return[report]]];
@@ -7533,7 +7779,7 @@ amplitudeAutomaticFactorization[input_, channelInput_, model_, supplied_List] :=
       If[OrderedQ[{candidateRank, bestRank}], bestReport = report; bestRank = candidateRank];
       If[poleMode =!= "AllPhysical" || physicalOnly, Break[]]];
     diagnostics = StringRiffle[Cases[Lookup[report, "Diagnostics", {}], _String, Infinity], " "];
-    retry = MemberQ[automaticKeys, "MaxCorrectionTerms"] && cap < ceiling && Length[attempts] < 4 &&
+    retry = !timeoutRecoveryUsed && MemberQ[automaticKeys, "MaxCorrectionTerms"] && cap < ceiling && Length[attempts] < 4 &&
       remaining[] > 1 && (measured > cap || StringContainsQ[diagnostics,
         {"exceeds MaxCorrectionTerms", "exceeds its", "correction space exceeds", "correction-term cap"}]);
     If[TrueQ[retry],
@@ -7542,23 +7788,42 @@ amplitudeAutomaticFactorization[input_, channelInput_, model_, supplied_List] :=
       completionProgress[settings["ProgressFunction"], settings["ProgressReporting"],
         <|"Stage" -> "Expanding automatic correction space", "Terms" -> cap,
           "Elapsed" -> AbsoluteTime[] - started|>]; Continue[]];
-    If[poleFallbackPending && remaining[] > 1,
+    If[!timeoutRecoveryUsed && poleFallbackPending && remaining[] > 1,
       poleMode = Automatic; poleFallbackPending = False;
       completionProgress[settings["ProgressFunction"], settings["ProgressReporting"],
         <|"Stage" -> "Trying alternative automatic pole continuations", "Elapsed" -> AbsoluteTime[] - started|>];
       Continue[]];
+    If[!timeoutRecoveryUsed && !AssociationQ[bestReport],
+      recoveryDecision=completionFactorizationTimeoutRecovery[input,channelInput,model,requested,report];
+      If[TrueQ[Lookup[recoveryDecision,"Eligible",False]],
+        timeoutRecoveryUsed=True;recoveryElapsed=AbsoluteTime[]-started;
+        timeoutRecovery=Join[recoveryDecision,<|"InitialFailedReport"->report,
+          "InitialResourcePolicy"->resolution["ResourcePolicy"],
+          "InitialTimeConstraint"->budget,"InitialElapsedTime"->recoveryElapsed,
+          "RetryTimeConstraint"->recoveryDecision["TimeConstraint"],
+          "MaximumCombinedTimeConstraint"->Max[budget,recoveryElapsed]+recoveryDecision["TimeConstraint"],
+          "EffectiveMaxCorrectionTerms"->cap,"PriorAdaptiveAttempts"->attempts|>];
+        budget=recoveryElapsed+recoveryDecision["TimeConstraint"];poleFallbackPending=False;
+        completionProgress[settings["ProgressFunction"],settings["ProgressReporting"],
+          <|"Stage"->"Retrying timed-out retained-source factorization",
+            "TimeConstraint"->recoveryDecision["TimeConstraint"],"Terms"->cap,
+            "Elapsed"->recoveryElapsed|>];
+        Continue[]]];
     Break[]
   ];
   If[AssociationQ[bestReport] && (report["Status"] =!= "COMPLETE" ||
       OrderedQ[{bestRank, candidateRank}]), report = bestReport];
   report = Join[report, <|"ResourcePolicy" -> Join[resolution["ResourcePolicy"],
       <|"Resolved" -> Join[resolution["ResourcePolicy"]["Resolved"],
-        <|"MaxCorrectionTerms" -> cap, "Samples" -> Lookup[report, "FitSamples", settings["Samples"]],
+        <|"TimeConstraint" -> budget,"MaxCorrectionTerms" -> cap,
+          "Samples" -> Lookup[report, "FitSamples", settings["Samples"]],
           "PolePreference" -> Lookup[report, "PolePreference", poleMode]|>],
       "AutomaticPoleSearch" -> automaticPole|>], "AdaptiveAttempts" -> attempts,
     "EffectiveMaxCorrectionTerms" -> cap,
     "CapChanges" -> Flatten[Lookup[attempts, "CapChanges", {}], 1],
     "ElapsedTime" -> AbsoluteTime[] - started|>];
+  If[TrueQ[timeoutRecoveryUsed],
+    report=Join[report,<|"AutomaticTimeoutRecovery"->timeoutRecovery|>]];
   report = annotateOutcome[report];
   completionFormat[report, If[TrueQ[details], "Details", originalOutput], False]
 ]];
@@ -9291,6 +9556,71 @@ completionSparseValidation[trial_, unknowns_List, solution_Association,
     "FamilyPass" -> (feedback["Status"] === "COMPLETE" && familyPass)|>
 ];
 
+(* Retain the exact particular-point recipe used by sparse cut validation before
+   an unfinished affine-family proof can leave the original amplitude in place.
+   A recorded fit is construction data, not an independent amplitude check. *)
+ConstructiveDiagrams`Private`completionFactorizationPointCheckpoint[trial_, variables_List,
+    solution_Association, externalRules_List, provenance_Association : <||>] := Module[
+  {rules = Lookup[solution, "SolutionRules", None], free = Lookup[solution, "FreeParameters", None], solved},
+  If[!MemberQ[{"COMPLETE", "UNDERDETERMINED"}, Lookup[solution, "Status", None]] ||
+      !AllTrue[variables, MatchQ[#, _Symbol] &] || !DuplicateFreeQ[variables] ||
+      !ListQ[rules] || !AllTrue[rules, MatchQ[#, _Rule] &] ||
+      !ListQ[free] || !DuplicateFreeQ[free], Return[Missing["NoFiniteFittedPoint"]]];
+  solved = First /@ rules;
+  If[!DuplicateFreeQ[solved] || Intersection[solved, free] =!= {} ||
+      Sort[Join[solved, free]] =!= Sort[variables] ||
+      !residueFiniteQ[trial] || !AllTrue[Last /@ rules, residueFiniteQ] ||
+      !FreeQ[Last /@ rules, Alternatives @@ solved], Return[Missing["NoFiniteFittedPoint"]]];
+  Join[provenance, <|"Status" -> "UNVALIDATED_RECORDED_POINT",
+    "TrialAmplitude" -> trial, "FitVariables" -> variables,
+    "SolutionRules" -> rules, "FreeParameters" -> free,
+    "ParticularAssignment" -> Thread[free -> 0], "ExternalMassRules" -> externalRules,
+    "CoordinatePolicy" -> "SameZeroFreeCoordinatesAsSparseValidation",
+    "IndependentPointValidationPerformed" -> False, "FamilyUniquenessEstablished" -> False,
+    "BenchmarkUsedForConstruction" -> False|>]
+];
+
+(* Materialize only the recorded fit, preserving the formal affine family.
+   No channel, benchmark, new coefficient or internal-shell identity enters. *)
+ConstructiveDiagrams`Private`constructFactorizationFittedPoint[source_Association, seconds_] :=
+  TimeConstrained[Module[{checkpoint = Lookup[source, "FittedPointCheckpoint", None],
+      fit, variables, solution, recorded, family, point, directions, free, trial},
+    If[!AssociationQ[checkpoint] || !AssociationQ[Lookup[source, "ConstraintData", None]],
+      Return[Missing["NoRecordedFittedPoint"]]];
+    fit = source["ConstraintData"]; variables = Lookup[fit, "FitVariables", None];
+    solution = Lookup[fit, "LinearSolution", None];
+    If[!ListQ[variables] || !AssociationQ[solution] ||
+        !ListQ[Lookup[source, "CorrectionBasis", None]] ||
+        Length[source["CorrectionBasis"]] =!= Length[variables] ||
+        Lookup[checkpoint, "ExternalMassRules", None] =!= Lookup[source, "ExternalMassRules", None],
+      Return[Missing["MismatchedFittedPoint"]]];
+    trial = completionCanonicalReduce[fit["FitSeed"], source["ExternalMassRules"]] +
+      variables.source["CorrectionBasis"];
+    recorded = ConstructiveDiagrams`Private`completionFactorizationPointCheckpoint[
+      trial, variables, solution, source["ExternalMassRules"]];
+    If[!AssociationQ[recorded] ||
+        KeyTake[checkpoint, Keys[recorded]] =!= recorded,
+      Return[Missing["MismatchedFittedPoint"]]];
+    (* A known failed held-out point cannot be superseded by favourable new
+       samples. Unproved affine directions are a separate obligation. *)
+    If[AnyTrue[Lookup[checkpoint, "SparseValidationReports", {}], Function[entry,
+        AssociationQ[Lookup[entry, "Report", None]] &&
+          AnyTrue[Lookup[entry["Report"], "Checks", {}],
+            MemberQ[{"FAIL", "Opp Sign"}, Lookup[#, "Status", None]] &]]],
+      Return[Missing["KnownFailedFittedPoint"]]];
+    free = recorded["FreeParameters"];
+    family = trial /. recorded["SolutionRules"];
+    point = family /. recorded["ParticularAssignment"];
+    If[!residueFiniteQ[point] || !FreeQ[point, Alternatives @@ variables] ||
+        !residueFiniteQ[family], Return[Missing["NonfiniteFittedPoint"]]];
+    directions = (Coefficient[family, #] & /@ free);
+    Join[source, <|"Amplitude" -> point, "FamilyAmplitude" -> family,
+      "FreeParameters" -> free, "RemainingBasis" -> directions,
+      "FittedPointCheckpoint" -> Join[checkpoint, <|"Materialized" -> True,
+        "ReturnedAmplitudeWasRecordedPoint" -> SameQ[point, Lookup[source, "Amplitude", None]],
+        "FormalAffineDirectionsClassified" -> False|>]|>]
+  ], seconds, Missing["FittedPointMaterializationTimeConstraint"]];
+
 completionNormalizeBasis[terms_List] := DeleteDuplicates[DeleteCases[Map[Function[term,
   Module[{factors, numeric}, factors = If[Head[term] === Times, List @@ term, {term}];
     numeric = Times @@ Select[factors, NumericQ];
@@ -9495,6 +9825,43 @@ completionNormalizePhysicalColumns[basis_List, massRules_List, seconds_ : 30] :=
 ];
 
 
+
+(* Only a failure-only caller grants this recovery. Retry actual timed-out
+   ordinary source slots, keeping the original build deadline and its one-second
+   per-slot maximum. Failed or unsupported rewrites supply no new coordinates. *)
+completionRetryTimedOutOrdinarySources[records_List, indices_List, external_List,
+    deadline_, supported_] := Module[
+  {admitted={},reports={},record,index,remaining,allowance,started,reduced,status,
+   memoryLimit=67108864,valid},
+  valid=DuplicateFreeQ[indices] && AllTrue[indices,IntegerQ[#] && 1<=#<=Length[records]&] &&
+    AllTrue[indices,AssociationQ[records[[#]]] && KeyExistsQ[records[[#]],"Expression"]&];
+  If[!valid,Return[<|"Status"->"NOT_ATTEMPTED","Reason"->"InvalidSourceSlots",
+    "Sources"->{},"Reports"->{},"Attempted"->False|>]];
+  If[!NumericQ[deadline] || !TrueQ[0<deadline<Infinity],
+    Return[<|"Status"->"NOT_ATTEMPTED","Reason"->"NoFiniteBuildDeadline",
+      "Sources"->{},"Reports"->{},"Attempted"->False|>]];
+  Do[
+    remaining=deadline-AbsoluteTime[];If[remaining<=0.001,Break[]];
+    allowance=Min[1,remaining];record=records[[index]];started=AbsoluteTime[];
+    reduced=TimeConstrained[MemoryConstrained[
+      Block[{$rspCanonicalProductBasis=True},completionExternalReduce[record["Expression"],external]],
+      memoryLimit,Missing["OrdinarySourceMemoryLimit"]],allowance,$TimedOut];
+    status=Which[reduced===$TimedOut,"TIMEOUT",
+      reduced===Missing["OrdinarySourceMemoryLimit"],"MEMORY_LIMIT",
+      !residueFiniteQ[reduced] || !FreeQ[reduced,_List|_Association|_Rule|_RuleDelayed|_Failure|_Missing],"REJECTED",
+      !TrueQ[supported[reduced]],"REJECTED",True,"ADMITTED"];
+    If[status==="ADMITTED",AppendTo[admitted,<|"SourceIndex"->index,"Expression"->reduced|>]];
+    AppendTo[reports,<|"SourceIndex"->index,"Source"->Lookup[record,"Source",Missing["UnrecordedSource"]],
+      "FirstPassStatus"->"TIMEOUT","Status"->status,"TimeConstraint"->allowance,
+      "MemoryConstraintBytes"->memoryLimit,"Seconds"->N[AbsoluteTime[]-started]|>],
+    {index,indices}];
+  <|"Status"->Which[indices==={},"NOT_NEEDED",Length[reports]<Length[indices],"DEADLINE",
+      AllTrue[reports,#["Status"]==="ADMITTED"&],"COMPLETE",True,"PARTIAL"],
+    "Sources"->admitted,"Reports"->reports,"Attempted"->(reports=!={}),
+    "RequestedSourceIndices"->indices,"OriginalBuildDeadline"->deadline,
+    "Method"->"OnlyTimedOutOrdinarySourceSlotsWithinTheOriginalFiniteBuildDeadline"|>
+];
+
 completionPhysicalChannelBasis[normalized_Association, channelPreparation_,
     exchangePlan_Association, constructionLimit_Integer, limit_Integer, seconds_,
     reducedChannels_: Missing["NotProvided"]] := Module[
@@ -9507,7 +9874,9 @@ completionPhysicalChannelBasis[normalized_Association, channelPreparation_,
    closedQ, physicalQ, supportedQ, appendSource, channelNormalized, sourceCount = 0, rawCount = 0, basis = {},
    automaticCeiling, constructionBound, effectiveLimit = limit, capChanges = {}, nextLimit,
    columnNormalization = Missing["NotRequested"], normalizationBudget, normalizedColumns,
-   rejectedColumns = {}},
+   rejectedColumns = {},ordinaryClosureEnabled=TrueQ[$completionOrdinarySourceClosure],
+   ordinaryIndex=0,ordinaryTimedOut={},ordinaryReductionReports={},ordinarySlotStarted,
+   ordinaryClosure=Missing["NotRequested"],ordinaryRecord,ordinaryAdmission},
   (* The public wrapper grants this permission only for an Automatic cap.
      Every explicit numeric child call resets it at its own wrapper entry. *)
   automaticCeiling = If[IntegerQ[$completionAutomaticCorrectionTermCeiling] &&
@@ -9584,11 +9953,17 @@ completionPhysicalChannelBasis[normalized_Association, channelPreparation_,
       "No closed source with only catalogued physical propagator denominators was available."];
       Throw[False, tag]];
     Do[
+      If[ordinaryClosureEnabled,ordinaryIndex++;ordinarySlotStarted=AbsoluteTime[]];
       value = record["Expression"];
       (* Retain the original source if optional ordinary reduction times out
          or exposes a denominator outside the supplied physical catalog. *)
       reduced = TimeConstrained[completionExternalReduce[value, external],
         Max[0.000001, Min[1, seconds/Max[1, 2 sourceCount]]], $TimedOut];
+      If[ordinaryClosureEnabled,
+        If[reduced===$TimedOut,AppendTo[ordinaryTimedOut,ordinaryIndex]];
+        AppendTo[ordinaryReductionReports,<|"SourceIndex"->ordinaryIndex,"Source"->record["Source"],
+          "Status"->If[reduced===$TimedOut,"TIMEOUT","RETURNED"],
+          "Seconds"->N[AbsoluteTime[]-ordinarySlotStarted]|>]];
       sources = DeleteDuplicates[Join[sources, {value},
         If[residueFiniteQ[reduced] && supportedQ[reduced], {reduced}, {}]]];
       If[TrueQ[Lookup[record, "CorrelatedRegularQuotient", False]],
@@ -9599,6 +9974,19 @@ completionPhysicalChannelBasis[normalized_Association, channelPreparation_,
         groupedSources = DeleteDuplicates[Join[groupedSources, {value},
           If[residueFiniteQ[reduced] && supportedQ[reduced], {reduced}, {}]]]],
       {record, sourceRecords}];
+    If[ordinaryClosureEnabled,
+      ordinaryClosure=completionRetryTimedOutOrdinarySources[sourceRecords,ordinaryTimedOut,
+        external,started+seconds,supportedQ];
+      Do[
+        ordinaryRecord=sourceRecords[[ordinaryAdmission["SourceIndex"]]];
+        reduced=ordinaryAdmission["Expression"];
+        sources=DeleteDuplicates[Join[sources,{reduced}]];
+        If[TrueQ[Lookup[ordinaryRecord,"CorrelatedRegularQuotient",False]],
+          quotientSources=DeleteDuplicates[Join[quotientSources,{reduced}]]];
+        If[ordinaryRecord["Source"]==="ReducedPhysicalChannelDirection" ||
+            TrueQ[Lookup[ordinaryRecord,"CorrelatedRegularQuotient",False]],
+          groupedSources=DeleteDuplicates[Join[groupedSources,{reduced}]]],
+        {ordinaryAdmission,ordinaryClosure["Sources"]}]];
     Do[
       Which[
         MemberQ[groupedSources, source], terms = {source},
@@ -9667,7 +10055,7 @@ completionPhysicalChannelBasis[normalized_Association, channelPreparation_,
     "The physical-only proposal exceeds its source or final correction-term cap; no arbitrary directions were discarded."]];
   If[!TrueQ[complete] && diagnostics === {}, AppendTo[diagnostics,
     "Physical-only source construction exceeded its shared time budget."]];
-  <|"Status" -> If[TrueQ[complete] && basis =!= {}, "AVAILABLE", "UNAVAILABLE"],
+  Join[<|"Status" -> If[TrueQ[complete] && basis =!= {}, "AVAILABLE", "UNAVAILABLE"],
     "Basis" -> If[TrueQ[complete], basis, {}], "RegularExpression" -> regular,
     "Sources" -> sourceRecords, "RawDirectionCount" -> rawCount,
     "CandidateMode" -> candidateMode, "OversizedUnionDirections" -> fullCount,
@@ -9677,7 +10065,14 @@ completionPhysicalChannelBasis[normalized_Association, channelPreparation_,
     "ColumnNormalization" -> columnNormalization,
     "ElapsedTime" -> AbsoluteTime[] - started,
     "Diagnostics" -> DeleteDuplicates[diagnostics],
-    "Scope" -> "SourceDerivedPhysicalDenominatorOnlyProposalRequiringAllChannelValidation"|>
+    "Scope" -> "SourceDerivedPhysicalDenominatorOnlyProposalRequiringAllChannelValidation"|>,
+    If[ordinaryClosureEnabled,<|"OrdinarySourceReductionReports"->ordinaryReductionReports,
+      "OrdinarySourceClosure"->Join[If[AssociationQ[ordinaryClosure],KeyDrop[ordinaryClosure,"Sources"],
+          <|"Status"->"NOT_REACHED","Reports"->{},"Attempted"->False|>],
+        <|"TimedOutSourceIndices"->ordinaryTimedOut,"OriginalSourcesRetained"->True,
+          "ExistingDenominatorAndGroupingChecksRetained"->True,
+          "OriginalBuildTimeConstraint"->seconds,
+          "Activation"->"FailureOnlyAutomaticTimeoutRecovery"|>]|>,<||>]]
 ];
 
 (* A correlated proposal for large coherent-spin systems. It uses only supplied
@@ -11869,7 +12264,7 @@ ConstructiveDiagrams`Private`completionFactorizationCore[input_, channelInput : 
    diagnostics = {}, status = "UNRESOLVED", continuations = <||>, history = {},
    trial, allEquations = {}, allSamples = {}, feedback = <||>, roundReports, round,
    validationSeed, validationCount, familyPass, zeroFree, cleaned, cleanup, fastPath, sparseValidation,
-   weights, familyMaterialized = False,
+   weights, familyMaterialized = False, fittedPointCheckpoint = Missing["NotFitted"],
    reducedChannels = Missing["NotRequested"], selectedChannels = Missing["NotRequested"],
    space = "NotRequired", fallbackBasis, literalBasis, channelLiteralBasis, groupedBasis,
    budgetSpaces = {}, inputProposals, inputAttempt, inputAttempts = {}, inputFitStart, inputFitBudget,
@@ -12618,6 +13013,10 @@ ConstructiveDiagrams`Private`completionFactorizationCore[input_, channelInput : 
                   "EquationCount" -> Length[allEquations], "Rank" -> solution["Rank"],
                   "Status" -> solution["Status"]|>];
                 diagnostics = Join[diagnostics, solution["Diagnostics"]]; Break[]];
+              fittedPointCheckpoint = ConstructiveDiagrams`Private`completionFactorizationPointCheckpoint[
+                trial, unknowns, solution, normalized["ExternalMassRules"],
+                <|"Round" -> round, "FitEquationCount" -> Length[allEquations],
+                  "FitRandomSeed" -> seed, "CorrectionSpace" -> space|>];
               free = solution["FreeParameters"];
               zeroFree = {};
               validationSeed = seed + 1000003 + 10000019 round;
@@ -12639,7 +13038,9 @@ ConstructiveDiagrams`Private`completionFactorizationCore[input_, channelInput : 
                   "Diagnostics" -> Join[feedback["Diagnostics"], sparseValidation["Feedback"]["Diagnostics"]]|>;
                 familyPass = familyPass && TrueQ[sparseValidation["FamilyPass"]];
                 AppendTo[roundReports, <|"ParameterRules" -> validationSet,
-                  "RandomSeed" -> validationSeed, "Round" -> round, "Report" -> validation|>],
+                  "RandomSeed" -> validationSeed, "Round" -> round, "Report" -> validation|>];
+                If[AssociationQ[fittedPointCheckpoint], fittedPointCheckpoint = Join[
+                  fittedPointCheckpoint, <|"SparseValidationReports" -> roundReports|>]],
                 {validationSet, validationSets}];
               validationReports = Join[validationReports, roundReports];
               AppendTo[history, <|"Round" -> round, "FitSeed" -> seed,
@@ -12718,6 +13119,7 @@ ConstructiveDiagrams`Private`completionFactorizationCore[input_, channelInput : 
     "Amplitude" -> candidate, "OriginalExpression" -> original,
     "Correction" -> candidate - original, "CorrectionBasis" -> basis,
     "FamilyAmplitude" -> family, "RemainingBasis" -> remaining, "FreeParameters" -> free,
+    "FittedPointCheckpoint" -> fittedPointCheckpoint,
     "ExternalMassRules" -> normalized["ExternalMassRules"],
     "InitialReport" -> initial, "ValidationReport" -> validation,
     "ParameterRules" -> rules,
@@ -17258,7 +17660,7 @@ completionHELaurentRows[mapped_, variable_, spinVariables_List, unknowns_List,
   If[highEnergyLaurentJetEligibleQ[mapped,spinVariables],
     jets=completionHELaurentJetRows[mapped,variable,spinVariables,unknowns,threshold];
     If[AssociationQ[jets] && Lookup[jets,"Status",None]==="COMPLETE",Return[jets["Rows"]]];
-    If[MatchQ[jets,Failure["JetUncertifiedAtomSeries",_Association]],Return[jets]]];
+    If[MatchQ[jets,Failure["JetUncertifiedAtomSeries"|"JetUncertifiedWholeArithmeticAssumption",_Association]],Return[jets]]];
   If[spinVariables=!={} && unknowns=!={} && LeafCount[mapped]>=5000,
     componentBound=If[Length[spinVariables]>=4,16,
       completionHECoherentComponentBound[mapped,spinVariables]];
@@ -17440,7 +17842,7 @@ completionHEAffineAtomLaurentRows[trial_, chart_Association, rules_List,
       mapped = residueEvaluateChart[atom, chart, rules];
       report = highEnergyLaurentJetCoefficients[mapped, variable, spins, {}, order,
         Max[12,order+8], Min[5, Max[0.000001,remaining[]]]];
-      If[MatchQ[report, Failure["JetUncertifiedAtomSeries", _Association]], Throw[report, tag]];
+      If[MatchQ[report, Failure["JetUncertifiedAtomSeries"|"JetUncertifiedWholeArithmeticAssumption",_Association]], Throw[report, tag]];
       If[!highEnergyLaurentJetVerifiedQ[report, variable, spins, {}, order],
         Throw[Missing["UnverifiedTypedAtomJet"], tag]];
       AppendTo[atomJets, First[report["CoefficientJets"]]];
@@ -17641,7 +18043,7 @@ completionHEEnergyConstraints[trial_, unknowns_List, metadata_Association,
         "Diagnostics"->{Failure["FittingCoordinateCollision",<|"Cause"->atomic,
           "NoWholeFamilyMappingAttempted"->True,
           "OriginalCorrectionCoordinates"->unknowns|>]}|>]];
-    If[MatchQ[atomic,Failure["JetUncertifiedAtomSeries",_Association]],
+    If[MatchQ[atomic,Failure["JetUncertifiedAtomSeries"|"JetUncertifiedWholeArithmeticAssumption",_Association]],
       Throw[<|"Status"->"UNRESOLVED","Equations"->rows,"Samples"->charts,"Diagnostics"->{atomic}|>]];
     (* An exhausted guarded block fit must not repeat the known oversized
        whole-family route. Keep its cause and all original coordinates. *)
@@ -18222,116 +18624,7 @@ completionHEFamilyReferenceDirections[normalized_Association, model_List, choice
 ];
 completionHEFamilyReferenceDirections[___] := Missing["NoRetainedAffineReferenceModel"];
 
-(* A supported renormalizable cubic bilinear has an ordinary Dirac-current
-   continuation. Recover both scalar and pseudoscalar coefficients from the
-   supplied three-point amplitude, with an exact symbolic vertex certificate.
-   This is a proposed minimal continuation of those vertices, never a fitted
-   benchmark amplitude or an additional independent contact interaction. *)
-completionHECubicBilinearSource[normalized_Association, model_List, choice_, seconds_] := Module[
-  {process = Lookup[normalized, "ExternalParticles", {}], fermion, scalar, vector,
-   scalars, vectors, species, photonNames, base, vectorRows, vectorCoupling,
-   target, angle, square, aa = Unique["scalarAngle"], bb = Unique["scalarSquare"],
-   polynomial, ca, cb, scalarCoupling, pseudoscalarCoupling, unit, gamma5, matched,
-   particles, lifted, diagrams, liftedDiagrams, signature, pairs, converted,
-   expression, prepared, external = normalized["ExternalMassRules"],
-   sourceModel = model, colorScale = 1, colorCertificate = Missing["ColorSingletSource"], representations},
-  If[Length[process] =!= 4 || !AllTrue[process, StringQ] || !TrueQ[seconds > 0] ||
-      MemberQ[{None, "Xi", "IndependentXi"}, choice], Return[Missing["UnsupportedCubicBilinearSource"]]];
-  representations = colorParticleRepresentation[#, model] & /@ process;
-  If[AnyTrue[representations, # =!= 1 &],
-    If[!TrueQ[$colorConstructingProjection] || !AssociationQ[$colorConstructionInput],
-      Return[Missing["UncertifiedColoredCubicSource"]]];
-    colorCertificate = Lookup[$colorConstructionInput, "ColorProjectionCertificate", <||>];
-    If[!AssociationQ[colorCertificate] || !TrueQ[Lookup[colorCertificate, "Certified", False]] ||
-        Lookup[colorCertificate, "Method", None] =!= "ExactRankOneFundamentalColorFlow" ||
-        Lookup[colorCertificate, "Representations", {}] =!= representations ||
-        !KeyExistsQ[colorCertificate, "Basis"] ||
-        !MatchQ[Lookup[colorCertificate, "CanonicalTensor", None], _ColorDelta | _ColorGenerator],
-      Return[Missing["UncertifiedColoredCubicSource"]]];
-    colorScale = Lookup[colorCertificate, "CommonDiagramCoordinate", Missing[]];
-    If[!NumericQ[colorScale] || !residueFiniteQ[colorScale] || residueExactZero[colorScale],
-      Return[Missing["UncertifiedColoredCubicCoordinate"]]];
-    sourceModel = ReplacePart[model, 1 -> (ReplacePart[#, 8 -> 1] & /@ model[[1]])]];
-  fermion = SelectFirst[sourceModel[[1]], ListQ[#] && Length[#] === 11 && #[[5]] === 1 &&
-    #[[8]] === 1 && #[[6]] =!= 0 && MemberQ[{0, "0"}, #[[7]]] && #[[2]] =!= #[[3]] &&
-    Count[process, #[[2]]] === 1 && Count[process, #[[3]]] === 1 &, None];
-  If[fermion === None, Return[Missing["UnsupportedCubicBilinearSource"]]];
-  species = fermion[[{2, 3}]];
-  scalars = Select[sourceModel[[1]], ListQ[#] && Length[#] === 11 && #[[5]] === 0 &&
-    #[[8]] === 1 && AnyTrue[#[[{2, 3}]], MemberQ[process, #] &] &];
-  vectors = Select[sourceModel[[1]], ListQ[#] && Length[#] === 11 && #[[5]] === 2 &&
-    #[[6]] === 0 && #[[8]] === 1 && AnyTrue[#[[{2, 3}]], MemberQ[process, #] &] &];
-  If[Length[scalars] =!= 1 || Length[vectors] =!= 1, Return[Missing["UnsupportedCubicBilinearSource"]]];
-  scalar = First[scalars]; vector = First[vectors]; photonNames = vector[[{2, 3}]];
-  If[!StringEndsQ[First[photonNames], ".+"] ||
-      Last[photonNames] =!= StringDrop[First[photonNames], -1] <> "-", Return[Missing["UnsupportedCubicBilinearSource"]]];
-  base = StringDrop[First[photonNames], -2];
-  If[!feynmanIdentifierQ[base] || MemberQ[Join[species, scalar[[{2, 3}]]], base],
-    Return[Missing["UnsupportedCubicBilinearSource"]]];
-  vectorRows = Select[sourceModel[[2]], Length[#] === 6 && #[[4]] === "" &&
-    MemberQ[photonNames, #[[3]]] && Take[#, 2] === species &];
-  vectorCoupling = constructVectorCoupling[vectorRows, species, photonNames];
-  If[MissingQ[vectorCoupling], Return[Missing["NonminimalCubicVectorVertex"]]];
-  target = Block[{$colorFactorizationEnabled = False}, LookupAmplitude[
-    {{First[species], 1}, {Last[species], 2},
-      {SelectFirst[scalar[[{2, 3}]], MemberQ[process, #] &], 3}}, sourceModel, False,
-    {Unique["cubicSpin"], Unique["cubicSpin"], Unique["cubicSpin"], Unique["cubicSpin"]}]];
-  angle = SpinorChain[Spinor["Spin", "Angle", 1], Spinor["Spin", "Angle", 2]];
-  square = SpinorChain[Spinor["Spin", "Square", 1], Spinor["Spin", "Square", 2]];
-  target = canonicalChains[target]; polynomial = Expand[target /. {angle -> aa, square -> bb}];
-  If[!PolynomialQ[polynomial, {aa, bb}] || !FreeQ[polynomial, _Spinor | _SpinorChain |
-      _Mom | _MomProd | _PropDen | _xFactor | _xTildeFactor],
-    Return[Missing["NonminimalCubicScalarVertex"]]];
-  ca = Coefficient[polynomial, aa]; cb = Coefficient[polynomial, bb];
-  If[!residueExactZero[polynomial - ca aa - cb bb] || ca === cb === 0,
-    Return[Missing["NonminimalCubicScalarVertex"]]];
-  scalarCoupling = (ca + cb)/2; pseudoscalarCoupling = (cb - ca)/2;
-  unit = ConstructiveDiagrams`FeynmanToSpinorProducts[ConstructiveDiagrams`DiracChain[
-    ConstructiveDiagrams`FermionBar[2, fermion[[6]], "Dirac"], ConstructiveDiagrams`DiracWord[],
-    ConstructiveDiagrams`FermionKet[1, fermion[[6]], "Dirac"]]];
-  gamma5 = ConstructiveDiagrams`FeynmanToSpinorProducts[ConstructiveDiagrams`DiracChain[
-    ConstructiveDiagrams`FermionBar[2, fermion[[6]], "Dirac"],
-    ConstructiveDiagrams`DiracWord[ConstructiveDiagrams`DiracGamma5],
-    ConstructiveDiagrams`FermionKet[1, fermion[[6]], "Dirac"]]];
-  matched = canonicalChains[scalarCoupling unit + pseudoscalarCoupling gamma5];
-  If[!residueExactZero[Expand[matched - target]], Return[Missing["CubicVertexMatchNotCertified"]]];
-  particles = {fermion, ReplacePart[vector, {2 -> base, 3 -> base, 9 -> "G"}], scalar};
-  lifted = ConstructiveDiagrams`FeynmanModel[particles, {
-    {Last[species], First[species], base, "", vectorCoupling/Sqrt[2],
-      ConstructiveDiagrams`DiracWord[ConstructiveDiagrams`DiracGamma[ConstructiveDiagrams`LorentzIndex[3]]]},
-    {Last[species], First[species], SelectFirst[scalar[[{2, 3}]], MemberQ[process, #] &], "", 1,
-      scalarCoupling ConstructiveDiagrams`DiracWord[] +
-        pseudoscalarCoupling ConstructiveDiagrams`DiracWord[ConstructiveDiagrams`DiracGamma5]}}, model[[3]], model[[4]]];
-  diagrams = If[AssociationQ[colorCertificate], $colorConstructionInput["Diagrams"],
-    CreateDiagrams[process, model]];
-  liftedDiagrams = CreateDiagrams[process, lifted];
-  If[!ListQ[diagrams] || !ListQ[liftedDiagrams] || Length[diagrams] =!= 2 ||
-      Length[liftedDiagrams] =!= Length[diagrams], Return[Missing["CubicDiagramInventoryMismatch"]]];
-  signature[data_] := Sort[Map[Function[diagram, Sort[Map[Function[prop,
-    {Sort[{prop["Particle"], prop["Antiparticle"]}],
-      residueCanonicalPropagators[PropDen[Mom[prop["Index"]], prop["Mass"]], Range[4]]}],
-    Values[diagram["Propagators"]]]]], data]];
-  If[signature[diagrams] =!= signature[liftedDiagrams], Return[Missing["CubicPoleInventoryMismatch"]]];
-  pairs = DiagramAmplitudes[liftedDiagrams];
-  converted = ConstructiveDiagrams`FeynmanToSpinorProducts[pairs,
-    "ReferenceSpinors" -> Automatic, "ReduceSpinorProducts" -> False, "TimeConstraint" -> seconds];
-  If[!ListQ[converted] || !AllTrue[converted, preparationPairQ], Return[Missing["CubicCurrentConversionIncomplete"]]];
-  expression = Total[Last /@ converted];
-  prepared = PrepareAmplitudes[{external, expression}, sourceModel, "InternalOnShell" -> False,
-    "PolePreference" -> choice, "MaxSteps" -> 0, "TimeConstraint" -> seconds, "ProgressReporting" -> False];
-  If[!preparationPairQ[prepared] || !FreeQ[Last[prepared], Spinor["Xi", ___]],
-    Return[Missing["CubicCurrentReferencesUnresolved"]]];
-  <|"Direction" -> colorScale Last[prepared] - normalized["Expression"],
-    "Source" -> "CertifiedMinimalScalarPseudoscalarAndVectorCubicCurrents",
-    "ScalarVertexMatch" -> <|"OriginalAmplitude" -> target, "ReconstructedAmplitude" -> matched,
-      "ExactSymbolicMatch" -> True, "NumericalParameterAssignments" -> {}, "InternalOnShellConditions" -> {}|>,
-    "VectorVertexMatch" -> "ExactStandardConstructiveVectorBilinearStructure",
-    "PoleInventoryMatched" -> True, "InternalOnShellConditions" -> {},
-    "ColorProjectionCertificate" -> colorCertificate, "ColorProjectionCoordinate" -> colorScale,
-    "ContinuationAssumption" -> "MinimalRenormalizableCubicDiracCurrent",
-    "RequiresFullAmplitudeValidation" -> True|>
-];
-completionHECubicBilinearSource[___] := Missing["NoCubicBilinearSourceModel"];
+
 
 (* These are exact differences retained from a specified diagram or channel,
    not new independent contact interactions. They can contain regular pieces
@@ -18393,10 +18686,6 @@ completionHESourceRemainders[normalized_Association, seconds_, model_: None, cho
   {records, candidates, directions = {}, provenance = {}, started = AbsoluteTime[], value,
    external = normalized["ExternalMassRules"], allowance, degree, terms, groups, item, alternatives,
    sources, contour, common, referenceSources, referenceDirection, affineReferences, cubicSource},
-  cubicSource = TimeConstrained[completionHECubicBilinearSource[normalized, model, choice, Min[3, seconds]],
-    Min[3, seconds], Missing["CubicCurrentBudget"]];
-  If[AssociationQ[cubicSource] && cubicSource["Direction"] =!= 0,
-    AppendTo[directions, cubicSource["Direction"]]; AppendTo[provenance, KeyDrop[cubicSource, "Direction"]]];
   affineReferences = completionHEFamilyReferenceDirections[normalized, model, choice, Min[3, seconds]];
   If[AssociationQ[affineReferences],
     directions = Join[directions, affineReferences["Basis"]];
@@ -20810,7 +21099,7 @@ completionHEExactDerivativeClassification[family_, parameters_List] := Module[
 ];
 
 completionHighEnergyWork[input_, channels_List, model_List, settings_Association,
-    normalized_Association, retain_] := Module[
+    normalized_Association, retain_] := Block[{$highEnergyJetParentDeadline=highEnergyJetEffectiveParentDeadline[If[settings["TimeConstraint"]===Infinity,Infinity,AbsoluteTime[]+settings["TimeConstraint"]]]},Module[
   {original = normalized["Expression"], metadata, before, basis, inheritedBasis,
    inheritedParameters, unknowns, trial, extra, bound, physical, energy,
    physicalSolution, physicalCandidate, spurious, reference, groups,
@@ -21183,6 +21472,116 @@ completionHighEnergyWork[input_, channels_List, model_List, settings_Association
     "ValidationParameterRules" -> ruleSets,
     "Correction" -> candidate - original, "RetainedDirectionProofSummary" -> proofSummary,
     "Diagnostics" -> diagnostics|>]
+]];
+
+(* A point-first fit may keep coordinates whose directions are exact zero.
+   They must not permanently suppress the ordinary source family after an
+   exact contradiction. Successful fits do not enter this bounded recovery. *)
+completionHEExactInconsistencyWitnessQ[certificate_Association] := Module[{method, rows},
+  method = Lookup[certificate, "Method", None];
+  rows = Lookup[certificate, "ReachedEquations", {}];
+  If[!ListQ[rows] || rows === {} || !FreeQ[rows, _Real] ||
+      !AllTrue[rows, residueFiniteQ] ||
+      !ListQ[Lookup[certificate, "OriginalCoordinates", None]] ||
+      !ListQ[Lookup[certificate, "PriorAffineRestrictionRules", None]] ||
+      !AllTrue[certificate["PriorAffineRestrictionRules"], MatchQ[#, _Rule] &], Return[False]];
+  Switch[method,
+    "ExactParameterFamilyIntersectionContradiction",
+      Lookup[certificate, "UncheckedParameterAssignmentsClaimed", None] === False &&
+        completionHEExactInconsistencyWitnessQ[Lookup[certificate, "ChartContradiction", None]],
+    "ExactAffineLinearContradiction",
+      ListQ[Lookup[certificate, "WorkingCoordinates", None]] &&
+        Lookup[certificate, "UncheckedChartsClaimed", None] === False &&
+        Lookup[Lookup[certificate, "LinearSystem", <||>], "Status", None] === "INCONSISTENT",
+    _, False]
+];
+completionHEExactInconsistencyWitnessQ[___] := False;
+
+completionHEZeroFamilyRetryEligibleQ[normalized_Association, report_Association,
+    settings_Association, pointFirst_] := TrueQ[pointFirst] &&
+  Lookup[settings, "CorrectionBasis", None] === Automatic &&
+  ListQ[Lookup[normalized, "FreeParameters", None]] &&
+  Lookup[normalized, "FreeParameters", {}] =!= {} &&
+  Lookup[report, "Status", None] === "UNRESOLVED" &&
+  completionHEExactInconsistencyWitnessQ[Lookup[report, "HighEnergyInconsistencyCertificate", None]] &&
+  Lookup[Lookup[Lookup[report, "ConstraintData", <||>], "HighEnergy", <||>],
+    "Status", None] === "INCONSISTENT";
+completionHEZeroFamilyRetryEligibleQ[___] := False;
+
+completionHEEntireInheritedFamilyZeroQ[proof_, parameters_List] := Module[{certificates},
+  If[!AssociationQ[proof] || parameters === {} || !DuplicateFreeQ[parameters] ||
+      !TrueQ[Lookup[proof, "AffineFamily", False]] ||
+      Lookup[proof, "FreeParameters", None] =!= {} ||
+      Lookup[proof, "RemainingBasis", None] =!= {} ||
+      Sort[Lookup[proof, "RemovedParameters", {}]] =!= Sort[parameters] ||
+      !TrueQ[Lookup[Lookup[proof, "FamilyRepresentationCertificate", <||>],
+        "OnlyCertifiedZeroDirectionsRemoved", False]] ||
+      !KeyExistsQ[proof, "FamilyAmplitude"] ||
+      !residueFiniteQ[proof["FamilyAmplitude"]] ||
+      !FreeQ[proof["FamilyAmplitude"], Alternatives @@ parameters], Return[False]];
+  certificates = Lookup[proof, "Certificates", {}];
+  ListQ[certificates] && Length[certificates] === Length[parameters] &&
+    AllTrue[certificates, AssociationQ[#] && Lookup[#, "Status", None] === "PROVED_ZERO" &] &&
+    Sort[Lookup[certificates, "Parameter", {}]] === Sort[parameters]
+];
+completionHEEntireInheritedFamilyZeroQ[___] := False;
+
+completionHERecoverZeroInheritedFamily[normalized_Association, originalReport_Association,
+    channels_List, model_List, settings_Association, seconds_, pointFirst_, automaticSamples_] := Module[
+  {started = AbsoluteTime[], deadline, left, proofBudget, proof, reduced, retrySettings,
+   retry, retained, record, parameters = Lookup[normalized, "FreeParameters", {}], selected},
+  If[!completionHEZeroFamilyRetryEligibleQ[normalized, originalReport, settings, pointFirst],
+    Return[Missing["NoSuppressedOrdinarySourceRecovery"]]];
+  record = <|"Attempted" -> False, "Retried" -> False,
+    "Trigger" -> "ExactHighEnergyContradictionWithInheritedCoordinates",
+    "OriginalReport" -> originalReport, "OriginalInheritedParameters" -> parameters,
+    "OriginalChannelsRetained" -> True, "OriginalRemaindersRetained" -> True,
+    "IndependentInteractionAdded" -> False, "BenchmarkUsedForConstruction" -> False|>;
+  If[!(NumericQ[seconds] && TrueQ[0 < seconds < Infinity]) || seconds < 4,
+    Return[Join[record, <|"Status" -> "NOT_RETRIED", "Diagnostics" -> {
+      "The finite stage allowance cannot fund a certified-zero family recovery."}|>]]];
+  deadline = started + seconds; left[] := Max[0, deadline - AbsoluteTime[]];
+  proofBudget = Min[60, seconds/4];
+  completionProgress[settings["ProgressFunction"], settings["ProgressReporting"],
+    <|"Stage" -> "HighEnergy", "Phase" -> "Checking rejected inherited directions exactly",
+      "Terms" -> Length[parameters], "SecondsAvailable" -> proofBudget|>];
+  proof = TimeConstrained[completionHEPruneIdentityFamily[
+    Lookup[normalized, "FamilyAmplitude", normalized["Expression"]], parameters,
+    normalized["ExternalMassRules"], Lookup[settings, "IdentityProofModel", model],
+    proofBudget, Lookup[normalized, "RemainingBasis", Automatic],
+    Function[event, completionProgress[settings["ProgressFunction"], settings["ProgressReporting"], event]]],
+    Max[0.000001, proofBudget], Missing["InheritedFamilyProofTimeConstraint"]];
+  record = Join[record, <|"Attempted" -> True, "IdentityReduction" -> proof,
+    "IdentityProofTimeConstraint" -> proofBudget|>];
+  If[!completionHEEntireInheritedFamilyZeroQ[proof, parameters],
+    Return[Join[record, <|"Status" -> "NOT_RETRIED", "ElapsedSeconds" -> AbsoluteTime[] - started,
+      "Diagnostics" -> {"At least one inherited direction lacks an exact zero certificate; the original family and failure remain unchanged."}|>]]];
+  If[left[] < 1, Return[Join[record, <|"Status" -> "NOT_RETRIED",
+    "ElapsedSeconds" -> AbsoluteTime[] - started, "Diagnostics" -> {
+      "The identity proof consumed the available retry allowance; the original failure remains unchanged."}|>]]];
+  reduced = Join[normalized, <|"FamilyAmplitude" -> proof["FamilyAmplitude"],
+    "FreeParameters" -> {}, "RemainingBasis" -> {}|>];
+  retrySettings = Join[settings, <|"TimeConstraint" -> left[],
+    "BeforeReport" -> Lookup[originalReport, "BeforeReport", Missing["NoCachedInitialCheck"]]|>];
+  record = Join[record, <|"Retried" -> True, "CertifiedRemovedCoordinates" -> Length[parameters],
+    "OrdinaryBasisReenabled" -> True, "RetryTimeConstraint" -> retrySettings["TimeConstraint"]|>];
+  completionProgress[settings["ProgressFunction"], settings["ProgressReporting"],
+    <|"Stage" -> "HighEnergy", "Phase" -> "Retrying ordinary sources after exact zero proofs",
+      "Terms" -> Length[parameters], "SecondsAvailable" -> left[]|>];
+  retained = originalReport;
+  retry = TimeConstrained[Block[{$completionHighEnergyPointFirst = TrueQ[pointFirst],
+      $completionAutomaticFitSamples = TrueQ[automaticSamples]},
+    completionHighEnergyWork[reduced, channels, model, retrySettings, reduced,
+      Function[value, retained = value]]], Max[0.000001, left[]],
+    Join[retained, <|"Status" -> "UNRESOLVED", "Diagnostics" -> {
+      "The certified-zero ordinary-source retry exceeded the remaining stage allowance."}|>]];
+  selected = AssociationQ[retry] && KeyExistsQ[retry, "Amplitude"] &&
+    residueFiniteQ[retry["Amplitude"]] &&
+    (Lookup[retry, "Status", None] === "COMPLETE" || TrueQ[Lookup[retry, "PointReady", False]]);
+  Join[record, <|"Status" -> If[AssociationQ[retry], Lookup[retry, "Status", "UNRESOLVED"], "UNRESOLVED"],
+    "PointReady" -> TrueQ[If[AssociationQ[retry], Lookup[retry, "PointReady", False], False]],
+    "SelectedRetryReport" -> selected, "RetryReport" -> retry,
+    "Report" -> If[selected, retry, originalReport], "ElapsedSeconds" -> AbsoluteTime[] - started|>]
 ];
 
 completionHighEnergyStage[input_, channels_List, model_List, requestedSettings_Association,
@@ -21197,7 +21596,7 @@ completionHighEnergyStage[input_, channels_List, model_List, requestedSettings_A
    cubicSource, preferredBudget, preferredStarted, preferredReport,
    sourceAttempts = {}, preferredProvenance = Missing["NoPreferredSource"],
    wholeSource=Missing["NotRequested"],wholeBudget,wholeStarted,wholeReport,wholeRetained,
-   initialCheck=Missing["NotRequested"],precheckProofBudget},
+   initialCheck=Missing["NotRequested"],precheckProofBudget,zeroFamilyRecovery},
   settings = resolution["Settings"];
   settings["RandomSeed"] = amplitudeResolveRandomSeed[settings["RandomSeed"]];
   seconds = settings["TimeConstraint"]; output = settings["Output"];
@@ -21257,26 +21656,6 @@ completionHighEnergyStage[input_, channels_List, model_List, requestedSettings_A
     <|"ElapsedSeconds" -> (AbsoluteTime[] - started), "Diagnostics" -> {
       "Input normalization exhausted TimeConstraint; the normalized input was retained."}|>], output]]];
   report = Missing["NoPreferredSourceResult"];
-  If[settings["CorrectionBasis"] === Automatic && remaining >= 40,
-    cubicSource = TimeConstrained[completionHECubicBilinearSource[normalized, model,
-      completionPolePreference[settings["PolePreference"], input], Min[3, remaining/10]],
-      Min[3, remaining/10], Missing["CubicCurrentBudget"]];
-    If[AssociationQ[cubicSource] && cubicSource["Direction"] =!= 0,
-      preferredProvenance = KeyDrop[cubicSource, "Direction"];
-      preferredBudget = Min[45, Max[1, seconds - (AbsoluteTime[] - started)]/2];
-      preferredStarted = AbsoluteTime[];
-      preferredReport = TimeConstrained[Block[{$completionAutomaticFitSamples =
-          requestedSettings["Samples"] === Automatic, $completionHighEnergyPointFirst = False},
-        completionHighEnergyWork[input, channels, model, Join[effectiveSettings,
-          <|"CorrectionBasis" -> {cubicSource["Direction"]}, "TimeConstraint" -> preferredBudget|>],
-          normalized, Function[value, retained = value]]], preferredBudget,
-        Join[retained, <|"Status" -> "UNRESOLVED", "Diagnostics" -> {
-          "The preferred certified cubic-current fit exceeded its shared bounded allowance."}|>]];
-      AppendTo[sourceAttempts, <|"Source" -> cubicSource["Source"],
-        "Status" -> Lookup[preferredReport, "Status", "UNRESOLVED"],
-        "ElapsedSeconds" -> AbsoluteTime[] - preferredStarted,
-        "CorrectionDirections" -> 1, "OriginalInheritedFamilyRetained" -> True|>];
-      If[Lookup[preferredReport, "Status", None] === "COMPLETE", report = preferredReport]]];
   remaining = If[seconds === Infinity, Infinity, Max[0, seconds - (AbsoluteTime[] - started)]];
   If[!AssociationQ[report] && settings["CorrectionBasis"]===Automatic && remaining>=60 &&
       completionHEWholeSourcePreflightQ[normalized,resolution["ResourcePolicy"]["Metrics"]],
@@ -21328,6 +21707,12 @@ completionHighEnergyStage[input_, channels_List, model_List, requestedSettings_A
     Join[retained, <|"Status" -> "UNRESOLVED", "Diagnostics" -> Append[
       Lookup[retained, "Diagnostics", {}],
       "High-energy completion exceeded TimeConstraint. The best retained candidate is provided for inspection, not claimed complete."]|>]]];
+  remaining = If[seconds === Infinity, Infinity, Max[0, seconds - (AbsoluteTime[] - started)]];
+  zeroFamilyRecovery = completionHERecoverZeroInheritedFamily[normalized, report, channels, model,
+    effectiveSettings, remaining, TrueQ[$completionHighEnergyPointFirst],
+    requestedSettings["Samples"] === Automatic];
+  If[AssociationQ[zeroFamilyRecovery], report = Join[Lookup[zeroFamilyRecovery, "Report", report],
+    <|"CertifiedZeroOrdinarySourceRetry" -> KeyDrop[zeroFamilyRecovery, "Report"]|>]];
   If[sourceAttempts =!= {}, report = Join[report, <|"AutomaticSourceAttempts" -> sourceAttempts,
     "PreferredCubicCurrentSource" -> preferredProvenance|>]];
   If[AssociationQ[wholeSource],report=Join[report,<|"WholeCorrelatedSourceProposal"->KeyDrop[wholeSource,"Basis"]|>]];
@@ -21396,6 +21781,29 @@ constructFailure[stage_, diagnostics_List] := Failure["AmplitudeConstructionFail
   "MessageTemplate" -> "Amplitude construction stopped at `1`. No validated final expression was produced.",
   "MessageParameters" -> {stage}, "Stage" -> stage, "Status" -> "FAILED",
   "Diagnostics" -> diagnostics|>];
+
+(* Ordinary output must not embed whole partial color fits in a notebook.
+   Detailed output retains the original failure, reports and checkpoints. *)
+constructFailureSummary[Failure[tag_, data_Association]] := Module[
+  {child = Lookup[data, "Report", None], cause, causeData, base, stage, diagnostics},
+  cause = Which[FailureQ[child], child,
+    AssociationQ[child], Lookup[child, "Failure", None], True, None];
+  causeData = If[FailureQ[cause] && AssociationQ[cause[[2]]], cause[[2]], <||>];
+  base = Select[KeyTake[data, {"MessageTemplate", "ColorCoefficient", "ColorCoefficients",
+    "CompletedColorCoefficients"}], StringQ[#] || IntegerQ[#] &];
+  stage = Lookup[causeData, "Stage", Lookup[data, "Stage", "Constructing colored amplitude"]];
+  If[!StringQ[stage], stage = "Constructing colored amplitude"];
+  diagnostics = Cases[{Lookup[causeData, "Diagnostics", {}],
+    If[AssociationQ[child], Lookup[child, "Diagnostics", {}], {}],
+    Lookup[data, "Diagnostics", {}]}, _String, {1, 2}];
+  diagnostics = Take[DeleteDuplicates[diagnostics], UpTo[4]];
+  diagnostics = (If[StringLength[#] > 400, StringTake[#, 397] <> "...", #] &) /@ diagnostics;
+  Failure[tag, Join[base, <|"Status" -> "FAILED", "Stage" -> stage,
+    "Diagnostics" -> diagnostics,
+    "Details" -> "Use \"Output\" -> \"Details\" to retain the complete partial report."|>]]
+];
+constructFailureSummary[failure_Failure] := failure;
+
 
 (* Whole-amplitude preparation is an ordinary external identity. Shift the
    retained affine family by that same identity, preserving every free direction. *)
@@ -21570,6 +21978,40 @@ constructPreparationUsableQ[report_] := Module[{items, keepReferences},
         Lookup[#["PolePreference"], "Status", None] === "COMPLETE") &]
 ];
 
+(* An unfinished default benchmark simplification is not an unfinished
+   constructive fit. Retry only its complete independent diagram list, with
+   ordinary off-shell conversion and the same per-leg references in every row.
+   Literal preparation controls remain literal, including a caller's clock. *)
+constructBenchmarkConversionRecoveryQ[report_, pairs_, requested_, seconds_] := Module[
+  {items, controls},
+  If[!AssociationQ[report] || Lookup[report, "Status", None] =!= "PARTIAL" ||
+      constructPreparationUsableQ[report] || !constructSecondsQ[seconds] ||
+      !ListQ[pairs] || pairs === {} || !AllTrue[pairs, preparationPairQ] ||
+      !(AssociationQ[requested] || ListQ[requested]), Return[False]];
+  controls = constructRuleOptions[requested];
+  If[!AllTrue[Values[controls], # === Automatic &] ||
+      Lookup[report, "OriginalAmplitudes", None] =!= pairs ||
+      Lookup[Lookup[report, "Options", <||>], "InternalOnShell", True] =!= False,
+    Return[False]];
+  items = Lookup[report, "ItemReports", None];
+  ListQ[items] && Length[items] === Length[pairs] && AllTrue[items,
+    AssociationQ[#] && TrueQ[Lookup[#, "DenominatorsKeptOffShell", False]] &&
+      Lookup[#, "InternalOnShellChannels", None] === {} &&
+      !FailureQ[Lookup[#, "JointInvariantFailure", None]] &&
+      (Lookup[#, "Status", None] === "PREPARED" ||
+        Lookup[#, "Status", None] === "PARTIAL" &&
+          MemberQ[{"TimeConstraint", "FeynmanConversionFailed"}, Lookup[#, "StopReason", None]]) &]
+];
+
+(* Conversion is accepted only for the complete ordered pair list. In
+   particular, a finite proper subset or a retained raw tensor is not a
+   usable independent benchmark. No internal mass replacement may be added. *)
+constructBenchmarkConversionCompleteQ[pairs_, converted_] :=
+  ListQ[pairs] && pairs =!= {} && AllTrue[pairs, preparationPairQ] &&
+    ListQ[converted] && Length[converted] === Length[pairs] &&
+    AllTrue[converted, preparationPairQ[#] && !feynmanRawExpressionQ[Last[#]] &] &&
+    Map[First, converted] === Map[First, pairs];
+
 (* Alternate validation assignments must override only values that changed
    from the caller's base assignment. Preserve each independent model's own
    defaults, and use name rules only for these deliberately shared changes. *)
@@ -21585,8 +22027,29 @@ constructValidationOverrides[model_List, overrides_, assignment_List] := Module[
     Join[named, Replace[overrides, Automatic -> {}]]]
 ];
 
+(* Automatic checks deliberately route candidate-only zero channels through the
+   spurious-pole checker. Keep that coverage distinct from supplied physical
+   targets, and use the same canonical propagator key as the checker. *)
+constructAutomaticZeroPoleCoverageQ[report_Association, targets_List] := Module[
+  {spurious = Lookup[report, "SpuriousChecks", {}],
+   discovery = Lookup[report, "PoleDiscovery", {}], key, external},
+  If[targets === {}, Return[True]];
+  If[!ListQ[spurious] || !ListQ[discovery], Return[False]];
+  AllTrue[targets, Function[target,
+    key = residueChannelKey[target]; external = target["ExternalLegs"];
+    !KeyExistsQ[target, "ChannelExpression"] &&
+    TrueQ[Lookup[target, "Complete", False]] &&
+    TrueQ[residueExactZero[Lookup[target, "StateSum", Missing["UnknownStateSum"]]]] &&
+    AnyTrue[discovery, AssociationQ[#] &&
+      Lookup[#, "Classification", None] === "Spurious" &&
+      residuePropagatorKey[Lookup[#, "CanonicalFactor", None], external] === key &] &&
+    AnyTrue[spurious, AssociationQ[#] && Lookup[#, "Status", None] === "PASS" &&
+      residuePropagatorKey[Lookup[#, "Pole", None], external] === key &]
+  ]]
+];
+
 constructAllChecksPassQ[report_, pair_, channels_List, model_List, benchmark_] := Module[
-  {inputs, expected, actual, checks},
+  {inputs, expected, actual, checks, inferredMissing},
   If[!AssociationQ[report] || !ListQ[Lookup[report, "Checks", None]] ||
       !AssociationQ[Lookup[report, "HighEnergyCheck", None]] ||
       !AssociationQ[Lookup[report, "ReferenceCheck", None]] ||
@@ -21599,7 +22062,12 @@ constructAllChecksPassQ[report_, pair_, channels_List, model_List, benchmark_] :
   If[!AssociationQ[inputs] || FailureQ[inputs], Return[False]];
   expected = DeleteDuplicates[residueChannelKey /@ inputs["Targets"]];
   actual = residueChannelKey /@ Lookup[report, "Channels", {}];
-  If[!ContainsAll[actual, expected], Return[False]];
+  (* Preserve the legacy complete physical-coverage success branch. Only a
+     missing inferred exact-zero target may instead use the official
+     Automatic spurious-pole coverage required by CheckAmplitudes. *)
+  If[!ContainsAll[actual, expected],
+    inferredMissing = Select[inputs["Targets"], !MemberQ[actual, residueChannelKey[#]] &];
+    If[!constructAutomaticZeroPoleCoverageQ[report, inferredMissing], Return[False]]];
   benchmark === None || AssociationQ[Lookup[report, "FeynmanCheck", None]] &&
     Lookup[report["FeynmanCheck"], "Status", None] === "PASS"
 ];
@@ -21856,884 +22324,6 @@ constructSpuriousGroupOrbit[expression_, external_List, plan_Association,
 (* Lift a certified minimal vector line using ordinary off-shell Dirac
    propagator numerators. Lower tensors with independent Xi before using
    shared massless references, so Lorentz slots are contracted first. *)
-constructOffShellVectorLineForm[orders_List, endpoints_List, helicities_Association,
-    mass_, vertexFactors_List] := Module[
-  {particle = First[endpoints], anti = Last[endpoints], n = Length[First[orders]],
-   vectors, indices, references, polarizations, coefficient, contribution, raw, converted, expression},
-  vectors = Sort[First[orders]];
-  indices = AssociationThread[vectors, Table[Unique["lineLorentz"], {n}]];
-  references = Function[leg, leg -> SelectFirst[vectors, helicities[#] === -helicities[leg] &]] /@ vectors;
-  polarizations = Times @@ (ConstructiveDiagrams`PolarizationVector[#, indices[#], 0, helicities[#]] & /@ vectors);
-  coefficient = (-1)^(n - 1) (Times @@ vertexFactors)/Sqrt[2]^n;
-  contribution[order_List] := Module[{prefixes, internal, word},
-    prefixes = Table[Sort[Prepend[Take[order, i], particle]], {i, n - 1}];
-    internal = Mom[Multiparticle @@ #] & /@ prefixes;
-    word = ConstructiveDiagrams`DiracWord[ConstructiveDiagrams`DiracGamma[indices[Last[order]]]];
-    Do[word = feynmanMultiply[word, feynmanSlashWord[internal[[i]]] + mass ConstructiveDiagrams`DiracWord[]];
-      word = feynmanMultiply[word, ConstructiveDiagrams`DiracWord[ConstructiveDiagrams`DiracGamma[indices[order[[i]]]]]], {i, n - 1, 1, -1}];
-    polarizations feynmanChainPolynomial[word, ConstructiveDiagrams`FermionBar[anti, mass, "Dirac"],
-      ConstructiveDiagrams`FermionKet[particle, mass, "Dirac"]]/(Times @@ (PropDen[#, mass] & /@ internal))];
-  raw = contribution /@ orders;
-  converted = ConstructiveDiagrams`FeynmanToSpinorProducts[raw, "ReferenceSpinors" -> Automatic,
-    "ReduceSpinorProducts" -> False, "TimeConstraint" -> 35];
-  If[FailureQ[converted] || !ListQ[converted], Return[converted]];
-  expression = coefficient Total[converted] /. Spinor["Xi", kind_, leg_Integer] :>
-    Spinor["Helicity", kind, leg /. references];
-  expression = residueCanonicalPropagators[
-    expression /. chain_SpinorChain :> linearChain[chain], Sort[Join[vectors, endpoints]]];
-  If[!residueFiniteQ[expression] || !constructSpuriousBracketFormQ[expression],
-    Return[Missing["UnsupportedVectorCurrent"]]];
-  <|"Expression" -> expression, "Method" -> "OffShellVectorLine",
-    "ReferenceAssignments" -> references|>
-];
-
-(* Lift a pair of massive Dirac currents when every participating vertex is
-   certified to be the standard colorless vector coupling. The model and
-   the original cut inventory determine the candidate. The separate
-   Feynman benchmark is used only by the normal validation stage. *)
-constructOffShellVectorCurrents[diagrams_List, process_List, model_List, external_List] := Module[
-  {legs = externalIndices[external], vectors, matter, fermion, vector, photonNames,
-   base, vertices, coupling, particles, lifted, liftedDiagrams, signatures,
-   pairs, converted, references, expression},
-  If[Length[legs] =!= 6 || diagrams === {} || Length[diagrams] > 64 ||
-      !preparationScalarExternalRulesQ[external] || Length[model] < 4,
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  vectors = Select[legs, (Mass[#] /. external) === 0 &];
-  matter = Complement[legs, vectors];
-  If[Length[vectors] =!= 2 || Length[DeleteDuplicates[process[[vectors]]]] =!= 1,
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  fermion = SelectFirst[model[[1]], Length[#] === 11 && #[[5]] === 1 && #[[8]] === 1 &&
-    #[[6]] =!= 0 && #[[2]] =!= #[[3]] && Sort[process[[matter]]] ===
-      Sort[Join[#[[{2, 3}]], #[[{2, 3}]]]] &, None];
-  vector = SelectFirst[model[[1]], Length[#] === 11 && #[[5]] === 2 &&
-    #[[6]] === 0 && #[[8]] === 1 && MemberQ[#[[{2, 3}]], process[[First[vectors]]]] &, None];
-  If[fermion === None || vector === None || !AllTrue[matter,
-      (Mass[#] /. external) === fermion[[6]] &], Return[Missing["UnsupportedVectorCurrents"]]];
-  photonNames = vector[[{2, 3}]];
-  If[!StringEndsQ[First[photonNames], ".+"] ||
-      Last[photonNames] =!= StringDrop[First[photonNames], -1] <> "-",
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  base = StringDrop[First[photonNames], -2];
-  If[!feynmanIdentifierQ[base] || MemberQ[fermion[[{2, 3}]], base],
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  vertices = DeleteDuplicates[Lookup[Flatten[Values /@ Lookup[diagrams, "VertexStructures"], 2],
-    "ModelRow", Missing["VertexModelRow"]]];
-  coupling = constructVectorCoupling[vertices, fermion[[{2, 3}]], photonNames];
-  If[MissingQ[coupling], Return[Missing["UnsupportedVectorCurrents"]]];
-  coupling /= Sqrt[2];
-  particles = {fermion, ReplacePart[vector, {2 -> base, 3 -> base, 9 -> "G"}]};
-  lifted = ConstructiveDiagrams`FeynmanModel[particles,
-    {{fermion[[3]], fermion[[2]], base, "", coupling,
-      ConstructiveDiagrams`DiracWord[ConstructiveDiagrams`DiracGamma[ConstructiveDiagrams`LorentzIndex[3]]]}},
-    model[[3]], model[[4]]];
-  liftedDiagrams = CreateDiagrams[process, lifted];
-  If[!ListQ[liftedDiagrams] || Length[liftedDiagrams] =!= Length[diagrams],
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  signatures[data_] := Sort[Map[Function[diagram, Sort[Map[Function[prop,
-    {Sort[{prop["Particle"], prop["Antiparticle"]} /. Thread[photonNames -> base]],
-      residueCanonicalPropagators[PropDen[Mom[prop["Index"]], prop["Mass"]], legs]}],
-      Values[diagram["Propagators"]]]]], data]];
-  If[signatures[liftedDiagrams] =!= signatures[diagrams],
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  pairs = DiagramAmplitudes[liftedDiagrams];
-  If[!ListQ[pairs], Return[Missing["UnsupportedVectorCurrents"]]];
-  converted = ConstructiveDiagrams`FeynmanToSpinorProducts[pairs, "ReferenceSpinors" -> Automatic,
-    "ReduceSpinorProducts" -> False, "TimeConstraint" -> 25];
-  If[!ListQ[converted], Return[Missing["UnsupportedVectorCurrents"]]];
-  references = Thread[vectors -> Reverse[vectors]];
-  expression = canonicalChains[residueCanonicalPropagators[
-    Total[Last /@ converted] /. Spinor["Xi", kind_, leg_Integer] :>
-      Spinor["Helicity", kind, leg /. references], legs]];
-  expression = preparationGroupedPropagatorForm[FactorTerms[expression]];
-  If[!residueFiniteQ[expression] || !constructSpuriousBracketFormQ[expression],
-    Return[Missing["UnsupportedVectorCurrents"]]];
-  <|"Expression" -> expression, "Method" -> "OffShellVectorCurrents",
-    "ReferenceAssignments" -> references|>
-];
-
-(* The same vector vertex may be used in either helicity. Recover its
-   constructive factor before converting to Dirac or two-spinor currents. *)
-constructVectorCoupling[rows_List, species_List, helicities_List] := Module[{ordered},
-  If[!AllTrue[rows, MatchQ[#, {_, _, _, "", _, _}] &] ||
-      Sort[Take[#, 4] & /@ rows] =!= Sort[(Join[species, {#, ""}] &) /@ helicities],
-    Return[Missing["UnsupportedVectorVertex"]]];
-  ordered = (SelectFirst[rows, Function[row, row[[3]] === #]] &) /@ helicities;
-  If[!AllTrue[ordered, standardFermionVectorVertexQ[<|"ModelRow" -> #|>] &] ||
-      FreeQ[ordered[[1, -1]], _xFactor] || FreeQ[ordered[[2, -1]], _xTildeFactor] ||
-      !residueExactZero[ordered[[1, -2]] - ordered[[2, -2]]] ||
-      !FreeQ[ordered[[1, -2]], _Spinor | _SpinorChain | _Mom | _MomProd | _PropDen],
-    Return[Missing["UnsupportedVectorVertex"]]];
-  ordered[[1, -2]]
-];
-
-(* Pair the two emission orders on a line by external Dirac and Schouten
-   identities before contracting the currents. Equal helicities share one
-   reciprocal denominator on double-emission lines. The mixed form keeps
-   the off-shell double-emission remainder. In physical pole mode the
-   Schouten difference eliminates each reciprocal reference bracket. *)
-twoLinePhotonCurrentProduct[{leftLine_List, rightLine_List}, photons_List, polarizations_List,
-    left_List, right_List, leftMass_, rightMass_, polePreference_: "AllSpurious"] := Module[
-  {physical = polePreference === "AllPhysical", same = SameQ @@ polarizations, angleType, squareType, spin, angle, square, sandwich,
-   pole, contraction, firstPhoton = First[photons], positive, negative},
-  angleType = If[same && First[polarizations] === 2, "Square", "Angle"];
-  squareType = If[angleType === "Angle", "Square", "Angle"];
-  spin[kind_, leg_] := Spinor[If[MemberQ[photons, leg], "Helicity", "Spin"], kind, leg];
-  angle[i_, j_] := If[i === j, 0, SpinorChain[spin[angleType, i], spin[angleType, j]]];
-  square[i_, j_] := If[i === j, 0, SpinorChain[spin[squareType, i], spin[squareType, j]]];
-  sandwich[start_, i_, momenta_List, end_, j_] :=
-    SpinorChain[spin[start, i], Sequence @@ (Mom /@ momenta), spin[end, j]];
-  pole[mass_, leg_, emitted__Integer] := PropDen[Mom[Multiparticle @@ Sort[{leg, emitted}]], mass];
-  (* A current entry is {coefficient, angle label, square label}. *)
-  contraction[leftTerms_List, rightTerms_List] := Total[Flatten[Table[
-    l[[1]] r[[1]] angle[l[[2]], r[[2]]] square[l[[3]], r[[3]]],
-    {l, leftTerms}, {r, rightTerms}], 1]];
-  If[same, Return[Module[{soft, spinShift, triple, scalar, shifts, spinTerms, current, bare},
-    (* Use Schouten to cancel reference brackets in the scalar currents.
-       When both photons are emitted from one line, one spin shift keeps
-       the reciprocal denominator. *)
-    soft[mass_, a_, b_, i_, split_] := If[physical || i === firstPhoton || split,
-      -sandwich[squareType, i, {b, a}, squareType, i]/(pole[mass, a, i] pole[mass, b, i]),
-      (sandwich[squareType, i, {a}, angleType, firstPhoton]/pole[mass, a, i] -
-        sandwich[squareType, i, {b}, angleType, firstPhoton]/pole[mass, b, i])/angle[i, firstPhoton]];
-    spinShift[mass_, p_, i_] := square[i, p]/pole[mass, p, i];
-    triple[mass_, p_, i_, j_] := pole[mass, p, i, j] pole[mass, p, i] pole[mass, p, j];
-    scalar[mass_, a_, b_, {}] := 1;
-    scalar[mass_, a_, b_, {i_}] := soft[mass, a, b, i, True];
-    scalar[mass_, a_, b_, {i_, j_}] := soft[mass, a, b, i, True] soft[mass, a, b, j, True] -
-      mass^2 square[i, j]^2 (1/triple[mass, a, i, j] + 1/triple[mass, b, i, j]);
-    shifts[mass_, p_, q_, {}] := {};
-    shifts[mass_, p_, q_, {i_}] := {{spinShift[mass, p, i], i}};
-    shifts[mass_, p_, q_, {i_, j_}] := {
-      {spinShift[mass, p, i] soft[mass, p, q, j, False] +
-        mass square[i, j]^2 angle[i, p]/triple[mass, p, i, j], i},
-      {spinShift[mass, p, j] soft[mass, p, q, i, False] +
-        mass square[j, i]^2 angle[j, p]/triple[mass, p, j, i], j}};
-    spinTerms[mass_, {a_, b_}, emitted_List] := Join[
-      ({First[#], b, Last[#]} & /@ shifts[mass, a, b, emitted]),
-      ({(-1)^Length[emitted] First[#], a, Last[#]} & /@ shifts[mass, b, a, emitted])];
-    current[mass_, {a_, b_}, emitted_List] := With[{c = scalar[mass, a, b, emitted]},
-      Join[{{c, a, b}, {c, b, a}}, spinTerms[mass, {a, b}, emitted]]];
-    If[physical,
-      With[{a = leftLine[[1]], b = leftLine[[2]], c = rightLine[[1]], d = rightLine[[2]],
-          sl = scalar[leftMass, Sequence @@ leftLine, left],
-          sr = scalar[rightMass, Sequence @@ rightLine, right],
-          dl = spinTerms[leftMass, leftLine, left], dr = spinTerms[rightMass, rightLine, right]},
-        bare = angle[a, c] square[b, d] + angle[a, d] square[b, c] +
-          angle[b, c] square[a, d] + angle[b, d] square[a, c];
-        <|"BareContraction" -> bare, "ScalarCoefficient" -> -sl sr,
-          "SpinTerms" -> -(sr Total[Function[entry, With[{u = entry[[2]], v = entry[[3]]},
-              entry[[1]] (angle[u, c] square[v, d] + angle[u, d] square[v, c])]] /@ dl] +
-            sl Total[Function[entry, With[{u = entry[[2]], v = entry[[3]]},
-              entry[[1]] (angle[a, u] square[b, v] + angle[b, u] square[a, v])]] /@ dr] +
-            contraction[dl, dr])|>],
-      -contraction[current[leftMass, leftLine, left], current[rightMass, rightLine, right]]]
-  ]]];
-  positive = photons[[FirstPosition[polarizations, 1][[1]]]];
-  negative = photons[[FirstPosition[polarizations, 2][[1]]]];
-  Module[{soft, softProduct, shift, current, dressedBracket, remainder, leading},
-    soft[{i_, j_}, mass_, photon_, cancel_] := If[cancel,
-      If[photon === positive, -sandwich["Square", positive, {j, i}, "Square", positive],
-        sandwich["Angle", negative, {j, i}, "Angle", negative]]/
-        (pole[mass, i, photon] pole[mass, j, photon]),
-      (sandwich["Square", positive, {i}, "Angle", negative]/pole[mass, i, photon] -
-        sandwich["Square", positive, {j}, "Angle", negative]/pole[mass, j, photon])/
-        If[photon === positive, angle[positive, negative], square[positive, negative]]];
-    softProduct[line_, mass_, unshifted_, cancel_] :=
-      Times @@ (soft[line, mass, #, cancel] & /@ unshifted);
-    shift[endpoint_, mass_, photon_, sign_] := sign If[photon === positive,
-      square[positive, endpoint], -angle[negative, endpoint]]/pole[mass, endpoint, photon];
-    current[{u_, v_}, mass_, shifted_List] := Function[{i, j},
-      {Times @@ (With[{endpoint = If[# === positive, j, i]},
-          shift[endpoint, mass, #, If[endpoint === u, 1, -1]]] & /@ shifted),
-       If[MemberQ[shifted, negative], negative, i], If[MemberQ[shifted, positive], positive, j]}] @@@
-      {{u, v}, {v, u}};
-
-    (* Only the line carrying both emissions has this off-shell remainder. *)
-    remainder[{u_, v_}, mass_, otherLine_, otherMass_] := Total[Table[With[
-      {chi = sandwich["Square", positive, {i}, "Angle", negative], j = If[i === u, v, u]},
-      chi contraction[{{chi, i, j}, {chi, j, i},
-          {-square[positive, negative] angle[negative, i], negative, j},
-          {angle[positive, negative] square[positive, i], j, positive}},
-        current[otherLine, otherMass, {}]]/
-        (pole[mass, i, positive] pole[mass, i, negative] pole[mass, i, positive, negative])],
-      {i, {u, v}}]];
-    (* Opposite helicities act on opposite ends of each rank-one dyad. Sum the
-       two choices (scalar emission or spin shift) before multiplying the
-       angle and square factors. The recoil term still needs its own pole. *)
-    dressedBracket[bracket_, i_, j_, photon_] := With[{onLeft = MemberQ[left, photon]},
-      With[{line = If[onLeft, leftLine, rightLine], mass = If[onLeft, leftMass, rightMass],
-          endpoint = If[onLeft, i, j]},
-        soft[line, mass, photon, True] bracket[i, j] +
-          shift[endpoint, mass, photon, If[endpoint === First[line], 1, -1]] *
-          If[onLeft, bracket[photon, j], bracket[i, photon]]]];
-    leading = If[physical,
-      Total[Flatten[Table[dressedBracket[angle, l[[1]], r[[1]], negative] *
-          dressedBracket[square, l[[2]], r[[2]], positive],
-        {l, {leftLine, Reverse[leftLine]}}, {r, {rightLine, Reverse[rightLine]}}], 1]],
-      Total[Flatten[Table[With[
-      {cancel = Length[left] === 1 || leftShift === {} && rightShift === {}},
-      softProduct[leftLine, leftMass, Complement[left, leftShift], cancel]
-        softProduct[rightLine, rightMass, Complement[right, rightShift], cancel]
-        contraction[current[leftLine, leftMass, leftShift], current[rightLine, rightMass, rightShift]]],
-      {leftShift, Subsets[left]}, {rightShift, Subsets[right]}], 1]]];
-    leading + Which[Length[left] === 2, remainder[leftLine, leftMass, rightLine, rightMass],
-      Length[right] === 2, remainder[rightLine, rightMass, leftLine, leftMass], True, 0]
-  ]
-];
-
-(* Trace both oriented fermion lines from the actual diagrams, including
-   the exchanged vector attachment. Require every allowed emission order
-   before replacing the sum by the contracted pair of currents. *)
-constructGroupedVectorCurrents[diagrams_List, process_List, model_List, external_List,
-    polePreference_: "AllSpurious"] := Module[
-  {legs = externalIndices[external], unsupported = Missing["UnsupportedTwoLineCurrents"],
-   vectors, matter, vector, helicities, base, fermionRows, species, speciesOf, modelRows,
-   vertexRows, pole, topology, records, expectedMatchings, expected, groups, buildGroup,
-   polarizations, contributions, expression, physical = polePreference === "AllPhysical", allowed, inverses},
-  If[!MemberQ[{"AllPhysical", "AllSpurious"}, polePreference] || legs =!= Range[Length[process]] ||
-      !MemberQ[{5, 6}, Length[legs]] || Length[model] < 4 || diagrams === {} || Length[diagrams] > 40 || !preparationScalarExternalRulesQ[external],
-    Return[unsupported]];
-  vectors = Select[legs, (Mass[#] /. external) === 0 &];
-  matter = Complement[legs, vectors];
-  If[Length[matter] =!= 4 || (!physical && Length[vectors] =!= 2), Return[unsupported]];
-  vector = SelectFirst[model[[1]], Length[#] === 11 && #[[5]] === 2 &&
-    #[[6]] === 0 && #[[8]] === 1 && ContainsAll[#[[{2, 3}]], process[[vectors]]] &, None];
-  If[vector === None, Return[unsupported]];
-  helicities = vector[[{2, 3}]];
-  If[!StringEndsQ[First[helicities], ".+"] || Last[helicities] =!= StringDrop[First[helicities], -1] <> "-",
-    Return[unsupported]];
-  base = StringDrop[First[helicities], -2];
-  fermionRows = DeleteDuplicates[Function[leg, SelectFirst[model[[1]],
-    Length[#] === 11 && #[[5]] === 1 && #[[8]] === 1 && #[[2]] =!= #[[3]] &&
-      #[[6]] === (Mass[leg] /. external) && MemberQ[#[[{2, 3}]], process[[leg]]] &, None]] /@ matter];
-  If[MemberQ[fermionRows, None], Return[unsupported]];
-  species = #[[{2, 3}]] & /@ fermionRows;
-  If[!DuplicateFreeQ[Flatten[species]] || MemberQ[Flatten[species], base], Return[unsupported]];
-  speciesOf[line_List] := SelectFirst[species, process[[line]] === # &, None];
-  modelRows = DeleteDuplicates[Lookup[Flatten[Values /@ Lookup[diagrams, "VertexStructures"], 2],
-    "ModelRow", None]];
-  vertexRows = Function[pair, Select[modelRows, ListQ[#] && Length[#] >= 2 && Take[#, 2] === pair &]] /@ species;
-  If[Sort[Flatten[vertexRows, 1]] =!= Sort[modelRows] ||
-      !AllTrue[MapThread[constructVectorCoupling[#1, #2, helicities] &, {vertexRows, species}],
-        Function[value, !MissingQ[value] && rspScalarQ[value] && residueFiniteQ[value]]] ||
-      !FreeQ[modelRows[[All, -1]], Spinor["Helicity", ___]], Return[unsupported]];
-  pole[cut_List, mass_] := residueCanonicalPropagators[PropDen[Mom[Multiparticle @@ Sort[cut]], mass], legs];
-  topology[diagram_Association] := Module[
-    {graph = diagram["Graph"], vertices = diagram["VertexStructures"], props = diagram["Propagators"],
-     exchanges, exchange, attachments, vertexAttachment, paths, lines, emissions, groups,
-     fermionPoles, vectorPole, cuts, sign, factors, masses},
-    If[diagram["ExternalParticles"] =!= process || !AssociationQ[vertices] || Length[vertices] =!= Length[vectors] + 2 ||
-        !AssociationQ[props] || Length[props] =!= Length[vectors] + 1, Return[unsupported]];
-    exchanges = Select[Keys[props], props[#]["Spin2"] === 2 && props[#]["Mass"] === 0 &&
-      props[#]["Particle"] === base && props[#]["Antiparticle"] === base &];
-    If[Length[exchanges] =!= 1 || diagram["HelicitySumEdges"] =!= exchanges, Return[unsupported]];
-    exchange = First[exchanges];
-    If[Sort[Lookup[diagram["HelicityAssignments"], exchange]] =!= Sort[helicities],
-      Return[unsupported]];
-    lines = Sort[ConstructiveDiagrams`diagramFermionLines[diagram]];
-    If[!MatchQ[lines, {{_Integer, _Integer}, {_Integer, _Integer}}] ||
-        Sort[Flatten[lines]] =!= matter || MemberQ[speciesOf /@ lines, None], Return[unsupported]];
-    paths = (FindShortestPath[graph, First[#], Last[#]] &) /@ lines;
-    If[!AllTrue[paths, 3 <= Length[#] <= 5 &], Return[unsupported]];
-    paths = (Rest[Most[#]] &) /@ paths;
-    If[Sort[Flatten[paths]] =!= Sort[Keys[vertices]], Return[unsupported]];
-    If[!And @@ MapThread[Function[{path, pair, mass},
-        AllTrue[(UndirectedEdge @@ Sort[#] &) /@ Partition[path, 2, 1],
-          Function[edge, KeyExistsQ[props, edge] && props[edge]["Spin2"] === 1 &&
-            props[edge]["Mass"] === mass &&
-            Sort[Lookup[props[edge], {"Particle", "Antiparticle"}]] === Sort[pair]]]],
-        {paths, speciesOf /@ lines, (Mass[First[#]] /. external &) /@ lines}],
-      Return[unsupported]];
-    vertexAttachment[vertex_, pair_] := Module[{structures, emitted, rows},
-      structures = vertices[vertex];
-      If[!ListQ[structures] || structures === {} ||
-          !AllTrue[structures, Length[#["IncidentLegs"]] === 3 &], Return[unsupported]];
-      rows = Lookup[structures, "ModelRow"];
-      If[!AllTrue[rows, Take[#, 2] === pair &], Return[unsupported]];
-      emitted = Last[#["IncidentLegs"]] & /@ structures;
-      Which[
-        MemberQ[List @@ exchange, vertex] && Length[emitted] === 2 &&
-          AllTrue[emitted, #["Kind"] === "Internal" && #["Source"] === exchange &] &&
-          Sort[rows[[All, 3]]] === Sort[helicities], 0,
-        Length[emitted] === 1 && First[emitted]["Kind"] === "External" &&
-          MemberQ[vectors, First[emitted]["Source"]] &&
-          rows[[1, 3]] === process[[First[emitted]["Source"]]], First[emitted]["Source"],
-        True, unsupported]
-    ];
-    attachments = MapThread[(Function[vertex, vertexAttachment[vertex, #2]] /@ #1) &,
-      {paths, speciesOf /@ lines}];
-    If[!AllTrue[attachments, Count[#, 0] === 1 &] ||
-        Sort[DeleteCases[Flatten[attachments], 0]] =!= vectors, Return[unsupported]];
-    emissions = DeleteCases[#, 0] & /@ attachments;
-    groups = Sort /@ emissions;
-    masses = (Mass[First[#]] /. external &) /@ lines;
-    vectorPole = pole[Join[First[lines], First[emissions]], 0];
-    fermionPoles = Flatten[MapThread[Function[{line, order, mass},
-      Table[If[MemberQ[Take[order, n], 0],
-        pole[Append[Drop[order, n], Last[line]], mass],
-        pole[Prepend[Take[order, n], First[line]], mass]], {n, Length[order] - 1}]],
-      {lines, attachments, masses}]];
-    cuts = (residueCanonicalPropagators[PropDen[Mom[#["Index"]], #["Mass"]], legs] &) /@ Values[props];
-    If[Sort[cuts] =!= Sort[Prepend[fermionPoles, vectorPole]] ||
-        !AllTrue[Values[props], #["Factor"] === I/PropDen[Mom[#["Index"]], #["Mass"]] &],
-      Return[unsupported]];
-    factors = First[vertices[#]]["ModelRow"][[-2]] & /@ Keys[vertices];
-    sign = ConstructiveDiagrams`diagramFermionSign[diagram];
-    (* The ordered current assigns Grassmann parity to the matching of
-       particle and antiparticle endpoints. Decline the physical proposal
-       if the diagram's local ordering uses a different external phase. *)
-    If[!MemberQ[{-1, 1}, sign] ||
-        (physical && sign =!= feynmanFermionPairSign[lines]),
-      Return[unsupported]];
-    (* The current includes the common exchange sign. Sewing each additional
-       fermion propagator and emission vertex contributes a further i^2. *)
-    <|"Lines" -> lines, "Attachments" -> attachments, "Emissions" -> groups,
-      "Masses" -> masses, "VectorPole" -> vectorPole, "Cuts" -> cuts, "Coefficient" -> (-1)^Length[fermionPoles] sign Times @@ factors|>
-  ];
-  records = topology /@ diagrams;
-  If[!AllTrue[records, AssociationQ], Return[unsupported]];
-  expectedMatchings = Map[Sort[Join @@ #] &, Tuples[Function[pair,
-    With[{first = Flatten[Position[process, First[pair], {1}]],
-        last = Flatten[Position[process, Last[pair], {1}]]},
-      If[Length[first] =!= Length[last], {}, (Transpose[{first, #}] &) /@ Permutations[last]]]] /@ species]];
-  expected = Flatten[Function[lines, Flatten[Function[left,
-    ({lines, #} &) /@ Tuples[Permutations /@ (Append[#, 0] & /@ {left, Complement[vectors, left]})]]
-      /@ Subsets[vectors], 1]] /@ expectedMatchings, 1];
-  If[Sort[Lookup[#, {"Lines", "Attachments"}] & /@ records] =!= Sort[expected], Return[unsupported]];
-  groups = GatherBy[records, Lookup[#, {"Lines", "Emissions"}] &];
-  If[!AllTrue[groups, SameQ @@ (Lookup[#, {"Masses", "VectorPole", "Coefficient"}] & /@ #) &],
-    Return[unsupported]];
-  polarizations = (First[FirstPosition[helicities, #]] &) /@ process[[vectors]];
-  buildGroup[record_] := Module[{linePair, left, right, leftMass, rightMass, numerator},
-    linePair = record["Lines"];
-    {left, right} = record["Emissions"];
-    {leftMass, rightMass} = record["Masses"];
-    numerator = twoLinePhotonCurrentProduct[linePair, vectors, polarizations,
-      left, right, leftMass, rightMass, polePreference];
-    With[{weight = record["Coefficient"]/record["VectorPole"]},
-      If[AssociationQ[numerator],
-        {numerator["BareContraction"], weight numerator["ScalarCoefficient"], weight numerator["SpinTerms"]},
-        weight numerator]]
-  ];
-  contributions = buildGroup /@ (First /@ groups);
-  (* In the equal-helicity physical form each attachment partition multiplies
-     the same bare two-line contraction. Keep the actual pole and coupling of
-     each partition inside its scalar coefficient, also for distinct species. *)
-  expression = If[physical && SameQ @@ polarizations,
-    Total[Function[orbit, orbit[[1, 1]] Total[orbit[[All, 2]]] + Total[orbit[[All, 3]]]] /@
-      GatherBy[contributions, First]], Total[contributions]];
-  expression = CollectAmplitudeFactors[expression];
-  If[!residueFiniteQ[expression], Return[unsupported]];
-  If[physical,
-    allowed = Union @@ Lookup[records, "Cuts"];
-    inverses = DeleteDuplicates[Cases[{expression}, Power[base_, exponent_] /;
-      poleKinematicFactorQ[base] && !TrueQ[exponent >= 0] :> base, Infinity]];
-    If[!FreeQ[expression, (Spinor | SpinorHat)["Xi", ___]] || !AllTrue[inverses,
-        MatchQ[#, _PropDen] && MemberQ[allowed, residueCanonicalPropagators[#, legs]] &],
-      Return[unsupported]];
-    <|"Expression" -> expression, "Method" -> "PhysicalGroupedVectorCurrents", "ReferenceAssignments" -> {}|>,
-    If[!constructSpuriousBracketFormQ[expression], Return[unsupported]];
-    <|"Expression" -> expression, "Method" -> "GroupedVectorCurrents",
-      "ReferenceAssignments" -> Thread[vectors -> Reverse[vectors]]|>]
-];
-
-(* Contract two standard vector currents with a central off-shell Dirac
-   numerator. The external Dirac equation and the Clifford anticommutator
-   reduce the routed momentum p_a+p_b+p_x before the spin sum is expanded. *)
-sixFermionOrderedCurrent[mass_, {a_, b_}, {x_, y_}, {c_, d_}] := Module[
-  {spin, angle, square, sandwich, current, attachedSquare, attachedAngle},
-  spin[kind_, leg_] := Spinor["Spin", kind, leg];
-  angle[i_, j_] := SpinorChain[spin["Angle", i], spin["Angle", j]];
-  square[i_, j_] := SpinorChain[spin["Square", i], spin["Square", j]];
-  sandwich[i_, k_, j_] := SpinorChain[spin["Square", i], Mom[k], spin["Angle", j]];
-  current[i_, j_] := angle[j, d] square[i, c] + angle[j, c] square[i, d];
-  attachedSquare[j_] := square[b, x] (mass square[a, j] + sandwich[j, b, a]) +
-    square[a, x] (mass square[b, j] + sandwich[j, a, b]);
-  attachedAngle[j_] := angle[b, x] (mass angle[a, j] + sandwich[a, b, j]) +
-    angle[a, x] (mass angle[b, j] + sandwich[b, a, j]);
-  angle[y, d] attachedSquare[c] + angle[y, c] attachedSquare[d] +
-    square[y, d] attachedAngle[c] + square[y, c] attachedAngle[d] -
-    (current[x, y] + current[y, x]) (sandwich[a, x, b] + sandwich[b, x, a])
-];
-
-(* Read the actual graph, the four coupling factors and the exchange sign.
-   Require the complete two-vector attachment inventory, including both
-   orders, before using the contracted current representation. *)
-constructOffShellFermionExchangeForm[diagrams_List, process_List, model_List, external_List] := Module[
-  {legs = externalIndices[external], unsupported = Missing["UnsupportedSixFermionCurrents"],
-   matter, mass, species, vertexFactor, topology, pole, records, expected, groups, expression},
-  If[legs =!= Range[6] || Length[process] =!= 6 || Length[diagrams] =!= 36 ||
-      !preparationScalarExternalRulesQ[external], Return[unsupported]];
-  matter = SelectFirst[model[[1]], Length[#] === 11 && #[[5]] === 1 &&
-    #[[6]] =!= 0 && #[[8]] === 1 && #[[2]] =!= #[[3]] &&
-    Sort[process] === Sort[Flatten[ConstantArray[#[[{2, 3}]], 3]]] &, None];
-  If[matter === None, Return[unsupported]];
-  mass = matter[[6]]; species = matter[[{2, 3}]];
-  If[(Mass /@ legs /. external) =!= ConstantArray[mass, 6], Return[unsupported]];
-  pole[cut_List, m_] := residueCanonicalPropagators[PropDen[Mom[Multiparticle @@ Sort[cut]], m], legs];
-  vertexFactor[structures_List, edge_, helicities_List] := Module[{rows, coupling},
-    If[Length[structures] =!= 2 || !AllTrue[structures, AssociationQ], Return[unsupported]];
-    rows = Lookup[structures, "ModelRow", None];
-    If[!AllTrue[rows, MatchQ[#, {_, _, _, "", _, _}] && Take[#, 2] === species &&
-        FreeQ[Last[#], Spinor["Helicity", ___]] &] ||
-        Sort[rows[[All, 3]]] =!= Sort[helicities] ||
-        Length[DeleteDuplicates[Take[#, 2] & /@ Lookup[structures, "IncidentLegs", {}]]] =!= 1 ||
-        !AllTrue[structures, Length[#["IncidentLegs"]] === 3 &&
-          Last[#["IncidentLegs"]]["Source"] === edge && standardFermionVectorVertexQ[#] &] ||
-        !DuplicateFreeQ[FreeQ[#, _xFactor] & /@ rows] ||
-        !residueExactZero[Subtract @@ rows[[All, -2]]], Return[unsupported]];
-    coupling = rows[[1, -2]];
-    If[!rspScalarQ[coupling] || !residueFiniteQ[coupling], unsupported, coupling]
-  ];
-  topology[diagram_Association] := Module[
-    {graph = diagram["Graph"], photonEdges, fermionEdge, names, vector, helicities,
-     structures = diagram["VertexStructures"], vertices = diagram["InternalVertices"], props, paths,
-     center, sidePaths, ends, left, right, inner, outer, connections, factors, sign, cuts},
-    If[diagram["ExternalParticles"] =!= process || !AssociationQ[structures] ||
-        Length[vertices] =!= 4 || Sort[Keys[structures]] =!= Sort[vertices], Return[unsupported]];
-    props = diagram["Propagators"];
-    If[!AssociationQ[props] || Length[props] =!= 3, Return[unsupported]];
-    photonEdges = Select[Keys[props], props[#]["Spin2"] === 2 && props[#]["Mass"] === 0 &&
-      props[#]["Particle"] === props[#]["Antiparticle"] &];
-    fermionEdge = Complement[Keys[props], photonEdges];
-    If[Length[photonEdges] =!= 2 || Length[fermionEdge] =!= 1, Return[unsupported]];
-    fermionEdge = First[fermionEdge];
-    If[props[fermionEdge]["Spin2"] =!= 1 || props[fermionEdge]["Mass"] =!= mass ||
-        Sort[Lookup[props[fermionEdge], {"Particle", "Antiparticle"}]] =!= Sort[species] ||
-        Sort[diagram["HelicitySumEdges"]] =!= Sort[photonEdges], Return[unsupported]];
-    names = DeleteDuplicates[props[#]["Particle"] & /@ photonEdges];
-    If[Length[names] =!= 1 || !StringQ[First[names]], Return[unsupported]];
-    names = First[names];
-    vector = SelectFirst[model[[1]], Length[#] === 11 && #[[5]] === 2 &&
-      #[[6]] === 0 && #[[8]] === 1 && Sort[#[[{2, 3}]]] === Sort[(names <> # &) /@ {".+", ".-"}] &, None];
-    If[vector === None, Return[unsupported]];
-    helicities = vector[[{2, 3}]];
-    If[Sort[Lookup[#, photonEdges] & /@ diagram["HelicityAssignments"]] =!= Sort[Tuples[helicities, 2]],
-      Return[unsupported]];
-    paths = ConstructiveDiagrams`diagramFermionLines[diagram];
-    If[!MatchQ[paths, {{_Integer, _Integer} ..}] || Length[paths] =!= 3 ||
-        !AllTrue[paths, process[[#]] === species &], Return[unsupported]];
-    paths = FindShortestPath[graph, First[#], Last[#]] & /@ paths;
-    If[Sort[Length /@ paths] =!= {3, 3, 4}, Return[unsupported]];
-    center = SelectFirst[paths, Length[#] === 4 &];
-    sidePaths = Select[paths, Length[#] === 3 &];
-    inner = center[[{2, 3}]]; outer = sidePaths[[All, 2]];
-    If[UndirectedEdge @@ Sort[inner] =!= fermionEdge, Return[unsupported]];
-    connections = Function[v, Select[photonEdges, MemberQ[List @@ #, v] &]] /@ inner;
-    If[Length /@ connections =!= {1, 1} || !DuplicateFreeQ[Flatten[connections]], Return[unsupported]];
-    connections = First /@ connections;
-    ends = MapThread[First[Complement[List @@ #1, {#2}]] &, {connections, inner}];
-    If[Sort[ends] =!= Sort[outer], Return[unsupported]];
-    {left, right} = (#[[{1, -1}]] &) /@ (sidePaths[[First@FirstPosition[outer, #]]] & /@ ends);
-    center = center[[{1, -1}]];
-    cuts = {pole[left, 0], pole[right, 0], pole[Append[left, First[center]], mass]};
-    If[Sort[cuts] =!= Sort[(residueCanonicalPropagators[PropDen[Mom[#["Index"]], #["Mass"]], legs] &) /@
-        Values[props]], Return[unsupported]];
-    factors = Flatten[MapThread[Function[{edge, endpoints},
-      vertexFactor[structures[#], edge, helicities] & /@ endpoints], {connections, Transpose[{inner, ends}]}]];
-    sign = ConstructiveDiagrams`diagramFermionSign[diagram];
-    If[AnyTrue[factors, MissingQ] || !MemberQ[{-1, 1}, sign], Return[unsupported]];
-    <|"Center" -> center, "Left" -> left, "Right" -> right,
-      "PhotonPoles" -> Times @@ Take[cuts, 2], "FermionPole" -> Last[cuts],
-      "Coefficient" -> -sign Times @@ factors|>
-  ];
-  records = topology /@ diagrams;
-  If[!AllTrue[records, AssociationQ], Return[unsupported]];
-  expected = Function[bars, With[{lines = Transpose[{Flatten[Position[process, First[species]]], bars}]},
-    Flatten[Function[center, (Join[{center}, #] &) /@ Permutations[DeleteCases[lines, center]]] /@ lines, 1]]] /@
-      Permutations[Flatten[Position[process, Last[species]]]];
-  If[Sort[Lookup[#, {"Center", "Left", "Right"}] & /@ records] =!= Sort[Flatten[expected, 1]],
-    Return[unsupported]];
-  groups = GatherBy[records, {#["Center"], #["PhotonPoles"]} &];
-  expression = Total[Function[group, Total[Function[record,
-    record["Coefficient"] sixFermionOrderedCurrent[mass, record["Left"], record["Center"], record["Right"]]/
-      record["FermionPole"]] /@ group]/First[group]["PhotonPoles"]] /@ groups];
-  If[residueFiniteQ[expression],
-    <|"Expression" -> expression, "Method" -> "OffShellFermionExchange"|>, unsupported]
-];
-
-(* A certified ordered four-vector line admits a pair split into two
-   same-chirality emission currents. Combine the adjacent orders by
-   external Schouten and the 2x2 momentum determinant before validation. *)
-constructSameChiralPairSplit[endpoints_List, vectors_List, kind_Integer,
-    mass_, vertexFactors_List] := Module[
-  {left = First[endpoints], right = Last[endpoints], chirality, dual, spin,
-   bracket, sandwich, ratio, pole, pair, block, coefficient, expression},
-  chirality = {"Angle", "Square"}[[kind]];
-  dual = {"Square", "Angle"}[[kind]];
-  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
-  bracket[type_, i_, j_] := SpinorChain[spin[type, i], spin[type, j]];
-  sandwich[reference_, i_] := SpinorChain[spin[chirality, reference], Mom[left], spin[dual, i]];
-  ratio[reference_, i_] := sandwich[reference, i]/bracket[chirality, reference, i];
-  pole[indices__Integer] := PropDen[Mom[Multiparticle @@ Sort[{indices}]], mass];
-  pair[reference_, a_, b_] := (ratio[reference, a] ratio[reference, b] -
-    mass^2 bracket[dual, a, b]^2/pole[left, a, b]) / pole[right, reference];
-  block[{a_, b_}] := With[{other = Complement[vectors, {a, b}]},
-    bracket[dual, Sequence @@ other] Total[pair[#, a, b] & /@ other] /
-      (bracket[chirality, Sequence @@ other] pole[left, a] pole[left, b])];
-  coefficient = (Times @@ vertexFactors) mass bracket[chirality, left, right];
-  expression = coefficient Total[block /@ Subsets[vectors, {2}]];
-  If[!residueFiniteQ[expression] ||
-      !constructSpuriousBracketFormQ[expression],
-    Return[Missing["UnsupportedSameChiralityPairSplit"]]];
-  <|"Expression" -> expression, "Method" -> "SameChiralPairSplit", "Chirality" -> chirality|>
-];
-
-(* Sum equal-chirality emissions by their terminal pair and the remaining
-   scalar-like Dirac current. The pair contraction is the ordinary 2x2
-   determinant identity, not a new scalar/contact interaction in the model.
-   Extracting the eikonal product before recursion combines all leading
-   orders once. Only external shells and total conservation enter. *)
-constructSameChiralSpuriousSubsetCurrent[endpoints_List, vectors_List, kind_Integer,
-    mass_, vertexFactors_List] := Module[
-  {left, right, chirality, dual, spin, bracket, insertion, pole, ratio,
-   emission, leading, weight, current, expression},
-  If[Length[endpoints] =!= 2 || Length[vectors] < 2 ||
-      !DuplicateFreeQ[Join[endpoints, vectors]] ||
-      !AllTrue[Join[endpoints, vectors], IntegerQ] || !MemberQ[{1, 2}, kind] ||
-      Length[vertexFactors] =!= Length[vectors] || 2^Length[vectors] > 128 ||
-      TrueQ[mass === 0], Return[Missing["UnsupportedSpuriousChiralSubsets"]]];
-  {left, right} = endpoints;
-  chirality = {"Angle", "Square"}[[kind]];
-  dual = {"Square", "Angle"}[[kind]];
-  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
-  bracket[type_, i_, j_] := If[i === j, 0, SpinorChain[spin[type, i], spin[type, j]]];
-  insertion[reference_, p_, i_] := If[p === reference || p === i, 0,
-    SpinorChain[spin[chirality, reference], Mom[p], spin[dual, i]]];
-  pole[p_, subset_List] := PropDen[Mom[Multiparticle @@ Sort[Prepend[subset, p]]], mass];
-  ratio[reference_, i_, p_] := insertion[reference, p, i]/bracket[chirality, reference, i];
-  leading[reference_, subset_List] := Times @@ (ratio[reference, #, left] & /@ subset);
-  emission[reference_, subset_List, i_] := Module[{direct, complement},
-    direct = Prepend[DeleteCases[subset, i], left];
-    complement = Prepend[DeleteCases[Complement[vectors, subset], reference], right];
-    If[Length[complement] < Length[direct],
-      -Total[ratio[reference, i, #] & /@ complement],
-      Total[ratio[reference, i, #] & /@ direct]]
-  ];
-  weight[reference_, subset_List, pair_List] := weight[reference, subset, pair] =
-    (leading[reference, Complement[subset, pair]] + Total[Function[i,
-      pole[left, {i}] emission[reference, subset, i]
-        weight[reference, DeleteCases[subset, i], pair]] /@ Complement[subset, pair]]) /
-      pole[left, subset];
-  current[reference_, subset_List] := current[reference, subset] =
-    (leading[reference, subset] - mass^2 Total[Function[pair,
-      bracket[dual, Sequence @@ pair]^2 weight[reference, subset, pair]] /@
-        Subsets[subset, {2}]]) / (Times @@ (pole[left, {#}] & /@ subset));
-  expression = (Times @@ vertexFactors) mass bracket[chirality, left, right] *
-    Total[Function[pair, bracket[dual, Sequence @@ pair]/bracket[chirality, Sequence @@ pair] *
-      Total[current[#, Complement[vectors, pair]]/pole[right, {#}] & /@ pair]] /@
-        Subsets[vectors, {2}]];
-  expression = canonicalChains[residueCanonicalPropagators[expression, Sort[Join[endpoints, vectors]]]];
-  If[!residueFiniteQ[expression] || !constructSpuriousBracketFormQ[expression],
-    Return[Missing["UnsupportedSpuriousChiralSubsets"]]];
-  <|"Expression" -> expression, "Method" -> "SameChiralSpuriousSubsetCurrent",
-    "Chirality" -> chirality, "CurrentSubsets" -> Length[DownValues[current]],
-    "PairSubsets" -> Length[DownValues[weight]],
-    "Scope" -> "OffShellDiracLineExternalIdentities"|>
-];
-
-(* Ordinary second-order Dirac algebra groups a same-chirality line by its
-   first two-emission block. The apparent pair interaction is a rearrangement
-   of the certified cubic diagrams, not an additional model vertex. Eikonal
-   products are reduced by the two-dimensional momentum determinant before
-   recursion. Only external shells and total momentum conservation are used. *)
-constructPhysicalChiralCurrent[endpoints_List, vectors_List, kind_Integer, mass_, vertexFactors_List] := Module[
-  {left = First[endpoints], right = Last[endpoints], chirality, dual, spin,
-   spinorBracket, momentumInsertion, leftPropagator, rightPropagator,
-   endpointSandwich, emissionSum, emission, pairNumerator, correction, subsetCurrent, expression},
-  chirality = {"Angle", "Square"}[[kind]];
-  dual = {"Square", "Angle"}[[kind]];
-  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
-  spinorBracket[i_, j_] := SpinorChain[spin[dual, i], spin[dual, j]];
-  momentumInsertion[j_, i_] := SpinorChain[spin[chirality, j], Mom[left], spin[dual, i]];
-  leftPropagator[i_] := PropDen[Mom[Multiparticle @@ Sort[{left, i}]], mass];
-  rightPropagator[subset_List] := PropDen[Mom[Multiparticle @@ Sort[Prepend[subset, right]]], mass];
-  endpointSandwich[i_] := SpinorChain[spin[dual, i], Mom[left], Mom[right], spin[dual, i]];
-  emissionSum[i_, subset_List] := Total[(spinorBracket[i, #] momentumInsertion[#, i] &) /@ subset];
-  (* The coefficient of the mass correction is summed over its marked pair
-     before recurring. One scalar is cached per subset. At three labels the
-     emission and its leading product share the same squared bracket. *)
-  emission[i_, subset_List] := If[Length[vectors] - Length[subset] <= Length[subset],
-    emissionSum[i, Complement[vectors, subset]],
-    endpointSandwich[i] - emissionSum[i, DeleteCases[subset, i]]];
-  pairNumerator[i_, j_] := spinorBracket[i, j]^2 leftPropagator[i] leftPropagator[j];
-  correction[subset_List /; Length[subset] < 2] := 0;
-  correction[subset : {i_, j_}] := correction[subset] = pairNumerator[i, j]/rightPropagator[subset];
-  correction[subset : {_, _, _}] := correction[subset] = Total[
-    Function[i, With[{pair = DeleteCases[subset, i]},
-      (pairNumerator @@ pair) (endpointSandwich[i] +
-        emission[i, subset] rightPropagator[{i}]/rightPropagator[pair])]] /@ subset]/rightPropagator[subset];
-  correction[subset_List /; Length[subset] >= 4] := correction[subset] =
-    (Total[Function[pair, (pairNumerator @@ pair) (Times @@ (endpointSandwich /@ Complement[subset, pair]))] /@
-       Subsets[subset, {2}]] +
-     Total[Function[i, emission[i, subset] rightPropagator[{i}] correction[DeleteCases[subset, i]]] /@ subset] -
-     mass^2 Total[Function[pair, (spinorBracket @@ pair)^2 (Times @@ (rightPropagator[{#}] & /@ pair))
-       correction[Complement[subset, pair]]] /@ Subsets[subset, {2}]])/rightPropagator[subset];
-  subsetCurrent[subset_List] := subsetCurrent[subset] =
-    ((Times @@ (endpointSandwich /@ subset)) - mass^2 correction[subset])/
-      (Times @@ (rightPropagator[{#}] & /@ subset));
-  expression = (Times @@ (-vertexFactors)) mass *
-    SpinorChain[spin[chirality, left], spin[chirality, right]] /
-    (Times @@ (leftPropagator /@ vectors)) *
-    Total[Function[ij, (spinorBracket @@ ij)^2 subsetCurrent[Complement[vectors, ij]]] /@ Subsets[vectors, {2}]];
-  <|"Expression" -> expression, "Method" -> "PhysicalChiralSubsetCurrent",
-    "Chirality" -> chirality, "CurrentSubsets" -> Length[DownValues[subsetCurrent]],
-    "Scope" -> "OffShellDiracLineExternalIdentities"|>
-];
-
-(* Combine the two emission orders at each end of a massive fermion line.
-   positive and negative contain the two external labels of each helicity.
-   couplingProduct is the product of the four stripped cubic vertex factors. *)
-constructBalancedPhysicalCurrent[endpoints_List, positive_List, negative_List, mass_, couplingProduct_] := Module[
-  {left, right, photons, spin, bracket, angle, square, sandwich, pole, emission,
-   determinant, oneCurrent, twoCurrent, contract, bridge, contact, pairs},
-  {left, right} = endpoints;
-  photons = Join[positive, negative];
-  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
-  bracket[type_, i_, j_] := If[i === j, 0, SpinorChain[spin[type, i], spin[type, j]]];
-  angle[i_, j_] := bracket["Angle", i, j];
-  square[i_, j_] := bracket["Square", i, j];
-  sandwich[i_, p_, j_] := SpinorChain[spin["Square", i], Mom[p], spin["Angle", j]];
-  pole[legs__] := PropDen[Mom[Multiparticle @@ canonicalPhysicalCut[{legs}, Join[endpoints, photons]]], mass];
-
-  (* In the physical reference choice all four polarizations are transverse to p_left. *)
-  emission[i_, p_] := Which[p === left, 0, MemberQ[positive, i],
-    SpinorChain[spin["Square", i], Mom[p], Mom[left], spin["Square", i]]/pole[left, i],
-    True, SpinorChain[spin["Angle", i], Mom[left], Mom[p], spin["Angle", i]]/pole[left, i]];
-  determinant[p_, i_, j_] := Which[MemberQ[positive, j], -mass^2 square[i, j]^2,
-    MemberQ[positive, i], sandwich[i, p, j]^2, True, -mass^2 angle[i, j]^2];
-  oneCurrent[p_, i_] := Prepend[(-Boole[i === #] angle[#, p] &) /@ negative, emission[i, p]];
-  twoCurrent[p_, {i_, j_}] := Module[{central = pole[p, i, j], spinTerms},
-    spinTerms = Which[MemberQ[positive, j], {0, 0}, MemberQ[positive, i],
-      (-Boole[# === j] angle[j, p] (emission[i, p] central + square[i, j] sandwich[i, p, j]) &) /@ negative,
-      True, Function[k, -angle[k, p] emission[If[k === i, j, i], p] central
-        + mass angle[i, j]^2 square[k, p]] /@ negative];
-    Prepend[spinTerms, emission[i, p] emission[j, p] central + determinant[p, i, j]]/
-      (pole[p, i] pole[p, j])];
-  contract[l_, r_] := l . Outer[angle, Prepend[negative, left], Prepend[negative, right]] . r;
-  pairs = Subsets[photons, {2}];
-  bridge[ij_] := With[{kl = Select[photons, !MemberQ[ij, #] &]},
-    contract[twoCurrent[left, ij], twoCurrent[right, kl]]/pole[left, Sequence @@ ij]];
-  contact[ij_] := With[{kl = Select[photons, !MemberQ[ij, #] &]},
-    -determinant[left, Sequence @@ ij]/(Times @@ (pole[left, #] & /@ ij)) *
-      Total[Function[order, With[{k = First[order], l = Last[order]},
-        contract[oneCurrent[left, k], oneCurrent[right, l]]/(pole[left, k] pole[right, l])]] /@ Permutations[kl]]];
-  -couplingProduct Total[(bridge[#] + contact[#]) & /@ pairs]/mass
-];
-
-(* A cubic vector current on one Dirac line admits a common chiral reference:
-   all majority polarizations and the opposite polarization have the same
-   angle (or square) endpoint. In this gauge their pair contractions vanish.
-   The second-order fermion line then has scalar emissions and one rank-one
-   spin emission. The two adjacent equal-helicity orders are combined by
-   the external Schouten/momentum determinant identity. *)
-(* Sum a minimally coupled vector line on its two massive endpoints before
-   multiplying single emissions. For two or three common-helicity emissions
-   there can be at most one correlated pair. Its finite determinant is the
-   difference between the ordered two-emission current and the product of
-   the single emissions. A third ordered emission acts on that pair with
-   the momentum of each predecessor. All pole variables are off shell. *)
-constructConnectedVectorEmissions[ends_List, companions_List, h_, chirality_, mass_,
-    couplings_List, preference_] := Module[
-  {a, b, ref, physical, angle, square, spin, br, x, tau, delta, pair, tensor,
-   spinProduct, normal, squareWeight, weight, shift, unattached, recoil, attach,
-   sets, candidate, count = Length[companions]},
-  If[!MemberQ[{2, 3}, count], Return[Missing["UnsupportedEmissionCount"]]];
-  {a, b} = ends;
-  ref = First[companions];
-  physical = preference === "AllPhysical";
-  angle = {"Angle", "Square"}[[chirality]];
-  square = {"Square", "Angle"}[[chirality]];
-
-  spin[type_, k_] := Spinor[If[MemberQ[ends, k], "Spin", "Helicity"], type, k];
-  br[ts_, k_, ps_List, rt_, l_] := If[k === l && ps === {} && ts === rt, 0,
-    SpinorChain[spin[ts, k], Sequence @@ (Mom /@ ps), spin[rt, l]]];
-  x[p_, k_] := br[angle, h, {p}, square, k];
-  tau[p_, indices__] := PropDen[Mom[Multiparticle @@ Sort[{p, indices}]], mass];
-  delta[k_] := br[square, k, {b, a}, square, k]/(tau[a, k] tau[b, k]);
-  pair[p_, {i_, j_}] :=
-    mass^2 br[square, i, {}, square, j]^2/(tau[p, i] tau[p, j] tau[p, i, j]);
-
-  (* The opposite-helicity reference is normalized by the massive endpoint
-     virtuality in physical mode, or by its bracket with the first companion. *)
-  tensor = br[angle, a, {}, angle, b];
-  spinProduct = br[angle, a, {}, angle, h] br[angle, b, {}, angle, h];
-  normal = If[physical, tau[a, h], br[square, h, {}, square, ref]];
-  squareWeight[k_] := If[physical, x[a, k], br[square, k, {}, square, ref]];
-  weight[a] = If[physical, spinProduct, spinProduct + tensor x[a, ref]/normal];
-  weight[b] = If[physical, spinProduct + tensor br[angle, h, {a, b}, angle, h]/normal,
-    spinProduct - tensor x[b, ref]/normal];
-  shift[p_, k_] := tensor squareWeight[k] x[p, k]/(normal tau[p, k]);
-  unattached[p_, rest_List] := weight[p] (Times @@ (delta /@ rest)) +
-    Total[(shift[p, #] (Times @@ (delta /@ DeleteCases[rest, #]))) & /@ rest];
-
-  (* A correlated pair carries its common fermion pole. If a third
-     companion follows it, its recoil depends on both preceding momenta. *)
-  recoil[p_, k_, preceding_List] :=
-    Total[br[square, #, {}, square, k] br[angle, #, {p}, square, k] & /@ preceding]/
-      (tau[p, k] tau[p, Sequence @@ companions]);
-  attach[p_, correlated_List] := With[
-    {other = If[p === a, b, a], rest = Complement[companions, correlated]},
-    pair[p, correlated] (unattached[other, rest] + If[rest === {}, 0,
-      If[p === a, 1, -1] weight[other] recoil[p, First[rest], correlated]])];
-  sets = Subsets[companions, {2}];
-  candidate = unattached[a, companions] - Total[(attach[a, #] + attach[b, #]) & /@ sets];
-  <|"Expression" -> CollectAmplitudeFactors[(Times @@ couplings) candidate/mass],
-    "Method" -> "Connected vector emissions"|>
-];
-
-constructVectorLineForm[diagrams_List, process_List, model_List, external_List,
-    polePreference_: "AllSpurious", allowConnected_: True] := Module[
-  {legs = externalIndices[external], massive, null, fermion, vector, endpoints, mass,
-   vertexCoupling, vertices, kinds, connected, balancedPhysical, sameChirality, largerSameChirality, majority, opposite, common, ref, angle, square,
-   bracket, insertion, spin, legSpin, angle12, spinTerm, x, reference, pole, plusPair,
-   mixedPair, pairBlock, scalarCurrent, subsetTerm, propagatorOrder, balancedVertexQ, orders, candidate, coefficient},
-  If[Length[legs] < 5 || Length[diagrams] > 5040 ||
-      !preparationScalarExternalRulesQ[external], Return[Missing["UnsupportedChiralLine"]]];
-  null = Select[legs, (Mass[#] /. external) === 0 &];
-  massive = Complement[legs, null];
-  If[Length[massive] =!= 2 || Length[diagrams] =!= Factorial[Length[null]], Return[Missing["UnsupportedChiralLine"]]];
-  fermion = SelectFirst[model[[1]], #[[5]] === 1 && #[[8]] === 1 &&
-    #[[2]] =!= #[[3]] && Sort[#[[{2, 3}]]] === Sort[process[[massive]]] &, None];
-  If[fermion === None, Return[Missing["UnsupportedChiralLine"]]];
-  endpoints = (First[FirstPosition[process, #]] &) /@ fermion[[{2, 3}]];
-  mass = fermion[[6]];
-  If[!AllTrue[endpoints, (Mass[#] /. external) === mass &],
-    Return[Missing["UnsupportedChiralLine"]]];
-  vector[name_] := AnyTrue[model[[1]], MemberQ[#[[{2, 3}]], name] &&
-    #[[5]] === 2 && #[[6]] === 0 && #[[8]] === 1 &];
-  If[!AllTrue[process[[null]], vector], Return[Missing["UnsupportedChiralLine"]]];
-  vertexCoupling[name_] := Module[{body, targets, factors, found},
-    body = LookupAmplitude[{{fermion[[2]], 1}, {fermion[[3]], 2}, {name, 3}}, model,
-      False, Table[Unique["chiralSpin"], {4}]];
-    targets = {xFactor[1, 2] SpinorChain[Spinor["Spin", "Angle", 1], Spinor["Spin", "Angle", 2]],
-      xTildeFactor[1, 2] SpinorChain[Spinor["Spin", "Square", 1], Spinor["Spin", "Square", 2]]};
-    factors = Cancel[body/#] & /@ targets;
-    found = Select[Range[2], residueFiniteQ[factors[[#]]] && factors[[#]] =!= 0 &&
-      !residueUnmappedQ[factors[[#]]] &];
-    If[Length[found] =!= 1, None, {First[found], factors[[First[found]]]}]];
-  vertices = vertexCoupling /@ process[[null]];
-  If[!AllTrue[vertices, MatchQ[#, {_Integer, _}] &], Return[Missing["UnsupportedChiralLine"]]];
-  kinds = First /@ vertices;
-  connected = TrueQ[allowConnected] && MemberQ[{3,4}, Length[null]] && Min[Count[kinds,1],Count[kinds,2]] === 1 &&
-    (Length[null] === 3 || polePreference === "AllSpurious");
-  If[Length[null] === 3 && !connected, Return[Missing["UnsupportedChiralLine"]]];
-  balancedPhysical = Length[null] === 4 && Count[kinds, 1] === 2 && Count[kinds, 2] === 2;
-  If[polePreference === "AllPhysical" && !balancedPhysical && !connected &&
-      (Length[null] < 5 || 2^Length[null] > 128 || !SameQ @@ kinds),
-    Return[Missing["UnsupportedPhysicalChiralLine"]]];
-  sameChirality = Length[null] === 4 && SameQ @@ kinds;
-  largerSameChirality = Length[null] > 4 && 2^Length[null] <= 128 && SameQ @@ kinds;
-  If[polePreference =!= "AllPhysical" && Length[diagrams] > 120 && !largerSameChirality,
-    Return[Missing["UnsupportedChiralLine"]]];
-  majority = SelectFirst[{1, 2}, Count[kinds, #] === Length[null] - 1 &, None];
-  If[polePreference =!= "AllPhysical" && majority === None && !sameChirality && !largerSameChirality && (Length[diagrams] > 24 ||
-      Min[Count[kinds, 1], Count[kinds, 2]] < 2), Return[Missing["UnsupportedChiralLine"]]];
-  (* Every source must be an ordered cubic chain on the same Dirac line.
-     Its successive cut differences are the emitted external vector legs. *)
-  balancedVertexQ[vertex_Association] := Module[{row = vertex["ModelRow"], leg, slotRules},
-    leg = Last[vertex["IncidentLegs"]];
-    slotRules = vertex["SlotRules"];
-    AssociationQ[leg] && leg["Kind"] === "External" && MemberQ[null, leg["Source"]] &&
-      leg["Particle"] === process[[leg["Source"]]] &&
-      ListQ[row] && Take[row, 3] === Append[process[[endpoints]], leg["Particle"]] &&
-      MemberQ[model[[2]], row] && standardFermionVectorVertexQ[vertex] && rspScalarQ[row[[-2]]] &&
-      AssociationQ[slotRules] && vertex["Expression"] === ConstructiveDiagrams`replaceVertexIndices[
-        I row[[-2]] row[[-1]], slotRules]
-  ];
-  propagatorOrder[diagram_Association] := Module[{props, cuts, order, rows},
-    props = Values[diagram["Propagators"]];
-    rows = Values[diagram["VertexStructures"]];
-    If[Length[props] =!= Length[null] - 1 || Length[rows] =!= Length[null] ||
-        !AllTrue[rows, Length[#] === 1 && ListQ[First[#]["ModelRow"]] &&
-          Length[physicalAmplitudeParticles[First[#]["ModelRow"]]] === 3 &&
-          Count[Lookup[First[#]["IncidentLegs"], "Index"], _Integer?(MemberQ[null, #] &)] === 1 &] ||
-        !AllTrue[props, #["Spin2"] === 1 && #["Mass"] === mass &&
-          Sort[{#["Particle"], #["Antiparticle"]}] === Sort[fermion[[{2, 3}]]] &],
-      Return[None]];
-    cuts = (List @@ #["Index"]) & /@ props;
-    If[!AllTrue[cuts, ListQ[#] && DuplicateFreeQ[#] && SubsetQ[legs, #] &&
-        Count[#, First[endpoints]] + Count[#, Last[endpoints]] === 1 &], Return[None]];
-    cuts = SortBy[If[MemberQ[#, First[endpoints]], Sort[#], Complement[legs, #]] & /@ cuts, Length];
-    cuts = Join[{{First[endpoints]}}, cuts, {Complement[legs, {Last[endpoints]}]}];
-    If[!AllTrue[Partition[cuts, 2, 1], SubsetQ[Last[#], First[#]] &&
-        Length[Last[#]] === Length[First[#]] + 1 &], Return[None]];
-    order = First[Complement[Last[#], First[#]]] & /@ Partition[cuts, 2, 1];
-    order];
-  (* The two-emission identity assumes the standard minimally coupled cubic
-     line and Dirac propagator. Inspect the signed factors actually supplied. *)
-  If[(connected || polePreference === "AllPhysical" && balancedPhysical) &&
-      !AllTrue[diagrams, Function[d, d["ExternalParticles"] === process &&
-        d["HelicitySumEdges"] === {} && ConstructiveDiagrams`diagramFermionSign[d] === 1 &&
-        AllTrue[Values[d["Propagators"]], #["Factor"] === I/PropDen[Mom[#["Index"]], mass] &] &&
-        AllTrue[Values[d["VertexStructures"]], Length[#] === 1 && balancedVertexQ[First[#]] &]]],
-    Return[Missing["UnsupportedPhysicalChiralLine"]]];
-  orders = propagatorOrder /@ diagrams;
-  If[Sort[orders] =!= Sort[Permutations[null]], Return[Missing["UnsupportedChiralLine"]]];
-  If[connected,
-    common=Pick[null,kinds,majority]; opposite=First[Complement[null,common]];
-    Return[constructConnectedVectorEmissions[endpoints,common,opposite,majority,mass,
-      Last/@vertices,polePreference]]];
-  If[polePreference === "AllPhysical" && balancedPhysical,
-    candidate = constructBalancedPhysicalCurrent[endpoints, Pick[null, kinds, 1], Pick[null, kinds, 2],
-      mass, Times @@ (Last /@ vertices)];
-    If[!residueFiniteQ[candidate], Return[Missing["UnsupportedPhysicalChiralLine"]]];
-    Return[<|"Expression" -> CollectAmplitudeFactors[candidate], "Method" -> "BalancedPhysicalTwoEmissionCurrents"|>]];
-  If[polePreference === "AllPhysical",
-    Return[constructPhysicalChiralCurrent[endpoints, null, First[kinds], mass, Last /@ vertices]]];
-  If[sameChirality,
-    Return[constructSameChiralPairSplit[endpoints, null, First[kinds], mass, Last /@ vertices]]];
-  If[largerSameChirality,
-    Return[constructSameChiralSpuriousSubsetCurrent[endpoints, null, First[kinds], mass, Last /@ vertices]]];
-  If[majority === None,
-    Return[constructOffShellVectorLineForm[orders, endpoints,
-      AssociationThread[null, 3 - 2 kinds], mass, Last /@ vertices]]];
-  common = Pick[null, kinds, majority]; ref = First[common];
-  opposite = First[Complement[null, common]];
-  angle = {"Angle", "Square"}[[majority]]; square = {"Square", "Angle"}[[majority]];
-  legSpin[kind_, i_] := Spinor[If[MemberQ[endpoints, i], "Spin", "Helicity"], kind, i];
-  bracket[kind_, i_, j_] := SpinorChain[legSpin[kind, i], legSpin[kind, j]];
-  insertion[i_, p_] := SpinorChain[legSpin[square, i], Mom[p], legSpin[angle, opposite]];
-  angle12 = bracket[angle, Sequence @@ endpoints];
-  spinTerm = Times @@ (bracket[angle, #, opposite] & /@ endpoints);
-  x[i_, p_] := insertion[i, p]/bracket[angle, i, opposite];
-  reference[p_] := insertion[ref, p]/bracket[square, ref, opposite];
-  pole[indices__] := PropDen[Mom[Multiparticle @@ Sort[{indices}]], mass];
-  plusPair[p_, a_, b_] := (x[a, p] x[b, p] - mass^2 bracket[square, a, b]^2/pole[p, a, b])/
-    (pole[p, a] pole[p, b]);
-  (* With two emissions on the other end, square Schouten and the exact
-     external virtuality difference put both mixed orders in one numerator. *)
-  mixedPair[p_, c_, sign_, center_] := With[{chain = insertion[c, p]},
-    (x[c, p] (angle12 reference[p] + sign spinTerm) center +
-      chain (angle12 chain + sign spinTerm bracket[square, c, opposite]))/
-    (pole[p, c] pole[p, opposite])];
-  pairBlock[{a_, b_}] := With[{c = First[Complement[common, {a, b}]],
-      left = First[endpoints], right = Last[endpoints]},
-    plusPair[left, a, b] mixedPair[right, c, 1, pole[left, a, b]] +
-    plusPair[right, a, b] mixedPair[left, c, -1, pole[right, a, b]]];
-  (* At other bounded multiplicities, sum ordered scalar emissions by
-     subsets on either side of the unique rank-one insertion. *)
-  scalarCurrent[p_, subset_List] := scalarCurrent[p, subset] = Switch[Length[subset],
-    0, 1,
-    2, plusPair[p, Sequence @@ subset],
-    _, Total[Function[leg, With[{earlier = DeleteCases[subset, leg]},
-      scalarCurrent[p, earlier] Total[x[leg, #] & /@ Prepend[earlier, p]]]] /@ subset]/
-      pole[p, Sequence @@ subset]];
-  subsetTerm[subset_List] := With[{later = Complement[common, subset],
-      left = First[endpoints], right = Last[endpoints]},
-    (-1)^Length[later] scalarCurrent[left, subset] scalarCurrent[right, later]
-      (angle12 Total[reference /@ Prepend[subset, left]] - spinTerm)];
-  coefficient = (Times @@ (-Last[#] & /@ vertices))/mass;
-  candidate = coefficient If[Length[common] === 3,
-    Total[pairBlock /@ Subsets[common, {2}]], Total[subsetTerm /@ Subsets[common]]];
-  candidate = residueCanonicalPropagators[
-    candidate /. chain_SpinorChain :> linearChain[chain], legs];
-  If[!residueFiniteQ[candidate] || !constructSpuriousBracketFormQ[candidate],
-    Return[Missing["UnsupportedChiralLine"]]];
-  <|"Expression" -> candidate, "Method" -> "CommonChiralVectorLine",
-    "Chirality" -> angle, "ReferenceLegs" -> {opposite, ref}|>
-];
-
 ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     opts : OptionsPattern[]] := Module[
   {options = Join[Association[Options[ConstructAmplitude]], Association[Reverse[{opts}]]],
@@ -22748,14 +22338,15 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
    save, emit, child, remaining, stageOptions, run, require, requirePreparation, prepareFinal, workflow,
    completed = False, resultStatus, totalTime, resourceResolution, requestedOptions,
    finalComplexity = Missing["NotValidated"],
-   prepareBenchmark, benchmarkReady = False, validateRepresentative, effectivePolePreference,
+   prepareBenchmark, benchmarkReady = False, benchmarkRecovery = False, benchmarkConverted = Missing["NotConverted"], benchmarkPreparationInput, benchmarkPreconditioning,
+   validateRepresentative, tryRetainedFactorizationPoint, effectivePolePreference, tryCovariantSource, tryCovariantSourceCandidate, covariantExtraValidationSets,
    retainFinalReferences, resolveFinalReferences,
    completeEnergy, recoverReciprocalReferences, trySpuriousForms, tryCompactSpuriousResult,
    trySpuriousVectorLine, tryPhysicalVectorLine,
    finishConstruction,
    representativeSelection = <|"Attempted" -> False, "Selected" -> False|>,
    representativeAttempts = {},
-   representationInputs, physicalRepresentation = Missing["NotValidated"], representationReason = None},
+   representationInputs, physicalRepresentation = Missing["NotValidated"], representationReason = None, ConstructiveDiagrams`Private`earlyCovariantAttempted = False},
   output = options["Output"]; enabled = options["ProgressReporting"];
   callback = options["ProgressFunction"]; printReport = options["PrintReport"];
   feynmanModel = options["FeynmanModel"];
@@ -22763,8 +22354,7 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
   options["RandomSeed"] = amplitudeResolveRandomSeed[options["RandomSeed"]];
   If[Complement[First /@ {opts}, First /@ Options[ConstructAmplitude]] =!= {} ||
       Length[process] < 4 || !AllTrue[process, StringQ] ||
-      !(completionModelQ[diagramModel] || TrueQ[feynmanModelQ[diagramModel]] &&
-        completionModelQ[List @@ diagramModel]) ||
+      !completionModelQ[diagramModel] || TrueQ[feynmanModelQ[diagramModel]] ||
       !completionModelQ[factorizationModel] ||
       !(feynmanModel === None || TrueQ[feynmanModelQ[feynmanModel]] &&
         completionModelQ[List @@ feynmanModel]) ||
@@ -22790,7 +22380,9 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       "MessageTemplate" -> "Invalid process, model or construction options."|>]]];
   If[!TrueQ[$colorConstructingProjection] && completionModelQ[diagramModel] &&
       colorProcessQ[process,diagramModel],
-    Return[colorConstructAmplitude[process,diagramModel,factorizationModel,options]]];
+    With[{coloredResult = colorConstructAmplitude[process,diagramModel,factorizationModel,options]},
+      Return[If[output === "Details" || !FailureQ[coloredResult], coloredResult,
+        constructFailureSummary[coloredResult]]]]];
   resourceResolution = amplitudeAutomaticSettings["Construction", options,
     amplitudeConstructionResourceMetrics[process, factorizationModel]];
   options["TimeConstraint"] = resourceResolution["Settings"]["TimeConstraint"];
@@ -22851,6 +22443,8 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       settings = amplitudeAutomaticSettings["Checks", settings,
         amplitudeResourceMetrics[If[MatchQ[finalPair, {_List, _}], finalPair, {}],
           If[ListQ[channels], channels, {}], process]]["Settings"];
+      If[AssociationQ[$constructFourVectorCheckPlan]&&Lookup[constructRuleOptions[options["CheckOptions"]],"TimeConstraint",Automatic]===Automatic,
+        settings["TimeConstraint"]=Max[settings["TimeConstraint"],constructFourVectorSourceBudget[$constructFourVectorCheckPlan,remaining[]]]];
       Do[If[Lookup[settings, name, None] === Automatic,
         settings[name] = Lookup[settings, "Samples", 4]],
         {name, {"HighEnergySamples", "ReferenceSamples", "FeynmanSamples"}}]];
@@ -22926,9 +22520,7 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
         {"No consistent external replacement was established for the remaining Xi spinors."},
         If[AssociationQ[replacement], Lookup[replacement, "Diagnostics", {}], {}]]]]
   ];
-  (* A supplied independent benchmark can establish a particular amplitude
-     without classifying every alternative in its fitted affine family. Never
-     use that benchmark as a source, fit target or substitute expression. *)
+  (* ConstructAmplitude calls this only after the constructive result is fixed. *)
   prepareBenchmark[raw_: False] := If[benchmarkReady, benchmark,
     (* Color projection supplies the independent coefficient in the exact
        common tensor basis. Never regenerate the full color tensor here. *)
@@ -22948,19 +22540,45 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
        reducing its numerator. Keep the complete pair list for both parameter
        assignments instead of preparing or reconverting its full sum. *)
     If[raw === "SpinorProducts",
-      benchmark = run["Converting Feynman amplitudes", ConstructiveDiagrams`FeynmanToSpinorProducts[
-        feynmanPairs, "ReduceSpinorProducts" -> False,
-        "TimeConstraint" -> Max[0.000001, remaining[]]]];
-      require[benchmark]; benchmarkReady = True; Return[benchmark]];
+      benchmark = run[If[TrueQ[benchmarkRecovery], "Recovering complete Feynman benchmark",
+        "Converting Feynman amplitudes"], Module[{converted},
+          converted = If[constructBenchmarkConversionCompleteQ[feynmanPairs,benchmarkConverted],benchmarkConverted,
+            ConstructiveDiagrams`FeynmanToSpinorProducts[feynmanPairs,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,
+              "TimeConstraint"->Max[0.000001,remaining[]]]];
+          If[FailureQ[converted] || converted === $Failed || converted === $Aborted,
+            converted,
+            If[constructBenchmarkConversionCompleteQ[feynmanPairs, converted], converted,
+              constructFailure[currentStage,
+                {"The independent benchmark conversion did not preserve every complete original diagram and its mass rules."}]]]]];
+      require[benchmark];
+      If[TrueQ[benchmarkRecovery], save["Feynman benchmark recovery", <|
+        "Status" -> "COMPLETE", "Reason" -> "DefaultPreparationIncomplete",
+        "OriginalPreparationStage" -> "Preparing Feynman amplitudes",
+        "InputDiagrams" -> Length[feynmanPairs], "ConvertedDiagrams" -> Length[benchmark],
+        "CompleteOrderedCoverage" -> True, "ReferenceSpinors" -> Automatic,
+        "InternalOnShell" -> False, "ReduceSpinorProducts" -> False,
+        "BenchmarkOnly" -> True, "TimeBudgetScope" -> "RemainingOverallConstructionBudget"|>]];
+      benchmarkReady = True; Return[benchmark]];
 
-    feynmanPrepared = run["Preparing Feynman amplitudes", PrepareAmplitudes[feynmanPairs, feynmanModel,
+    benchmarkPreparationInput=feynmanPairs;
+    feynmanPrepared = run["Preparing Feynman amplitudes", PrepareAmplitudes[benchmarkPreparationInput, feynmanModel,
       Sequence @@ stageOptions[PrepareAmplitudes, options["FeynmanPreparationOptions"],
         <|"ReturnDetails" -> True, "InternalOnShell" -> False, "ExternalParticles" -> Automatic|>]]];
+    If[constructBenchmarkConversionRecoveryQ[feynmanPrepared, feynmanPairs,
+        options["FeynmanPreparationOptions"], remaining[]],
+      benchmarkRecovery = True;
+      save["Feynman benchmark recovery", <|"Status" -> "ATTEMPTED",
+        "Reason" -> "DefaultPreparationIncomplete",
+        "OriginalPreparationStage" -> "Preparing Feynman amplitudes",
+        "InputDiagrams" -> Length[feynmanPairs], "ReferenceSpinors" -> Automatic,
+        "InternalOnShell" -> False, "ReduceSpinorProducts" -> False,
+        "BenchmarkOnly" -> True, "TimeBudgetScope" -> "RemainingOverallConstructionBudget"|>];
+      Return[prepareBenchmark["SpinorProducts"]]];
     requirePreparation[feynmanPrepared];
     benchmark = feynmanPrepared["PreparedAmplitudes"]; benchmarkReady = True; benchmark
   ];
   validateRepresentative[source_Association, origin_String, budget_,
-      requireBenchmark_: True] := Module[
+      requireBenchmark_: True, extraValidationSets_: {}] := Module[
     {pair, beforeFinalPreparation, parameters, parameterRules, validationSets, validationReports = {}, settings,
      checked, selected = True, began, allowance, left, record, i = 1, seedBase, overrides},
     If[(TrueQ[requireBenchmark] && feynmanModel === None) ||
@@ -22974,8 +22592,6 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     If[!preparationPairQ[pair] || !residueFiniteQ[Last[pair]] ||
         !ListQ[parameters] || parameters =!= {} &&
           !FreeQ[Last[pair], Alternatives @@ parameters], Return[False]];
-    pair = resolveFinalReferences[pair];
-    If[FailureQ[pair], Return[False]];
     (* A selected point can finish the wrapper immediately. Give it the same
        ordinary final preparation as the normal completed-stage path before
        running its independent checks; otherwise an early return publishes
@@ -22986,29 +22602,25 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       pair = run["Preparing " <> ToLowerCase[origin] <> " representative",
         prepareFinal[pair]]];
     If[FailureQ[pair] || !preparationPairQ[pair], Return[False]];
-    (* An off-shell fermion-line recurrence is already a complete candidate.
-       Preserve its factorization when preparation increases the measured
-       spinor complexity. The independent checks below use the selected tree. *)
-    If[pair =!= beforeFinalPreparation &&
-        Lookup[source, "Scope", None] === "OffShellDiracLineExternalIdentities" &&
-        TrueQ[constructComplexity[Last[beforeFinalPreparation]] < constructComplexity[Last[pair]]],
-      pair = beforeFinalPreparation];
-    (* Final preparation can trade a few tree nodes for additional spinor
-       monomials. Keep the common-factor representation in that case. The
-       chosen tree still passes the full independent checks below. *)
-    If[pair =!= beforeFinalPreparation &&
-        MemberQ[{"GroupedVectorCurrents", "PhysicalGroupedVectorCurrents"}, Lookup[source, "Method", None]] &&
-        !(LeafCount[Last[pair]] < LeafCount[Last[beforeFinalPreparation]] &&
-          TrueQ[constructComplexity[Last[pair]] <= constructComplexity[Last[beforeFinalPreparation]]]),
-      pair = beforeFinalPreparation];
+    (* Ordinary external identities can cancel a shared Xi before choosing a
+       reference. Never split one literal reference into per-leg replacements. *)
+    pair = resolveFinalReferences[pair];
+    If[FailureQ[pair], Return[False]];
     parameterRules = Lookup[constructRuleOptions[options["CheckOptions"]], "ParameterRules",
       options["ParameterRules"]];
     validationSets = completionValidationRuleSets[factorizationModel, parameterRules,
       Lookup[constructRuleOptions[options["HighEnergyOptions"]], "ValidationParameterRules", Automatic]];
     If[!ListQ[validationSets] || validationSets === {}, Return[False]];
+    If[extraValidationSets =!= {},
+      If[!ListQ[extraValidationSets] || !AllTrue[extraValidationSets, completionParameterRulesQ],
+        Return[False]];
+      validationSets = DeleteDuplicates[Join[validationSets, extraValidationSets]]];
     If[feynmanModel =!= None, prepareBenchmark[]];
     began = AbsoluteTime[];
-    allowance = Min[budget, remaining[]];
+    (* Each independent parameter assignment repeats the full channel and
+       benchmark comparison. Size the allowance only after both are known. *)
+    allowance = Min[remaining[], Replace[budget, Automatic :>
+      Length[validationSets] Max[180, 20 Length[channels]]]];
     left[] := Max[0, allowance - (AbsoluteTime[] - began)];
     seedBase = Lookup[constructRuleOptions[options["CheckOptions"]], "RandomSeed",
       options["RandomSeed"] + 2000003] /. Automatic -> options["RandomSeed"] + 2000003;
@@ -23016,7 +22628,7 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       If[left[] <= 0.001, selected = False; Break[]];
       overrides = constructValidationOverrides[factorizationModel, parameterRules, validationSets[[i]]];
       If[overrides === $Failed, selected = False; Break[]];
-      settings = Join[constructRuleOptions[options["CheckOptions"]],
+      settings = Join[KeyDrop[constructRuleOptions[options["CheckOptions"]], {"FeynmanModel","FeynmanAmplitudes"}],
         <|"Output" -> "Details", "SpuriousPoles" -> Automatic,
           "HighEnergyCheck" -> True, "ReferenceCheck" -> True,
           "ParameterRules" -> overrides,
@@ -23026,7 +22638,8 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       (* A balanced two-emission current has just four external spin
          coefficients. Evaluating its exact checks locally avoids shipping
          the large tensor benchmark to workers for these short comparisons. *)
-      If[Lookup[source, "Method", None] === "BalancedPhysicalTwoEmissionCurrents" &&
+      If[MemberQ[{"BalancedPhysicalTwoEmissionCurrents", "BalancedSpuriousTwoEmissionCurrents"},
+          Lookup[source, "Method", None]] &&
           options["Parallelization"] === Automatic &&
           Lookup[settings, "Parallelization", Automatic] === Automatic,
         AssociateTo[settings, "Parallelization" -> False]];
@@ -23049,12 +22662,34 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       "RetainedFreeParameters" -> parameters,
       "RetainedFamilyAmplitude" -> Lookup[source, "FamilyAmplitude", Last[pair]],
       "RetainedDirections" -> Lookup[source, "RemainingBasis", {}],
+      "FittedPointCheckpoint" -> Lookup[source, "FittedPointCheckpoint", Missing["NotSupplied"]],
       "ValidationReports" -> validationReports, "ElapsedTime" -> AbsoluteTime[] - began|>;
     AppendTo[representativeAttempts, record];
     representativeSelection = record; save["Representative selection", record];
     If[selected, checkReport = First[validationReports]["Report"]];
     selected
   ];
+  tryRetainedFactorizationPoint[] := Module[{pointSource, selected,
+      previousPair = finalPair, previousPrepared = lastPreparedPair, previousCheck = checkReport,
+      previousSelection = representativeSelection},
+    If[feynmanModel === None || !AssociationQ[factorization] ||
+        !MemberQ[{"UNRESOLVED", "UNDERDETERMINED"}, Lookup[factorization, "Status", None]] ||
+        !AssociationQ[Lookup[factorization, "FittedPointCheckpoint", None]] || remaining[] <= .001,
+      Return[False]];
+    pointSource = run["Materializing retained factorization point",
+      ConstructiveDiagrams`Private`constructFactorizationFittedPoint[
+        factorization, Min[5, Max[.001, remaining[]]]]];
+    If[!AssociationQ[pointSource], Return[False]];
+    selected = validateRepresentative[pointSource, "Retained factorization point", Min[60, remaining[]/10]];
+    If[!TrueQ[selected], finalPair = previousPair; lastPreparedPair = previousPrepared;
+      checkReport = previousCheck; representativeSelection = previousSelection;
+      save["Representative selection", previousSelection];
+      save["Rejected retained factorization point", pointSource]];
+    TrueQ[selected]
+  ];
+  (* A default supplemental assignment probes equal independent Dirac masses.
+     Model names are used only to resolve the same declared parameter in each
+     supplied model. Explicit parameter or validation choices remain literal. *)
   completeEnergy[name_, overrides_: <||>, pointFirst_: Automatic] := run[name,
     Block[{$completionHighEnergyPointFirst = feynmanModel =!= None &&
         (pointFirst === Automatic || TrueQ[pointFirst])},
@@ -23157,99 +22792,6 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     If[!accepted, finalPair = previousPair];
     accepted
   ];
-  tryPhysicalVectorLine[] := Module[{proposal, checked, previousPair = finalPair,
-      previousSelection = representativeSelection, previousBenchmark = benchmark,
-      previousBenchmarkReady = benchmarkReady, previousPreparedPair = lastPreparedPair, validationBudget, grouped = MemberQ[{5, 6}, Length[process]] && Count[Last /@ external, Except[0]] === 4, origin},
-    If[!completionModelQ[diagramModel] || feynmanModel === None || remaining[] <= 5 ||
-        options["BoseSymmetryGroups"] =!= Automatic || options["FermionSymmetryGroups"] =!= Automatic ||
-        !AllTrue[{"PreparationOptions", "ChannelPreparationOptions", "FactorizationOptions",
-          "HighEnergyOptions", "FinalPreparationOptions", "FeynmanPreparationOptions"},
-          constructRuleOptions[options[#]] === <||> &], Return[False]];
-    (* The two-line route requires a complete vector-exchange topology.
-       The established single-line route handles higher multiplicities. *)
-    If[Length[process] === 6 && !grouped && Count[Last /@ external, 0] =!= 4, Return[False]];
-    origin = Which[grouped, "Physical grouped vector currents", Length[process] === 6, "Balanced physical current", True, "Physical chiral current"];
-    proposal = run["Combining " <> ToLowerCase[origin], TimeConstrained[MemoryConstrained[
-      If[grouped, constructGroupedVectorCurrents[diagramData, process, diagramModel, external, "AllPhysical"],
-        constructVectorLineForm[diagramData, process, diagramModel, external, "AllPhysical"]],
-      268435456, Missing["PhysicalCurrentMemoryLimit"]],
-      Min[30, remaining[]], Missing["PhysicalCurrentTimeConstraint"]]];
-    If[!AssociationQ[proposal], Return[False]];
-    If[proposal["Method"] === "Connected vector emissions", origin = proposal["Method"]];
-    If[!ListQ[channels],
-      channels = run["Generating factorization channels", FactorizationAmplitudeChannels[process, factorizationModel]];
-      require[channels]];
-    (* For the balanced line, apply each numerical parameter assignment to the
-       independently generated Feynman tensors before spinor conversion. *)
-    prepareBenchmark[If[proposal["Method"] === "Connected vector emissions" || Length[process] === 6 && !grouped, True, "SpinorProducts"]];
-    validationBudget = Min[remaining[], Max[180, 20 Length[channels]]];
-    checked = validateRepresentative[Join[KeyDrop[proposal, "Expression"],
-      <|"Status" -> "COMPLETE", "Amplitude" -> proposal["Expression"],
-        "ExternalMassRules" -> external, "FreeParameters" -> {}|>],
-      origin, validationBudget];
-    If[checked, save[origin, KeyDrop[proposal, "Expression"]],
-      If[Length[process] <= 6, benchmark = previousBenchmark; benchmarkReady = previousBenchmarkReady;
-        lastPreparedPair = previousPreparedPair];
-      finalPair = previousPair; representativeSelection = previousSelection;
-      save["Representative selection", previousSelection]];
-    checked
-  ];
-  trySpuriousVectorLine[tryGrouped_: True, allowConnected_: True] := Module[
-    {proposal, checked, origin, allowance, previousPair = finalPair,
-      previousSelection = representativeSelection},
-    If[!completionModelQ[diagramModel] || feynmanModel === None || remaining[] <= 5 ||
-        options["BoseSymmetryGroups"] =!= Automatic || options["FermionSymmetryGroups"] =!= Automatic ||
-        !AllTrue[{"PreparationOptions", "ChannelPreparationOptions", "FactorizationOptions",
-          "HighEnergyOptions", "FinalPreparationOptions", "FeynmanPreparationOptions"},
-          constructRuleOptions[options[#]] === <||> &],
-      Return[False]];
-    proposal = run["Building vector-line candidate", TimeConstrained[
-      With[{line = MemoryConstrained[
-          constructVectorLineForm[diagramData, process, diagramModel, external, "AllSpurious", allowConnected],
-          134217728, Missing["VectorCurrentMemoryLimit"]]},
-        If[MissingQ[line] && Length[process] >= 6, MemoryConstrained[
-          Module[{currents = Missing["NoGroupedCurrents"]},
-            If[tryGrouped, currents = TimeConstrained[
-              constructGroupedVectorCurrents[diagramData, process, diagramModel, external],
-              5, Missing["GroupedCurrentTimeConstraint"]]];
-            If[MissingQ[currents],
-              currents = constructOffShellVectorCurrents[diagramData, process, diagramModel, external]];
-            If[MissingQ[currents],
-              constructOffShellFermionExchangeForm[diagramData, process, diagramModel, external], currents]],
-          268435456, Missing["VectorCurrentMemoryLimit"]], line]],
-      Min[40, remaining[]], Missing["VectorCurrentTimeConstraint"]]];
-    If[!AssociationQ[proposal], Return[False]];
-    {origin, allowance} = Switch[proposal["Method"],
-      "Connected vector emissions", {"Connected vector emissions", 180},
-      "OffShellVectorLine", {"Off-shell vector line", 200},
-      "SameChiralPairSplit", {"Same-chirality pair split", 120},
-      "SameChiralSpuriousSubsetCurrent", {"Same-chirality spurious subsets", Infinity},
-      "GroupedVectorCurrents", {"Grouped vector currents", 180},
-      "OffShellVectorCurrents", {"Off-shell vector currents", 240},
-      "OffShellFermionExchange", {"Off-shell fermion exchange", 240},
-      _, {"Common-chirality current", 90}];
-    If[!ListQ[channels],
-      channels = run["Generating factorization channels", FactorizationAmplitudeChannels[process, factorizationModel]];
-      require[channels]];
-    prepareBenchmark[If[proposal["Method"] === "SameChiralSpuriousSubsetCurrent", "SpinorProducts", True]];
-    If[proposal["Method"] === "SameChiralSpuriousSubsetCurrent",
-      allowance = Max[180, 20 Length[channels]]];
-    checked = validateRepresentative[Join[KeyDrop[proposal, "Expression"], <|"Status" -> "COMPLETE",
-      "Amplitude" -> proposal["Expression"], "ExternalMassRules" -> external, "FreeParameters" -> {}|>],
-      origin, Min[allowance, remaining[]]];
-    If[checked, save[Switch[proposal["Method"],
-      "OffShellVectorLine", "Off-shell vector form",
-      "GroupedVectorCurrents", "Grouped vector currents",
-      "OffShellVectorCurrents", "Off-shell vector currents",
-      "OffShellFermionExchange", "Off-shell fermion exchange",
-      _, "Compact spurious form"], KeyDrop[proposal, "Expression"]],
-      finalPair = previousPair; representativeSelection = previousSelection;
-      save["Representative selection", previousSelection]; benchmarkReady = False];
-    If[!checked && Length[process] === 6 && proposal["Method"] === "Connected vector emissions",
-      Return[trySpuriousVectorLine[tryGrouped, False]]];
-    If[!checked && proposal["Method"] === "GroupedVectorCurrents",
-      trySpuriousVectorLine[False], checked]
-  ];
   workflow[] := Catch[
     diagramData = run["Generating diagrams", If[TrueQ[$colorConstructingProjection],
       $colorConstructionInput["Diagrams"], CreateDiagrams[process, diagramModel]]];
@@ -23258,12 +22800,6 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
       $colorConstructionInput["DiagramAmplitudes"], DiagramAmplitudes[diagramData]]];
     require[diagramPairs];
     If[diagramPairs === {}, diagramPairs = {{external, 0}}];
-    If[options["PolePreference"] === "AllPhysical" && (Length[process] >= 6 ||
-        Length[process] === 5 && MemberQ[{1, 3}, Count[Last /@ external, 0]]) &&
-        tryPhysicalVectorLine[], completed = True; Throw[finalPair, tag]];
-    If[options["PolePreference"] === "AllSpurious" && (Length[process] >= 6 ||
-        Length[process] === 5 && Count[Last /@ external, 0] === 3) &&
-        trySpuriousVectorLine[], completed = True; Throw[finalPair, tag]];
     diagramPreparation = run["Preparing diagrams", PrepareAmplitudes[diagramPairs, diagramModel,
       Sequence @@ stageOptions[PrepareAmplitudes, options["PreparationOptions"],
         <|"ReturnDetails" -> True, "ExternalParticles" ->
@@ -23281,6 +22817,7 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     factorization = run["Completing factorization", CompleteFactorization[diagramPreparation,
       channelPreparation, factorizationModel, Sequence @@ stageOptions[CompleteFactorization,
         options["FactorizationOptions"], <|"ReturnDetails" -> True, "ExternalParticles" -> process|>]]];
+    If[tryRetainedFactorizationPoint[], completed = True; Throw[finalPair, tag]];
     require[factorization, {"COMPLETE"}];
     finalPair = {factorization["ExternalMassRules"], factorization["Amplitude"]};
     factorizedPair = run["Preparing factorization result", prepareFinal[finalPair, <||>, False]];
@@ -23320,6 +22857,14 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     If[!retainFinalReferences && !FreeQ[Last[finalPair], (Spinor | SpinorHat)["Xi", ___]],
       With[{resolved = run["Resolving final references", resolveFinalReferences[finalPair]]},
         require[resolved]; finalPair = resolved]];
+    completed = True; finalPair,
+    tag];
+  finishConstruction[] := Module[{value},
+    value = Block[{feynmanModel = None, $deferExactTensorSupportPolish = True},
+      workflow[]];
+    If[!TrueQ[completed], Return[value]];
+    completed = False;
+    Catch[
     If[feynmanModel =!= None, prepareBenchmark[]];
     checkSettings = Join[constructRuleOptions[options["CheckOptions"]], <|
       "Output" -> "Details", "SpuriousPoles" -> Automatic,
@@ -23335,43 +22880,8 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     If[!constructAllChecksPassQ[checkReport, finalPair, channels, factorizationModel, benchmark],
       Throw[constructFailure[currentStage, {"The final amplitude did not pass every required check.",
         Lookup[checkReport, "Summary", Missing["NoTestSummary"]]}], tag]];
-    completed = True; finalPair,
-    tag];
-  tryCompactSpuriousResult[] := Module[
-    {proposal, selected, previousPair = finalPair, previousSelection = representativeSelection},
-    If[!completed || options["PolePreference"] =!= "AllSpurious" || Length[process] < 6 ||
-        feynmanModel === None || remaining[] <= 2 ||
-        MemberQ[{"Connected vector emissions", "Off-shell vector line", "Grouped vector currents",
-          "Off-shell vector currents", "Off-shell fermion exchange", "Same-chirality pair split",
-          "Same-chirality spurious subsets"},
-          Lookup[representativeSelection, "SourceStage", None]] ||
-        LeafCount[Last[finalPair]] > 12000 ||
-        !constructSpuriousBracketFormQ[Last[finalPair]], Return[False]];
-    proposal = run["Reducing spurious compound-pole groups", TimeConstrained[
-      MemoryConstrained[Module[{input, plan},
-        input = completionNormalizeInput[finalPair, channels, factorizationModel];
-        If[!AssociationQ[input], Return[Missing["UnsupportedSpuriousGroups"]]];
-        plan = completionExchangePlan[input, factorizationModel, options["BoseSymmetryGroups"],
-          options["FermionSymmetryGroups"], process];
-        If[!AssociationQ[plan], Return[Missing["UnsupportedSpuriousGroups"]]];
-        constructSpuriousGroupOrbit[Last[finalPair], First[finalPair], plan,
-          Lookup[input["Targets"], "Propagator", {}]]],
-        134217728, Missing["SpuriousGroupMemoryLimit"]],
-      Min[8, remaining[]], Missing["SpuriousGroupTimeConstraint"]]];
-    If[!AssociationQ[proposal], Return[False]];
-    selected = validateRepresentative[Join[proposal, <|"Status" -> "COMPLETE",
-      "ExternalMassRules" -> First[finalPair], "FreeParameters" -> {}|>],
-      "Reduced compound-pole orbit", Min[45, remaining[]]];
-    If[selected,
-      save["Compact spurious form", proposal],
-      finalPair = previousPair; representativeSelection = previousSelection;
-      save["Representative selection", previousSelection]];
-    selected
+    completed = True; finalPair, tag]
   ];
-  (* Keep source and fit preparation on their established path. The extra
-     exact support solve is reserved for preparing a completed candidate. *)
-  finishConstruction[] := Block[{$deferExactTensorSupportPolish = True},
-    Module[{value = workflow[]}, If[tryCompactSpuriousResult[], finalPair, value]]];
   result = If[TrueQ[enabled] && callback === Automatic && $FrontEnd =!= Null,
     Monitor[finishConstruction[], Refresh[Grid[{
       {"Stage", currentStage},

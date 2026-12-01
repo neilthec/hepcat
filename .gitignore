@@ -1,32 +1,22 @@
 /papers/
 /Papers/
-/tests/checks/__pycache__/
-/tests/reference-models/madgraph/**/__pycache__/
-/tests/reference-models/madgraph/**/*.pkl
+/models/reference/madgraph/**/__pycache__/
+/models/reference/madgraph/**/*.pkl
 
 /tests/results/
 spinas-output/
 __pycache__/
 *.py[cod]
 /.venv/
-.DS_Store
 
-# Optional tools and Help are distributed as bundles. Expanded copies are local.
-/Documentation/*
-!/Documentation/README.md
-!/Documentation/HEPCAT-Documentation.zip
-/tests/checks/*
-!/tests/checks/README.md
-!/tests/checks/checks.zip
-!/tests/checks/fixtures/
-/tests/checks/fixtures/*
-!/tests/checks/fixtures/QED-5-point-residues.wl
-/tests/benchmarks/*
-!/tests/benchmarks/README.md
-!/tests/benchmarks/benchmarks.zip
-!/tests/benchmarks/reproduction/
-/tests/benchmarks/reproduction/*
-!/tests/benchmarks/reproduction/README.md
-/tests/history/
-/tests/development/
+# Local working manuscripts
 /drafts/
+
+# Only the four runnable examples are distributed here.
+/tests/*
+!/tests/QED-6-point-construction.cpp
+!/tests/QED-6-point-construction.nb
+!/tests/SM-4-point-construction.cpp
+!/tests/SM-4-point-construction.nb
+
+.DS_Store

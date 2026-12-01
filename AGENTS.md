@@ -6,7 +6,7 @@ This guide is for a user who asks an AI to use HEPCAT to support a physics
 calculation. Help derive new amplitudes, simplify expressions, combine
 diagrams, discover useful representations and check proposed results. The AI
 should develop and explain the mathematical reasoning, then use the package
-in a Wolfram kernel to apply identities and test its ideas.
+in a Wolfram kernel or the native C++ library to apply identities and test its ideas.
 
 The automatic constructor is one useful tool. A derivation may also require
 choosing reference spinors, exploring identities, comparing alternative forms
@@ -22,11 +22,30 @@ Read this guide before a derivation or code change. Do not use em dashes.
 Show ordinary Mathematica expressions. Avoid adding `// nice` or `nice[...]`
 unless the user explicitly requests that formatting.
 
+## Treat results as disposable scratch
+
+`tests/results/` is ignored temporary output. Do not force-add generated projects,
+builds, captured runs, caches or research diagnostics from this directory to Git.
+Package loading and ordinary calculations must work when it is absent. Keep
+handwritten source, models, regression fixtures and saved example notebooks in
+their appropriate directories outside it.
+
+Keep temporary checkpoints while a calculation or validation needs them. After
+successful validation, remove the generated numerical project and build trees;
+retain compact reports only as useful local cache. Protect active jobs and any
+files still needed for a pending precision replay. Missing caches must trigger
+regeneration or an explicit unavailable status, never an invented validation pass.
+Under disk pressure, reclaim reproducible completed outputs before requesting
+new hardware. Do not modify user files outside generated-output boundaries.
+
 ## Find the implementation
 
 Paths in this guide are relative to the repository root.
 
 - `source/HEPCAT.wl` loads the package.
+- `csource/README.md` explains native construction, explicit identity edits,
+  signed comparisons, output formats and model scopes. The QED and SM
+  notebooks in `tests/` have standalone C++ counterparts.
 - `source/HEPCAT-Base.wl` implements spinor algebra and explicit identities.
 - `source/HEPCAT-Model.wl` implements models, diagrams, factorization,
   preparation, completion, and amplitude checks.
@@ -35,30 +54,17 @@ Paths in this guide are relative to the repository root.
 - `source/internal/export/` contains the C++ adapters and Python generators
   used by SPINAS, CalcHEP, and MadGraph exports.
 - `source/internal/proofs/` contains the optional exact Laurent proof tools.
-- `models/` contains the ordinary constructive models. Model 1 is the SM,
-  model 2 is elementary QED, and models 3 and 4 add known QED amplitudes with
-  physical and reference-based pole representations, respectively.
-- `tests/reference-models/` contains the matched CalcHEP and MadGraph models.
-- `tests/` contains the final QED six-point and SM four-point notebooks.
-- `tests/checks/` contains the complete regression suite in `checks.zip`.
-- `tests/benchmarks/` contains the timing and evidence tools in `benchmarks.zip`.
+- `models/` contains the ordinary constructive models. Model 1 supplies SM
+  elementary interactions, and model 2 supplies complete lower-point SM amplitudes
+  for factorization. Model 3 is elementary QED, and models 4 and 5 add known QED
+  amplitudes with physical and reference-based pole representations, respectively.
+- `models/reference/` contains the matched CalcHEP and MadGraph inputs.
+- `tests/` contains the QED and SM four-point notebooks and their C++ counterparts.
 
-The publication checkout keeps optional material in three readable ZIP
-bundles. Loading HEPCAT automatically makes its full Mathematica Help
-available from a user cache. To inspect documentation source, regression
-tests or reproduction tools, first run this from the checkout root:
-
-```sh
-python3 tests/run-checks.py --unpack-only
-```
-
-Then read `Documentation/English/Guides/HEPCAT.nb` and the relevant function
-pages, or use Mathematica Help. The tutorial
-`Documentation/English/Tutorials/ApplyingSpinorIdentities.nb` gives a small
-runnable example of the explicit identity workflow. Historical notebooks
-and development notes remain on the `factorization` development branch;
-they are not dependencies of this checkout. Consult the author's papers for
-conventions when supplied by the user.
+Start with the [native Help guide](Documentation/English/Guides/HEPCAT.nb)
+and the [C++ guide](csource/README.md). The matching development revision
+contains the [worked simplification notes](https://github.com/neilthec/hepcat/tree/3d6ef3e85434cc57f231a70abf617f3ae357765d/tests/development/SIMPLIFICATION.md)
+and [historical notebooks](https://github.com/neilthec/hepcat/tree/3d6ef3e85434cc57f231a70abf617f3ae357765d/tests/history).
 
 ## Load and use the package
 
@@ -137,6 +143,26 @@ used as a comparison, with its source stated. When no target is known, retain
 the best verified form and explain the evidence and remaining uncertainties.
 The package is a means of checking the reasoning, not a substitute for it.
 
+### Work entirely in C++
+
+Start from the exact expression and ordered masses, or from a constructed
+process's `final_amplitude()`. Keep that starting object. Enumerate local
+moves with `identity_candidates`, filter by rule or subtree, and use
+`preview_identity` to compare their complexity and leaf counts. The preview
+uses temporary storage. Apply a chosen edit with `apply_identity` and keep
+its description with the new expression. Regenerate candidates at each step.
+An intermediate expansion can expose a cancellation across terms.
+
+Use `before.check_identity(after, options)` for a signed comparison at
+independently sampled external on-shell kinematics. Record the seed, sample
+count and outcome. These probes can also test a proposed form entered by hand.
+Supply the external color representations for colored amplitudes. A mismatch
+gives a reproducible counterexample under the supplied assumptions. Singular
+or unsupported calculations can be unresolved. For a finished amplitude
+run `process.validate(after, options)` with the actual models and channels.
+Use `plain_text()` while exploring, `latex()` for manuscripts, and
+`mathematica()` to hand an expression and its mass rules to Wolfram HEPCAT.
+
 ## Apply identities with their assumptions
 
 All analytic external momenta are incoming. Particle labels identify positions
@@ -172,6 +198,16 @@ For explicit identity edits on a combined or final amplitude, pass
 momentum conservation only with the complete declared external particle set.
 Preserve regular remainders when rearranging numerators and denominators.
 
+## Keep construction independent of Feynman diagrams
+
+Use Feynman diagrams solely to validate a finished candidate. Build the
+candidate from constructive vertices, lower-point residue products, spinor
+identities and physical constraints. This rule also covers simplification,
+model entries, export, timing studies and formulas in manuscripts. Rewriting
+an off-shell Feynman numerator in Weyl-spinor notation preserves its origin.
+If only an independent Feynman result is available, record the constructive
+amplitude as unresolved. Keep the reference separate from the constructor.
+
 ## Respect the model and theory
 
 Select identities and computational effort from the expression, declared
@@ -198,28 +234,12 @@ and its limitations when this route is relevant to the calculation.
 ## Check results and maintain reproducibility
 
 For a derivation, run the focused symbolic and numerical checks that establish
-its steps and final result. The package regression suites are useful examples
-of how to test an identity. If the task also changes package code, add a
-regression for that change and follow `tests/checks/README.md` for focused and
-broader component testing. Shared preparation and completion changes need
-cross-multiplicity checks with opposite helicities.
-
-```sh
-python3 tests/run-checks.py
-```
-
-The runner unpacks the complete tools, runs the Python tests, then the
-standard Wolfram suites. `--timeout 900` is per Wolfram suite. Select expensive
-integrations explicitly with repeated `--suite` arguments; use
-`--python-only` or `--wolfram-only` for focused work. Record failures, skips
-and timeouts.
-Use the matching SPINAS revision and CTest for numerical-library changes.
-Keep timing sweeps separate from concurrent heavy calculations.
-Run wall-clock-limited construction notebooks and integration campaigns one
-at a time when verifying automatic effort defaults. The active calculation
-can use its internal parallel workers. Pause between calculations rather than
-suspending an active `TimeConstrained` call. Parallel reading and code review
-can continue while the scientific workflow runs.
+its steps and final result. Build the native examples using the instructions in
+[README.md](README.md), then run the native checks and the affected process.
+The [development regression suites](https://github.com/neilthec/hepcat/tree/3d6ef3e85434cc57f231a70abf617f3ae357765d/tests/checks) cover package changes.
+Shared preparation and completion changes need cross-multiplicity checks with
+opposite helicities. Record failures, skips and timeouts. Use the matching
+SPINAS revision for numerical-library changes.
 
 Check physical residues, spurious poles, reference independence, high-energy
 behavior, and the requested independent Feynman comparison. For CalcHEP or

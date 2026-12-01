@@ -2,109 +2,101 @@
 
 High Energy Physics Constructive Amplitude Tool
 
-HEPCAT constructs, simplifies and checks scattering amplitudes in Wolfram
-Language. It also exports numerical SPINAS processes and compares them with
-independent CalcHEP and MadGraph calculations.
+HEPCAT constructs tree amplitudes from elementary on-shell amplitudes and
+lower-point factorization channels. It simplifies the resulting spinor expressions
+and checks their residues, high-energy behavior and reference independence.
+Feynman diagrams provide an independent check of the completed amplitude.
 
-## Start here
+## Reproduce an amplitude
 
-With the Wolfram working directory set to this checkout root, evaluate:
+| Calculation | Mathematica | C++ |
+| --- | --- | --- |
+| Single-flavor massive QED | [QED notebook](tests/QED-6-point-construction.nb) | [QED program](tests/QED-6-point-construction.cpp) |
+| Four-point Standard Model | [SM notebook](tests/SM-4-point-construction.nb) | [SM program](tests/SM-4-point-construction.cpp) |
+
+In Mathematica, open a notebook, evaluate **Setup**, then evaluate the process
+and validation cells you want. The QED notebook works through the lower
+multiplicities and shows how to retrieve higher-point amplitudes. The QED
+C++ program can select every catalog family through nine points.
+
+To read the exact formula stored in the QED catalog, set the Wolfram working
+directory to the repository root and load the package in its own cell.
 
 ```wolfram
 Get[FileNameJoin[{"source", "HEPCAT.wl"}]]
 ```
 
-Search Mathematica Help for **HEPCAT** for the package guide, public function
-reference pages and worked examples. The complete Help is included in
-`Documentation/HEPCAT-Documentation.zip`. Loading the package makes it available
-automatically from a writable user cache, including when the checkout itself
-is read-only. There is no separate Help installation step.
+In a new cell, for example, retrieve the five-point amplitude with two positive
+and one negative photon helicity.
 
-Open either notebook in `tests/` and evaluate its Setup:
-
-- `QED-6-point-construction.nb` constructs and checks the QED examples.
-- `SM-4-point-construction.nb` constructs and checks the SM four-point examples.
-
-Each notebook finds this checkout from its own location. Set the external
-SPINAS, CalcHEP and MadGraph paths in Setup for your installations. The saved
-outputs record earlier calculations; rerunning generates new results and
-actual random seeds. Numerical projects and their build files go in
-`tests/results/`, which is ignored by Git.
-
-The [tested environment](tests/ENVIRONMENT.md) records exact software versions,
-the SPINAS revision, scalar precision and validation scope. Numerical export
-also needs SPINAS, CMake and compatible compilers. Independent reference tests need
-the selected CalcHEP and MadGraph installations. The model and testing guides
-explain the particular input conventions and optional dependencies.
-
-## Directory guide
-
-| Directory | Contents |
-| --- | --- |
-| `source/` | Package loader, spinor algebra and amplitude construction. Supporting implementations and numerical adapters are under `internal/`. |
-| `models/` | Four constructive models, described below. |
-| `Documentation/` | Full Mathematica Help bundle and its maintenance instructions. |
-| `tests/` | The two construction notebooks and the test runner. |
-| `tests/checks/` | Complete regression-test bundle, a guide and one notebook helper. |
-| `tests/benchmarks/` | Timing and publication-evidence bundle with reproduction guides. |
-| `tests/reference-models/` | Matched CalcHEP and MadGraph Feynman-rule models, with upstream attribution. |
-
-Model 1 is the constructive SM. Model 2 contains elementary QED interactions.
-Model 3 adds known QED amplitudes with physical poles; model 4 contains their
-reference-based pole forms. Models 3 and 4 provide complete lower-point input
-for higher-multiplicity factorization. Their known expressions remain in the
-model tables, separate from the general construction algorithms.
-
-This publication branch excludes old notebooks, migration records and research
-scratch files. They remain on the
-[development branch](https://github.com/neilthec/hepcat/tree/factorization).
-The optional bundles keep the initial checkout small; unpacking makes their
-complete source, tests and inputs inspectable. Expanded files are local and
-ignored by Git.
-
-## Run the checks
-
-From this directory:
-
-```sh
-python3 tests/run-checks.py
+```wolfram
+qedPhysical = ReadModel["models", 4];
+RetreiveAmplitude[{"e", "E", "A.+", "A.+", "A.-"}, qedPhysical]
 ```
 
-This safely unpacks the included tools, runs the Python support tests and then
-runs the standard Wolfram suites in independent kernels. The Wolfram timeout
-is 900 seconds per suite. Use `--kernel /path/to/WolframKernel` for another
-installation, `--python-only` or `--wolfram-only` for a focused run, and `--list`
-to inspect the suites. Expensive full constructions and external integrations
-are selected explicitly with repeated `--suite` arguments. See the
-[check guide](tests/checks/README.md) for scope and dependencies.
+Use model 5 for the spurious-pole representation. The C++ spelling is
+`model.retrieve_amplitude(particles)`. All external legs are incoming. Lookup
+returns zero for an absent entry. Model 3 supplies elementary QED interactions.
+For the SM, model 1 supplies the elementary interactions and model 2 stores
+the complete nonzero four- and five-point amplitudes used in factorization.
+An independent construction can give an algebraically equivalent expression
+with a different size. Lookup returns the model's particular representation.
 
-To unpack the tools without starting any calculations:
+## Build and validate in C++
+
+From the repository root, with CMake 3.18 or later, a C++17 compiler and
+GMP with its C++ bindings installed, run
 
 ```sh
-python3 tests/run-checks.py --unpack-only
+cmake -S csource -B tests/results/build -DCMAKE_BUILD_TYPE=Release
+cmake --build tests/results/build --parallel 2
+cmake -E chdir tests/results/build ctest -LE integration --output-on-failure
 ```
 
-The original directory structure is restored for direct use of the individual
-runners. Existing identical files are retained; a changed local file is
-reported rather than overwritten.
+To construct one QED family with the native checks, then one SM family including
+the external comparisons, run
 
-## Reproduce the paper results
+```sh
+tests/results/build/hepcat-qed --family eeAA --preference physical --construct-only
+tests/results/build/hepcat-sm-four-point --family sm01_uUCc
+```
 
-After unpacking, follow the
-[benchmark guide](tests/benchmarks/README.md) for fresh timing runs and plotting.
-The [evidence replay guide](tests/benchmarks/reproduction/README.md) explains
-how to regenerate the catalog and precision statistics from the included saved
-records. These saved-data checks need only Python's standard library. Plots
-use the optional Matplotlib dependency described in the guide.
+The SM program also compares the constructed expression with SM model 2.
+To validate the *stored* QED formulas against independent calculations, start
+with a single family or select the entire published catalog.
 
-Saved-data verification, a new numerical run and a new symbolic construction
-are distinct operations. The guides state what each command establishes.
-Reference-model inputs, widths, crossing and normalization must match for
-independent comparisons.
+```sh
+tests/results/build/hepcat-qed --family eeAAA --preference spurious --retrieve
+tests/results/build/hepcat-qed --publication --retrieve
+```
 
-For AI-assisted derivations or code changes, have your AI read
-[AGENTS.md](AGENTS.md). Documentation maintenance is described in
-[Documentation/README.md](Documentation/README.md).
+Omit `--retrieve` to run the constructor. Use `--list` to see the available
+families. The full catalog run is substantially more expensive than a single
+family. Both programs take `--spinas DIR`, `--calchep DIR` and `--madgraph DIR`
+for local installations. The external comparisons also need Python and a Fortran
+compiler. The matched [CalcHEP model](models/reference/calchep/README.md)
+and [MadGraph models](models/reference/madgraph/README.md) are included.
+
+The notebooks and C++ programs request 100,000 phase-space points for the external comparisons by default.
+CalcHEP checks the polarization sum. MadGraph checks the exported helicities
+and their sum. For a QED run restricted to a single helicity, the external
+comparison uses polarized MadGraph. Specify `--seed N` to repeat a run.
+The programs print the result directory and write formulas and validation
+reports under `tests/results/spinas-output/`.
+
+The notebooks expose the installation paths and the sample count in **Setup**.
+
+## Further reading
+
+Search for **HEPCAT** in Mathematica Help, or open the
+[package guide](Documentation/English/Guides/HEPCAT.nb).
+The [C++ guide](csource/README.md) covers construction, identity edits and
+output formats. [AGENTS.md](AGENTS.md) describes how to work through a
+derivation with the package. The development revision contains the
+[paper benchmarks and figure reproduction instructions](https://github.com/neilthec/hepcat/tree/3d6ef3e85434cc57f231a70abf617f3ae357765d/tests/benchmarks)
+and the [separate equal-helicity formula and precision study](https://github.com/neilthec/hepcat/tree/3d6ef3e85434cc57f231a70abf617f3ae357765d/tests/benchmarks/publication-qed/all-positive.md).
+
+The [archived paper validation records and replay instructions](https://github.com/neilthec/hepcat/blob/aa676a9c198f9b50a682adc2bc98be590b4adb0e/tests/benchmarks/reproduction/README.md) are available with the earlier publication revision.
 
 ## License
 

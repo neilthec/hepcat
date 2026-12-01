@@ -364,7 +364,8 @@ ValidationReport compare_squared_amplitudes(
     const std::array<ldouble, LegCount>& masses,
     const std::array<std::size_t, 2>& incoming,
     HEPCATEvaluator evaluate_hepcat, ReferenceEvaluator evaluate_reference,
-    const ValidationOptions& options = ValidationOptions(), std::ostream* progress_output = nullptr) {
+    const ValidationOptions& options = ValidationOptions(), std::ostream* progress_output = nullptr,
+    std::vector<std::size_t>* mismatch_indices = nullptr) {
   ValidationReport report;
   report.seed = options.seed;
   report.requested_points = options.points;
@@ -453,6 +454,7 @@ ValidationReport compare_squared_amplitudes(
       //              + relative tolerance * max(|HEPCAT|, |reference|).
       if (absolute_error > options.absolute_tolerance + options.relative_tolerance * comparison_scale) {
         ++report.mismatches;
+        if (mismatch_indices) mismatch_indices->push_back(point_index);
         detail::validation_record_failure(
           report, point_index + 1, point,
           "The squared amplitudes disagree beyond the supplied tolerances.",

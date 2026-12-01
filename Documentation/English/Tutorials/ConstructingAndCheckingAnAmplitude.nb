@@ -1,0 +1,314 @@
+Notebook[
+ {Cell[BoxData[GridBox[{{Cell["HEPCAT TUTORIAL", "PacletNameCell"],
+       Cell[TextData[{ButtonBox["HEPCAT", BaseStyle -> "Link",
+           ButtonData -> "paclet:HEPCAT/guide/HEPCAT"], "  \[Bullet]  ",
+          ButtonBox["Related Guide", BaseStyle -> "Link",
+           ButtonData -> "paclet:HEPCAT/guide/HEPCAT"]}], "AnchorBar"]}},
+     GridBoxAlignment -> {"Columns" -> {Left, Right}},
+     GridBoxItemSize -> {"Columns" -> {Scaled[0.42], Scaled[0.58]}}]],
+   "AnchorBarGrid"], Cell["Constructing and Checking an Amplitude in Stages",
+   "TechNoteTitle"], Cell[TextData[{"Inspect diagrams, preparation, \
+simultaneous completion and the final validation report."}], "TechNoteText"],
+  Cell[CellGroupData[{Cell["Load HEPCAT if needed", "ExampleSubsection"],
+     Cell["Skip this setup if HEPCAT is already loaded. These examples assume \
+the checkout is in ~/code/hepcat; change the paths if yours is elsewhere. \
+Evaluate loading in its own cell before the calculation.", "ExampleText"],
+     Cell[BoxData[RowBox[{"Get", "[", "\"~/code/hepcat/source/HEPCAT.wl\"",
+         "]", ";", "\n", "modelDirectory", " ", "=", " ",
+         "\"~/code/hepcat/models\"", ";"}]], "Input",
+      InitializationCell -> True]}, Closed]],
+  Cell["Choose the Process and Models", "TechNoteSection"],
+  Cell[TextData[{"This tutorial keeps the diagrams, prepared expressions and \
+completion reports in separate variables so you can inspect where a \
+simplification or correction occurs. The four-point example uses the QED \
+interaction model for both diagrams and factorization. At higher \
+multiplicity, the factorization model must also contain the complete known \
+lower-point amplitudes."}], "TechNoteText"],
+  Cell[TextData[{"The particle list fixes the external labels throughout the \
+calculation. Here e and E denote the electron and positron entries in the \
+model, and the two A.+ entries specify the photon helicities. All analytic \
+momenta are incoming."}], "TechNoteText"],
+  Cell[TextData[{"Use one model for both jobs in this four-point example."}],
+   "ExampleText"], Cell[BoxData[RowBox[{"qedModel", " ", "=", " ",
+      "ReadModel", "[", "modelDirectory", ",", " ", "3", "]", ";", "\n",
+      "process", " ", "=", " ", "{", "\"e\"", ",", " ", "\"E\"", ",", " ",
+      "\"A.+\"", ",", " ", "\"A.+\"", "}", ";"}]], "Input"],
+  Cell["Generate Diagrams and Channels", "TechNoteSection"],
+  Cell[TextData[{ButtonBox["CreateDiagrams", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CreateDiagrams"],
+     " determines which tree diagrams the model allows. ",
+     ButtonBox["CreateArrowDiagrams", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CreateArrowDiagrams"],
+     " lets you inspect them, while ", ButtonBox["DiagramAmplitudes",
+      BaseStyle -> "Link", ButtonData ->
+       "paclet:HEPCAT/ref/DiagramAmplitudes"], " returns their algebraic \
+expressions together with the mass rules belonging to each diagram."}],
+   "TechNoteText"],
+  Cell[TextData[{"Generate the factorization targets independently with ",
+     ButtonBox["FactorizationAmplitudeChannels", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/FactorizationAmplitudeChannels"], ". \
+These targets use complete lower-point amplitudes, not the partly simplified \
+diagram numerators that you are trying to repair. Keep this original channel \
+list for the final checks."}], "TechNoteText"],
+  Cell[TextData[
+    {"Generate the diagrams, display them and calculate their amplitudes."}],
+   "ExampleText"], Cell[BoxData[RowBox[{"diagrams", " ", "=", " ",
+      "CreateDiagrams", "[", "process", ",", " ", "qedModel", "]", ";", "\n",
+      "rawAmplitudes", " ", "=", " ", "DiagramAmplitudes", "[", "diagrams",
+      "]", ";", "\n", "CreateArrowDiagrams", "[", "diagrams", "]"}]],
+   "Input"], Cell["This example writes files, starts a longer calculation, or \
+requires an optional external tool. Evaluate it when you want to perform that \
+operation.", "ExampleText"],
+  Cell[TextData[{"Generate compact physical factorization channels."}],
+   "ExampleText"], Cell[BoxData[RowBox[{"channels", " ", "=", " ",
+      "FactorizationAmplitudeChannels", "[", "process", ",", " ", "qedModel",
+      "]", ";"}]], "Input"], Cell["This example writes files, starts a longer \
+calculation, or requires an optional external tool. Evaluate it when you want \
+to perform that operation.", "ExampleText"],
+  Cell["Optional Native Generation, Reduction and Completion",
+   "TechNoteSection"],
+  Cell[TextData[
+    {"The experimental C++ generator reads the same model files as ",
+     ButtonBox["ReadModel", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/ReadModel"], ". Give it the elementary \
+vertex model for diagrams and the lower-point amplitude model for \
+factorization. Each worker builds one diagram or channel, sums its internal \
+helicities and reduces it before taking the next one. Build the executable \
+using csource/README.md. You can also send existing Mathematica rows to \
+ReduceNativeAmplitude."}], "TechNoteText"],
+  Cell[TextData[{"Each diagram uses its own numerator shells. Each \
+factorization product uses its channel shell. The returned Diagrams and \
+FactorizationProducts entries preserve the input row order. DiagramRemainders \
+and FactorizationRemainders contain the matching off-cut differences, so \
+adding a remainder to its reduced expression recovers the original away from \
+the cut."}], "TechNoteText"],
+  Cell[TextData[{"Pass that batch to CompleteNativeFactorization to fit the \
+diagram residues to the sewn channel residues. Each cut supplies equations \
+for the same coefficients. The native solver checks the resulting expression \
+again on fresh cut points. ReturnDetails reports the route, rank, sample \
+counts and elapsed native time. A physical-residue match alone leaves contact \
+terms undetermined. Use ", ButtonBox["CheckAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CheckAmplitudes"],
+     " for the other amplitude checks."}], "TechNoteText"],
+  Cell[TextData[{"CompleteNativeHighEnergy takes the mass-tagged \
+factorization result and the model. It expands the amplitude at fixed angles \
+and looks for powers above the expected limit, E^(4-n) for n external legs. \
+If needed, it adds local spinor contractions whose coefficients cancel those \
+powers. Such terms have no physical residues. The final native reduction uses \
+external masses and momentum conservation. The internal on-shell conditions \
+belong to individual diagrams and cuts. Supplying the original channel rows \
+requests an independent ", ButtonBox["CheckAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CheckAmplitudes"],
+     " report, including spurious poles and reference dependence."}],
+   "TechNoteText"], Cell[TextData[{"When you have an independent CalcHEP \
+model, give its directory and model number to GenerateNativeAmplitude with \
+the FeynmanModel option. Its FeynmanDiagrams entry contains the off-shell \
+diagrams with their own model parameters. In C++, attach the Feynman model to \
+the amplitude and call amp.construct(). This generates and reduces the \
+diagrams and factorization products, completes the physical residues and \
+high-energy behavior, reduces the final expression and runs the checks. The \
+report compares the complex final amplitude with the coherent Feynman sum on \
+at least 10,000 shared scattering points. It reports physical residues, \
+spurious poles, reference independence and high-energy growth separately. A \
+failed or unresolved check prevents an overall pass."}], "TechNoteText"],
+  Cell[TextData[{"The C++ examples save each result as a readable spinor \
+formula (.txt), a LaTeX math fragment (.tex), and a Wolfram expression with \
+its mass rules (.wl). Load HEPCAT before reading the .wl file with Get. The \
+.expr file is the exact native form. For comparing to a model read separately \
+in Mathematica, the native README explains how to share its parameter scope. The optional C++ function generate_qed_amitude builds a separate QED reference from two on-shell blocks. Run the QED example with --check-qed-sewing to compare this reference against the returned amplitude at signed phase-space points. Link hepcat_qed_sewing when using the reference in your own C++ program."}\
+], "TechNoteText"], Cell[TextData[{"The standalone C++ example in \
+tests/QED-6-point-construction.cpp runs the QED notebook families with both \
+pole preferences. Use write_spinas_process to combine labeled helicities into \
+a numerical process. Use write_external_project to generate the CalcHEP and \
+MadEvent integrations. validate_external_project compares the spin-summed \
+squared amplitude with CalcHEP and compares each massless helicity assignment \
+and their sum with MadGraph at the same momenta. Each full comparison uses at \
+least 10,000 phase-space points. Build and run instructions are in \
+csource/README.md."}], "TechNoteText"],
+  Cell[TextData[{"Generate and reduce the QED diagrams and channel products \
+directly from model files. Adjust the paths to your checkout."}],
+   "ExampleText"],
+  Cell[BoxData[RowBox[{"Get", "[",
+      "\"~/code/hepcat/csource/NativeAmplitude.wl\"", "]", ";", "\n",
+      "binary", " ", "=", " ", "ExpandFileName", "[", "\"~/code/hepcat/tests/\
+results/native-reduce-build/hepcat-reduce-amplitude\"", "]", ";", "\n",
+      "nativeProcess", " ", "=", " ", "{", "\"e\"", ",", " ", "\"E\"", ",",
+      " ", "\"A.+\"", ",", " ", "\"A.+\"", ",", " ", "\"A.-\"", "}", ";",
+      "\n", "batch", " ", "=", " ", "HEPCATNative`GenerateNativeAmplitude",
+      "[", "nativeProcess", ",", " ", "ExpandFileName", "[",
+      "modelDirectory", "]", ",", " ", "3", ",", " ", "4", ",", " ",
+      "binary", "]", ";", "\n", "batch", "[", "\"Diagrams\"", "]"}]],
+   "Input"], Cell["This example writes files, starts a longer calculation, or \
+requires an optional external tool. Evaluate it when you want to perform that \
+operation.", "ExampleText"],
+  Cell[TextData[{"Complete the prepared amplitude and inspect the fitted \
+expression and its validation statistics."}], "ExampleText"],
+  Cell[BoxData[RowBox[{"fit", " ", "=", " ",
+      "HEPCATNative`CompleteNativeFactorization", "[", "batch", ",", " ",
+      "binary", ",", " ", "\"ReturnDetails\"", " ", "->", " ", "True", "]",
+      ";", "\n", "If", "[", "AssociationQ", "[", "fit", "]", ",", " ", "{",
+      "fit", "[", "\"Amplitude\"", "]", ",", " ", "fit", "[", "\"Channels\"",
+      "]", ",", " ", "fit", "[", "\"ValidationSamples\"", "]", "}", ",", " ",
+      "fit", "]"}]], "Input"], Cell["This example writes files, starts a \
+longer calculation, or requires an optional external tool. Evaluate it when \
+you want to perform that operation.", "ExampleText"],
+  Cell[TextData[{"Finish the high-energy stage and check the result against \
+the original channels. The reported native time excludes the independent \
+checks."}], "ExampleText"],
+  Cell[BoxData[RowBox[{"nativeChannels", " ", "=", " ",
+      "FactorizationAmplitudeChannels", "[", "nativeProcess", ",", " ",
+      "ReadModel", "[", "modelDirectory", ",", " ", "4", "]", "]", ";", "\n",
+      "result", " ", "=", " ", "HEPCATNative`CompleteNativeHighEnergy", "[",
+      "fit", ",", " ", "nativeChannels", ",", " ", "qedModel", ",", " ",
+      "binary", ",", " ", "\"ReturnDetails\"", " ", "->", " ", "True", "]",
+      ";", "\n", "If", "[", "AssociationQ", "[", "result", "]", ",", " ",
+      "{", "result", "[", "\"Amplitude\"", "]", ",", " ", "result", "[",
+      "\"ValidationReport\"", "]", "[", "\"Summary\"", "]", "}", ",", " ",
+      "result", "]"}]], "Input"], Cell["This example writes files, starts a \
+longer calculation, or requires an optional external tool. Evaluate it when \
+you want to perform that operation.", "ExampleText"],
+  Cell["Prepare Without Throwing Away Information", "TechNoteSection"],
+  Cell[TextData[{ButtonBox["PrepareAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/PrepareAmplitudes"], " chooses the \
+requested reference-spinor form and simplifies each diagram with its own \
+permitted assumptions. Its ordinary output is the prepared list. Requesting \
+details here additionally keeps the raw expressions, retained remainders and \
+the preparation history for the next stage."}], "TechNoteText"],
+  Cell[TextData[{"The ", Cell[BoxData[RowBox[{"\"PreparedAmplitudes\""}]],
+      "InlineFormula"], " entry is the part you would inspect to judge \
+whether the diagram expressions have become useful starting points. Passing \
+the entire preparation report to completion also preserves information that \
+would be absent from that displayed list alone."}], "TechNoteText"],
+  Cell[TextData[{"Retain the preparation report."}], "ExampleText"],
+  Cell[BoxData[RowBox[{"prepared", " ", "=", " ", "PrepareAmplitudes", "[",
+      "rawAmplitudes", ",", " ", "qedModel", ",", " ", "\"PolePreference\"",
+      " ", "->", " ", "\"AllPhysical\"", ",", " ", "\"ReturnDetails\"", " ",
+      "->", " ", "True", "]", ";", "\n", "prepared", "[",
+      "\"PreparedAmplitudes\"", "]"}]], "Input"],
+  Cell["This example writes files, starts a longer calculation, or requires \
+an optional external tool. Evaluate it when you want to perform that \
+operation.", "ExampleText"], Cell["Complete the Physical Residues",
+   "TechNoteSection"],
+  Cell[TextData[{ButtonBox["CompleteFactorization", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CompleteFactorization"], " compares \
+the proposed expression with every supplied physical channel and tries to fit \
+the required corrections simultaneously. This avoids repairing one residue \
+while unknowingly spoiling another."}], "TechNoteText"],
+  Cell[TextData[{"Request details when working through a difficult process. \
+Inspect the report status before continuing: a retained candidate is not a \
+successful amplitude merely because the function returned a report. A timeout \
+or insufficient correction space is information to investigate, not a reason \
+to drop a channel from the comparison."}], "TechNoteText"],
+  Cell[TextData[
+    {
+     "Solve the factorization constraints and retain the compatible family."}]\
+, "ExampleText"], Cell[BoxData[RowBox[{"factorized", " ", "=", " ",
+      "CompleteFactorization", "[", "prepared", ",", " ", "channels", ",",
+      " ", "qedModel", ",", " ", "\"ReturnDetails\"", " ", "->", " ", "True",
+      "]", ";"}]], "Input"], Cell["This example writes files, starts a longer \
+calculation, or requires an optional external tool. Evaluate it when you want \
+to perform that operation.", "ExampleText"],
+  Cell["Complete High-Energy Behavior and Simplify", "TechNoteSection"],
+  Cell[TextData[{ButtonBox["CompleteHighEnergy", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CompleteHighEnergy"], " receives the \
+retained factorization report, including any remaining allowed correction \
+freedom. It checks the high-energy constraints together with the other \
+obligations rather than assuming every remaining coefficient is fixed by \
+residues alone."}], "TechNoteText"],
+  Cell[TextData[{"After a successful high-energy stage, retain only the \
+external mass rules with the final expression. ",
+     ButtonBox["PrepareAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/PrepareAmplitudes"], " can then \
+simplify this complete amplitude using ordinary and external on-shell \
+identities. No diagram-local internal-shell conditions belong to this final \
+preparation."}], "TechNoteText"],
+  Cell[TextData[
+    {"Complete the high-energy stage and extract the final pair."}],
+   "ExampleText"], Cell[BoxData[RowBox[{"highEnergy", " ", "=", " ",
+      "CompleteHighEnergy", "[", "factorized", ",", " ", "channels", ",",
+      " ", "qedModel", ",", " ", "\"Output\"", " ", "->", " ", "\"Details\"",
+      "]", ";", "\n", "finalAmplitude", " ", "=", " ", "{", "highEnergy",
+      "[", "\"ExternalMassRules\"", "]", ",", " ", "highEnergy", "[",
+      "\"Amplitude\"", "]", "}", ";", "\n", "finalAmplitude", " ", "=", " ",
+      "PrepareAmplitudes", "[", "finalAmplitude", ",", " ", "qedModel", "]",
+      ";"}]], "Input"], Cell["This example writes files, starts a longer \
+calculation, or requires an optional external tool. Evaluate it when you want \
+to perform that operation.", "ExampleText"], Cell["Read the Checks",
+   "TechNoteSection"],
+  Cell[TextData[{ButtonBox["CheckAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CheckAmplitudes"], " produces the \
+compact combined report. Start with that table. If a row is unexpected, ask \
+for residues or details to see the actual comparisons rather than guessing \
+from the length of the printed expression."}], "TechNoteText"],
+  Cell[TextData[{"The explicit seed in these diagnostic examples makes them \
+repeatable. Leave it out for a fresh numerical check. PASS describes the \
+tested kinematics and supported diagnostic; it does not establish a generic \
+symbolic identity or make an unresolved row disappear."}], "TechNoteText"],
+  Cell[TextData[{"Check the final result."}], "ExampleText"],
+  Cell[BoxData[RowBox[{"CheckAmplitudes", "[", "finalAmplitude", ",", " ",
+      "channels", ",", " ", "qedModel", ",", " ", "\"RandomSeed\"", " ",
+      "->", " ", "314159", "]"}]], "Input"], Cell["This example writes files, \
+starts a longer calculation, or requires an optional external tool. Evaluate \
+it when you want to perform that operation.", "ExampleText"],
+  Cell[TextData[{"Inspect the actual sampled residues."}], "ExampleText"],
+  Cell[BoxData[RowBox[{"CheckAmplitudes", "[", "finalAmplitude", ",", " ",
+      "channels", ",", " ", "qedModel", ",", " ", "\"Output\"", " ", "->",
+      " ", "\"Residues\"", ",", " ", "\"RandomSeed\"", " ", "->", " ",
+      "314159", "]"}]], "Input"], Cell["This example writes files, starts a \
+longer calculation, or requires an optional external tool. Evaluate it when \
+you want to perform that operation.", "ExampleText"],
+  Cell["The Same Workflow in One Call", "TechNoteSection"],
+  Cell[TextData[{"Once the intermediate stages are familiar, use ",
+     ButtonBox["ConstructAmplitude", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/ConstructAmplitude"], " for the same \
+supported workflow in one call. The defaults choose the normal resource \
+settings, so you do not need to copy a long list of tuning options into every \
+calculation."}], "TechNoteText"],
+  Cell[TextData[{"When you also have an independent Feynman model for the \
+same theory, pass it through ", Cell[BoxData[RowBox[{"\"FeynmanModel\""}]],
+      "InlineFormula"], ". The wrapper can then check a fixed factorization \
+or high-energy candidate without first proving that every free family \
+direction is zero. It still requires every standard check and independent \
+Feynman agreement at the normal validation parameter assignments. This is \
+validation of the selected expression, not a uniqueness proof, and the \
+retained family remains in the detailed report. The explicit ",
+     ButtonBox["CompleteHighEnergy", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CompleteHighEnergy"],
+     " stage above remains strict when called on its own."}],
+   "TechNoteText"], Cell[TextData[{"Run with normal automatic defaults."}],
+   "ExampleText"], Cell[BoxData[RowBox[{"ConstructAmplitude", "[", "process",
+      ",", " ", "qedModel", ",", " ", "qedModel", "]"}]], "Input"],
+  Cell["This example writes files, starts a longer calculation, or requires \
+an optional external tool. Evaluate it when you want to perform that \
+operation.", "ExampleText"], Cell["Related Functions", "SeeAlsoSection"],
+  Cell[TextData[{ButtonBox["ConstructAmplitude", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/ConstructAmplitude"], "  \[Bullet]  ",
+     ButtonBox["PrepareAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/PrepareAmplitudes"], "  \[Bullet]  ",
+     ButtonBox["CompleteFactorization", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CompleteFactorization"],
+     "  \[Bullet]  ", ButtonBox["CompleteHighEnergy", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CompleteHighEnergy"], "  \[Bullet]  ",
+     ButtonBox["CheckAmplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/CheckAmplitudes"]}], "SeeAlso"],
+  Cell["Related Guides", "MoreAboutSection"],
+  Cell[TextData[
+    {ButtonBox["HEPCAT: High Energy Physics Constructive Amplitude Tool",
+      BaseStyle -> "Link", ButtonData -> "paclet:HEPCAT/guide/HEPCAT"],
+     "  \[Bullet]  ", ButtonBox["Constructing and Completing Amplitudes",
+      BaseStyle -> "Link", ButtonData ->
+       "paclet:HEPCAT/guide/AmplitudeConstruction"], "  \[Bullet]  ",
+     ButtonBox["Checking Amplitudes", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/guide/AmplitudeValidation"]}],
+   "MoreAbout"]}, WindowTitle ->
+  "Constructing and Checking an Amplitude in Stages - HEPCAT Documentation",
+ Saveable -> False, WindowSize -> {1000, 850}, CellContext -> Notebook,
+ TaggingRules -> {"Metadata" -> {"context" -> "ConstructiveDiagrams`",
+     "uri" -> "HEPCAT/tutorial/ConstructingAndCheckingAnAmplitude",
+     "title" -> "Constructing and Checking an Amplitude in Stages",
+     "type" -> "Tutorial", "label" -> "HEPCAT Tutorial",
+     "paclet" -> "HEPCAT", "language" -> "en", "summary" -> "Inspect \
+diagrams, preparation, simultaneous completion and the final validation \
+report.", "keywords" -> {"HEPCAT", "ConstructingAndCheckingAnAmplitude",
+       "spinor amplitudes"}, "status" -> "None", "index" -> True}},
+ StyleDefinitions -> FrontEnd`FileName[{"Wolfram"}, "Reference.nb"]]

@@ -438,7 +438,9 @@ colorNormalizeInternalIndices[tensor_, representations_List] := Module[
     tensor /. (Rule[#, colorInternalIndex[#, dimension[#]]] & /@ unknown), tag]
 ];
 
-colorTensorVector[input_, representations_List] := Module[
+(* Retain the original finite-state enumerator as the exact fallback.
+   Unsupported incidence patterns do not change their previous semantics. *)
+ConstructiveDiagrams`Private`colorTensorVectorEnumerated[input_, representations_List] := Module[
   {tensor, n = Length[representations], external, internal, indices, dimensions, states, internalStates,
    generators = colorSU3Generators[], structure, rules, values, terms, stripped, vectors},
   terms=colorExpressionTerms[input];
@@ -449,7 +451,7 @@ colorTensorVector[input_, representations_List] := Module[
   (* Dummy sums belong to a monomial, not to the union of labels in a sum.
      Evaluate each color polynomial term before combining its vector. *)
   If[Length[terms]>1,
-    vectors=Map[Function[term,With[{vector=colorTensorVector[First[term],representations]},
+    vectors=Map[Function[term,With[{vector=ConstructiveDiagrams`Private`colorTensorVectorEnumerated[First[term],representations]},
       If[FailureQ[vector],vector,Last[term] vector]]],terms];
     Return[If[AnyTrue[vectors,FailureQ],SelectFirst[vectors,FailureQ],Total[vectors]]]];
   tensor=colorNormalizeInternalIndices[colorExpandTraces[input],representations];
@@ -480,37 +482,168 @@ colorTensorVector[input_, representations_List] := Module[
       {inner, internalStates}]], {state, states}]
 ];
 
+
+(* Sparse primitive contraction reorders only exact finite sums/products.
+   Each internal index joins two distinct primitive factors, and external
+   indices occur once; repeated/self ports use the retained enumerator. *)
+ConstructiveDiagrams`Private`colorNetworkIndexDimension[index_,representations_List]:=Which[
+ MatchQ[index,ColorIndex[i_Integer]/;1<=i<=Length[representations]],Abs[representations[[First[index]]]],
+ MatchQ[index,colorInternalIndex[_,d_Integer]/;MemberQ[{1,3,8},d]],Last[index],
+ True,Missing["UnsupportedIndex"]];
+ConstructiveDiagrams`Private`colorNetworkAxisOrder[array_,axes_List,order_List]:=Module[{positions},
+ positions=(First@FirstPosition[axes,#]&)/@order;
+ If[positions===Range[Length[axes]],array,Transpose[array,Ordering[positions]]]];
+ConstructiveDiagrams`Private`colorNetworkContract[left_Association,right_Association,representations_List]:=Module[
+ {shared,freeLeft,freeRight,axes,dimensions,inner,leftWidth,rightWidth,a,b,product},
+ shared=Select[left["Axes"],MemberQ[right["Axes"],#]&&MatchQ[#,colorInternalIndex[_,_]]&];
+ freeLeft=Select[left["Axes"],!MemberQ[shared,#]&];freeRight=Select[right["Axes"],!MemberQ[shared,#]&];
+ axes=Join[freeLeft,freeRight];dimensions=ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@axes;
+ inner=Times@@(ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@shared);
+ leftWidth=Times@@(ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@freeLeft);
+ rightWidth=Times@@(ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@freeRight);
+ a=ArrayReshape[ConstructiveDiagrams`Private`colorNetworkAxisOrder[left["Data"],left["Axes"],Join[freeLeft,shared]],{leftWidth,inner}];
+ b=ArrayReshape[ConstructiveDiagrams`Private`colorNetworkAxisOrder[right["Data"],right["Axes"],Join[shared,freeRight]],{inner,rightWidth}];
+ product=SparseArray[a].SparseArray[b];
+ <|"Axes"->axes,"Data"->If[axes==={},First[First[Normal[product]]],ArrayReshape[product,dimensions]],
+   "ContractedInternalAxes"->shared|>
+];
+ConstructiveDiagrams`Private`colorNetworkMonomial[tensor_,representations_List]:=Module[
+ {normalized,factors,primitive,scalar,nodes,axes,allIndices,internal,external,expected,dimensions,head,data,
+  pairs,shared,free,width,choices,pair,joined,steps={},closed,vector,generators,tag=Unique["network"]},
+ Catch[
+ normalized=colorNormalizeInternalIndices[
+  colorExpandTraces[tensor],representations];
+ If[FailureQ[normalized],Throw[Missing["NormalizationRejected"],tag]];
+ factors=If[Head[normalized]===Times,List@@normalized,{normalized}];
+ factors=Flatten[Map[If[MatchQ[#,Power[_,_Integer?Positive]],ConstantArray[#[[1]],#[[2]]],{#}]&,factors],1];
+ scalar=Times@@Select[factors,NumericQ];primitive=Select[factors,!NumericQ[#]&];
+ If[!FreeQ[scalar,_Real]||!AllTrue[primitive,MatchQ[#,_ColorDelta|
+   _ColorGenerator|_ColorStructure]&],Throw[Missing["UnsupportedPrimitiveGrammar"],tag]];
+ axes=List@@#&/@primitive;
+ If[AnyTrue[axes,!DuplicateFreeQ[#]&],Throw[Missing["RepeatedPortWithinPrimitive"],tag]];
+ allIndices=Flatten[axes,1];internal=Select[DeleteDuplicates[allIndices],MatchQ[#,colorInternalIndex[_,_]]&];
+ external=Select[DeleteDuplicates[allIndices],MatchQ[#,_ColorIndex]&];
+ expected=ColorIndex/@Select[Range[Length[representations]],Abs[representations[[#]]]>1&];
+ If[Sort[external]=!=Sort[expected]||!AllTrue[expected,Count[allIndices,#]===1&],Throw[Missing["RepeatedOrMissingExternalPorts"],tag]];
+ If[!AllTrue[internal,Count[allIndices,#]===2&]||Length[allIndices]=!=Length[external]+2Length[internal],
+  Throw[Missing["UnsupportedInternalIncidence"],tag]];
+ dimensions=ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@allIndices;
+ If[AnyTrue[dimensions,MissingQ],Throw[Missing["UnsupportedIndexDimension"],tag]];
+ generators=colorSU3Generators[];
+ nodes=MapThread[Function[{object,indices},
+  head=Head[object];dimensions=ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@indices;
+  data=Which[
+   head===ColorDelta&&Length[indices]===2&&SameQ@@dimensions,SparseArray[IdentityMatrix[First[dimensions]]],
+   head===ColorGenerator&&dimensions==={3,3,8},
+    SparseArray[Table[generators[[a,i,j]],{i,3},{j,3},{a,8}]],
+   head===ColorStructure&&dimensions==={8,8,8},colorSU3StructureConstants[],
+   True,Throw[Missing["PrimitiveDimensionMismatch"],tag]];
+  <|"Axes"->indices,"Data"->data|>],{primitive,axes}];
+ While[Length[nodes]>1,
+  pairs=Subsets[Range[Length[nodes]],{2}];
+  choices=Map[Function[positions,
+   shared=Select[nodes[[First[positions]]]["Axes"],MemberQ[nodes[[Last[positions]]]["Axes"],#]&&MemberQ[internal,#]&];
+   free=Join[Complement[nodes[[First[positions]]]["Axes"],shared],Complement[nodes[[Last[positions]]]["Axes"],shared]];
+   width=Times@@(ConstructiveDiagrams`Private`colorNetworkIndexDimension[#,representations]&/@free);
+   {If[shared==={},1,0],width,positions}],pairs];
+  pair=Last[First[Sort[choices]]];
+  joined=ConstructiveDiagrams`Private`colorNetworkContract[nodes[[First[pair]]],nodes[[Last[pair]]],representations];
+  AppendTo[steps,<|"ContractedInternalAxes"->joined["ContractedInternalAxes"],"OutputAxes"->joined["Axes"]|>];
+  nodes=Append[Delete[nodes,List/@pair],KeyDrop[joined,"ContractedInternalAxes"]];
+  closed=Select[nodes,#["Axes"]==={}&];scalar*=Times@@Lookup[closed,"Data",{}];
+  nodes=Select[nodes,#["Axes"]=!={}&]];
+ If[nodes==={},vector=SparseArray[{1->scalar},{1}],
+  If[Sort[First[nodes]["Axes"]]=!=Sort[expected],Throw[Missing["UncontractedInternalAxes"],tag]];
+  data=ConstructiveDiagrams`Private`colorNetworkAxisOrder[First[nodes]["Data"],First[nodes]["Axes"],expected];
+  vector=scalar ArrayReshape[data,{Times@@Abs[representations]}]];
+ <|"Value"->SparseArray[vector],"ContractionPlan"->steps,"EveryInternalIndexPaired"->True,
+   "EveryExternalIndexAppearsOnce"->True|>,tag]
+];
+ConstructiveDiagrams`Private`colorTensorVectorSparseDetails[input_,representations_List]:=Module[
+ {terms,results,value,reason,fallback},
+ terms=colorExpressionTerms[input];
+ reason=Which[!AllTrue[representations,MemberQ[{1,3,-3,8},#]&],"UnsupportedRepresentation",
+  FailureQ[terms],"UnsupportedColorPolynomial",!FreeQ[input,_Real]||!AllTrue[terms,NumericQ[Last[#]]&],"NonexactTensorCoefficient",True,None];
+ If[reason===None,
+  results=ConstructiveDiagrams`Private`colorNetworkMonomial[First[#],representations]&/@terms;
+  If[AllTrue[results,AssociationQ],
+   value=If[terms==={},SparseArray[{},{Times@@Abs[representations]}],Total[MapThread[Last[#1] #2["Value"]&,{terms,results}]]];
+   Return[<|"Backend"->"ExactSparseTensorNetwork","Value"->SparseArray[value],"TermCertificates"->results,
+     "FiniteSumReorderingOnly"->True|>]];
+  reason=ToString[SelectFirst[results,!AssociationQ[#]&],InputForm]];
+ fallback=ConstructiveDiagrams`Private`colorTensorVectorEnumerated[input,representations];
+ <|"Backend"->"LegacyFallback","FallbackReason"->reason,
+   "Value"->If[ListQ[fallback],SparseArray[fallback],fallback],"FiniteSumReorderingOnly"->False|>
+];
+ConstructiveDiagrams`Private`colorTensorVectorSparse[input_,representations_List]:=
+ ConstructiveDiagrams`Private`colorTensorVectorSparseDetails[input,representations]["Value"];
+ConstructiveDiagrams`Private`colorSparseTensorGram[vectors_List]:=Module[{rules,matrix,states},
+ If[vectors==={}||!AllTrue[vectors,Head[#]===SparseArray&&Length[Dimensions[#]]===1&],Return[Failure["ColorSparseVectorShape",<||>]]];
+ states=First[Dimensions[First[vectors]]];
+ If[!AllTrue[vectors,Dimensions[#]==={states}&],Return[Failure["ColorSparseVectorShape",<||>]]];
+ rules=Flatten[MapIndexed[Function[{v,row},
+   (Most[ArrayRules[v]]/.Rule[{column_Integer},value_]:>Rule[{First[row],column},value])],vectors],1];
+ matrix=SparseArray[rules,{Length[vectors],states}];
+ Simplify[Normal[Conjugate[matrix].Transpose[matrix]]]
+];
+
+(* Preserve the existing dense list interface for private callers. Basis
+   construction uses the sparse provider directly, without expanding zeros. *)
+colorTensorVector[input_,representations_List] := With[
+  {value=ConstructiveDiagrams`Private`colorTensorVectorSparse[input,representations]},
+  If[Head[value]===SparseArray,Normal[value],value]];
+
 (* For amplitude coefficients a_i, the color sum is Conjugate[a].G.a.
    DiagramCoordinates[[d,i]] obey C_d = Sum_i coordinates[[d,i]] C_i.
    Gram rank selects an independent tensor basis exactly, including all
    cross terms. No color multiplicity is guessed from a single diagram. *)
-colorTensorBasis[tensors_List, representations_List, maxStates_Integer:65536] := Module[
-  {vectors, gram, reduced, pivots, basis, coordinates, states},
-  If[!AllTrue[representations, MemberQ[{1, 3, -3, 8}, #] &],
-    Return[colorFailure["ColorRepresentation", "Only SU(3) singlet, fundamental, antifundamental and adjoint external states are supported."]]];
-  states = Times @@ Abs[representations];
-  If[states > maxStates, Return[colorFailure["ColorBudget", "The exact external-color state space exceeds the configured allowance.",
-    <|"ColorStateCount" -> states, "MaxColorStates" -> maxStates|>]]];
-  If[tensors === {}, Return[colorFailure["ColorTensor", "At least one diagram tensor is required."]]];
-  vectors = colorTensorVector[#, representations] & /@ tensors;
-  If[AnyTrue[vectors, FailureQ], Return[SelectFirst[vectors, FailureQ]]];
-  gram = Simplify[Conjugate[vectors].Transpose[vectors]];
-  If[!MatrixQ[gram, NumericQ], Return[colorFailure["ColorContraction", "The color contractions did not evaluate to an exact numeric Gram matrix."]]];
-  reduced = RowReduce[gram];
-  pivots = DeleteCases[Map[FirstPosition[#, Except[0], Missing["Zero"], {1}, Heads -> False] &, reduced], _Missing];
-  pivots = First /@ pivots;
-  basis = tensors[[pivots]];
-  coordinates = If[pivots === {}, ConstantArray[{}, Length[tensors]],
-    Simplify[LinearSolve[gram[[pivots, pivots]], gram[[pivots, #]]]] & /@ Range[Length[tensors]]];
-  If[pivots =!= {} && !TrueQ[Simplify[gram -
-      Conjugate[coordinates].gram[[pivots, pivots]].Transpose[coordinates]] ===
-        ConstantArray[0, Dimensions[gram]]],
-    Return[colorFailure["ColorBasis", "The exact color basis failed its reconstruction certificate."]]];
-  <|"Status" -> "COMPLETE", "Representations" -> representations,
-    "ExternalIndices" -> (ColorIndex /@ Select[Range[Length[representations]], Abs[representations[[#]]] > 1 &]),
-    "DiagramTensors" -> tensors, "Basis" -> basis, "BasisPositions" -> pivots,
-    "DiagramCoordinates" -> coordinates, "GramMatrix" -> gram[[pivots, pivots]],
-    "DiagramGramMatrix" -> gram, "ColorStateCount" -> states|>
+colorTensorBasis[tensors_List, representations_List,
+    maxStates_Integer:65536, materializeOriginalGram_:True] := Module[
+  {unique, occurrence, firstPositions, vectors, gram, reduced, pivots, basisGram,
+   solve, uniqueCoordinates, coordinates, states, reconstructed, originalGram},
+  If[!AllTrue[representations, MemberQ[{1,3,-3,8},#]&],
+    Return[colorFailure["ColorRepresentation",
+      "Only SU(3) singlet, fundamental, antifundamental and adjoint external states are supported."]]];
+  states=Times@@Abs[representations];
+  If[states>maxStates,Return[colorFailure["ColorBudget",
+    "The exact external-color state space exceeds the configured allowance.",
+    <|"ColorStateCount"->states,"MaxColorStates"->maxStates|>]]];
+  If[tensors==={},Return[colorFailure["ColorTensor",
+    "At least one diagram tensor is required."]]];
+  If[!MemberQ[{True,False},materializeOriginalGram],Return[Failure["ColorGramMode",<||>]]];
+  unique=DeleteDuplicates[tensors,SameQ];
+  occurrence=Map[Function[tensor,First@FirstPosition[unique,
+    value_/;SameQ[value,tensor],Missing["NotFound"],{1},Heads->False]],tensors];
+  If[!VectorQ[occurrence,IntegerQ]||unique[[occurrence]]=!=tensors,
+    Return[Failure["ColorOccurrenceReconstruction",<||>]]];
+  firstPositions=Table[First@FirstPosition[occurrence,i],{i,Length[unique]}];
+  vectors=ConstructiveDiagrams`Private`colorTensorVectorSparse[#,representations]&/@unique;
+  If[AnyTrue[vectors,FailureQ],Return[SelectFirst[vectors,FailureQ]]];
+  gram=ConstructiveDiagrams`Private`colorSparseTensorGram[vectors];
+  If[!MatrixQ[gram,NumericQ],Return[colorFailure["ColorContraction",
+    "The color contractions did not evaluate to an exact numeric Gram matrix."]]];
+  reduced=RowReduce[gram];
+  pivots=First/@DeleteCases[Map[FirstPosition[#,Except[0],Missing["Zero"],{1},Heads->False]&,reduced],_Missing];
+  basisGram=gram[[pivots,pivots]];
+  uniqueCoordinates=If[pivots==={},ConstantArray[{},Length[unique]],
+    solve=LinearSolve[basisGram];Simplify[solve[gram[[pivots,#]]]]&/@Range[Length[unique]]];
+  reconstructed=If[pivots==={},True,
+    TrueQ[Simplify[gram-Conjugate[uniqueCoordinates].basisGram.Transpose[uniqueCoordinates]]===
+      ConstantArray[0,Dimensions[gram]]]];
+  If[!reconstructed,Return[colorFailure["ColorBasis",
+    "The exact color basis failed its reconstruction certificate."]]];
+  coordinates=uniqueCoordinates[[occurrence]];
+  originalGram=If[TrueQ[materializeOriginalGram],gram[[occurrence,occurrence]],Missing["NotMaterialized"]];
+  <|"Status"->"COMPLETE","Representations"->representations,
+    "ExternalIndices"->(ColorIndex/@Select[Range[Length[representations]],Abs[representations[[#]]]>1&]),
+    "DiagramTensors"->tensors,"Basis"->unique[[pivots]],"BasisPositions"->firstPositions[[pivots]],
+    "DiagramCoordinates"->coordinates,"GramMatrix"->basisGram,"DiagramGramMatrix"->originalGram,
+    "ColorStateCount"->states,"ColorTensorDeduplication"-><|
+      "OriginalTensorCount"->Length[tensors],"UniqueTensorCount"->Length[unique],
+      "UniqueTensors"->unique,"OccurrenceToUnique"->occurrence,"UniqueGramMatrix"->gram,
+      "UniqueCoordinates"->uniqueCoordinates,"UniqueBasisPositions"->pivots,
+      "OccurrenceReconstructionVerified"->True,"UniqueGramReconstructionVerified"->reconstructed,
+      "OriginalGramMaterialized"->TrueQ[materializeOriginalGram]|>|>
 ];
 
 (* Distribute only color-bearing sums. Spinor numerators and their factored
@@ -561,6 +694,37 @@ colorLowerAmplitudeTensor[tagged_List, row_List, model_List, external_List] := M
     <|"Particle" -> particles[[i]], "ColorIndex" -> If[IntegerQ[label], ColorIndex[label],
       colorInternalIndex[cut, Abs[rep]]]|>, {i, Length[particles]}];
   colorVertexTensor[legs, model, row]
+];
+
+(* A saved complete amplitude already carries its full color polynomial.
+   Its external slots follow the kinematic relabeling, while every lookup
+   receives a fresh namespace for its private internal contractions. *)
+colorRelabelModelAmplitude[expression_, tagged_List, row_List, model_List, external_List] := Module[
+  {rules = amplitudeParticleLabelRules[tagged, row], particles, slots, replacements,
+   dummies, namespace, dummyRules, label, representation, cut},
+  particles = DeleteCases[Drop[row, -2], ""];
+  slots = DeleteDuplicates[Cases[expression, index_ColorIndex :> index, Infinity]];
+  If[!AllTrue[slots, MatchQ[#, ColorIndex[_Integer]] &&
+      1 <= First[#] <= Length[particles] &],
+    Return[colorFailure["ColorModelAmplitude", "A saved external color slot is outside its particle list."]]];
+  replacements = Table[
+    label = First[slot] /. rules;
+    representation = colorParticleRepresentation[particles[[First[slot]]], model];
+    Which[
+      FailureQ[representation], representation,
+      Abs[representation] === 1,
+        colorFailure["ColorModelAmplitude", "A saved color slot belongs to a colorless particle."],
+      True,
+        cut = If[MatchQ[label, _Multiparticle],
+          If[external === {}, Sort[List @@ label], canonicalPhysicalCut[List @@ label, external]], None];
+        slot -> If[IntegerQ[label], ColorIndex[label], colorInternalIndex[cut, Abs[representation]]]],
+    {slot, slots}];
+  If[AnyTrue[replacements, FailureQ], Return[SelectFirst[replacements, FailureQ]]];
+  dummies = DeleteDuplicates[Cases[expression, index_colorInternalIndex :> index, Infinity]];
+  namespace = CreateUUID["modelColor-"];
+  dummyRules = (# -> colorInternalIndex[{namespace, First[#]}, Last[#]]) & /@ dummies;
+  expression /. object : (_ColorDelta | _ColorGenerator | _ColorStructure | _ColorTrace) :>
+    Map[Replace[#, Join[dummyRules, replacements]] &, object]
 ];
 
 colorFactorizationChannels[process_List, model_List] := Module[{rows, failure},
@@ -615,8 +779,10 @@ colorProjectionData[pairs_List, channels_List, representations_List,
   terms = Join[diagramTerms, channelTerms, benchmarkTerms]; counts = Length /@ terms;
   If[Total[counts] === 0, Return[colorFailure["ZeroColorProjection",
     "A zero expression without any color tensor needs a nonzero channel or diagram to define its color basis."]]];
-  data = colorTensorBasis[First /@ Flatten[terms, 1], representations];
+  data = colorTensorBasis[First /@ Flatten[terms, 1], representations, 65536, False];
   If[FailureQ[data], Return[data]];
+  If[benchmarkPairs =!= {} && AnyTrue[data["BasisPositions"], # > Total[Take[counts, Length[pairs] + Length[channels]]] &],
+    Return[colorFailure["BenchmarkColorMismatch","The independent benchmark contains a color tensor outside the constructive span."]]];
   rank = Length[data["Basis"]]; coordinates = data["DiagramCoordinates"];
   split = Table[With[{start = offset + 1, count = counts[[i]]},
     offset += count;
@@ -709,6 +875,668 @@ colorFeynmanSignAgreement[checks_List] := Module[{rows, signs},
     "Scope" -> "OneOverallSignForEveryIndependentColorCoefficient"|>
 ];
 
+(* Identical external states act on the whole color vector, not on its
+   individual scalar coefficients. All matrices below are exact SU(3) data. *)
+colorOrbitZeroQ[value_] := TrueQ[value === 0] || TrueQ[Cancel[Together[value]] === 0];
+colorOrbitMatrixEqualQ[left_List, right_List] := Dimensions[left] === Dimensions[right] &&
+  AllTrue[Flatten[left - right], colorOrbitZeroQ];
+
+colorOrbitStateGroups[process_List, model_List] := Module[{rows, keys},
+  rows = colorParticleRow[#, model] & /@ process;
+  If[!AllTrue[rows, ListQ[#] && Length[#] >= 8 && IntegerQ[#[[5]]] &],
+    Return[Missing["UnsupportedExternalState"]]];
+  (* The literal state name distinguishes helicities sharing one model row. *)
+  keys = MapIndexed[{#1[[2]], #1[[3]], process[[First[#2]]]} &, rows];
+  <|"Rows" -> rows, "Groups" -> Select[GatherBy[Range[Length[process]], keys[[#]] &],
+    Length[#] > 1 &]|>
+];
+
+colorOrbitRelabel[tensor_, permutation_List] := tensor /.
+  ColorIndex[leg_Integer] /; 1 <= leg <= Length[permutation] :>
+    ColorIndex[permutation[[leg]]];
+
+colorOrbitPlan[process_List, model_List, data_Association, representations_List,
+    seconds_: 12] := Module[
+  {basis = Lookup[data, "Basis", {}], gram = Lookup[data, "GramMatrix", {}],
+   state, groups, particleRows, rank, count = Length[process], generators,
+   vectors, representation, result, generatorData, actions, rows = {},
+   permutations = {}, grades = {}, rowSeeds = {}, seeds = {}, attempts = {},
+   cursor = 1, row, permutation, grade, seed, direct, inverse, outcome},
+  rank = Length[basis];
+  If[count < 5 || rank < 2 || rank > 16 || Dimensions[gram] =!= {rank, rank} ||
+      Length[representations] =!= count || !TrueQ[seconds > 0],
+    Return[Missing["ColorOrbitNotApplicable"]]];
+  state = colorOrbitStateGroups[process, model];
+  If[!AssociationQ[state], Return[state]];
+  groups = state["Groups"]; particleRows = state["Rows"];
+  If[groups === {}, Return[Missing["NoIdenticalExternalStates"]]];
+  outcome = TimeConstrained[Catch[
+    generators = Flatten[Table[Table[With[{a = group[[j]], b = group[[j + 1]]},
+      <|"Permutation" -> ReplacePart[Range[count], {a -> b, b -> a}],
+        "Legs" -> {a, b}, "Spin2" -> particleRows[[a, 5]],
+        "FermionGrade" -> If[OddQ[Abs[particleRows[[a, 5]]]], -1, 1]|>],
+      {j, Length[group] - 1}], {group, groups}], 1];
+    If[!AllTrue[generators, representations[[#["Permutation"]]] === representations &],
+      Throw[Missing["ExternalRepresentationPermutation"]]];
+    vectors = colorTensorVectorSparse[#, representations] & /@ basis;
+    If[AnyTrue[vectors, FailureQ], Throw[Missing["UnsupportedSparseColorVector"]]];
+    representation[p_List] := representation[p] = Module[
+      {images, projected, matrix, imageVectors, reconstructed, exact, gramInvariant},
+      images = colorOrbitRelabel[#, p] & /@ basis;
+      projected = colorTensorBasis[Join[basis, images], representations, 65536, False];
+      If[!AssociationQ[projected] || projected["Basis"] =!= basis,
+        Return[Missing["ColorPermutationLeavesBasis"]]];
+      matrix = Take[projected["DiagramCoordinates"], -rank];
+      imageVectors = colorTensorVectorSparse[#, representations] & /@ images;
+      If[AnyTrue[imageVectors, FailureQ], Return[Missing["UnsupportedSparseColorImage"]]];
+      reconstructed = Table[Total[MapThread[#1 #2 &, {matrix[[i]], vectors}]], {i, rank}];
+      exact = And @@ Table[AllTrue[SparseArray[imageVectors[[i]] - reconstructed[[i]]]["NonzeroValues"],
+        colorOrbitZeroQ], {i, rank}];
+      gramInvariant = colorOrbitMatrixEqualQ[Conjugate[matrix].gram.Transpose[matrix], gram];
+      If[!exact || !gramInvariant || MatrixRank[matrix] =!= rank,
+        Return[Missing["UncertifiedColorPermutation"]]];
+      <|"Permutation" -> p, "D" -> matrix, "ExactSparseComponentClosure" -> True,
+        "GramInvariant" -> True|>
+    ];
+    generatorData = Map[Function[g, result = representation[g["Permutation"]];
+      If[!AssociationQ[result], Throw[result]];
+      Join[g, result, <|"CoefficientAction" ->
+        g["FermionGrade"] Transpose[Inverse[result["D"]]]|>]], generators];
+    actions = Lookup[generatorData, "CoefficientAction"];
+    (* A new coordinate seed is needed only after closing the current row span.
+       At most rank independent rows and rank*generators edges are admitted. *)
+    Do[
+      If[MatrixRank[Append[rows, UnitVector[rank, seed]]] === Length[rows], Continue[]];
+      AppendTo[seeds, seed]; AppendTo[rows, UnitVector[rank, seed]];
+      AppendTo[permutations, Range[count]]; AppendTo[grades, 1]; AppendTo[rowSeeds, seed];
+      While[cursor <= Length[rows] && Length[rows] < rank,
+        Do[
+          row = Together /@ (rows[[cursor]].actions[[j]]);
+          permutation = generatorData[[j, "Permutation"]][[permutations[[cursor]]]];
+          grade = grades[[cursor]] generatorData[[j, "FermionGrade"]];
+          AppendTo[attempts, <|"ParentRow" -> cursor, "Generator" -> j,
+            "Permutation" -> permutation, "RankAfter" -> MatrixRank[Append[rows, row]]|>];
+          If[Last[attempts]["RankAfter"] > Length[rows],
+            direct = representation[permutation];
+            If[!AssociationQ[direct] || !AllTrue[
+                row - grade UnitVector[rank, rowSeeds[[cursor]]].Transpose[Inverse[direct["D"]]],
+                colorOrbitZeroQ], Throw[Missing["UncertifiedLiteralColorOrbit"]]];
+            AppendTo[rows, row]; AppendTo[permutations, permutation];
+            AppendTo[grades, grade]; AppendTo[rowSeeds, rowSeeds[[cursor]]]];
+          If[Length[rows] === rank, Break[]], {j, Length[actions]}];
+        cursor++];
+      If[Length[rows] === rank, Break[]], {seed, rank}];
+    If[Length[seeds] >= rank || Dimensions[rows] =!= {rank, rank},
+      Throw[Missing["NoColorCoefficientReuse"]]];
+    inverse = Inverse[rows];
+    If[!colorOrbitMatrixEqualQ[rows.inverse, IdentityMatrix[rank]] ||
+        !colorOrbitMatrixEqualQ[inverse.rows, IdentityMatrix[rank]],
+      Throw[Missing["UncertifiedColorOrbitInverse"]]];
+    <|"Status" -> "AVAILABLE", "Method" -> "ExactGradedColorRepresentationOrbit",
+      "Process" -> process, "Basis" -> basis, "Representations" -> representations,
+      "IdenticalStateGroups" -> groups, "Generators" -> generatorData,
+      "SeedIndices" -> seeds, "Rows" -> rows, "InverseRows" -> inverse,
+      "RowSeeds" -> rowSeeds, "Permutations" -> permutations, "FermionGrades" -> grades,
+      "Attempts" -> attempts, "ExactMatrixInverseVerified" -> True,
+      "NoAmplitudeOrBenchmarkCoefficientInput" -> True|>
+  ], Max[0.001, seconds], Missing["ColorOrbitTimeConstraint"]];
+  outcome
+];
+
+colorOrbitTransport[plan_Association, seedReports_Association] := Module[
+  {images, cycles, seed, report, amplitudes, rank = Length[plan["Basis"]]},
+  If[Lookup[plan, "Status", None] =!= "AVAILABLE" ||
+      !AllTrue[plan["SeedIndices"], KeyExistsQ[seedReports, #] &&
+        AssociationQ[seedReports[#]] && Lookup[seedReports[#], "Status", None] === "COMPLETE" &],
+    Return[Missing["IncompleteColorOrbitSeeds"]]];
+  images = Table[seed = plan["RowSeeds"][[i]]; report = seedReports[seed];
+    cycles = completionBoseCycles[Range[Length[plan["Process"]]], plan["Permutations"][[i]]];
+    Fold[completionBoseCycle, report["Amplitude"], cycles], {i, rank}];
+  (* The orbit row already includes the statistics grade, so its image is not
+     multiplied by that grade a second time. *)
+  amplitudes = plan["InverseRows"].images;
+  If[!residueFiniteQ[amplitudes], Return[Missing["NonfiniteColorOrbitTransport"]]];
+  <|"Status" -> "UNVALIDATED", "Amplitudes" -> amplitudes,
+    "TransportedSeedImages" -> images, "InternalOnShellConditions" -> {}|>
+];
+
+(* Inverse sums can hide a simple physical bracket behind Schouten. This
+   bounded pass uses only declared external rank-one momenta and exact
+   polynomial identities; an unproved proposal is discarded unchanged. *)
+colorOrbitPolish[expression_, external_List, seconds_: 2] := Module[
+  {massless, split, normalize, angle, square, invariantRules, inverseNormalize,
+   shorten, routes = {}, formal, component, candidate, proofs, outcome, started = AbsoluteTime[]},
+  If[LeafCount[expression] > 8000 || !preparationScalarExternalRulesQ[external] ||
+      !FreeQ[external, Mass[_Multiparticle]],
+    Return[<|"Status" -> "UNCHANGED", "Amplitude" -> expression,
+      "InternalOnShellConditions" -> {}|>]];
+  massless = Cases[external, HoldPattern[Mass[i_Integer] -> 0] :> i];
+  outcome = TimeConstrained[
+    split[chain_SpinorChain] := Module[{value}, Catch[
+      Do[value = rspSplitMasslessMomentum[chain, leg];
+        If[!MissingQ[value], Throw[value]], {leg, massless}]; chain]];
+    angle[i_, j_] := SpinorChain[Spinor["Helicity", "Angle", i], Spinor["Helicity", "Angle", j]];
+    square[i_, j_] := SpinorChain[Spinor["Helicity", "Square", i], Spinor["Helicity", "Square", j]];
+    invariantRules = DeleteDuplicates[Cases[expression,
+      prop : PropDen[Mom[Multiparticle[i_Integer, j_Integer]], 0] /;
+        MemberQ[massless, i] && MemberQ[massless, j] :> (prop -> -angle[i, j] square[i, j]), Infinity]];
+    normalize[value_] := FixedPoint[(# /. chain_SpinorChain :> split[chain]) &, value, 8] /. invariantRules;
+    shorten[poly_Plus] := Module[{moves, trials, best},
+      If[LeafCount[poly] > 1000, Return[poly]];
+      moves = TimeConstrained[Take[SchoutenCandidates[poly], UpTo[64]], 0.2, {}];
+      trials = Join[{<|"Expression" -> poly, "Move" -> None|>},
+        (<|"Expression" -> Expand[poly - #["Subtract"] + #["Insert"]], "Move" -> #|> & /@ moves)];
+      best = First[MinimalBy[trials, LeafCount[#["Expression"]] &]];
+      If[best["Expression"] =!= poly,
+        AppendTo[routes, <|"Before" -> poly, "After" -> best["Expression"], "Move" -> best["Move"]|>]];
+      best["Expression"]];
+    inverseNormalize[value_] := value /. HoldPattern[Power[base_, exponent_Integer?Negative]] :>
+      Power[(base /. poly_Plus :> shorten[poly]), exponent];
+    candidate = normalize[expression] /. HoldPattern[Power[base_, exponent_Integer?Negative]] :>
+      Power[Factor[ReduceSpinorProducts[Expand[base]]], exponent];
+    candidate = ReduceSpinorProducts[Cancel[Together[candidate]]];
+    candidate = FixedPoint[Cancel[Together[inverseNormalize[#]]] &, candidate, 4];
+    formal[value_] := normalize[value] /. HoldPattern[
+      SpinorChain[Spinor["Helicity", kind : ("Angle" | "Square"), i_Integer],
+        Spinor["Helicity", kind_, j_Integer]]] :>
+      (component[kind, i, 1] component[kind, j, 2] - component[kind, i, 2] component[kind, j, 1]);
+    proofs = TrueQ[Cancel[Together[Expand[formal[candidate] - formal[expression]]]] === 0];
+    If[!proofs || !residueFiniteQ[candidate] || LeafCount[candidate] > LeafCount[expression],
+      <|"Status" -> "UNCHANGED", "Amplitude" -> expression,
+        "ExactIdentityVerified" -> proofs, "InternalOnShellConditions" -> {}|>,
+      <|"Status" -> If[candidate === expression, "UNCHANGED", "REDUCED"],
+        "Amplitude" -> candidate, "ExactIdentityVerified" -> True,
+        "ProofMethod" -> "ExternalRankOneSplittingAndIndependentTwoComponentPolynomialIdentity",
+        "ExternalMassRules" -> external, "PhysicalInvariantRules" -> invariantRules,
+        "OfficialSchoutenRoutes" -> routes, "InternalOnShellConditions" -> {},
+        "BeforeLeaves" -> LeafCount[expression], "AfterLeaves" -> LeafCount[candidate]|>],
+    Max[0.001, seconds], <|"Status" -> "UNCHANGED", "Amplitude" -> expression,
+      "Reason" -> "ColorOrbitPolishTimeConstraint", "InternalOnShellConditions" -> {}|>];
+  Join[outcome, <|"ElapsedTime" -> AbsoluteTime[] - started|>]
+];
+
+colorOrbitValidate[process_List, amplitudes_List, external_List, data_Association,
+    model_List, settings_Association, deadline_] := Module[
+  {bag = constructRuleOptions[settings["CheckOptions"]], common, baseParameters,
+   assignments, checkSettings, overrides, report, reports = {}, byCoefficient,
+   passed = True, pair, benchmark, seedBase, seconds, combined, phase, began = AbsoluteTime[]},
+  If[!MemberQ[{Automatic, True}, Lookup[bag, "HighEnergyCheck", Automatic]] ||
+      !MemberQ[{Automatic, True}, Lookup[bag, "ReferenceCheck", Automatic]] ||
+      Lookup[bag, "SpuriousPoles", Automatic] =!= Automatic,
+    Return[<|"Status" -> "NOT_SELECTED", "Reason" -> "DisabledConstructionChecks"|>]];
+  baseParameters = Lookup[bag, "ParameterRules", settings["ParameterRules"]];
+  assignments = completionValidationRuleSets[model, baseParameters,
+    Lookup[constructRuleOptions[settings["HighEnergyOptions"]], "ValidationParameterRules", Automatic]];
+  If[!ListQ[assignments] || assignments === {},
+    Return[<|"Status" -> "NOT_SELECTED", "Reason" -> "InvalidValidationAssignments"|>]];
+  common = KeyTake[settings, {"ParameterRules", "Samples", "HighEnergyBound", "Parallelization", "MaxKernels"}];
+  common = Join[common, <|"HighEnergySamples" -> settings["Samples"],
+    "ReferenceSamples" -> settings["Samples"], "FeynmanSamples" -> settings["Samples"]|>];
+  seedBase = Lookup[bag, "RandomSeed", settings["RandomSeed"] + 2000003] /.
+    Automatic -> settings["RandomSeed"] + 2000003;
+  Do[
+    overrides = constructValidationOverrides[model, baseParameters, assignments[[parameter]]];
+    If[overrides === $Failed, passed = False; Break[]];
+    Do[
+      seconds = Max[0, deadline - AbsoluteTime[]];
+      If[seconds <= 0.001, passed = False; Break[]];
+      pair = {external, amplitudes[[coefficient]]};
+      benchmark = If[settings["FeynmanModel"] === None, None,
+        data["ProjectedFeynmanAmplitudes"][[coefficient]]];
+      checkSettings = Join[<|"TimeConstraint" -> Automatic|>, common, bag,
+        <|"Output" -> "Details", "SpuriousPoles" -> Automatic, "HighEnergyCheck" -> True,
+          "ReferenceCheck" -> True, "ParameterRules" -> overrides,
+          "RandomSeed" -> seedBase + 104729 (parameter - 1) + 7919 (coefficient - 1)|>,
+        If[benchmark === None, <||>, <|"FeynmanAmplitudes" -> benchmark,
+          "FeynmanModel" -> settings["FeynmanModel"]|>]];
+      checkSettings = amplitudeAutomaticSettings["Checks", checkSettings,
+        amplitudeResourceMetrics[pair, data["ProjectedChannels"][[coefficient]], process]]["Settings"];
+      Do[If[Lookup[checkSettings, name, None] === Automatic,
+        checkSettings[name] = Lookup[checkSettings, "Samples", 4]],
+        {name, {"HighEnergySamples", "ReferenceSamples", "FeynmanSamples"}}];
+      checkSettings["TimeConstraint"] = Min[checkSettings["TimeConstraint"], seconds];
+      If[TrueQ[settings["ProgressReporting"]], Print["Validating color symmetry coefficient ",
+        coefficient, "/", Length[amplitudes], "; parameter set ", parameter, "/", Length[assignments]]];
+      report = TimeConstrained[Block[{$colorCheckingProjection = True},
+        CheckAmplitudes[pair, data["ProjectedChannels"][[coefficient]], model,
+          Sequence @@ Normal[checkSettings]]], Max[0.000001, seconds],
+        Missing["ColorOrbitValidationTimeConstraint"]];
+      AppendTo[reports, <|"ColorCoefficient" -> coefficient, "ParameterSetIndex" -> parameter,
+        "ParameterRules" -> assignments[[parameter]], "CheckParameterOverrides" -> overrides,
+        "CheckOptions" -> checkSettings, "Report" -> report|>];
+      If[!constructAllChecksPassQ[report, pair, data["ProjectedChannels"][[coefficient]], model, benchmark],
+        passed = False; Break[]], {coefficient, Length[amplitudes]}];
+    If[!passed, Break[]], {parameter, Length[assignments]}];
+  passed = passed && Length[reports] === Length[assignments] Length[amplitudes];
+  If[!passed, Return[<|"Status" -> "NOT_SELECTED", "ValidationReports" -> reports,
+    "ExpectedReports" -> Length[assignments] Length[amplitudes], "ElapsedTime" -> AbsoluteTime[] - began|>]];
+  combined = Flatten[Lookup[Lookup[reports, "Report"], "Checks"], 1];
+  phase = colorFeynmanSignAgreement[combined];
+  If[Lookup[phase, "Status", None] === "FAIL" ||
+      settings["FeynmanModel"] =!= None && Lookup[phase, "Status", None] =!= "PASS",
+    Return[<|"Status" -> "NOT_SELECTED", "ValidationReports" -> reports,
+      "FeynmanPhaseAgreement" -> phase, "ElapsedTime" -> AbsoluteTime[] - began|>]];
+  byCoefficient = Table[With[{selected = Select[reports, #["ColorCoefficient"] === i &]},
+    <|"Status" -> "COMPLETE", "Amplitude" -> amplitudes[[i]],
+      "AmplitudePair" -> {external, amplitudes[[i]]}, "Checks" -> First[selected]["Report"],
+      "ColorOrbitValidationReports" -> selected,
+      "ConstructionMethod" -> "ExactGradedColorOrbitTransport"|>], {i, Length[amplitudes]}];
+  <|"Status" -> "COMPLETE", "CoefficientReports" -> byCoefficient,
+    "ValidationReports" -> reports, "FeynmanPhaseAgreement" -> phase,
+    "ElapsedTime" -> AbsoluteTime[] - began|>
+];
+
+(* Exact, model-derived handedness is a unitary state map: I is retained. *)
+ConstructiveDiagrams`Private`colorHandednessFlip[expression_] := expression /.
+  HoldPattern[Spinor["Helicity", kind : ("Angle" | "Square"), leg_]] :>
+    Spinor["Helicity", If[kind === "Angle", "Square", "Angle"], leg];
+ConstructiveDiagrams`Private`colorHandednessParticles[row_List] := DeleteCases[Drop[row, -2], ""];
+ConstructiveDiagrams`Private`colorHandednessStateData[model_List] := Module[{rows, rules, order},
+ rows = Select[model[[1]], Length[#] >= 8 && #[[5]] === 2 && #[[6]] === 0 &&
+   #[[2]] =!= #[[3]] && ConstructiveDiagrams`Private`spinasBareHelicityName[#[[2]]] ===
+    ConstructiveDiagrams`Private`spinasBareHelicityName[#[[3]]] &];
+ rules = Flatten[({#[[2]] -> #[[3]], #[[3]] -> #[[2]]} & /@ rows)];
+ order = Association[Flatten[MapIndexed[{#1[[2]] -> {First[#2], 0}, #1[[3]] -> {First[#2], 1}} &, rows]]];
+ <|"Rows" -> rows, "FlipRules" -> rules, "Order" -> order|>
+];
+ConstructiveDiagrams`Private`colorHandednessCanonicalMap[target_List, model_List] := Module[
+ {states = ConstructiveDiagrams`Private`colorHandednessStateData[model], partner, flipped, image = {}, unused},
+ If[!ContainsAll[Keys[states["Order"]], target], Return[Failure["NotDeclaredMasslessVectors", <||>]]];
+ partner = SortBy[target /. states["FlipRules"], states["Order"][#] &];
+ flipped = partner /. states["FlipRules"]; unused = Range[Length[target]];
+ Do[With[{position = SelectFirst[unused, target[[#]] === name &, Missing["Absent"]]},
+   If[!MissingQ[position], AppendTo[image, position]; unused = DeleteCases[unused, position]]], {name, flipped}];
+ If[Length[image] =!= Length[target] || Sort[image] =!= Range[Length[target]] ||
+     target[[image]] =!= flipped, Return[Failure["NoStatePermutation", <||>]]];
+ <|"Target" -> target, "Partner" -> partner, "FlipRules" -> states["FlipRules"],
+   "PermutationImage" -> image, "BosonGrade" -> 1|>
+];
+ConstructiveDiagrams`Private`colorHandednessFourPointProof[expression_] := Module[
+ {value = expression, lambda, square, matrix, components, bracket, map, unsupported, result},
+ If[value === 0, Return[<|"Proved" -> True, "Method" -> "LiteralZero"|>]];
+ lambda = Partition[Table[Unique["handAngle"], {8}], 2];
+ square = Join[ConstantArray[{0, 0}, 2], Partition[Table[Unique["handSquare"], {4}], 2]];
+ matrix = Transpose[lambda[[{1, 2}]]];
+ Do[components = -Inverse[matrix].(lambda[[3]] square[[3, k]] + lambda[[4]] square[[4, k]]);
+   square[[1, k]] = components[[1]]; square[[2, k]] = components[[2]], {k, 2}];
+ bracket["Angle", i_, j_] := Det[{lambda[[i]], lambda[[j]]}];
+ bracket["Square", i_, j_] := -Det[{square[[i]], square[[j]]}];
+ value = value /. HoldPattern[PropDen[Mom[Multiparticle[i_Integer, j_Integer]], 0]] :>
+    -bracket["Angle", i, j] bracket["Square", i, j];
+ value = FixedPoint[(# /. chain_SpinorChain :> Module[{v = chain, trial},
+    Do[trial = ConstructiveDiagrams`Private`rspSplitMasslessMomentum[v, leg];
+      If[!MissingQ[trial], v = trial; Break[]], {leg, 4}]; v]) &, value, 8];
+ value = value /. HoldPattern[SpinorChain[Spinor["Helicity", kind : ("Angle" | "Square"), i_Integer],
+      Spinor["Helicity", kind_, j_Integer]]] :> bracket[kind, i, j];
+ unsupported = !FreeQ[value, _SpinorChain | _Mom | _MomProd | _PropDen | _Spinor | _Xi];
+ If[unsupported, Return[<|"Proved" -> False, "Reason" -> "UnsupportedFourPointHead"|>]];
+ result = TimeConstrained[Cancel[Together[Expand[value]]], 15, Missing["ExactProofTimeConstraint"]];
+ <|"Proved" -> TrueQ[result === 0], "Method" -> "GenericTwelveVariableMasslessMomentumConservationChart",
+   "Remainder" -> result, "NumericalDefaultsUsed" -> False|>
+];
+ConstructiveDiagrams`Private`colorHandednessCertificate[target_List, model_List, lower_List] := Module[
+ {map, diagrams, used, phases = {}, names, partner, matches, difference, bare, vectors,
+  lowerRows, lowerProofs = {}, before, after, data, coefficientProofs, tagged, ext, reps, arities, states, usedNames, scale, body, scaled, indices,
+  tag = Unique["colorHandednessCertificate"], abort},
+ Catch[
+ abort[value_] := Throw[value, tag];
+ map = ConstructiveDiagrams`Private`colorHandednessCanonicalMap[target, model]; If[FailureQ[map], abort[map]];
+ states = ConstructiveDiagrams`Private`colorHandednessStateData[model];
+ diagrams = CreateDiagrams[target, model]; used = HEPCATCovariantCurrentSources`Private`usedRows[diagrams];
+ arities = Length[ConstructiveDiagrams`Private`colorHandednessParticles[#]] & /@ used;
+ If[used === {} || !AllTrue[arities, # === 3 &], abort[Failure["NotPureUsedCubics", <|"Arities" -> arities|>]]];
+ usedNames = DeleteDuplicates[Flatten[ConstructiveDiagrams`Private`colorHandednessParticles /@ used]];
+ If[!ContainsAll[Keys[states["Order"]], usedNames], abort[Failure["NotPureMasslessVectorCubics", <||>]]];
+ Do[names = ConstructiveDiagrams`Private`colorHandednessParticles[row]; partner = names /. map["FlipRules"];
+   body = row[[-2]] row[[-1]]; scale = Unique["vectorHomogeneity"];
+   If[AnyTrue[Cases[{body}, _SpinorChain, Infinity], Length[#] =!= 2 &] ||
+       !FreeQ[body, _Mom | _MomProd | _PropDen | Spinor["Xi", ___]],
+     abort[Failure["UnsupportedMinimalVectorCubic", <||>]]];
+   scaled = body /. chain_SpinorChain :> scale chain;
+   If[!TrueQ[Cancel[Together[scaled - scale body]] === 0],
+     abort[Failure["NonminimalMasslessVectorCubic", <||>]]];
+   matches = Select[model[[2]], ConstructiveDiagrams`Private`colorHandednessParticles[#] === partner &];
+   If[Length[matches] =!= 1, abort[Failure["CubicPartnerNotUnique", <|"Particles" -> names|>]]];
+   difference = Cancel[Together[Expand[ConstructiveDiagrams`Private`colorHandednessFlip[row[[-2]] row[[-1]]] -
+      matches[[1, -2]] matches[[1, -1]]]]];
+   bare = ConstructiveDiagrams`Private`spinasBareHelicityName /@ names;
+   vectors = ConstructiveDiagrams`Private`colorParticleRepresentation[#, model] & /@ names;
+   If[difference =!= 0 || bare =!= (ConstructiveDiagrams`Private`spinasBareHelicityName /@ partner) ||
+      vectors =!= (ConstructiveDiagrams`Private`colorParticleRepresentation[#, model] & /@ partner),
+     abort[Failure["CubicHandednessNotCertified", <|"Particles" -> names, "Difference" -> difference|>]]];
+   AppendTo[phases, <|"Particles" -> names, "PartnerParticles" -> partner, "ExactDifference" -> difference,
+     "Phase" -> 1, "OrderedBareSpeciesAndColorRolesUnchanged" -> True|>], {row, used}];
+ indices = Table[Unique["handednessIndex"], {4}];
+ lowerRows = Select[lower[[2]], With[{p = ConstructiveDiagrams`Private`colorHandednessParticles[#]},
+    Length[p] === 4 && AllTrue[p, MemberQ[Union[ConstructiveDiagrams`Private`spinasBareHelicityName /@ usedNames],
+      ConstructiveDiagrams`Private`spinasBareHelicityName[#]] &]] &];
+ Do[names = ConstructiveDiagrams`Private`colorHandednessParticles[row]; partner = names /. map["FlipRules"];
+   tagged[p_] := MapIndexed[{#1, First[#2]} &, p];
+   before = RetreiveAmplitude[tagged[names], lower, False, indices];
+   after = RetreiveAmplitude[tagged[partner], lower, False, indices];
+   difference = ConstructiveDiagrams`Private`colorHandednessFlip[before] - after;
+   If[difference === 0, coefficientProofs = {<|"Proved" -> True, "Method" -> "LiteralEquality"|>},
+     ext = Thread[(Mass /@ Range[4]) -> ConstantArray[0, 4]];
+     reps = ConstructiveDiagrams`Private`colorParticleRepresentation[#, lower] & /@ names;
+     data = ConstructiveDiagrams`Private`colorProjectionData[{{ext, difference}}, {}, reps];
+     If[!AssociationQ[data], abort[Failure["LowerColorProjection", <||>]]];
+     coefficientProofs = ConstructiveDiagrams`Private`colorHandednessFourPointProof[Last[First[#]]] & /@ data["ProjectedDiagrams"]];
+   AppendTo[lowerProofs, <|"Particles" -> names, "PartnerParticles" -> partner,
+      "CoefficientProofs" -> coefficientProofs, "Proved" -> And @@ Lookup[coefficientProofs, "Proved"]|>], {row, lowerRows}];
+ If[lowerProofs === {} || !And @@ Lookup[lowerProofs, "Proved"], abort[Failure["LowerHandednessUnproved", <|"Reports" -> lowerProofs|>]]];
+ Join[map, <|"Status" -> "MODEL_CERTIFIED", "UsedCubicCertificates" -> phases,
+   "CompleteLowerFourPointCertificates" -> lowerProofs, "EveryUsedVertexCubic" -> True,
+   "DiagramCount" -> Length[diagrams], "SewingMinusSignsUnchanged" -> True,
+   "PropagatorInvariantsUnchanged" -> True, "DerivedAmplitudePhase" -> 1,
+   "ImaginaryUnitConjugated" -> False, "NumericPhaseFit" -> False,
+   "SourceModelSHA256" -> HEPCATCovariantCurrentSources`Private`objectSHA[model],
+   "LowerModelSHA256" -> HEPCATCovariantCurrentSources`Private`objectSHA[lower]|>]
+, tag]
+];
+ConstructiveDiagrams`Private`colorHandednessPropose[sourcePair : {_List, _}, sourceProcess_List,
+    certificate_Association] := Module[{expression = Last[sourcePair], cycles, transported, spinors},
+ If[certificate["Status"] =!= "MODEL_CERTIFIED" || sourceProcess =!= certificate["Partner"],
+   Return[Failure["SourcePartnerMismatch", <||>]]];
+ spinors = DeleteDuplicates[Cases[{expression}, _Spinor, Infinity]];
+ If[!AllTrue[spinors, MatchQ[#, Spinor["Helicity", "Angle" | "Square", _Integer]] &] ||
+    AnyTrue[Cases[{expression}, _SpinorChain, Infinity], Length[#] =!= 2 &] ||
+    !FreeQ[expression, _MomProd | _MomHat | _MomQ] ||
+    AnyTrue[Cases[{expression}, _PropDen, Infinity], Last[#] =!= 0 &],
+   Return[Failure["UnsupportedSourceExpressionHeads", <||>]]];
+ cycles = ConstructiveDiagrams`Private`completionBoseCycles[Range[Length[sourceProcess]], certificate["PermutationImage"]];
+ transported = Fold[ConstructiveDiagrams`Private`completionBoseCycle,
+   ConstructiveDiagrams`Private`colorHandednessFlip[expression], cycles];
+ <|"Status" -> "UNVALIDATED_MODEL_CERTIFIED_PROPOSAL", "Process" -> certificate["Target"],
+   "Expression" -> certificate["DerivedAmplitudePhase"] transported,
+   "ExternalMassRules" -> First[sourcePair], "TypedCycles" -> cycles,
+   "Certificate" -> certificate, "ConjugatedImaginaryUnit" -> False,
+   "NoBenchmarkAmplitudeInput" -> True, "DefaultConstructorSuccessClaimed" -> False|>
+];
+
+colorHandednessPrepare[process_List, model_List, lower_List, settings_Association,
+    channels_List, deadline_] := Module[
+  {map, states, canonical, partner, remaining, certificate, partnerOptions, partnerReport,
+   sourcePair, proposal, budget, began = AbsoluteTime[]},
+  remaining = deadline - began;
+  If[TrueQ[colorHandednessActive] || Length[process] =!= 5 || remaining <= 120 ||
+      settings["FeynmanModel"] === None || settings["BoseSymmetryGroups"] =!= Automatic ||
+      settings["FermionSymmetryGroups"] =!= Automatic ||
+      MemberQ[{"Xi", "IndependentXi", None}, settings["PolePreference"]] ||
+      !AnyTrue[channels, Last[#] =!= 0 &],
+    Return[<|"Attempted" -> False, "Selected" -> False|>]];
+  map = colorHandednessCanonicalMap[process, model];
+  If[!AssociationQ[map], Return[<|"Attempted" -> False, "Selected" -> False|>]];
+  states = colorHandednessStateData[model];
+  canonical = SortBy[process, states["Order"][#] &]; partner = map["Partner"];
+  If[partner === canonical || !OrderedQ[{states["Order"] /@ partner, states["Order"] /@ canonical}],
+    Return[<|"Attempted" -> False, "Selected" -> False|>]];
+  certificate = TimeConstrained[colorHandednessCertificate[process, model, lower],
+    Min[20, remaining/12], Missing["HandednessCertificateTimeConstraint"]];
+  If[!AssociationQ[certificate], Return[<|"Attempted" -> True, "Selected" -> False,
+    "Reason" -> "ModelCertificateUnavailable", "Certificate" -> certificate|>]];
+  budget = Max[0.001, (deadline - AbsoluteTime[])/2];
+  partnerOptions = Join[settings, <|"Output" -> "Details", "PrintReport" -> False,
+    "TimeConstraint" -> budget|>];
+  If[TrueQ[settings["ProgressReporting"]],
+    Print["Constructing the model-certified helicity partner ", partner, "."]];
+  partnerReport = TimeConstrained[Block[{colorHandednessActive = True,
+      $colorConstructingProjection = False},
+    ConstructAmplitude[partner, model, lower, Sequence @@ Normal[partnerOptions]]],
+    budget, Missing["HandednessPartnerTimeConstraint"]];
+  If[!AssociationQ[partnerReport] || Lookup[partnerReport, "Status", None] =!= "COMPLETE" ||
+      !ListQ[Lookup[partnerReport, "ColorBasis", None]] || Length[partnerReport["ColorBasis"]] < 2,
+    Return[<|"Attempted" -> True, "Selected" -> False, "Reason" -> "PartnerNotComplete",
+      "Certificate" -> certificate, "PartnerReport" -> partnerReport|>]];
+  sourcePair = Lookup[partnerReport, "AmplitudePair", Missing["NoPair"]];
+  proposal = If[MatchQ[sourcePair, {_List, _}],
+    colorHandednessPropose[sourcePair, partner, certificate], Missing["UnsupportedPartnerPair"]];
+  If[!AssociationQ[proposal], Return[<|"Attempted" -> True, "Selected" -> False,
+    "Reason" -> "UnsupportedPartnerExpression", "Certificate" -> certificate,
+    "PartnerReport" -> partnerReport, "Proposal" -> proposal|>]];
+  <|"Attempted" -> True, "Selected" -> False, "Status" -> "PROPOSED",
+    "Method" -> "ModelCertifiedCanonicalHandedness", "Certificate" -> certificate,
+    "PartnerReport" -> partnerReport, "Proposal" -> proposal,
+    "RandomSeed" -> settings["RandomSeed"], "PartnerConstructedFresh" -> True,
+    "SavedAmplitudeInput" -> False, "BenchmarkUsedForConstruction" -> False,
+    "ElapsedTime" -> AbsoluteTime[] - began|>
+];
+
+colorHandednessProjection[attempt_Association, pairs_List, channels_List,
+    representations_List, feynmanPairs_List] := Module[
+  {proposal, prefix, prefixPairs, external, data, count, amplitudes, expectedCount},
+  If[Lookup[attempt, "Status", None] =!= "PROPOSED", Return[Missing["NoHandednessProposal"]]];
+  proposal = attempt["Proposal"]; external = proposal["ExternalMassRules"];
+  prefix = Fold[completionBoseCycle, #, proposal["TypedCycles"]] & /@
+    attempt["PartnerReport"]["ColorBasis"];
+  prefixPairs = ({external, #} & /@ prefix); count = Length[prefix];
+  (* Every original source, target and independent benchmark tensor participates.
+     Prefix probes choose coordinates only; they are never construction terms. *)
+  data = colorProjectionData[Join[prefixPairs, pairs, {{external, proposal["Expression"]}}],
+    channels, representations, feynmanPairs];
+  If[!AssociationQ[data] || Length[data["Basis"]] < count ||
+      Take[data["Basis"], count] =!= prefix ||
+      !TrueQ[Lookup[Lookup[data, "ColorTensorDeduplication", <||>],
+        "UniqueGramReconstructionVerified", False]],
+    Return[Missing["UncertifiedHandednessColorUnion"]]];
+  amplitudes = Last /@ (Last /@ data["ProjectedDiagrams"]);
+  If[Drop[amplitudes, count] =!= ConstantArray[0, Length[amplitudes] - count],
+    Return[Missing["UncertifiedExtraColorCoefficients"]]];
+  expectedCount = count + Length[pairs] + 1;
+  If[!AllTrue[data["ProjectedDiagrams"], Length[#] === expectedCount &] ||
+      !AllTrue[data["ProjectedChannels"], Length[#] === Length[channels] &] ||
+      !AllTrue[data["ProjectedFeynmanAmplitudes"], Length[#] === Length[feynmanPairs] &],
+    Return[Missing["IncompleteHandednessColorUnion"]]];
+  <|"Status" -> "PROJECTED", "Data" -> data, "Amplitudes" -> amplitudes,
+    "Certificate" -> <|"MappedPrefixRank" -> count, "CommonUnionRank" -> Length[amplitudes],
+      "ExtraIndependentDirections" -> Length[amplitudes] - count,
+      "ExtraCandidateCoefficientsExactlyZero" -> True,
+      "AllOriginalDiagramPairsIncluded" -> Length[pairs],
+      "AllOriginalTargetRowsIncluded" -> Length[channels],
+      "AllIndependentFeynmanPairsIncluded" -> Length[feynmanPairs],
+      "ExactCommonUnionGramReconstruction" -> True,
+      "CandidateCoefficientReconstructionCertified" -> True|>|>
+];
+
+(* Certify and reassemble a rank-one fundamental spectator-color continuation. *)
+ConstructiveDiagrams`Private`colorSpectatorReject[tag_String,data_:<||>]:=Failure[tag,data];
+ConstructiveDiagrams`Private`colorSpectatorPath[diagram_Association,model_List,coloredLegs_List]:=Module[
+ {propagators,representations,structures,legs,reps,positions,edges,vertices,pathGraph,path,certificates={},row,structure,pathTag=Unique["spectatorPath"],abort},
+ abort[reason_String]:=Throw[ConstructiveDiagrams`Private`colorSpectatorReject[reason],pathTag];
+ Catch[
+ propagators=Values[Lookup[diagram,"Propagators",<||>]];
+ representations=ConstructiveDiagrams`Private`colorParticleRepresentation[#["Particle"],model]&/@propagators;
+ If[AnyTrue[representations,FailureQ]||!AllTrue[representations,MemberQ[{1,3,-3},#]&]||
+   !And@@MapThread[If[Abs[#1]===3,#2["Spin2"]===1,True]&,{representations,propagators}],
+  abort["NonSpectatorInternalColorRepresentation"]];
+ structures=Flatten[Values[diagram["VertexStructures"]],1];
+ Do[legs=structure["IncidentLegs"];reps=ConstructiveDiagrams`Private`colorParticleRepresentation[#["Particle"],model]&/@legs;
+  If[AnyTrue[reps,FailureQ],abort["UnsupportedVertexColorRepresentation"]];
+  positions=Select[Range[Length[reps]],reps[[#]]=!=1&];
+  If[positions=!={}&&Sort[reps[[positions]]]=!={-3,3},
+   abort["NonDeltaVertexColorFlow"]];
+  If[!AllTrue[legs[[positions]],HEPCATCovariantCurrentSources`Private`particleRow[#["Particle"],model][[5]]===1&],
+   abort["NonFermionColoredPath"]];
+  row=structure["ModelRow"];
+  If[!FreeQ[row,_ColorIndex|_ColorDelta|_ColorGenerator|_ColorStructure|_ColorTrace],
+   abort["ExplicitVertexColorRequiresSeparateTransportCertificate"]];
+  AppendTo[certificates,<|"SourceRowSHA256"->HEPCATCovariantCurrentSources`Private`objectSHA[row],
+    "ColoredRepresentations"->reps[[positions]],"UniqueInvariant"->If[positions==={},1,"FundamentalDelta"],
+    "ColoredPortParticles"->Lookup[legs[[positions]],"Particle"]|>],{structure,structures}];
+ edges=Select[EdgeList[diagram["Graph"]],Function[edge,With[{v=List@@edge},
+   If[Min[v]<=Length[diagram["ExternalParticles"]],MemberQ[coloredLegs,Min[v]],
+    Abs[ConstructiveDiagrams`Private`colorParticleRepresentation[diagram["Propagators"][edge]["Particle"],model]]===3]]]];
+ If[edges==={},abort["MissingSpectatorPath"]];
+ pathGraph=Graph[edges];vertices=VertexList[pathGraph];
+ If[!ConnectedGraphQ[pathGraph]||EdgeCount[pathGraph]=!=VertexCount[pathGraph]-1||
+   Sort[Select[vertices,VertexDegree[pathGraph,#]===1&]]=!=Sort[coloredLegs]||
+   !AllTrue[Complement[vertices,coloredLegs],VertexDegree[pathGraph,#]===2&],
+  abort["ColoredEdgesAreNotOneOpenFermionPath"]];
+ path=FindShortestPath[pathGraph,First[coloredLegs],Last[coloredLegs]];
+ <|"Method"->"OneOpenFundamentalFermionPathWithDeltaAtEveryVertex","ColoredPath"->path,
+  "ColoredEdges"->edges,"VertexCertificates"->certificates,"InternalAdjointPresent"->False,
+  "ClosedColorLoopPresent"->False,"ExtraColorFlowPresent"->False|>,pathTag]
+];
+Options[ConstructiveDiagrams`Private`colorSpectatorSource]={"TimeConstraint"->90};
+ConstructiveDiagrams`Private`colorSpectatorSource[process_List,model_List,lower_List,OptionsPattern[]]:=Module[
+ {before,lowerBefore,rows,reps,fund,anti,coloredLegs,diagrams,paths,tensorData,tensors,canonical,
+  basis,vector,allVectors,used,usedNames,usedColoredRows,stripParticles,stripped,strippedLower,name,
+  candidate,catalog,aliases=<||>,certificate,sourceParts,liftedParts,originalSignatures,
+  expression,scalarExpression,external,vectors,scalars,fermions,sourceClass,rawTensor,seconds=OptionValue["TimeConstraint"],tag=Unique["spectatorSource"],result},
+ before=HEPCATCovariantCurrentSources`Private`objectSHA[model];lowerBefore=HEPCATCovariantCurrentSources`Private`objectSHA[lower];
+ result=Catch[
+  If[Length[process]=!=5||Length[model]=!=4||Length[lower]=!=4||!AllTrue[Join[model,lower],ListQ],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["UnsupportedSpectatorInput"],tag]];
+  rows=HEPCATCovariantCurrentSources`Private`particleRow[#,model]&/@process;
+  If[!AllTrue[rows,ListQ]||Count[rows[[All,5]],1]=!=2,
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["UnsupportedSpectatorExternalSpinClass"],tag]];
+  fermions=Select[rows,#[[5]]===1&];vectors=Select[rows,#[[5]]===2&];scalars=Select[rows,#[[5]]===0&];
+  If[!AllTrue[fermions,#[[6]]=!=0&&HEPCATCovariantCurrentSources`Private`supportedFermionRowQ[#]&],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["UnsupportedSpectatorFermionMetadata"],tag]];
+  sourceClass=Which[
+   Length[vectors]===1&&Length[scalars]===2&&First[vectors][[6]]===0,"Cubic currents",
+   Length[vectors]===3&&scalars==={}&&AnyTrue[vectors,#[[6]]=!=0&],"Cubic currents",
+   Length[vectors]===1&&Length[scalars]===2&&First[vectors][[6]]=!=0&&
+    Length[DeleteDuplicates[Pick[process,rows[[All,5]],0]]]===1,"Calibrated metric currents",
+   Length[vectors]===2&&Length[scalars]===1&&AnyTrue[vectors,#[[6]]===0&],"Cubic currents",
+   Length[vectors]===2&&Length[scalars]===1&&AllTrue[vectors,#[[6]]=!=0&],"Calibrated metric currents",
+   True,Throw[ConstructiveDiagrams`Private`colorSpectatorReject["UnsupportedSpectatorExternalClass"],tag]];
+  reps=ConstructiveDiagrams`Private`colorParticleRepresentation[#,model]&/@process;
+  If[Sort[reps]=!={-3,1,1,1,3},Throw[ConstructiveDiagrams`Private`colorSpectatorReject["NotOneFundamentalPairAndSinglets"],tag]];
+  fund=Flatten[Position[reps,3]];anti=Flatten[Position[reps,-3]];coloredLegs=Join[fund,anti];
+  If[!AllTrue[rows[[coloredLegs]],#[[5]]===1&]||!AllTrue[Delete[rows,List/@Sort[coloredLegs]],#[[8]]===1&],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["ColoredExternalFieldsAreNotTheFermionPair"],tag]];
+  diagrams=CreateDiagrams[process,model];
+  If[!ListQ[diagrams]||diagrams==={}||!AllTrue[diagrams,AssociationQ],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["OriginalSpectatorGraphGenerationIncomplete"],tag]];
+  paths=ConstructiveDiagrams`Private`colorSpectatorPath[#,model,coloredLegs]&/@diagrams;
+  If[!AllTrue[paths,AssociationQ],Throw[ConstructiveDiagrams`Private`colorSpectatorReject["SpectatorPathNotCertified",<|"Results"->paths|>],tag]];
+  tensorData=ConstructiveDiagrams`Private`colorDiagramBasis[diagrams,model];
+  If[!AssociationQ[tensorData],Throw[ConstructiveDiagrams`Private`colorSpectatorReject["SpectatorColorDiagramTensorIncomplete",<|"Reason"->tensorData|>],tag]];
+  tensors=tensorData["DiagramTensors"];canonical=ColorDelta[ColorIndex[First[anti]],ColorIndex[First[fund]]];
+  basis=ConstructiveDiagrams`Private`colorTensorBasis[Prepend[tensors,canonical],reps];
+  vector=ConstructiveDiagrams`Private`colorTensorVectorSparse[canonical,reps];
+  allVectors=ConstructiveDiagrams`Private`colorTensorVectorSparse[#,reps]&/@tensors;
+  If[!AssociationQ[basis]||Length[basis["Basis"]]=!=1||basis["GramMatrix"]=!={{3}}||
+    basis["DiagramCoordinates"]=!=ConstantArray[{1},Length[tensors]+1]||
+    FailureQ[vector]||AnyTrue[allVectors,FailureQ]||!AllTrue[allVectors,Normal[#]===Normal[vector]&],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["NonCommonOrMisnormalizedSpectatorTensor",<|"ColorBasis"->basis|>],tag]];
+  used=HEPCATCovariantCurrentSources`Private`usedRows[diagrams];
+  usedNames=DeleteDuplicates[Flatten[HEPCATCovariantCurrentSources`Private`rowParticles/@used]];
+  usedColoredRows=Select[model[[1]],Abs[#[[8]]]===3&&Intersection[#[[{2,3}]],usedNames]=!={}&];
+  stripParticles[particleRows_List]:=Map[If[Intersection[#[[{2,3}]],Flatten[usedColoredRows[[All,{2,3}]]]]=!={},ReplacePart[#,8->1],#]&,particleRows];
+  stripped=ReplacePart[model,1->stripParticles[model[[1]]]];strippedLower=ReplacePart[lower,1->stripParticles[lower[[1]]]];
+  If[stripped[[2;;4]]=!=model[[2;;4]]||strippedLower[[2;;4]]=!=lower[[2;;4]],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["ModelOperatorsOrParameterOwnershipChanged"],tag]];
+  candidate=If[sourceClass==="Cubic currents",
+   HEPCATCovariantCurrentSources`Private`covariantCurrentSource[process,stripped,"TimeConstraint"->seconds],
+   HEPCATCovariantContactCalibration`Private`calibratedCovariantSource[process,stripped,strippedLower,"TimeConstraint"->seconds]];
+  If[!AssociationQ[candidate]||Lookup[candidate,"Status",None]=!="UNVALIDATED_CANDIDATE",
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["ScalarCurrentSourceUnavailable",<|"Reason"->candidate|>],tag]];
+  Do[If[Lookup[certificate,"Class",None]==="FermionFermionMasslessVector",
+    sourceParts=DeleteDuplicates[Flatten[HEPCATCovariantCurrentSources`Private`rowParticles/@certificate["SourceRows"]]];
+    liftedParts=HEPCATCovariantCurrentSources`Private`rowParticles[certificate["LiftedRow"]];
+    Do[If[HEPCATCovariantCurrentSources`Private`particleRow[name,model][[5]]===2,
+      AssociateTo[aliases,name->Last[liftedParts]]],{name,sourceParts}]],{certificate,candidate["VertexCertificates"]}];
+  catalog=<|"Certificates"->candidate["VertexCertificates"],"Aliases"->aliases|>;
+  originalSignatures=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,model,False]&/@diagrams;
+  If[!AllTrue[originalSignatures,AssociationQ]||Sort[originalSignatures]=!=Sort[candidate["OrderedGraphCertificates"]]||
+    Sort[originalSignatures]=!=Sort[candidate["LiftedGraphCertificates"]]||Length[diagrams]=!=candidate["OriginalDiagramCount"],
+   Throw[ConstructiveDiagrams`Private`colorSpectatorReject["OriginalColoredOrderedGraphCoverageMismatch"],tag]];
+  scalarExpression=candidate["Expression"];external=candidate["ExternalMassRules"];expression=canonical scalarExpression;
+  rawTensor=Lookup[candidate,"RawTensorExpression",scalarExpression];
+  Join[candidate,<|"Amplitude"->{external,expression},"Expression"->expression,"RawTensorExpression"->canonical rawTensor,"SourceModelSHA256"->before,"LowerModelSHA256"->lowerBefore,
+   "Method"->"ExactlyCertifiedRankOneSpectatorColorCurrent","SourceExternalClass"->sourceClass,"ScalarCurrentProposal"->candidate,
+   "SpectatorColorCertificate"-><|"Status"->"EXACT_COMMON_FUNDAMENTAL_DELTA","CanonicalTensor"->canonical,
+    "Representations"->reps,"ScalarCoefficientMultiplier"->1,"ColorBasis"->basis,"ColorDiagramBasis"->tensorData,
+    "EveryDiagramColorVectorEqualsCanonical"->True,"PathCertificates"->paths,
+    "OriginalOrderedGraphCertificates"->originalSignatures,"OriginalOperatorsUnchanged"->True,
+    "ModelParameterAndFunctionOwnershipUnchanged"->True,"EphemeralSourceModelSHA256"->HEPCATCovariantCurrentSources`Private`objectSHA[stripped],
+    "EphemeralLowerModelSHA256"->HEPCATCovariantCurrentSources`Private`objectSHA[strippedLower],
+    "EphemeralParticleColorChanges"->Map[{#[[{2,3}]],#[[8]]->1}&,usedColoredRows],
+    "ClosedColorLoopPresent"->False,"InternalAdjointPresent"->False,"NormalizationFitted"->False|>|>],tag];
+ If[before=!=HEPCATCovariantCurrentSources`Private`objectSHA[model]||lowerBefore=!=HEPCATCovariantCurrentSources`Private`objectSHA[lower],
+  ConstructiveDiagrams`Private`colorSpectatorReject["OriginalSpectatorModelChanged"],result]
+];
+
+(* Prepare only a source-derived complete amplitude. The independent benchmark
+   is not an argument and is not read by any construction step below. *)
+ConstructiveDiagrams`Private`colorSpectatorPrepare[process_List,model_List,lower_List,settings_Association,
+ deadline_?NumericQ,originalDiagrams_List]:=Module[
+ {rows,reps,spins,remaining,proposal,prepared,pair,prepOptions,childLimit,started=AbsoluteTime[],retain},
+ If[Lookup[settings,"FeynmanModel",None]===None||Length[process]=!=5,
+  Return[<|"Attempted"->False,"Status"->"NOT_APPLICABLE"|>]];
+ rows=HEPCATCovariantCurrentSources`Private`particleRow[#,model]&/@process;
+ If[!AllTrue[rows,ListQ],Return[<|"Attempted"->False,"Status"->"NOT_APPLICABLE"|>]];
+ reps=colorParticleRepresentation[#,model]&/@process;spins=rows[[All,5]];
+ If[Sort[reps]=!={-3,1,1,1,3}||Count[spins,1]=!=2||
+   !(MemberQ[{{1,2},{2,1}},{Count[spins,2],Count[spins,0]}]||
+     (Count[spins,2]===3&&Count[spins,0]===0&&AnyTrue[Pick[rows,spins,2],#[[6]]=!=0&]))||
+   !AllTrue[Pick[rows,spins,1],#[[6]]=!=0&&HEPCATCovariantCurrentSources`Private`supportedFermionRowQ[#]&],
+  Return[<|"Attempted"->False,"Status"->"NOT_APPLICABLE"|>]];
+ remaining=Max[0,deadline-AbsoluteTime[]];
+ If[remaining<=0.01,Return[<|"Attempted"->False,"Status"->"NO_REMAINING_BUDGET"|>]];
+ If[TrueQ[settings["ProgressReporting"]],Print["Building certified spectator-color source."]];
+ proposal=TimeConstrained[ConstructiveDiagrams`Private`colorSpectatorSource[process,model,lower,
+   "TimeConstraint"->Min[60,Max[0.001,remaining/3]]],Min[60,Max[0.001,remaining/3]],
+   Missing["SpectatorSourceTimeConstraint"]];
+ If[!AssociationQ[proposal]||Lookup[proposal,"Status",None]=!="UNVALIDATED_CANDIDATE"||
+   !AllTrue[{"EveryOriginalDiagramCovered","EveryUsedOrderedVertexCertified","CompleteOffShellConversionCoverage","RequiresCheckAmplitudes"},
+     TrueQ[Lookup[proposal,#,False]]&]||
+   !AllTrue[{"NumericalCoefficientFit","IndependentBenchmarkRead","NativeValidationPerformed","NewIndependentContacts"},
+     Lookup[proposal,#,None]===False&]||Lookup[proposal,"InternalOnShellConditions",None]=!={}||
+   Lookup[proposal,"NumericalParameterAssignments",None]=!={}||
+   Lookup[proposal,"SourceModelSHA256",None]=!=HEPCATCovariantCurrentSources`Private`objectSHA[model]||
+   Lookup[proposal,"LowerModelSHA256",None]=!=HEPCATCovariantCurrentSources`Private`objectSHA[lower]||
+   Lookup[proposal,"OriginalDiagramCount",None]=!=Length[originalDiagrams]||
+   !preparationPairQ[Lookup[proposal,"Amplitude",None]],
+  Return[<|"Attempted"->True,"Selected"->False,"Status"->"NOT_PROPOSED","Proposal"->proposal,
+    "ElapsedTime"->AbsoluteTime[]-started|>]];
+ remaining=Max[0.001,deadline-AbsoluteTime[]];
+ prepOptions=Join[KeyTake[settings,First/@Options[PrepareAmplitudes]],
+   constructRuleOptions[settings["FinalPreparationOptions"]],
+   <|"ExternalParticles"->process,"InternalOnShell"->False,"ReturnDetails"->True,"Output"->"Amplitudes"|>];
+ childLimit=Replace[Lookup[prepOptions,"TimeConstraint",Automatic],Automatic->40];
+ prepOptions["TimeConstraint"]=Min[childLimit,remaining];
+ If[!KeyExistsQ[constructRuleOptions[settings["FinalPreparationOptions"]],"PolePreference"],
+   prepOptions["PolePreference"]=settings["PolePreference"]];
+ If[TrueQ[settings["ProgressReporting"]],Print["Preparing completed spectator source with external identities."]];
+ prepared=TimeConstrained[Block[{$preparationModelParameterOverrides=settings["ParameterRules"]},
+   PrepareAmplitudes[proposal["Amplitude"],model,Sequence@@Normal[prepOptions]]],
+   remaining,Missing["SpectatorPreparationTimeConstraint"]];
+ If[!constructPreparationUsableQ[prepared],Return[<|"Attempted"->True,"Selected"->False,
+   "Status"->"NOT_PROPOSED","Proposal"->proposal,"Preparation"->prepared,
+   "ElapsedTime"->AbsoluteTime[]-started|>]];
+ pair=First[prepared["PreparedAmplitudes"]];retain=MemberQ[{None,"Xi","IndependentXi"},settings["PolePreference"]];
+ If[!preparationPairQ[pair]||First[pair]=!=proposal["ExternalMassRules"]||
+   (!retain&&!FreeQ[Last[pair],(Spinor|SpinorHat)["Xi",___]]),
+  Return[<|"Attempted"->True,"Selected"->False,"Status"->"NOT_PROPOSED",
+    "Proposal"->proposal,"Preparation"->prepared,"Reason"->"A final external representative was not established.",
+    "ElapsedTime"->AbsoluteTime[]-started|>]];
+ <|"Attempted"->True,"Selected"->False,"Status"->"PROPOSED","Proposal"->proposal,
+   "PreparedPair"->pair,"Preparation"->prepared,"InternalOnShell"->False,
+   "IndependentBenchmarkUsedForConstruction"->False,"ElapsedTime"->AbsoluteTime[]-started|>
+];
+ConstructiveDiagrams`Private`colorSpectatorProjection[attempt_Association,pairs_List,channels_List,reps_List,benchmarkPairs_List]:=Module[
+ {pair,data,amplitudes,expected},
+ If[Lookup[attempt,"Status",None]=!="PROPOSED",Return[Missing["NoSpectatorProposal"]]];
+ If[benchmarkPairs==={},Return[Missing["IndependentBenchmarkRequired"]]];
+ pair=Lookup[attempt,"PreparedPair",Missing["NoSpectatorPair"]];
+ If[!preparationPairQ[pair],Return[Missing["InvalidSpectatorPair"]]];
+ data=colorProjectionData[Append[pairs,pair],channels,reps,benchmarkPairs];
+ If[!AssociationQ[data]||Length[Lookup[data,"Basis",{}]]=!=1,
+   Return[Missing["SpectatorColorUnionNotExactlyRankOne"]]];
+ expected=Length[pairs]+1;
+ If[!AllTrue[data["ProjectedDiagrams"],Length[#]===expected&]||
+   !AllTrue[data["ProjectedChannels"],Length[#]===Length[channels]&]||
+   !AllTrue[data["ProjectedFeynmanAmplitudes"],Length[#]===Length[benchmarkPairs]&],
+   Return[Missing["IncompleteSpectatorColorUnion"]]];
+ amplitudes=Last[Last[#]]&/@data["ProjectedDiagrams"];
+ <|"Status"->"PROJECTED","Data"->data,"Amplitudes"->amplitudes,
+   "Certificate"-><|"AllOriginalDiagramPairsIncluded"->Length[pairs],"AllOriginalTargetRowsIncluded"->Length[channels],
+    "AllIndependentFeynmanPairsIncluded"->Length[benchmarkPairs],"CandidatePairIncluded"->True,
+    "FullUnionRank"->1,"ExactCommonUnionGramReconstruction"->True|>|>
+];
+
 colorConstructAmplitude[process_List, diagramModel_List, factorizationModel_List,
     settings_Association] := Module[
   {started = AbsoluteTime[], diagrams, pairs, channels, reps, data, reports = {},
@@ -717,7 +1545,14 @@ colorConstructAmplitude[process_List, diagramModel_List, factorizationModel_List
    callback = settings["ProgressFunction"], tag = Unique["colorConstruction"], zeroResult,
    currentColorCertificate, feynmanModel = Lookup[settings,"FeynmanModel",None],
    feynmanDiagrams, feynmanRaw, feynmanPrepared, feynmanPairs = {}, benchmarkSettings,
-   benchmarkSeconds, phaseAgreement},
+   benchmarkSeconds, phaseAgreement, constructCoefficient, coefficientCache = <||>,
+   orbitPlan, orbitTransport, orbitPolishReports = {}, orbitValidation,
+   orbitAttempt = <|"Attempted" -> False|>, orbitSelected = False,
+   handednessAttempt = <|"Attempted" -> False, "Selected" -> False|>,
+   handednessProjection, handednessValidation,
+   spectatorAttempt=<|"Attempted"->False,"Selected"->False|>,spectatorProjection,spectatorValidation,
+   currentAttempt=<|"Attempted"->False,"Selected"->False|>,currentProjection,currentValidation,
+   qcdAttempt=<|"Attempted"->False,"Selected"->False|>,qcdProjection,qcdValidation},
   Catch[
   seconds = Replace[settings["TimeConstraint"], Automatic ->
     amplitudeAutomaticSettings["Construction", settings,
@@ -766,7 +1601,7 @@ colorConstructAmplitude[process_List, diagramModel_List, factorizationModel_List
           "The independent Feynman benchmark did not prepare completely.",
           <|"Report"->feynmanPrepared|>]]];
       feynmanPairs = feynmanPrepared["PreparedAmplitudes"]]];
-  If[FreeQ[{pairs,channels,feynmanPairs}, _ColorDelta | _ColorGenerator | _ColorStructure | _ColorTrace] &&
+  If[FreeQ[{pairs,channels}, _ColorDelta | _ColorGenerator | _ColorStructure | _ColorTrace] &&
       AllTrue[Last /@ pairs, TrueQ[# === 0] &] &&
       AllTrue[Last /@ channels, TrueQ[# === 0] &],
     external = Thread[(Mass /@ Range[Length[process]]) -> constructExternalMasses[process,diagramModel]];
@@ -789,27 +1624,71 @@ colorConstructAmplitude[process_List, diagramModel_List, factorizationModel_List
     diagrams,diagramModel,data,reps];
   If[TrueQ[settings["ProgressReporting"]], Print["Constructing ", rank,
     " independent color coefficients."]];
-  Do[
-    If[AbsoluteTime[] >= deadline, Throw[colorFailure["ColorConstructionTimeConstraint",
-      "The shared color construction clock expired before every coefficient was validated.",
-      <|"CompletedColorCoefficients" -> Length[reports], "ColorCoefficients" -> rank|>],tag]];
-    options = Join[settings, <|"Output" -> "Details", "PrintReport" -> False,
+  reports = ConstantArray[Missing["NotConstructed"], rank];
+  constructCoefficient[index_Integer] := Module[{coefficientOptions, coefficientInput, value},
+    If[KeyExistsQ[coefficientCache, index], Return[coefficientCache[index]]];
+    If[AbsoluteTime[] >= deadline, Return[Missing["ColorConstructionTimeConstraint"]]];
+    coefficientOptions = Join[settings, <|"Output" -> "Details", "PrintReport" -> False,
       "BoseSymmetryGroups" -> {}, "FermionSymmetryGroups" -> {},
       "TimeConstraint" -> Max[0.001, deadline - AbsoluteTime[]]|>];
-    If[TrueQ[settings["ProgressReporting"]], Print["Color coefficient ", i, "/", rank]];
-    projected = <|"Diagrams" -> diagrams, "DiagramAmplitudes" -> data["ProjectedDiagrams"][[i]],
-      "Channels" -> data["ProjectedChannels"][[i]],
+    If[TrueQ[settings["ProgressReporting"]], Print["Color coefficient ", index, "/", rank]];
+    coefficientInput = <|"Diagrams" -> diagrams,
+      "DiagramAmplitudes" -> data["ProjectedDiagrams"][[index]],
+      "Channels" -> data["ProjectedChannels"][[index]],
       "ColorProjectionCertificate" -> currentColorCertificate|>;
-    If[feynmanModel =!= None,
-      AssociateTo[projected,"FeynmanAmplitudes"->data["ProjectedFeynmanAmplitudes"][[i]]]];
-    report = Block[{$colorConstructingProjection = True, $colorConstructionInput = projected},
-      ConstructAmplitude[process, diagramModel, factorizationModel, Sequence @@ Normal[options]]];
-    AppendTo[reports, report];
-    If[!AssociationQ[report] || Lookup[report, "Status", None] =!= "COMPLETE",
-      Throw[colorFailure["IncompleteColorAmplitude",
-        "An independent color coefficient did not complete. No full color amplitude was returned.",
-        <|"ColorCoefficient" -> i, "ColorBasis" -> data["Basis"], "Report" -> report|>],tag]],
-    {i, rank}];
+    If[feynmanModel =!= None, AssociateTo[coefficientInput,
+      "FeynmanAmplitudes" -> data["ProjectedFeynmanAmplitudes"][[index]]]];
+    value = Block[{$colorConstructingProjection = True, $colorConstructionInput = coefficientInput},
+      ConstructAmplitude[process, diagramModel, factorizationModel,
+        Sequence @@ Normal[coefficientOptions]]];
+    AssociateTo[coefficientCache, index -> value]; reports[[index]] = value; value
+  ];
+  orbitPlan = If[!orbitSelected && settings["BoseSymmetryGroups"] === Automatic &&
+      settings["FermionSymmetryGroups"] === Automatic,
+    colorOrbitPlan[process, diagramModel, data, reps,
+      Min[12, Max[0.001, (deadline - AbsoluteTime[])/10]]],
+    Missing["ExplicitSymmetryOverride"]];
+  If[AssociationQ[orbitPlan] && Lookup[orbitPlan, "Status", None] === "AVAILABLE",
+    orbitAttempt = <|"Attempted" -> True, "Selected" -> False, "Plan" -> orbitPlan|>;
+    If[TrueQ[settings["ProgressReporting"]], Print["Using identical-particle color symmetry: ",
+      Length[orbitPlan["SeedIndices"]], " construction seeds for ", rank, " coefficients."]];
+    Do[report = constructCoefficient[index];
+      If[!AssociationQ[report] || Lookup[report, "Status", None] =!= "COMPLETE", Break[]],
+      {index, orbitPlan["SeedIndices"]}];
+    orbitTransport = colorOrbitTransport[orbitPlan, coefficientCache];
+    AssociateTo[orbitAttempt, {"OriginalSeedReports" -> coefficientCache,
+      "Transport" -> orbitTransport}];
+    If[AssociationQ[orbitTransport],
+      external = First[coefficientCache[First[orbitPlan["SeedIndices"]]]["AmplitudePair"]];
+      orbitPolishReports = Map[colorOrbitPolish[#, external,
+        Min[2, Max[0.001, (deadline - AbsoluteTime[])/(2 rank)]]] &, orbitTransport["Amplitudes"]];
+      amplitudes = Lookup[orbitPolishReports, "Amplitude"];
+      AssociateTo[orbitAttempt, {"ExternalIdentityPolish" -> orbitPolishReports,
+        "FixedCandidateAmplitudes" -> amplitudes}];
+      orbitValidation = colorOrbitValidate[process, amplitudes, external, data,
+        factorizationModel, settings, deadline];
+      AssociateTo[orbitAttempt, "Validation" -> orbitValidation];
+      If[Lookup[orbitValidation, "Status", None] === "COMPLETE",
+        reports = orbitValidation["CoefficientReports"]; orbitSelected = True;
+        AssociateTo[orbitAttempt, "Selected" -> True]]]];
+  If[AssociationQ[orbitTransport] && AssociationQ[orbitValidation] && !orbitSelected,
+    Return[colorFailure["ColorOrbitValidation","The constructed color orbit failed validation.", <|"Report"->orbitValidation|>]]];
+  If[!orbitSelected,
+    Do[
+      If[AbsoluteTime[] >= deadline, Throw[colorFailure["ColorConstructionTimeConstraint",
+        "The shared color construction clock expired before every coefficient was validated.",
+        <|"CompletedColorCoefficients" -> Count[reports, item_Association /;
+            Lookup[item, "Status", None] === "COMPLETE"], "ColorCoefficients" -> rank,
+          "ColorBasis" -> data["Basis"], "ColorCoefficientReports" -> reports,
+          "ColorOrbitAttempt" -> orbitAttempt, "ColorHandednessAttempt" -> handednessAttempt, "ColorSpectatorAttempt" -> spectatorAttempt, "ColorCurrentAttempt" -> currentAttempt, "ColorQCDCurrentAttempt" -> qcdAttempt|>], tag]];
+      report = constructCoefficient[i];
+      If[!AssociationQ[report] || Lookup[report, "Status", None] =!= "COMPLETE",
+        Throw[colorFailure["IncompleteColorAmplitude",
+          "An independent color coefficient did not complete. No full color amplitude was returned.",
+          <|"ColorCoefficient" -> i, "ColorBasis" -> data["Basis"], "Report" -> report,
+            "ColorCoefficientReports" -> reports, "ColorOrbitAttempt" -> orbitAttempt,
+            "ColorHandednessAttempt" -> handednessAttempt, "ColorSpectatorAttempt" -> spectatorAttempt, "ColorCurrentAttempt" -> currentAttempt, "ColorQCDCurrentAttempt" -> qcdAttempt|>], tag]],
+      {i, rank}]];
   amplitudes = Lookup[reports, "Amplitude"];
   expression = data["Basis"].amplitudes;
   external = First[First[reports]["AmplitudePair"]];
@@ -822,6 +1701,7 @@ colorConstructAmplitude[process_List, diagramModel_List, factorizationModel_List
     Throw[colorFailure["InconsistentFeynmanColorPhases",
       "The independent color coefficients require different Feynman signs. No common overall phase relates the full amplitudes.",
       <|"ColorBasis" -> data["Basis"], "Reports" -> reports,
+        "ColorOrbitAttempt" -> orbitAttempt, "ColorHandednessAttempt" -> handednessAttempt, "ColorSpectatorAttempt" -> spectatorAttempt, "ColorCurrentAttempt" -> currentAttempt, "ColorQCDCurrentAttempt" -> qcdAttempt,
         "PhaseAgreement" -> phaseAgreement|>], tag]];
   checkRows = Map[Function[row, <|"Color" -> row["ColorCoefficient"],
     "Type" -> row["Type"], "Test" -> row["Pole"], "Status" -> row["Status"]|>], combinedChecks];
@@ -829,6 +1709,7 @@ colorConstructAmplitude[process_List, diagramModel_List, factorizationModel_List
     "AmplitudePair" -> {external, expression}, "TotalTime" -> AbsoluteTime[] - started,
     "Complexity" -> constructComplexity[expression], "ColorBasis" -> data["Basis"],
     "ColorGramMatrix" -> data["GramMatrix"], "ColorCoefficientReports" -> reports,
+    "ColorOrbitAttempt" -> orbitAttempt, "ColorHandednessAttempt" -> handednessAttempt, "ColorSpectatorAttempt" -> spectatorAttempt, "ColorCurrentAttempt" -> currentAttempt, "ColorQCDCurrentAttempt" -> qcdAttempt,
     "FeynmanModel" -> feynmanModel,
     "FeynmanPreparation" -> If[feynmanModel===None,Missing["NotRequested"],feynmanPrepared],
     "Checks" -> <|"Summary" -> summary, "Checks" -> combinedChecks,

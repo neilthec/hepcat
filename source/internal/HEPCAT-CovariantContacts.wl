@@ -1,0 +1,1139 @@
+(* Source-only, portable calibration of an existing metric quartic continuation.
+   Load HEPCAT and covariant-current-sources.wl first. The complete lower amplitude
+   determines the contact after the chosen cubic continuation; no benchmark is read. *)
+Begin["HEPCATCovariantContactCalibration`Private`"];
+HEPCATCovariantContactCalibration`Private`reject[tag_String,data_:<||>]:=Failure[tag,data];
+HEPCATCovariantContactCalibration`Private`objectSHA[value_]:=IntegerString[Hash[value,"SHA256"],16,64];
+HEPCATCovariantContactCalibration`Private`rowParticles[row_List]:=DeleteCases[Drop[row,-2],""];
+HEPCATCovariantContactCalibration`Private`coherent[expression_]:=expression/.
+ Spinor["Spin","Upper",kind:("Angle"|"Square"),leg_Integer,VectorSpinIndex[leg_Integer,1|2]]:>Spinor["Spin",kind,leg];
+(* A name map is admitted only between declared keys of matching parameter roles.
+   Independent numerical defaults do not enter this symbolic identification. *)
+HEPCATCovariantContactCalibration`Private`parameterTransport[expression_,source_List,lower_List]:=Module[
+ {sourceKeys,lowerKeys,used,previous={},functions,map={},matches,p,key,sourceKey,lowerExpanded,sourceExpanded,
+  differences={},lowerIndependent,sourceIndependent,declaredNames},
+ sourceKeys=First/@Join[source[[3]],source[[4]]];lowerKeys=First/@Join[lower[[3]],lower[[4]]];
+ If[!AllTrue[Join[sourceKeys,lowerKeys],MatchQ[#,_ModelParameter]&],Return[HEPCATCovariantContactCalibration`Private`reject["MalformedParameterOwnership"]]];
+ used=DeleteDuplicates[Cases[expression,_ModelParameter,{0,Infinity}]];
+ If[Complement[used,lowerKeys]=!={},Return[HEPCATCovariantContactCalibration`Private`reject["ForeignLowerModelParameter"]]];
+ functions=First[#]->#[[2]]&/@lower[[4]];
+ While[used=!=previous,previous=used;used=DeleteDuplicates[Join[used,Flatten[Cases[#, _ModelParameter,{0,Infinity}]&/@
+  Cases[functions,Rule[p_,body_]/;MemberQ[used,p]:>body]]]]];
+ Do[matches=Select[sourceKeys,ModelParameterName[#]===ModelParameterName[p]&];
+  If[Length[matches]=!=1,Return[HEPCATCovariantContactCalibration`Private`reject["MissingOrAmbiguousSourceParameter",<|"Name"->ModelParameterName[p]|>]]];
+  sourceKey=First[matches];
+  If[Last[List@@p]=!=Last[List@@sourceKey]||MemberQ[First/@lower[[3]],p]=!=MemberQ[First/@source[[3]],sourceKey],
+   Return[HEPCATCovariantContactCalibration`Private`reject["ParameterRoleMismatch",<|"Name"->ModelParameterName[p]|>]]];
+  AppendTo[map,p->sourceKey],{p,used}];
+ Do[If[MemberQ[First/@lower[[4]],p],
+   lowerExpanded=ConstructiveDiagrams`Private`modelExpandParameterDefinitions[p,lower]/.map;
+   sourceExpanded=ConstructiveDiagrams`Private`modelExpandParameterDefinitions[p/.map,source];
+   If[!FreeQ[{lowerExpanded,sourceExpanded},_ModelFunction|_Failure],Return[HEPCATCovariantContactCalibration`Private`reject["UnsupportedParameterDependency"]]];
+   AppendTo[differences,ModelParameterName[p]->Cancel[Together[Rationalize[lowerExpanded-sourceExpanded,0]]]]],{p,used}];
+ If[!AllTrue[Last/@differences,#===0&],Return[HEPCATCovariantContactCalibration`Private`reject["DifferentModelParameterDefinitions",<|"Differences"->differences|>]]];
+ <|"Expression"->(expression/.map),"ParameterMap"->map,"DependentDefinitionDifferences"->differences,
+   "NumericalDefaultsUsed"->False|>
+];
+Options[HEPCATCovariantContactCalibration`Private`metricContactCalibration]={"TimeConstraint"->30};
+HEPCATCovariantContactCalibration`Private`metricContactCalibration[diagramModel_List,lowerModel_List,
+ vectorNames:{_String,_String},scalarName_String,OptionsPattern[]]:=Module[
+ {seconds=OptionValue["TimeConstraint"],before,lowerBefore,result,started=AbsoluteTime[],tag=Unique["metricContactCalibration"]},
+ If[!(NumericQ[seconds]&&TrueQ[0<seconds<Infinity]),Return[HEPCATCovariantContactCalibration`Private`reject["InvalidContactCalibrationBudget"]]];
+ before=HEPCATCovariantContactCalibration`Private`objectSHA[diagramModel];lowerBefore=HEPCATCovariantContactCalibration`Private`objectSHA[lowerModel];
+ result=TimeConstrained[Catch[Module[
+  {fail,process,rows,sourceMasses,external,lowerRows,matchingLower,matchingQuartic,known,bare,transport,lowerMasses,
+   cubicModel,diagrams,used,catalog,liftedDiagrams,sourceSignatures,liftedSignatures,pairs,converted,cubic,unit,rawUnit,match,prefactor,
+   p=Unique["radialScalar"],q=Unique["radialVector"],energy=Unique["energy"],angle=Unique["angle"],beta=Unique["metricCoefficient"],
+   coordinates=Table[Unique["coherentSpin"],{4}],mh,mv,sine,cosine,momenta,angleBasis,squareBasis,chart,mapped,rules,monomials,
+   coefficientRules,coefficients,reducedParts={},numerator,denominator,relations,reduced,equations,solutions,coefficient,remainder,
+   conservation,shells,homogeneity,transportedLowerMasses,sourceBareCertificate,denominators,fullNumerator,fullDenominator},
+  fail[reason_,data_:<||>]:=Throw[HEPCATCovariantContactCalibration`Private`reject[reason,data],tag];
+  If[Length[diagramModel]=!=4||Length[lowerModel]=!=4||!AllTrue[Join[diagramModel,lowerModel],ListQ],fail["InvalidContactCalibrationModels"]];
+  If[DownValues[HEPCATCovariantCurrentSources`Private`sourceCatalog]==={},fail["MissingCubicSourceHelper"]];
+  process=Join[{scalarName,scalarName},vectorNames];
+  rows=HEPCATCovariantCurrentSources`Private`particleRow[#,diagramModel]&/@process;
+  lowerRows=HEPCATCovariantCurrentSources`Private`particleRow[#,lowerModel]&/@process;
+  If[!AllTrue[Join[rows,lowerRows],ListQ],fail["UnknownContactParticle"]];
+  If[rows[[All,5]]=!={0,0,2,2}||lowerRows[[All,5]]=!={0,0,2,2}||
+    !AllTrue[Join[rows,lowerRows],#[[8]]===1&],fail["UnsupportedContactSpinOrColor"]];
+  sourceMasses=rows[[All,6]];
+  If[sourceMasses[[3]]===0||sourceMasses[[3]]=!=sourceMasses[[4]]||
+    !AllTrue[sourceMasses,HEPCATCovariantCurrentSources`Private`modelScalarQ[#,diagramModel]&],fail["UnsupportedContactMassClass"]];
+  external=Thread[(Mass/@Range[4])->sourceMasses];mh=sourceMasses[[1]];mv=sourceMasses[[3]];
+  matchingLower=Select[lowerModel[[2]],Sort[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===Sort[process]&];
+  matchingQuartic=Select[diagramModel[[2]],Sort[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===Sort[process]&];
+  If[Length[matchingLower]=!=1,fail["UnknownOrAmbiguousCompleteLowerAmplitude"]];
+  If[Length[matchingQuartic]=!=1,fail["MissingOrAmbiguousExistingQuarticOperator"]];
+  known=Block[{ConstructiveDiagrams`Private`$colorFactorizationEnabled=False},
+   RetreiveAmplitude[MapIndexed[{#1,First[#2]}&,process],ReplacePart[lowerModel,2->matchingLower],False,Table[Unique["lowerSpin"],{4}]]];
+  transport=HEPCATCovariantContactCalibration`Private`parameterTransport[{known,lowerRows[[All,6]]},diagramModel,lowerModel];
+  If[FailureQ[transport],Throw[transport,tag]];
+  {known,transportedLowerMasses}=transport["Expression"];
+  If[!AllTrue[MapThread[Cancel[Together[Rationalize[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[#1-#2,diagramModel],0]]]&, {sourceMasses,transportedLowerMasses}],#===0&],fail["LowerExternalMassMismatch"]];
+  If[!FreeQ[known,_Real|_ModelFunction|_SpinorHat|_MomHat|_MomQ|_xFactor|_xTildeFactor|Spinor["Xi"|"Zeta",___]],fail["UnsupportedKnownFourPointExpression"]];
+  bare=Block[{ConstructiveDiagrams`Private`$colorFactorizationEnabled=False},
+   RetreiveAmplitude[MapIndexed[{#1,First[#2]}&,process],ReplacePart[diagramModel,2->matchingQuartic],False,Table[Unique["quarticSpin"],{4}]]];
+  rawUnit=LorentzMetric[LorentzIndex[3],LorentzIndex[4]]PolarizationVector[3,LorentzIndex[3],mv,Automatic]PolarizationVector[4,LorentzIndex[4],mv,Automatic];
+  sourceBareCertificate=HEPCATCovariantCurrentSources`Private`exactVertexMatch[bare,{rawUnit},{3,4},diagramModel];
+  If[!AssociationQ[sourceBareCertificate],fail["NonminimalExistingQuarticOperator",<|"Reason"->sourceBareCertificate|>]];
+  prefactor=First[sourceBareCertificate["Coefficients"]];
+  If[prefactor===0,fail["ZeroExistingQuarticNormalization"]];
+  cubicModel=ReplacePart[diagramModel,2->Select[diagramModel[[2]],Length[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===3&]];
+  diagrams=CreateDiagrams[process,cubicModel];
+  If[!ListQ[diagrams]||diagrams==={}||!AllTrue[diagrams,AssociationQ],fail["IncompleteCubicExchangeGraphs"]];
+  used=HEPCATCovariantCurrentSources`Private`usedRows[diagrams];
+  catalog=HEPCATCovariantCurrentSources`Private`sourceCatalog[cubicModel,used];
+  If[!AssociationQ[catalog],fail["UnsupportedCubicExchangeSource",<|"Reason"->catalog|>]];
+  liftedDiagrams=CreateDiagrams[process,catalog["Model"]];
+  If[!ListQ[liftedDiagrams]||!AllTrue[liftedDiagrams,AssociationQ],fail["IncompleteLiftedExchangeGraphs"]];
+  sourceSignatures=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,cubicModel,False]&/@diagrams;
+  liftedSignatures=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,cubicModel,True]&/@liftedDiagrams;
+  If[!AllTrue[Join[sourceSignatures,liftedSignatures],AssociationQ]||Sort[sourceSignatures]=!=Sort[liftedSignatures],fail["CubicOrderedGraphCoverageMismatch"]];
+  emit["SOURCE_MODEL_SEALED",<|"Model"->liftedModel,"Diagrams"->liftedDiagrams,"Catalog"->catalog,"OriginalDiagrams"->diagrams,"GraphUnion"->union|>];
+  pairs=DiagramAmplitudes[liftedDiagrams];emit["SOURCE_DIAGRAM_PAIRS",<|"SourcePairs"->pairs,"PairCount"->Length[pairs]|>];converted=FeynmanToSpinorProducts[pairs,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,"TimeConstraint"->seconds];
+  If[!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[pairs,converted]],fail["CubicOffShellConversionIncomplete"]];
+  cubic=HEPCATCovariantContactCalibration`Private`coherent[Total[Last/@converted]];
+  unit=HEPCATCovariantContactCalibration`Private`coherent[FeynmanToSpinorProducts[rawUnit,"ReduceSpinorProducts"->False,"TimeConstraint"->seconds]];
+  homogeneity=ConstructiveDiagrams`Private`completionExternalSpinWeights[#,external]&/@{known,cubic,unit};
+  If[homogeneity=!={{0,0,2,2},{0,0,2,2},{0,0,2,2}},fail["UnsupportedFourPointSpinHomogeneity"]];
+  sine=2angle/(1+angle^2);cosine=(1-angle^2)/(1+angle^2);
+  momenta=<|1->{{energy+p,0},{0,energy-p}},2->{{energy-p,0},{0,energy+p}},
+   3->{{-energy+q cosine,q sine},{q sine,-energy-q cosine}},4->{{-energy-q cosine,-q sine},{-q sine,-energy+q cosine}}|>;
+  angleBasis=Association@Table[i->{{mv,0},{0,1}},{i,{3,4}}];
+  squareBasis=Association@Table[i->{{0,1},{-1,0}}.ConstructiveDiagrams`Private`residueAdjugate[momenta[i]].angleBasis[i]/mv,{i,{3,4}}];
+  chart=<|"Momenta"->momenta,"Masses"->AssociationThread[Range[4],sourceMasses],
+   "Angle"-><|3->angleBasis[3].Take[coordinates,2],4->angleBasis[4].Take[coordinates,-2]|>,
+   "Square"-><|3->squareBasis[3].Take[coordinates,2],4->squareBasis[4].Take[coordinates,-2]|>,
+   "AngleBasis"->angleBasis,"SquareBasis"->squareBasis,"PoleVariable"->Unique["unusedPole"]|>;
+  relations={p^2-energy^2+mh^2,q^2-energy^2+mv^2};
+  conservation=Total[Values[momenta]]===ConstantArray[0,{2,2}];
+  shells=Table[PolynomialReduce[Det[momenta[i]]-sourceMasses[[i]]^2,relations,{p,q}][[2]],{i,4}];
+  If[!conservation||shells=!={0,0,0,0},fail["InvalidSymbolicExternalChart"]];
+  mapped=ConstructiveDiagrams`Private`residueEvaluateChart[(known-cubic)/prefactor-beta unit,chart,{}];
+  If[!FreeQ[mapped,_Missing|_Failure|_Spinor|_Mom|_MomProd|_PropDen|_Mandelstahm]||!PolynomialQ[mapped,coordinates],fail["UnsupportedSymbolicFourPointMap"]];
+  coefficientRules=CoefficientRules[Expand[mapped],coordinates];
+  monomials=Flatten[Table[{i,2-i,j,2-j},{i,0,2},{j,0,2}],1];
+  If[Complement[First/@coefficientRules,monomials]=!={},fail["UnexpectedCoherentSpinDegree"]];
+  coefficients=Table[Total[Last/@Select[coefficientRules,First[#]===monomial&]],{monomial,monomials}];
+  Do[{numerator,denominator}=Through[{Numerator,Denominator}[Together[component]]];
+   AppendTo[reducedParts,{PolynomialReduce[numerator,relations,{p,q}][[2]],PolynomialReduce[denominator,relations,{p,q}][[2]]}],{component,coefficients}];
+  reduced=First/@reducedParts;denominators=Last/@reducedParts;
+  If[AnyTrue[denominators,#===0&],fail["DegenerateSymbolicDenominator"]];
+  equations=DeleteCases[Flatten[Last/@CoefficientRules[Expand[#],{p,q,energy,angle}]&/@reduced],0];
+  solutions=Solve[Thread[equations==0],beta];
+  If[!ListQ[solutions]||Length[solutions]=!=1||!FreeQ[beta/.First[solutions],beta],fail["AllowedMetricContactNotUniquelyDetermined"]];
+  coefficient=Cancel[Together[prefactor(beta/.First[solutions])]];
+  remainder=Simplify[reduced/.First[solutions]];
+  If[!HEPCATCovariantCurrentSources`Private`modelScalarQ[coefficient,diagramModel]||
+    !FreeQ[coefficient,Alternatives@@Join[{p,q,energy,angle},coordinates]]||remainder=!=ConstantArray[0,9],fail["CompleteSymbolicContactReconstructionFailed"]];
+  <|"Status"->"EXACT_SYMBOLIC_CONTACT_CALIBRATION","Particles"->process,"MetricCoefficient"->coefficient,
+    "MetricOperator"->LorentzMetric[LorentzIndex[3],LorentzIndex[4]],"MetricSpinorTemplate"->unit,
+    "AllowedOriginalQuarticRow"->First[matchingQuartic],"BareQuarticVertexCertificate"->sourceBareCertificate,
+    "CompleteKnownFourPointAmplitude"->known,"SourceDerivedCubicExchanges"->cubic,"ParameterTransport"->transport,
+    "CubicVertexCertificates"->catalog["Certificates"],"OriginalGraphCertificates"->sourceSignatures,"LiftedGraphCertificates"->liftedSignatures,
+    "CubicDiagramCount"->Length[diagrams],"CompleteOffShellConversionCoverage"->True,
+    "SymbolicChart"->chart,"MassShellIdeal"->relations,"MomentumConservationVerified"->conservation,
+    "ExternalMassShellRemainders"->shells,"CoherentMonomials"->monomials,"AllCoherentCoefficientRemainders"->remainder,
+    "CoherentComponentCount"->9,"CompleteCoherentCoefficientCoverage"->True,"DenominatorRemainders"->denominators,
+    "NumericalKinematicSamples"->0,"NumericalParameterAssignments"->{},"NumericalCoefficientFit"->False,
+    "IndependentBenchmarkRead"->False,"NewIndependentContact"->False,"InternalOnShellConditions"->{},
+    "RequiresFullAmplitudeValidation"->True,"SourceModelSHA256"->before,"LowerModelSHA256"->lowerBefore,
+    "ContinuationAssumption"->"MinimalCovariantCubicContinuationWithExistingMetricContactFixedByCompleteKnownLowerAmplitude"|>
+ ],tag],seconds,HEPCATCovariantContactCalibration`Private`reject["ContactCalibrationTimeConstraint"]];
+ If[HEPCATCovariantContactCalibration`Private`objectSHA[diagramModel]=!=before||HEPCATCovariantContactCalibration`Private`objectSHA[lowerModel]=!=lowerBefore,
+  Return[HEPCATCovariantContactCalibration`Private`reject["ContactCalibrationModelChanged"]]];
+ If[AssociationQ[result],Append[result,"Seconds"->N[AbsoluteTime[]-started]],result]
+];
+HEPCATCovariantContactCalibration`Private`metricContactCalibration[___]:=HEPCATCovariantContactCalibration`Private`reject["UnsupportedContactCalibrationInput"];
+End[];
+
+(* Five-leg candidate source. Contact data comes only from the complete lower model.
+   The raw vector tensor is retained, and the implicit expression is its injective
+   homogeneous coherent encoding, not an internal on-shell simplification. *)
+Begin["HEPCATCovariantContactCalibration`Private`"];
+
+(* Retain every legal labeled equal-mass pair partition, including all-equal masses. *)
+HEPCATCovariantContactCalibration`Private`fourVectorPairedLegOrders[parts_List,model_List]:=Module[{rows,masses},
+ If[Length[parts]=!=4||!AllTrue[parts,StringQ],Return[Missing["UnsupportedFourVectorArity"]]];
+ rows=HEPCATCovariantCurrentSources`Private`particleRow[#,model]&/@parts;
+ If[!AllTrue[rows,ListQ[#]&&Length[#]===11&&#[[5]]===2&&#[[6]]=!=0&&#[[8]]===1&],Return[Missing["UnsupportedFourMassiveVectorMetadata"]]];
+ masses=rows[[All,6]];
+ Select[Permutations[Range[4]],Function[order,AllTrue[Partition[order,2],Function[pair,
+  TrueQ[Cancel[Together[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[masses[[First[pair]]]-masses[[Last[pair]]],model]]]===0]]]]]
+];
+(* A finite metadata-defined chart class, not a list of process names. *)
+HEPCATCovariantContactCalibration`Private`fourVectorPairedOrder[parts_List,model_List]:=Module[{rows,masses,pairings,valid,expandedMasses,orderPair,orderPairs},
+ If[Length[parts]=!=4||!AllTrue[parts,StringQ],Return[Missing["UnsupportedFourVectorArity"]]];
+ rows=HEPCATCovariantCurrentSources`Private`particleRow[#,model]&/@parts;
+ If[!AllTrue[rows,ListQ[#]&&Length[#]===11&&#[[5]]===2&&#[[6]]=!=0&&#[[8]]===1&],Return[Missing["UnsupportedFourMassiveVectorMetadata"]]];
+ masses=rows[[All,6]];pairings={{{1,2},{3,4}},{{1,3},{2,4}},{{1,4},{2,3}}};
+ valid=Select[pairings,Function[pairs,AllTrue[pairs,TrueQ[Cancel[Together[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[masses[[First[#]]]-masses[[Last[#]]],model]]]===0]&]]];
+ If[valid==={},Return[Missing["NoPairedMassChart"]]];
+ expandedMasses=ConstructiveDiagrams`Private`modelExpandParameterDefinitions[masses,model];
+ orderPair[pair_]:=SortBy[pair,Function[i,{If[parts[[i]]===rows[[i,2]],0,1],parts[[i]],i}]];
+ orderPairs[pairs_]:=SortBy[orderPair/@pairs,Function[pair,{LeafCount[expandedMasses[[First[pair]]]],ToString[expandedMasses[[First[pair]]],InputForm],parts[[pair]]}]];
+ Flatten[First[SortBy[orderPairs/@valid,Function[pairs,{LeafCount[expandedMasses[[First[First[pairs]]]]],parts[[Flatten[pairs]]]}]]]]
+];
+HEPCATCovariantContactCalibration`Private`fourVectorCubicCatalog[process_List,model_List]:=Module[
+ {cubicModel,diagrams,used,catalog,lifted,originalCertificates,liftedCertificates},
+ cubicModel=ReplacePart[model,2->Select[model[[2]],Length[HEPCATCovariantCurrentSources`Private`rowParticles[#]]===3&]];
+ diagrams=CreateDiagrams[process,cubicModel];If[!ListQ[diagrams]||!AllTrue[diagrams,AssociationQ],Return[Failure["OriginalCubicGraphsIncomplete",<||>]]];
+ If[diagrams==={},Return[<|"Certificates"->{},"Aliases"-><||>,"Model"->FeynmanModel[ReplacePart[#,7->0]&/@model[[1]],{},model[[3]],model[[4]]],"OriginalDiagrams"->{},"LiftedDiagrams"->{},"OriginalUsedRows"->{},"OriginalCubicGraphCertificates"->{},"LiftedCubicGraphCertificates"->{},"ExactOriginalCubicGraphCoverage"->True,"OriginalCubicDiagramCount"->0,"LiftedCubicDiagramCount"->0|>]];
+ used=HEPCATCovariantCurrentSources`Private`usedRows[diagrams];catalog=HEPCATCovariantCurrentSources`Private`sourceCatalog[cubicModel,used];If[!AssociationQ[catalog],Return[catalog]];
+ lifted=CreateDiagrams[process,catalog["Model"]];If[!ListQ[lifted]||!AllTrue[lifted,AssociationQ],Return[Failure["LiftedCubicGraphsIncomplete",<||>]]];
+ originalCertificates=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,cubicModel,False]&/@diagrams;
+ liftedCertificates=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,cubicModel,True]&/@lifted;
+ If[!AllTrue[Join[originalCertificates,liftedCertificates],AssociationQ]||Sort[originalCertificates]=!=Sort[liftedCertificates],Return[Failure["CubicOrderedCoverageMismatch",<||>]]];
+ Join[catalog,<|"OriginalDiagrams"->diagrams,"LiftedDiagrams"->lifted,"OriginalUsedRows"->used,
+  "OriginalCubicGraphCertificates"->originalCertificates,"LiftedCubicGraphCertificates"->liftedCertificates,
+  "ExactOriginalCubicGraphCoverage"->True,"OriginalCubicDiagramCount"->Length[diagrams],"LiftedCubicDiagramCount"->Length[lifted]|>]
+];
+HEPCATCovariantContactCalibration`Private`fourVectorMetricCalibrationWork[process_List,model_List,lower_List,emit_]:=Module[
+ {rows,lowerRows,masses,external,knownRows,known,transport,catalog,pairs,converted,cubic,operators,rawUnits,units,polarization,
+ p=Unique["initialRadialMomentum"],q=Unique["finalRadialMomentum"],energy=Unique["energy"],angle=Unique["angle"],spins=Table[Unique["vectorSpin"],{4}],
+ unknowns=Table[Unique["metricPairCoefficient"],{3}],sine,cosine,momenta,angleBasis,squareBasis,chart,relations,zero,shells,bases,homogeneity,
+ mapped,componentRules,monomials,powers,coefficientVector,templateMatrix,components,reduced={},denominators={},numerator,denominator,numeratorRemainder,denominatorRemainder,
+ equations,solutions,coefficients,remainders,contactRow,derivedModel,derivedDiagrams,derivedPairs,derivedConverted,contactDiagrams,existingDiagrams,
+ finalCubicSignatures,exchangeGroups,exchangePairs,canonicalMetric,localTensor,boseChecks,contactPairs,contactConverted,contactDifference,
+ normalize,value,selected={},minorTrials={},row,independent,smallMatrix,smallTarget,minorDeterminant,coefficientProofs,rawCoefficients,checks={},proof,radials,coordinates,sourceCompaction=<||>,polynomialCertificates,
+
+ result,sourceHash=HEPCATCovariantContactCalibration`Private`objectSHA[model],lowerHash=HEPCATCovariantContactCalibration`Private`objectSHA[lower],started=AbsoluteTime[],
+ tag=Unique["fourVectorContact"],fail},Catch[
+ fail[reason_,data_:<||>]:=Throw[Failure[reason,data],tag];
+ rows=HEPCATCovariantCurrentSources`Private`particleRow[#,model]&/@process;
+ lowerRows=HEPCATCovariantCurrentSources`Private`particleRow[#,lower]&/@process;
+ If[Length[process]=!=4||!AllTrue[Join[rows,lowerRows],ListQ]||!AllTrue[rows,#[[5]]===2&&#[[6]]=!=0&&#[[8]]===1&],fail["UnsupportedFourMassiveVectorClass"]];
+ masses=rows[[All,6]];If[!AllTrue[masses,HEPCATCovariantCurrentSources`Private`modelScalarQ[#,model]&],fail["NonModelScalarVectorMass"]];zero[x_]:=TrueQ[Cancel[Together[x]]===0]||TrueQ[Cancel[Together[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[x,model]]]===0];
+ If[!zero[masses[[1]]-masses[[2]]]||!zero[masses[[3]]-masses[[4]]],fail["UnsupportedUnpairedMassChart"]];
+ external=Thread[(Mass/@Range[4])->masses];
+ knownRows=Select[lower[[2]],Sort[HEPCATCovariantCurrentSources`Private`rowParticles[#]]===Sort[process]&];
+ If[Length[knownRows]=!=1,fail["MissingOrAmbiguousCompleteLowerFourAmplitude"]];
+ known=Block[{ConstructiveDiagrams`Private`$colorFactorizationEnabled=False},RetreiveAmplitude[MapIndexed[{#1,First[#2]}&,process],ReplacePart[lower,2->knownRows],False,Table[Unique["knownVectorSlot"],{4}]]];
+ transport=HEPCATCovariantContactCalibration`Private`parameterTransport[{known,lowerRows[[All,6]]},model,lower];
+ If[FailureQ[transport],fail["KnownLowerParameterTransportFailed",<|"Report"->transport|>]];
+ {known,components}=transport["Expression"];
+ If[!AllTrue[MapThread[zero[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[#1-#2,model]]&,{masses,components}],TrueQ],fail["LowerMassMismatch"]];
+ If[!FreeQ[known,_Real|_ModelFunction|_SpinorHat|_MomHat|_MomQ|_xFactor|_xTildeFactor|Spinor["Xi"|"Zeta",___]],fail["UnsupportedKnownCompleteLowerExpression"]];
+ catalog=HEPCATCovariantContactCalibration`Private`fourVectorCubicCatalog[process,model];If[FailureQ[catalog],fail["CubicCatalogFailed",<|"Report"->catalog|>]];
+ pairs=If[catalog["LiftedDiagrams"]==={}, {},DiagramAmplitudes[catalog["LiftedDiagrams"]]];converted=If[pairs==={}, {},FeynmanToSpinorProducts[pairs,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,"TimeConstraint"->90]];
+ If[pairs=!={}&&!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[pairs,converted]],fail["CubicConversionIncomplete",<|"Report"->converted|>]];
+ cubic=HEPCATCovariantContactCalibration`Private`coherent[Total[Last/@converted]];
+ If[cubic=!=0&&LeafCount[cubic]>=24000,
+  sourceCompaction=HEPCATCovariantContactCalibration`Private`preconditionCovariantPairs[{{external,cubic}},{{external,cubic}},process,model,10];
+  If[AssociationQ[sourceCompaction]&&Lookup[sourceCompaction,"Status",None]==="COMPLETE",cubic=Last[First[sourceCompaction["Pairs"]]]]];
+ operators={LorentzMetric[LorentzIndex[1],LorentzIndex[2]]LorentzMetric[LorentzIndex[3],LorentzIndex[4]],
+  LorentzMetric[LorentzIndex[1],LorentzIndex[3]]LorentzMetric[LorentzIndex[2],LorentzIndex[4]],
+  LorentzMetric[LorentzIndex[1],LorentzIndex[4]]LorentzMetric[LorentzIndex[2],LorentzIndex[3]]};
+ polarization=Times@@Table[PolarizationVector[i,LorentzIndex[i],masses[[i]],Automatic],{i,4}];rawUnits=(# polarization&/@operators);
+ units=FeynmanToSpinorProducts[#,"ReduceSpinorProducts"->False,"TimeConstraint"->30]&/@rawUnits;
+ If[AnyTrue[units,FailureQ],fail["MetricPairTemplateConversionIncomplete"]];units=HEPCATCovariantContactCalibration`Private`coherent/@units;
+ homogeneity=ConstructiveDiagrams`Private`completionExternalSpinWeights[#,external]&/@Join[{known,cubic},units];
+ If[homogeneity[[1]]=!= {2,2,2,2}||Rest[Rest[homogeneity]]=!=ConstantArray[{2,2,2,2},3]||cubic=!=0&&homogeneity[[2]]=!= {2,2,2,2},fail["FourVectorCoherentHomogeneityMismatch",<|"Weights"->homogeneity|>]];
+ emit["SOURCE_READY",<|"Process"->process,"ExternalMassRules"->external,"KnownCompleteLowerAmplitude"->known,"CubicAmplitude"->cubic,"CubicPairs"->pairs,"ConvertedCubicPairs"->converted,
+  "CubicCatalog"->catalog,"ExactCubicPoleBlockPreconditioning"->sourceCompaction,"Operators"->operators,"RawUnitTemplates"->rawUnits,"UnitTemplates"->units,"ParameterTransport"->transport,"SourceModelSHA256"->sourceHash,"LowerModelSHA256"->lowerHash|>];
+ sine=2angle/(1+angle^2);cosine=(1-angle^2)/(1+angle^2);
+ momenta=<|1->{{energy+p,0},{0,energy-p}},2->{{energy-p,0},{0,energy+p}},
+ 3->{{-energy+q cosine,q sine},{q sine,-energy-q cosine}},4->{{-energy-q cosine,-q sine},{-q sine,-energy+q cosine}}|>;
+ angleBasis=Association@Table[i->{{masses[[i]],0},{0,1}},{i,4}];
+ squareBasis=Association@Table[i->{{0,1},{-1,0}}.ConstructiveDiagrams`Private`residueAdjugate[momenta[i]].angleBasis[i]/masses[[i]],{i,4}];
+ chart=<|"Momenta"->momenta,"Masses"->AssociationThread[Range[4],masses],"AngleBasis"->angleBasis,"SquareBasis"->squareBasis,
+ "Angle"->Association@Table[i->angleBasis[i].{1,spins[[i]]},{i,4}],"Square"->Association@Table[i->squareBasis[i].{1,spins[[i]]},{i,4}],
+ "ReferenceSeed"->0,"PoleVariable"->Unique["unusedFourVectorPole"],"CoherentVectorSpinIndices"->True|>;
+ If[zero[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[masses[[1]]-masses[[3]],model]],
+  momenta=momenta/.q->p;chart=Join[chart,<|"Momenta"->momenta,
+   "SquareBasis"->(squareBasis/.q->p),"Square"->(chart["Square"]/.q->p)|>];squareBasis=squareBasis/.q->p;
+  relations={p^2-energy^2+masses[[1]]^2},
+  relations={p^2-energy^2+masses[[1]]^2,q^2-energy^2+masses[[3]]^2}];
+ radials=If[Length[relations]===1,{p},{p,q}];
+ shells=Table[zero[PolynomialReduce[Det[momenta[i]]-masses[[i]]^2,relations,radials][[2]]],{i,4}];
+ bases=Table[AllTrue[Flatten[angleBasis[i].{{0,1},{-1,0}}.Transpose[squareBasis[i]]-momenta[i]],zero]&&zero[Det[angleBasis[i]]-masses[[i]]]&&
+  zero[PolynomialReduce[Det[squareBasis[i]]-masses[[i]],relations,radials][[2]]],{i,4}];
+ If[!And@@Join[shells,bases]||Total[Values[momenta]]=!=ConstantArray[0,{2,2}],fail["SymbolicFourPointChartNotCertified"]];
+ mapped=ConstructiveDiagrams`Private`residueEvaluateChart[#,chart,{}]&/@Join[{known-cubic},units];
+ emit["CHART_MAPPED",<|"ExpressionLeafCounts"->(LeafCount/@mapped)|>];
+ If[!FreeQ[mapped,_Missing|_Failure|_Spinor|_SpinorChain|_Mom|_MomProd|_PropDen|_Mandelstahm],fail["UnsupportedSymbolicFourVectorMap"]];
+ powers=Tuples[Range[0,2],4];monomials=Times@@MapThread[Power,{spins,#}]&/@powers;
+ polynomialCertificates=ConstructiveDiagrams`Private`amplitudeCoherentPolynomialRules[#,spins,15]&/@mapped;
+ If[!AllTrue[polynomialCertificates,Function[certificate,AssociationQ[certificate]&&Lookup[certificate,"Status",None]==="COMPLETE"&&
+    AllTrue[{"FullCoefficientCoverage","ReconstructionVerified","AbstractRestorationExact","ConstantCoefficientIncluded"},Function[key,TrueQ[Lookup[certificate,key,False]]]]&&
+    Lookup[Lookup[certificate,"ReconstructionProof",<||>],"Method",None]==="ExactRecursivePolynomialConvolution"&&Lookup[certificate,"NumericalSpinSamples",None]===0]],
+  fail["CoherentCoefficientExtractionNotCertified",<|"Reports"->polynomialCertificates|>]];
+ coefficientVector=Function[certificate,Module[{rules=certificate["CoefficientRules"]},
+  If[!ListQ[rules]||!AllTrue[First/@rules,MemberQ[powers,#]&],fail["UnsupportedCoherentCoefficientExponents"]];
+  Replace[#,Append[rules,_List->0]]&/@powers]]/@polynomialCertificates;
+ emit["COEFFICIENTS_EXTRACTED",<|"ComponentCounts"->(Length/@coefficientVector),"PolynomialCertificates"->polynomialCertificates|>];
+ If[Length[polynomialCertificates]=!=Length[mapped]||!AllTrue[coefficientVector,Length[#]===81&],fail["IncompleteEightyOneComponentCoverage"]];
+ coefficientVector=ConstructiveDiagrams`Private`modelExpandParameterDefinitions[coefficientVector,model];relations=ConstructiveDiagrams`Private`modelExpandParameterDefinitions[relations,model];
+ templateMatrix=Transpose[Rest[coefficientVector]];components=First[coefficientVector]-templateMatrix.unknowns;
+ emit["MAPPED",<|"Chart"->chart,"MassShellIdeal"->relations,"SpinVariables"->spins,"Powers"->powers,"MetricCoefficients"->unknowns,
+ "TargetComponents"->First[coefficientVector],"TemplateMatrix"->templateMatrix,"Components"->components,"ExternalShellChecks"->shells,"SpinFrameChecks"->bases|>];
+ radials=If[zero[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[masses[[1]]-masses[[3]],model]],{p},{p,q}];
+ coordinates=DeleteDuplicates[Cases[Values[chart["Momenta"]],_Symbol,Infinity]];
+ normalize[expression_]:=Module[{fraction,nr,dr},fraction=Together[expression];
+  nr=PolynomialReduce[Numerator[fraction],relations,radials][[2]];dr=PolynomialReduce[Denominator[fraction],relations,radials][[2]];
+  If[dr===0,fail["DegenerateExactFieldDenominator"]];
+  <|"Value"->Cancel[Together[nr/dr]],"NumeratorRemainder"->nr,"DenominatorRemainder"->dr|>];
+ value[expression_]:=normalize[expression]["Value"];
+ Do[row=templateMatrix[[index]];
+  independent=Switch[Length[selected],0,AnyTrue[row,value[#]=!=0&],
+   1,AnyTrue[Subsets[Range[3],{2}],value[Det[{templateMatrix[[First[selected]]],row}[[All,#]]]]=!=0&],
+   2,value[Det[Append[templateMatrix[[selected]],row]]]=!=0];
+  AppendTo[minorTrials,<|"Row"->index,"Independent"->TrueQ[independent]|>];If[TrueQ[independent],AppendTo[selected,index]];
+  If[Length[selected]===3,Break[]],{index,81}];
+ If[Length[selected]=!=3,fail["MetricTemplatesNotSymbolicallyIndependent",<|"SelectedRows"->selected|>]];
+ smallMatrix=templateMatrix[[selected]];smallTarget=value/@coefficientVector[[1,selected]];minorDeterminant=normalize[Det[smallMatrix]];
+ emit["INDEPENDENT_MINOR",<|"Rows"->selected,"Trials"->minorTrials,"Matrix"->smallMatrix,"Target"->smallTarget,"Determinant"->minorDeterminant|>];
+ rawCoefficients=LinearSolve[smallMatrix,smallTarget];coefficientProofs=normalize/@rawCoefficients;coefficients=Lookup[coefficientProofs,"Value"];
+ If[!AllTrue[coefficients,HEPCATCovariantCurrentSources`Private`modelScalarQ[#,model]&]||!FreeQ[coefficients,Alternatives@@Join[coordinates,spins,unknowns]],
+  fail["MinorCoefficientsNotModelScalars",<|"Coefficients"->coefficients,"Proofs"->coefficientProofs|>]];
+ emit["COEFFICIENTS_FIXED",<|"Rows"->selected,"Coefficients"->coefficients,"ExactFieldProofs"->coefficientProofs|>];
+ Do[proof=normalize[coefficientVector[[1,index]]-templateMatrix[[index]].coefficients];
+  AppendTo[checks,<|"Component"->index,"Power"->powers[[index]],"Status"->If[proof["Value"]===0,"PROVED_ZERO","NONZERO"],"Proof"->proof|>];
+  If[proof["Value"]=!=0,fail["NonzeroContactResidual",<|"Component"->index,"Checks"->checks|>]];
+  If[Mod[index,9]===0,emit["COMPONENTS_"<>ToString[index],checks]],{index,81}];
+ remainders=Lookup[Lookup[checks,"Proof"],"Value"];denominators=Lookup[Lookup[checks,"Proof"],"DenominatorRemainder"];equations={};
+ contactRow=Join[process,{1,coefficients.operators}];derivedModel=ReplacePart[catalog["Model"],2->Append[catalog["Model"][[2]],contactRow]];
+ derivedDiagrams=CreateDiagrams[process,derivedModel];
+ If[!ListQ[derivedDiagrams]||!AllTrue[derivedDiagrams,AssociationQ],fail["ContactExtendedGraphGenerationIncomplete"]];
+ contactDiagrams=Select[derivedDiagrams,MemberQ[HEPCATCovariantCurrentSources`Private`usedRows[{#}],contactRow]&];existingDiagrams=Complement[derivedDiagrams,contactDiagrams];
+ If[Length[existingDiagrams]=!=catalog["LiftedCubicDiagramCount"]||Length[contactDiagrams]=!=1,fail["ContactExtendedGraphCoverageMismatch"]];
+ finalCubicSignatures=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,model,True]&/@existingDiagrams;
+ If[!AllTrue[finalCubicSignatures,AssociationQ]||Sort[finalCubicSignatures]=!=Sort[catalog["OriginalCubicGraphCertificates"]],fail["ExtendedModelChangedOriginalCubicGraphs"]];
+ canonicalMetric[value_]:=value/.LorentzMetric[a_,b_]:>Apply[LorentzMetric,Sort[{a,b}]];
+ localTensor=canonicalMetric[coefficients.operators];exchangeGroups=Select[GatherBy[Range[4],process[[#]]&],Length[#]>1&];
+ exchangePairs=Flatten[Partition[#,2,1]&/@exchangeGroups,1];
+ boseChecks=Function[pair,zero[Expand[localTensor-canonicalMetric[localTensor/.{LorentzIndex[pair[[1]]]->LorentzIndex[pair[[2]]],LorentzIndex[pair[[2]]]->LorentzIndex[pair[[1]]]}]]]]/@exchangePairs;
+ If[!And@@boseChecks,fail["DerivedContactNotBoseSymmetric"]];
+ contactPairs=DiagramAmplitudes[contactDiagrams];contactConverted=FeynmanToSpinorProducts[contactPairs,"ReduceSpinorProducts"->False,"TimeConstraint"->30];
+ If[!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[contactPairs,contactConverted]],fail["ContactVertexConversionIncomplete"]];
+ contactDifference=ConstructiveDiagrams`Private`canonicalChains[Expand[HEPCATCovariantContactCalibration`Private`coherent[Total[Last/@contactConverted]]-coefficients.units]];
+ If[!zero[contactDifference],fail["ContactVertexImplementationMismatch",<|"Difference"->contactDifference|>]];
+ result=<|"Status"->"EXACT_COMPLETE_LOWER_FOUR_VECTOR_CONTACT","Process"->process,"Coefficients"->coefficients,"Operators"->operators,"DerivedContactRow"->contactRow,
+ "KnownCompleteLowerAmplitude"->known,"CubicAmplitude"->cubic,"ExactCubicPoleBlockPreconditioning"->sourceCompaction,"CubicCatalog"->catalog,"DerivedModel"->derivedModel,"DerivedDiagrams"->derivedDiagrams,
+ "OriginalCubicGraphCount"->catalog["OriginalCubicDiagramCount"],"LiftedCubicGraphCount"->catalog["LiftedCubicDiagramCount"],"AdditionalLowerDerivedContactGraphCount"->Length[contactDiagrams],
+ "OneToOneOriginalGraphCoverageClaimedForContactExtendedModel"->False,"ExtendedModelOriginalCubicGraphCertificates"->finalCubicSignatures,"BoseExchangeChecks"->boseChecks,"ContactOnlyConvertedTemplateIdentityVerified"->True,"ExactOriginalCubicGraphCoverage"->True,"OriginalElementaryQuarticRowRequired"->False,
+ "SymbolicChart"->chart,"MassShellIdeal"->relations,"ExternalShellChecks"->shells,"SpinFrameChecks"->bases,"MomentumConservationVerified"->True,
+ "CoherentPolynomialExtractionCertificates"->polynomialCertificates,"CoherentPowers"->powers,"CoherentComponentCount"->81,"AllCoherentCoefficientRemainders"->remainders,"DenominatorRemainders"->denominators,"SelectedMinorRows"->selected,"MinorCertificate"->minorDeterminant,"ExactCoefficientProofs"->coefficientProofs,"AllEightyOneComponentsProvedZero"->True,"Checks"->checks,
+ "NumericalKinematicSamples"->0,"NumericalParameterAssignments"->{},"NumericalCoefficientFit"->False,"IndependentBenchmarkRead"->False,"NewIndependentCoupling"->False,
+ "InternalOnShellConditions"->{},"SourceModelSHA256"->sourceHash,"LowerModelSHA256"->lowerHash,"ElapsedTime"->AbsoluteTime[]-started,"RequiresIndependentFinalValidation"->True|>;
+ emit["COMPLETE",result];result
+ ,tag]];
+
+HEPCATCovariantContactCalibration`Private`preconditionCovariantPairs[raw_List,converted_List,process_List,model_List,seconds_]:=Module[
+ {started=AbsoluteTime[],remaining,tag=Unique["benchmarkPrecondition"],outcome,rows,legs,vectorLegs,slots,encode,encoded,
+  originalTotal,encodedTotal,spinors,changedSpinors,chains,changedChains,chart,proofs,chainProofs,refs,atoms,variables,forward,back,
+  denominatorKey,factored={},factorRecords={},expression,terms,groups,pieces,records,formal,trial,identity,after,groupBudget,actualBefore},
+ remaining[]:=Max[0,seconds-(AbsoluteTime[]-started)];
+ If[!(NumericQ[seconds]&&TrueQ[0<seconds<Infinity]),Return[Failure["InvalidBenchmarkPreconditioningBudget",<||>]]];
+ outcome=TimeConstrained[Catch[
+  If[Length[model]<1||!ListQ[First[model]]||Length[process]<4||!AllTrue[process,StringQ]||!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[raw,converted]],Throw[Failure["IncompleteOriginalBenchmarkCoverage",<||>],tag]];
+  (* Use a separate binder to avoid dependence on any particle names. *)
+  rows=Function[name,SelectFirst[model[[1]],Length[#]===11&&MemberQ[#[[{2,3}]],name]&,Missing["UnknownParticle"]]]/@process;
+  If[!AllTrue[rows,ListQ[#]&&Length[#]===11&],Throw[Failure["UnknownExternalMetadata",<||>],tag]];
+  legs=Range[Length[process]];vectorLegs=Select[legs,rows[[#,5]]===2&&rows[[#,6]]=!=0&];
+  If[!AllTrue[converted,Function[pair,AllTrue[vectorLegs,With[{mass=Lookup[Association[First[pair]],ConstructiveDiagrams`Mass[#],Missing["MissingExternalMass"]]},!MissingQ[mass]&&mass=!=0]&]]],Throw[Failure["ExternalMassMetadataMismatch",<||>],tag]];
+  slots=DeleteDuplicates[Cases[converted,_ConstructiveDiagrams`VectorSpinIndex,{0,Infinity}]];
+  If[!AllTrue[slots,MatchQ[#,ConstructiveDiagrams`VectorSpinIndex[_Integer,1|2]]&&MemberQ[vectorLegs,First[#]]&],Throw[Failure["UnsupportedExternalVectorSlots",<||>],tag]];
+  encode[value_]:=value/.ConstructiveDiagrams`Spinor["Spin","Upper",kind:("Angle"|"Square"),leg_Integer,ConstructiveDiagrams`VectorSpinIndex[leg_Integer,1|2]]:>ConstructiveDiagrams`Spinor["Spin",kind,leg];
+  encoded=({First[#],encode[Last[#]]}&/@converted);
+  If[!FreeQ[encoded,_ConstructiveDiagrams`VectorSpinIndex]||First/@encoded=!=First/@converted,Throw[Failure["CoherentEncodingIncomplete",<||>],tag]];
+  originalTotal=Total[Last/@converted];encodedTotal=Total[Last/@encoded];
+  spinors=DeleteDuplicates[Cases[{originalTotal},_ConstructiveDiagrams`Spinor,Infinity]];changedSpinors=Select[spinors,encode[#]=!=#&];
+  chains=DeleteDuplicates[Cases[{originalTotal},_ConstructiveDiagrams`SpinorChain,Infinity]];changedChains=Select[chains,encode[#]=!=#&];
+  refs=DeleteDuplicates[Cases[spinors,ConstructiveDiagrams`Spinor["Xi",_,index_,___]:>index,Infinity]];
+  chart=<|"Angle"->AssociationThread[legs,Table[{genericAngle[i,1],genericAngle[i,2]},{i,legs}]],"Square"->AssociationThread[legs,Table[{genericSquare[i,1],genericSquare[i,2]},{i,legs}]],
+   "AngleBasis"->AssociationThread[legs,Table[Table[genericAngleBasis[i,j,k],{j,2},{k,2}],{i,legs}]],"SquareBasis"->AssociationThread[legs,Table[Table[genericSquareBasis[i,j,k],{j,2},{k,2}],{i,legs}]],
+   "Momenta"->AssociationThread[legs,Table[Table[genericMomentum[i,j,k],{j,2},{k,2}],{i,legs}]],"Masses"->AssociationThread[legs,genericMass/@legs],"CoherentVectorSpinIndices"->True,
+   "ReferenceOverrides"->Association[Table[kind->AssociationThread[refs,Table[{genericReference[kind,index,1],genericReference[kind,index,2]},{index,refs}]],{kind,{"Angle","Square"}}]]|>;
+  proofs=Map[Function[spinor,With[{before=ConstructiveDiagrams`Private`residueChartSpinor[spinor,chart],afterValue=ConstructiveDiagrams`Private`residueChartSpinor[encode[spinor],chart]},<|"Original"->spinor,"Encoded"->encode[spinor],"ExactlyEqual"->(FreeQ[{before,afterValue},_Missing|_Failure]&&before===afterValue)|>]],changedSpinors];
+  chainProofs=Map[Function[chain,With[{before=ConstructiveDiagrams`Private`residueChartChain[chain,chart],afterValue=ConstructiveDiagrams`Private`residueChartChain[encode[chain],chart]},<|"Original"->chain,"Encoded"->encode[chain],"ExactlyEqual"->(FreeQ[{before,afterValue},_Missing|_Failure]&&before===afterValue)|>]],changedChains];
+  If[!AllTrue[Join[proofs,chainProofs],TrueQ[#["ExactlyEqual"]]&],Throw[Failure["CoherentGenericPrimitiveProofFailed",<||>],tag]];
+  atoms=DeleteDuplicates[Cases[{encodedTotal},_ConstructiveDiagrams`SpinorChain|_ConstructiveDiagrams`SpinorTrace|_ConstructiveDiagrams`PropDen|_ConstructiveDiagrams`MomProd|_ConstructiveDiagrams`ModelParameter|_ConstructiveDiagrams`ColorDelta|_ConstructiveDiagrams`ColorGenerator|_ConstructiveDiagrams`ColorStructure|_ConstructiveDiagrams`ColorTrace,Infinity]];
+  variables=Table[Unique["benchmarkAtom"],{Length[atoms]}];forward=Thread[atoms->variables];back=Thread[variables->atoms];
+  denominatorKey[term_]:=Sort[Cases[{term},HoldPattern[Power[prop_ConstructiveDiagrams`PropDen,power_Integer?Negative]]:>{prop,power},Infinity]];
+  Do[expression=Last[encoded[[index]]];terms=If[Head[expression]===Plus,List@@expression,{expression}];groups=GatherBy[terms,denominatorKey];pieces={};records={};
+   Do[actualBefore=Total[group];formal=actualBefore/.forward;
+    trial=If[remaining[]>0,TimeConstrained[Factor[formal],Min[2,remaining[]],formal],formal];
+    identity=If[trial===formal,True,If[remaining[]>0,TimeConstrained[Expand[formal-trial]===0,Min[5,remaining[]],False],False]];
+    If[!TrueQ[identity],trial=formal];after=trial/.back;If[LeafCount[after]>=LeafCount[actualBefore],after=actualBefore];
+    AppendTo[pieces,after];AppendTo[records,<|"Original"->actualBefore,"Factored"->after,"ExactIndependentAtomIdentity"->TrueQ[identity]||after===actualBefore,"BeforeLeaves"->LeafCount[actualBefore],"AfterLeaves"->LeafCount[after]|>],{group,groups}];
+   AppendTo[factored,{First[encoded[[index]]],Total[pieces]}];AppendTo[factorRecords,<|"DiagramIndex"->index,"Groups"->records|>],{index,Length[encoded]}];
+  If[!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[raw,factored]],Throw[Failure["FinalBenchmarkCoverageMissing",<||>],tag]];
+  <|"Status"->"COMPLETE","Pairs"->factored,"RawOriginalPairs"->raw,"ConvertedOriginalPairs"->converted,"EncodedPairs"->encoded,"OriginalOrderAndMassRulesUnchanged"->True,"CompleteOriginalCoverage"->True,
+   "OriginalLeaves"->LeafCount[originalTotal],"EncodedLeaves"->LeafCount[encodedTotal],"FactoredLeaves"->LeafCount[Total[Last/@factored]],"DeclaredMassiveVectorLegs"->vectorLegs,"GenericUnconstrainedChart"->chart,
+   "ChangedPrimitiveCertificates"->proofs,"ChangedChainCertificates"->chainProofs,"FactorRecords"->factorRecords,"AtomForwardRules"->forward,"AtomBackRules"->back,"InternalOnShellConditions"->{},"TargetAmplitudeUsed"->False,"Seconds"->N[AbsoluteTime[]-started]|>,tag],seconds,Failure["BenchmarkPreconditioningDeadline",<||>]];
+ If[AssociationQ[outcome],outcome,<|"Status"->"FALLBACK","Pairs"->converted,"Reason"->outcome,"NoBenchmarkRowsDropped"->True,"Seconds"->N[AbsoluteTime[]-started]|>]
+];
+
+Options[HEPCATCovariantContactCalibration`Private`fourVectorMetricCalibration]={"TimeConstraint"->486,"ProgressFunction"->None};
+HEPCATCovariantContactCalibration`Private`fourVectorMetricCalibration[diagramModel_List,lowerModel_List,parts_List,OptionsPattern[]]:=Module[
+ {seconds=OptionValue["TimeConstraint"],callback=OptionValue["ProgressFunction"],order,canonical,matching,sourceHash,lowerHash,result,emit,legalOrders},
+ If[!(NumericQ[seconds]&&TrueQ[0<seconds<Infinity])||Length[diagramModel]=!=4||Length[lowerModel]=!=4,Return[Failure["InvalidFourVectorCalibrationInput",<||>]]];
+ order=HEPCATCovariantContactCalibration`Private`fourVectorPairedOrder[parts,diagramModel];If[!ListQ[order],Return[order]];canonical=parts[[order]];
+ legalOrders=HEPCATCovariantContactCalibration`Private`fourVectorPairedLegOrders[parts,diagramModel];
+ If[!ListQ[legalOrders]||!MemberQ[legalOrders,order],Return[Failure["FourVectorPairPartitionCertificateMismatch",<||>]]];
+ matching=Select[diagramModel[[2]],Sort[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===Sort[canonical]&];
+ If[Length[matching]>1,Return[Failure["AmbiguousExistingFourVectorQuartic",<||>]]];
+ sourceHash=HEPCATCovariantContactCalibration`Private`objectSHA[diagramModel];lowerHash=HEPCATCovariantContactCalibration`Private`objectSHA[lowerModel];
+ emit[stage_,data_]:=If[callback===None,Null,callback[<|"Stage"->stage,"Data"->data|>]];
+ result=TimeConstrained[HEPCATCovariantContactCalibration`Private`fourVectorMetricCalibrationWork[canonical,diagramModel,lowerModel,emit],seconds,Failure["FourVectorContactTimeConstraint",<||>]];
+ If[HEPCATCovariantContactCalibration`Private`objectSHA[diagramModel]=!=sourceHash||HEPCATCovariantContactCalibration`Private`objectSHA[lowerModel]=!=lowerHash,Return[Failure["FourVectorCalibrationModelChanged",<||>]]];
+ If[!AssociationQ[result]||Lookup[result,"Status",None]=!="EXACT_COMPLETE_LOWER_FOUR_VECTOR_CONTACT",Return[result]];
+ Join[result,<|"AllowedOriginalQuarticRow"->If[matching==={},None,First[matching]],"RequestedQuartet"->parts,"CanonicalQuartet"->canonical,"CanonicalLegOrder"->order,"LegalPairedLegOrders"->legalOrders,"AllLegalLabeledPairOrdersRetained"->True,"CoincidingPairMassesAllowed"->True,
+  "NoNumericalCoefficientFit"->True,"NoIndependentBenchmarkRead"->True,"OriginalQuarticUsedForCoefficientFit"->False|>]
+];
+
+
+(* Discover only a lower4-vector operator that can attach to one declared
+   cubic through a conjugate vector port and give the requested external word. *)
+HEPCATCovariantContactCalibration`Private`fourVectorAugmentationPlan[process_List,model_List,lower_List,seconds_:3]:=Module[
+ {started=AbsoluteTime[],lowerRows,cubicRows,entries={},parts,order,attachments,quartetPort,cubicPort,anti,cubicParts,rest,metadata},
+ If[Length[process]=!=5||Length[model]=!=4||Length[lower]=!=4||!AllTrue[process,StringQ],Return[Failure["InvalidFourVectorAugmentationInput",<||>]]];
+ TimeConstrained[
+  lowerRows=Select[lower[[2]],Length[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===4&];
+  cubicRows=Select[model[[2]],Length[HEPCATCovariantCurrentSources`Private`rowParticles[#]]===3&];
+  Do[parts=HEPCATCovariantContactCalibration`Private`rowParticles[row];order=HEPCATCovariantContactCalibration`Private`fourVectorPairedOrder[parts,model];
+   If[!ListQ[order],Continue[]];parts=parts[[order]];attachments={};
+   Do[metadata=HEPCATCovariantCurrentSources`Private`particleRow[parts[[quartetPort]],model];
+    anti=If[parts[[quartetPort]]===metadata[[2]],metadata[[3]],metadata[[2]]];
+    Do[cubicParts=HEPCATCovariantCurrentSources`Private`rowParticles[cubic];
+     Do[If[cubicParts[[cubicPort]]=!=anti,Continue[]];rest=Join[Delete[parts,quartetPort],Delete[cubicParts,cubicPort]];
+      If[Sort[rest]===Sort[process],AppendTo[attachments,<|"CubicRow"->cubic,"QuartetPort"->quartetPort,"CubicPort"->cubicPort,
+        "ConjugateInternalStates"->{parts[[quartetPort]],anti},"ExternalWordVerified"->True|>]],{cubicPort,3}],{cubic,cubicRows}],{quartetPort,4}];
+   If[attachments=!={},AppendTo[entries,<|"Particles"->parts,"LowerRow"->row,"Attachments"->DeleteDuplicates[attachments],
+     "CoherentComponents"->81,"MetricTemplates"->3|>]],{row,lowerRows}];
+  If[!DuplicateFreeQ[Sort/@Lookup[entries,"Particles",{}]],Return[Failure["AmbiguousCompleteLowerFourVectorRow",<||>]]];
+  <|"Status"->If[entries==={},"NOT_APPLICABLE","AVAILABLE"],"ExternalParticles"->process,"Quartets"->entries,
+    "NoNumericalKinematicsOrCoefficients"->True,"IndependentBenchmarkRead"->False,"SourceModelSHA256"->HEPCATCovariantContactCalibration`Private`objectSHA[model],
+    "LowerModelSHA256"->HEPCATCovariantContactCalibration`Private`objectSHA[lower],"Seconds"->N[AbsoluteTime[]-started]|>,
+  seconds,Failure["FourVectorAugmentationMetadataTimeConstraint",<||>]]
+];
+HEPCATCovariantContactCalibration`Private`calibratedGraphUnion[original_List,lifted_List,catalog_Association,model_List,plan_Association]:=Module[
+ {originalCertificates,liftedCertificates,pool,position,additional,added={},used,contacts,cubics,certificate,entry,possibleRows,ids},
+ originalCertificates=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,model,False]&/@original;
+ liftedCertificates=HEPCATCovariantCurrentSources`Private`diagramCertificate[#,catalog,model,True]&/@lifted;
+ If[!AllTrue[Join[originalCertificates,liftedCertificates],AssociationQ],Return[Failure["UncertifiedOrderedUnionGraph",<||>]]];
+ pool=Range[Length[lifted]];
+ Do[position=SelectFirst[pool,liftedCertificates[[#]]===signature&,Missing["OriginalGraphDropped"]];
+  If[MissingQ[position],Return[Failure["OriginalOrderedGraphMissingFromUnion",<||>]]];pool=DeleteCases[pool,position],{signature,originalCertificates}];
+ Do[used=HEPCATCovariantCurrentSources`Private`usedRows[{lifted[[index]]}];
+  contacts=Select[catalog["Certificates"],Lookup[#,"Class",None]==="VectorVectorVectorVector"&&MemberQ[used,#["LiftedRow"]]&];
+  cubics=Select[catalog["Certificates"],Length[HEPCATCovariantCurrentSources`Private`rowParticles[#["LiftedRow"]]]===3&&MemberQ[used,#["LiftedRow"]]&];
+  If[Length[contacts]=!=1||Length[cubics]=!=1||Length[lifted[[index]]["InternalVertices"]]=!=2,
+    Return[Failure["AdditionalGraphNotOneCertifiedCubicPlusLowerContact",<||>]]];
+  certificate=First[contacts];entry=SelectFirst[Lookup[plan,"Quartets",{}],Sort[#["Particles"]]===Sort[certificate["Particles"]]&,Missing["UnplannedContact"]];
+  If[MissingQ[entry]||!TrueQ[Lookup[certificate["LowerAmplitudeCalibration"],"AllEightyOneComponentsProvedZero",False]],Return[Failure["AdditionalContactHasNoExactLowerCertificate",<||>]]];
+  possibleRows=Lookup[entry["Attachments"],"CubicRow",{}];
+  If[Intersection[possibleRows,First[cubics]["SourceRows"]]==={},Return[Failure["AdditionalGraphEmitterNotDeclaredByAttachmentPlan",<||>]]];
+  AppendTo[added,<|"GraphCertificate"->liftedCertificates[[index]],"ContactCertificateID"->certificate["CertificateID"],
+    "CubicCertificateIDs"->{First[cubics]["CertificateID"]},"DeclaredAttachmentPlanEntry"->entry,"EveryVertexExactlyCertified"->True|>],{index,pool}];
+ If[Sort[liftedCertificates]=!=Sort[Join[originalCertificates,Lookup[added,"GraphCertificate",{}]]],Return[Failure["OrderedUnionMultiplicityMismatch",<||>]]];
+ <|"Status"->"COMPLETE","OriginalGraphCount"->Length[original],"LiftedGraphCount"->Length[lifted],"AdditionalLowerDerivedGraphCount"->Length[pool],
+  "OriginalGraphCertificates"->originalCertificates,"LiftedGraphCertificates"->liftedCertificates,"AddedLowerGraphCertificates"->added,
+  "OriginalOrderedSubsetVerified"->True,"ExactOrderedUnionVerified"->True,"EveryAddedVertexCertified"->True|>
+];
+
+HEPCATCovariantContactCalibration`Private`coherentConversionNativeFields[] := {DownValues[ConstructiveDiagrams`Private`fwConvertPolarization],UpValues[ConstructiveDiagrams`Private`fwConvertPolarization],
+ SubValues[ConstructiveDiagrams`Private`fwConvertPolarization],NValues[ConstructiveDiagrams`Private`fwConvertPolarization],OwnValues[ConstructiveDiagrams`Private`fwConvertPolarization],
+ DefaultValues[ConstructiveDiagrams`Private`fwConvertPolarization],FormatValues[ConstructiveDiagrams`Private`fwConvertPolarization],Messages[ConstructiveDiagrams`Private`fwConvertPolarization],
+ Options[ConstructiveDiagrams`Private`fwConvertPolarization],Attributes[ConstructiveDiagrams`Private`fwConvertPolarization]};
+HEPCATCovariantContactCalibration`Private`coherentConversionWithLegs[pairs_List,legs_List,seconds_] := Module[{started=AbsoluteTime[],before=HEPCATCovariantContactCalibration`Private`coherentConversionNativeFields[],native,converted,restored,primitive,projected,primitiveProof,primitiveLeg,primitiveMass},
+ If[!DuplicateFreeQ[legs]||!AllTrue[legs,IntegerQ[#]&&#>0&]||!(NumericQ[seconds]&&TrueQ[0<seconds<Infinity])||
+  !AllTrue[pairs,MatchQ[#,{_List,_}]&]||
+  !AllTrue[pairs,Function[pair,AllTrue[legs,Function[leg,With[{mass=Lookup[Association[First[pair]],ConstructiveDiagrams`Mass[leg],Missing["NoMass"]]},!MissingQ[mass]&&mass=!=0]]]]],
+  Return[Failure["UnsupportedCoherentConversionInput",<||>]]];
+ Attributes[native]=Attributes[ConstructiveDiagrams`Private`fwConvertPolarization];Options[native]=Options[ConstructiveDiagrams`Private`fwConvertPolarization];
+ DownValues[native]=DownValues[ConstructiveDiagrams`Private`fwConvertPolarization]/.
+  HoldPattern[ConstructiveDiagrams`Private`fwConvertPolarization]->native;
+ primitiveLeg=If[legs==={},1,First[legs]];primitiveMass=If[legs==={},Unique["coherentPrimitiveMass"],Lookup[Association[First[First[pairs]]],ConstructiveDiagrams`Mass[primitiveLeg]]];
+ primitive=native[ConstructiveDiagrams`PolarizationVector[primitiveLeg,ConstructiveDiagrams`LorentzIndex[primitiveLeg],primitiveMass,Automatic],Automatic];
+ projected=HEPCATCovariantContactCalibration`Private`coherent[primitive];
+ primitiveProof=<|"BoundExternalPolarizationProjection"->Table[With[{wave=ConstructiveDiagrams`PolarizationVector[leg,ConstructiveDiagrams`LorentzIndex["coherentProjection",leg],Lookup[Association[First[First[pairs]]],ConstructiveDiagrams`Mass[leg]],Automatic]},With[{rawValue=native[wave,Automatic]},<|"Leg"->leg,"Mass"->wave[[3]],"RawNativePrimitive"->rawValue,"CoherentPrimitive"->HEPCATCovariantContactCalibration`Private`coherent[rawValue]|>]],{leg,legs}],"RawNativePrimitive"->primitive,"CoherentPrimitive"->projected,
+  "ProjectionRule"->HoldForm[ConstructiveDiagrams`Spinor["Spin","Upper",kind,leg,ConstructiveDiagrams`VectorSpinIndex[leg,slot]]->ConstructiveDiagrams`Spinor["Spin",kind,leg]],
+  "NativePrimitiveCopiedLiterally"->True,"OnlyDeclaredExternalMassiveVectorLegs"->legs,"ProjectionBeforeLorentzExpansion"->True,
+  "NumberOfRawSymmetricBranches"->2,"NoHelicityOrReferenceChange"->True|>;
+ converted=Internal`InheritedBlock[{ConstructiveDiagrams`Private`fwConvertPolarization},
+  Clear[ConstructiveDiagrams`Private`fwConvertPolarization];
+  ConstructiveDiagrams`Private`fwConvertPolarization[wave_,refs_]:=Module[{value=native[wave,refs]},
+   If[MatchQ[wave,ConstructiveDiagrams`PolarizationVector[_Integer,_,Except[0],Automatic]]&&MemberQ[legs,First[wave]],HEPCATCovariantContactCalibration`Private`coherent[value],value]];
+  ConstructiveDiagrams`FeynmanToSpinorProducts[pairs,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,"TimeConstraint"->seconds]];
+ restored=before===HEPCATCovariantContactCalibration`Private`coherentConversionNativeFields[];
+ <|"Status"->If[restored&&TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[pairs,converted]],"COMPLETE","UNRESOLVED"],
+  "ConvertedPairs"->converted,"RawLorentzPairs"->pairs,"RawLorentzTensorRetained"->True,"CompleteRawPairOrderRetained"->True,
+  "MassiveCoherentLegs"->legs,"PrimitiveProjectionCertificate"->primitiveProof,"NativeConverterDefinitionsRestored"->restored,
+  "OriginalNativePolarizationDefinition"->First[before],"Method"->"NativePolarizationThenExactCoherentProjectionBeforeLorentzExpansion",
+  "UserConverterDefinitionPersistentlyChanged"->False,"Seconds"->N[AbsoluteTime[]-started]|>
+];
+
+
+HEPCATCovariantContactCalibration`Private`coherentSourceConversion[pairs_List,process_List,model_List,seconds_]:=Module[
+ {rows,legs,masses,expected,conversion,expression,weights,headers,polarizations,massEqual,polarizationVariables,polarizationProofs,expectedDegrees},
+ If[Length[model]=!=4||!AllTrue[process,StringQ]||!AllTrue[pairs,MatchQ[#,{_List,_}]&],Return[Failure["InvalidCoherentSourceMetadata",<||>]]];
+ rows=HEPCATCovariantCurrentSources`Private`particleRow[#,model]&/@process;
+ If[!AllTrue[rows,ListQ[#]&&Length[#]===11&],Return[Failure["UnknownCoherentSourceParticle",<||>]]];
+ masses=rows[[All,6]];legs=Select[Range[Length[process]],rows[[#,5]]===2&&masses[[#]]=!=0&];
+ expected=HEPCATCovariantCurrentSources`Private`declaredExternalSpinWeights[process,model];If[!ListQ[expected],Return[expected]];
+ massEqual[x_,y_]:=TrueQ[Cancel[Together[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[x-y,model]]]===0];
+ headers=Association[First[#]]&/@pairs;
+ If[!AllTrue[headers,Function[header,AllTrue[Range[Length[process]],Function[leg,KeyExistsQ[header,Mass[leg]]&&massEqual[header[Mass[leg]],masses[[leg]]]]]]],
+  Return[Failure["CoherentSourceExternalMassRulesMismatch",<||>]]];
+ polarizations=DeleteDuplicates[Cases[pairs,_PolarizationVector,Infinity]];
+ If[!AllTrue[polarizations,Function[wave,IntegerQ[First[wave]]&&1<=First[wave]<=Length[process]&&rows[[First[wave],5]]===2&&
+     massEqual[wave[[3]],masses[[First[wave]]]]&&If[masses[[First[wave]]]===0,MemberQ[{-1,1},wave[[4]]],wave[[4]]===Automatic]]],
+  Return[Failure["CoherentSourcePolarizationMetadataMismatch",<||>]]];
+ polarizationVariables=Table[Unique["sourcePolarization"],{Length[legs]}];expectedDegrees=ConstantArray[1,Length[legs]];
+ polarizationProofs=Function[pair,ConstructiveDiagrams`Private`amplitudeCoherentPolynomialRules[
+   Last[pair]/.((wave_PolarizationVector/;MemberQ[legs,First[wave]]):>polarizationVariables[[First[FirstPosition[legs,First[wave]]]]]),polarizationVariables,5]]/@pairs;
+ If[!AllTrue[polarizationProofs,Function[proof,AssociationQ[proof]&&Lookup[proof,"Status",None]==="COMPLETE"&&TrueQ[Lookup[proof,"FullCoefficientCoverage",False]]&&
+    TrueQ[Lookup[proof,"ReconstructionVerified",False]]&&AllTrue[Lookup[proof,"CoefficientRules",{}],Last[#]===0||First[#]===expectedDegrees&]]],
+  Return[Failure["SourcePolarizationMultilinearityNotCertified",<|"Proofs"->polarizationProofs|>]]];
+ conversion=HEPCATCovariantContactCalibration`Private`coherentConversionWithLegs[pairs,legs,seconds];
+ If[!AssociationQ[conversion]||Lookup[conversion,"Status",None]=!="COMPLETE",Return[conversion]];
+ expression=Total[Last/@conversion["ConvertedPairs"]];weights=ConstructiveDiagrams`Private`completionExternalSpinWeights[expression,First[First[pairs]]];
+ If[weights=!=expected||!FreeQ[expression,_VectorSpinIndex],Return[Failure["CoherentSourceSpinWeightCoverageMismatch",<|"Expected"->expected,"Actual"->weights|>]]];
+ Join[conversion,<|"DeclaredExternalParticles"->process,"DeclaredMasses"->masses,"ExpectedCompleteSpinWeights"->expected,"ActualCompleteSpinWeights"->weights,
+  "ExternalPolarizationMultilinearityCertificates"->polarizationProofs,"EveryProjectedPolarizationOccursExactlyOncePerNonzeroTerm"->True,"ExternalLegAndMassBindingVerified"->True,"CompleteSpinWeightsVerified"->True,"NativeDefinitionFieldsCompared"->10|>]
+];
+
+Options[HEPCATCovariantContactCalibration`Private`calibratedCovariantSource]={"TimeConstraint"->60,"AugmentFourVectorContacts"->False,"ProgressFunction"->None};
+HEPCATCovariantContactCalibration`Private`calibratedCovariantSource[process_List,diagramModel_List,lowerModel_List,OptionsPattern[]]:=Module[
+ {seconds=OptionValue["TimeConstraint"],augment=OptionValue["AugmentFourVectorContacts"],callback=OptionValue["ProgressFunction"],started=AbsoluteTime[],sourceBefore,lowerBefore,result,tag=Unique["calibratedSource"]},
+ If[!(NumericQ[seconds]&&TrueQ[0<seconds<Infinity]),Return[HEPCATCovariantContactCalibration`Private`reject["InvalidCalibratedSourceBudget"]]];
+ sourceBefore=HEPCATCovariantContactCalibration`Private`objectSHA[diagramModel];lowerBefore=HEPCATCovariantContactCalibration`Private`objectSHA[lowerModel];
+ result=TimeConstrained[Catch[Module[
+  {fail,emit,rows,fermions,vectors,scalars,diagrams,used,cubics,quartics,catalog,calibrations={},certificates,liftedRows,
+   quartetRows,vectorNames,scalarNames,calibration,canonical,liftedRow,certificate,needed,particles,liftedModel,liftedDiagrams,
+   sourceSignatures,liftedSignatures,pairs,converted,external,rawExpression,expression,vectorLegs,weights,expected,remaining,augmentationPlan,plannedCubicRows,union,additionalCertificates={},sourceRows,nonzero,existingContactParticles,preconditioning=<||>,conversionRecord=<||>},
+  fail[reason_,data_:<||>]:=Throw[HEPCATCovariantContactCalibration`Private`reject[reason,data],tag];
+  remaining[]:=Max[0.000001,seconds-(AbsoluteTime[]-started)];
+  emit[stage_,data_:<||>]:=If[callback===None,Null,callback[<|"Stage"->stage,"ElapsedTime"->AbsoluteTime[]-started,"Data"->data|>]];
+  If[Length[diagramModel]=!=4||Length[lowerModel]=!=4||!AllTrue[Join[diagramModel,lowerModel],ListQ]||
+    Length[process]=!=5||!AllTrue[process,StringQ],fail["UnsupportedCalibratedSourceInput"]];
+  rows=HEPCATCovariantCurrentSources`Private`particleRow[#,diagramModel]&/@process;
+  If[!AllTrue[rows,ListQ],fail["UnknownCalibratedSourceParticle"]];
+  fermions=Select[rows,#[[5]]===1&];vectors=Select[rows,#[[5]]===2&];scalars=Select[rows,#[[5]]===0&];
+  If[!(MemberQ[{{2,1,2},{2,2,1},{0,3,2},{0,4,1}},{Length[fermions],Length[vectors],Length[scalars]}]||TrueQ[augment]&&MemberQ[{{2,3,0},{0,5,0}},{Length[fermions],Length[vectors],Length[scalars]}])||
+    !AllTrue[rows,#[[8]]===1&]||!AllTrue[fermions,HEPCATCovariantCurrentSources`Private`supportedFermionRowQ]||
+    (!TrueQ[augment]&&!AllTrue[vectors,#[[6]]=!=0&])||(scalars=!={}&&Length[DeleteDuplicates[Pick[process,rows[[All,5]],0]]]=!=1),
+    fail["UnsupportedExternalCalibratedCurrentClass"]];
+  diagrams=CreateDiagrams[process,diagramModel];
+  If[!ListQ[diagrams]||(!TrueQ[augment]&&diagrams==={})||!AllTrue[diagrams,AssociationQ],fail["OriginalCalibratedSourceGraphsIncomplete"]];
+  used=HEPCATCovariantCurrentSources`Private`usedRows[diagrams];
+  If[!TrueQ[augment]&&Length[vectors]===4&&Length[scalars]===1&&
+    AnyTrue[used,Function[vertex,Length[HEPCATCovariantCurrentSources`Private`rowParticles[vertex]]===3&&
+      AllTrue[HEPCATCovariantCurrentSources`Private`particleRow[#,diagramModel]&/@HEPCATCovariantCurrentSources`Private`rowParticles[vertex],ListQ[#]&&#[[5]]===2&]]],
+    augmentationPlan=HEPCATCovariantContactCalibration`Private`fourVectorAugmentationPlan[process,diagramModel,lowerModel,Min[3,remaining[]]];
+    If[AssociationQ[augmentationPlan]&&Lookup[augmentationPlan,"Status",None]==="AVAILABLE",fail["LowerFourVectorContactAugmentationRequired",<|"Plan"->augmentationPlan|>]]];
+  cubics=Select[used,Length[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===3&];
+  quartics=Select[used,Length[HEPCATCovariantContactCalibration`Private`rowParticles[#]]===4&];
+  If[Length[cubics]+Length[quartics]=!=Length[used],fail["UnsupportedCalibratedSourceVertexArity"]];
+  augmentationPlan=If[TrueQ[augment],HEPCATCovariantContactCalibration`Private`fourVectorAugmentationPlan[process,diagramModel,lowerModel,Min[3,remaining[]]],<|"Status"->"NOT_REQUESTED","Quartets"->{}|>];
+  If[TrueQ[augment]&&(!AssociationQ[augmentationPlan]||Lookup[augmentationPlan,"Status",None]=!="AVAILABLE"),fail["NoAdmittedLowerFourVectorAugmentation",<|"Reason"->augmentationPlan|>]];
+  plannedCubicRows=DeleteDuplicates[Lookup[Flatten[Lookup[Lookup[augmentationPlan,"Quartets",{}],"Attachments",{}],1],"CubicRow",{}]];
+  cubics=DeleteDuplicates[Join[cubics,plannedCubicRows]];
+  If[cubics==={},fail["NoCertifiedCubicSourceOrEmitter"]];
+  catalog=HEPCATCovariantCurrentSources`Private`sourceCatalog[diagramModel,cubics];
+  If[!AssociationQ[catalog],fail["UsedCubicCurrentNotCertified",<|"Reason"->catalog|>]];
+  emit["CUBIC_CATALOG_CERTIFIED",<|"Certificates"->catalog["Certificates"]|>];
+  certificates=catalog["Certificates"];liftedRows=catalog["Model"][[2]];
+  Do[quartetRows=HEPCATCovariantCurrentSources`Private`particleRow[#,diagramModel]&/@HEPCATCovariantContactCalibration`Private`rowParticles[row];
+   If[AllTrue[quartetRows,ListQ[#]&&#[[5]]===2&&#[[6]]=!=0&&#[[8]]===1&],
+    calibration=HEPCATCovariantContactCalibration`Private`fourVectorMetricCalibration[diagramModel,lowerModel,
+      HEPCATCovariantContactCalibration`Private`rowParticles[row],"TimeConstraint"->remaining[]];
+    If[!AssociationQ[calibration]||Lookup[calibration,"Status",None]=!="EXACT_COMPLETE_LOWER_FOUR_VECTOR_CONTACT"||
+      !TrueQ[Lookup[calibration,"AllEightyOneComponentsProvedZero",False]]||Lookup[calibration,"AllowedOriginalQuarticRow",None]=!=row,
+      fail["UsedFourVectorContactNotExactlyCalibrated",<|"Reason"->calibration|>]];
+    liftedRow=calibration["DerivedContactRow"];canonical=calibration["CanonicalQuartet"];
+    certificate=<|"Class"->"VectorVectorVectorVector","Particles"->canonical,"SourceRows"->{row},"LiftedRow"->liftedRow,
+      "Coefficients"->calibration["Coefficients"],"Status"->"EXACT_COMPLETE_LOWER_AMPLITUDE_CONTACT_CONTINUATION",
+      "LowerAmplitudeCalibration"->calibration,"NumericalParameterAssignments"->{},"InternalOnShellConditions"->{},"BareVertexOffShellEqualityClaimed"->False|>;
+    certificate=Append[certificate,"CertificateID"->HEPCATCovariantCurrentSources`Private`objectSHA[KeyTake[certificate,{"Class","Particles","Coefficients"}]]];
+    AppendTo[certificates,certificate];AppendTo[liftedRows,liftedRow];AppendTo[calibrations,calibration];Continue[]];
+   If[!AllTrue[quartetRows,ListQ]||Count[quartetRows[[All,5]],2]=!=2||Count[quartetRows[[All,5]],0]=!=2,
+    fail["UnsupportedUsedQuarticCurrentClass"]];
+   vectorNames=Pick[HEPCATCovariantContactCalibration`Private`rowParticles[row],quartetRows[[All,5]],2];
+   scalarNames=Pick[HEPCATCovariantContactCalibration`Private`rowParticles[row],quartetRows[[All,5]],0];
+   If[Length[DeleteDuplicates[scalarNames]]=!=1,fail["UnsupportedUnequalScalarQuartic"]];
+   calibration=HEPCATCovariantContactCalibration`Private`metricContactCalibration[diagramModel,lowerModel,vectorNames,First[scalarNames],"TimeConstraint"->remaining[]];
+   If[!AssociationQ[calibration]||Lookup[calibration,"Status",None]=!="EXACT_SYMBOLIC_CONTACT_CALIBRATION",
+    fail["UsedMetricContactNotExactlyCalibrated",<|"Reason"->calibration|>]];
+   If[calibration["AllowedOriginalQuarticRow"]=!=row,fail["QuarticCalibrationRowMismatch"]];
+   canonical=Join[vectorNames,scalarNames];
+   liftedRow=Join[canonical,{1,calibration["MetricCoefficient"]LorentzMetric[LorentzIndex[1],LorentzIndex[2]]}];
+   certificate=<|"Class"->"VectorVectorScalarScalar","Particles"->canonical,"SourceRows"->{row},"LiftedRow"->liftedRow,
+    "Coefficients"->{calibration["MetricCoefficient"]},"Status"->"EXACT_COMPLETE_LOWER_AMPLITUDE_CONTACT_CONTINUATION",
+    "LowerAmplitudeCalibration"->calibration,"NumericalParameterAssignments"->{},"InternalOnShellConditions"->{},
+    "BareVertexOffShellEqualityClaimed"->False|>;
+   certificate=Append[certificate,"CertificateID"->HEPCATCovariantCurrentSources`Private`objectSHA[KeyTake[certificate,{"Class","Particles","Coefficients"}]]];
+   AppendTo[certificates,certificate];AppendTo[liftedRows,liftedRow];AppendTo[calibrations,calibration],{row,quartics}];
+  If[TrueQ[augment],
+   existingContactParticles=Sort/@Lookup[Select[certificates,Lookup[#,"Class",None]==="VectorVectorVectorVector"&],"Particles",{}];
+   Do[canonical=entry["Particles"];If[MemberQ[existingContactParticles,Sort[canonical]],Continue[]];
+    calibration=HEPCATCovariantContactCalibration`Private`fourVectorMetricCalibration[diagramModel,lowerModel,canonical,"TimeConstraint"->remaining[],"ProgressFunction"->callback];
+    If[!AssociationQ[calibration]||Lookup[calibration,"Status",None]=!="EXACT_COMPLETE_LOWER_FOUR_VECTOR_CONTACT"||!TrueQ[Lookup[calibration,"AllEightyOneComponentsProvedZero",False]],
+      fail["AdditionalLowerFourVectorContactNotCertified",<|"Reason"->calibration|>]];
+    liftedRow=calibration["DerivedContactRow"];sourceRows=If[calibration["AllowedOriginalQuarticRow"]===None,{}, {calibration["AllowedOriginalQuarticRow"]}];
+    nonzero=!AllTrue[calibration["Coefficients"],TrueQ[Cancel[Together[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[#,diagramModel]]]===0]&];
+    certificate=<|"Class"->"VectorVectorVectorVector","Particles"->calibration["CanonicalQuartet"],"SourceRows"->sourceRows,"LiftedRow"->liftedRow,
+      "Coefficients"->calibration["Coefficients"],"Status"->"EXACT_COMPLETE_LOWER_AMPLITUDE_CONTACT_CONTINUATION","LowerAmplitudeCalibration"->calibration,
+      "NumericalParameterAssignments"->{},"InternalOnShellConditions"->{},"BareVertexOffShellEqualityClaimed"->False,"AdditionalLowerDerivedOperator"->True,"NonzeroOperator"->nonzero|>;
+    certificate=Append[certificate,"CertificateID"->HEPCATCovariantCurrentSources`Private`objectSHA[KeyTake[certificate,{"Class","Particles","Coefficients"}]]];
+    AppendTo[calibrations,calibration];If[nonzero,AppendTo[certificates,certificate];AppendTo[liftedRows,liftedRow];AppendTo[additionalCertificates,certificate]],
+    {entry,augmentationPlan["Quartets"]}]];
+  needed=DeleteDuplicates[Flatten[HEPCATCovariantContactCalibration`Private`rowParticles/@liftedRows]];
+  particles=Map[Function[p,With[{r=ReplacePart[p,7->0]},If[KeyExistsQ[catalog["Aliases"],r[[2]]],
+   ReplacePart[r,{2->catalog["Aliases"][r[[2]]],3->catalog["Aliases"][r[[3]]],9->"G"}],r]]],diagramModel[[1]]];
+  particles=Select[particles,Intersection[#[[{2,3}]],needed]=!={}&];
+  liftedModel=FeynmanModel[particles,DeleteDuplicates[liftedRows],diagramModel[[3]],diagramModel[[4]]];
+  catalog=Join[catalog,<|"Certificates"->certificates,"Model"->liftedModel|>];
+  liftedDiagrams=CreateDiagrams[process,liftedModel];
+  If[!ListQ[liftedDiagrams]||!AllTrue[liftedDiagrams,AssociationQ],fail["LiftedCalibratedSourceGraphsIncomplete"]];
+  union=HEPCATCovariantContactCalibration`Private`calibratedGraphUnion[diagrams,liftedDiagrams,catalog,diagramModel,augmentationPlan];
+  If[!AssociationQ[union]||Lookup[union,"Status",None]=!="COMPLETE",fail["CalibratedOrderedGraphCoverageMismatch",<|"Reason"->union|>]];
+  emit["COMPLETE_ORDERED_GRAPH_UNION",union];
+  sourceSignatures=union["OriginalGraphCertificates"];liftedSignatures=union["LiftedGraphCertificates"];
+  emit["SOURCE_MODEL_SEALED",<|"Model"->liftedModel,"Diagrams"->liftedDiagrams,"Catalog"->catalog,"OriginalDiagrams"->diagrams,"GraphUnion"->union|>];
+  pairs=DiagramAmplitudes[liftedDiagrams];emit["SOURCE_DIAGRAM_PAIRS",<|"SourcePairs"->pairs,"PairCount"->Length[pairs]|>];conversionRecord=If[TrueQ[augment],HEPCATCovariantContactCalibration`Private`coherentSourceConversion[pairs,process,diagramModel,remaining[]],<||>];
+  converted=If[TrueQ[augment],If[AssociationQ[conversionRecord]&&Lookup[conversionRecord,"Status",None]==="COMPLETE",conversionRecord["ConvertedPairs"],
+    fail["CoherentSourceConversionIncomplete",<|"Conversion"->conversionRecord|>]],
+    FeynmanToSpinorProducts[pairs,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,"TimeConstraint"->remaining[]]];
+  If[!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[pairs,converted]],fail["CalibratedOffShellConversionIncomplete"]];
+  external=First[First[converted]];
+  If[!AllTrue[converted,First[#]===external&],fail["CalibratedExternalMassOrderingMismatch"]];
+  emit["COMPLETE_SOURCE_CONVERSION",<|"PairCount"->Length[converted]|>];
+  rawExpression=Total[Last/@converted];expression=HEPCATCovariantContactCalibration`Private`coherent[rawExpression];
+  If[TrueQ[augment]&&LeafCount[expression]>=24000,
+   preconditioning=HEPCATCovariantContactCalibration`Private`preconditionCovariantPairs[{{external,expression}},{{external,expression}},process,diagramModel,Min[15,remaining[]]];
+   If[AssociationQ[preconditioning]&&Lookup[preconditioning,"Status",None]==="COMPLETE",expression=Last[First[preconditioning["Pairs"]]]]];
+  vectorLegs=Flatten[Position[rows[[All,5]],2]];expected=HEPCATCovariantCurrentSources`Private`declaredExternalSpinWeights[process,diagramModel];
+  If[FailureQ[expected],fail["UnsupportedDeclaredExternalSpinWeights",<|"Reason"->expected|>]];
+  weights=ConstructiveDiagrams`Private`completionExternalSpinWeights[expression,external];
+  If[!FreeQ[expression,_VectorSpinIndex]||weights=!=expected,fail["UnsupportedCoherentExternalTensorEncoding"]];
+  <|"Status"->"UNVALIDATED_CANDIDATE","Amplitude"->{external,expression},"Expression"->expression,
+   "RawTensorExpression"->If[TrueQ[augment],Total[Last/@pairs],rawExpression],"RawSourceLorentzPairs"->If[TrueQ[augment],pairs,{}],
+   "SourceConversion"->conversionRecord,"RawTensorRepresentation"->If[TrueQ[augment],"CompleteOrderedLorentzGraphPairs","ExplicitVectorSpinorTensor"],"ExternalMassRules"->external,"ExternalParticles"->process,
+   "CoherentExternalVectorEncoding"-><|"Method"->"InjectiveHomogeneousSymmetricSpinPolynomial","VectorLegs"->vectorLegs,
+    "RawTensorRetained"->True,"CompleteSpinDegrees"->Abs[weights],"CompleteSpinWeights"->weights,"OffShellKinematicsChanged"->False|>,
+   "VertexCertificates"->certificates,"ContactCalibrations"->calibrations,"SourceUsedRows"->used,
+   "OrderedGraphCertificates"->sourceSignatures,"LiftedGraphCertificates"->liftedSignatures,
+   "EveryOriginalDiagramCovered"->True,"EveryUsedOrderedVertexCertified"->True,"CompleteOffShellConversionCoverage"->True,
+   "OriginalDiagramCount"->Length[diagrams],"LiftedDiagramCount"->Length[liftedDiagrams],
+   "SourceGraphUnion"->union,"AddedLowerGraphCertificates"->union["AddedLowerGraphCertificates"],"AdditionalLowerDerivedGraphCount"->union["AdditionalLowerDerivedGraphCount"],
+   "FourVectorAugmentationPlan"->augmentationPlan,"ExactSourcePoleBlockPreconditioning"->preconditioning,"AdditionalLowerDerivedContactCertificates"->additionalCertificates,
+   "OriginalSupportedSourceGraphCount"->Count[diagrams,d_Association/;!AnyTrue[HEPCATCovariantCurrentSources`Private`usedRows[{d}],Function[r,MemberQ[Lookup[Select[certificates,Lookup[#,"Class",None]==="VectorVectorVectorVector"&],"SourceRows",{}],{r}]]]],
+   "LowerDerivedFourVectorContactGraphCount"->Count[liftedDiagrams,d_Association/;AnyTrue[HEPCATCovariantCurrentSources`Private`usedRows[{d}],MemberQ[Lookup[Select[certificates,Lookup[#,"Class",None]==="VectorVectorVectorVector"&],"LiftedRow",{}],#]&]],
+   "FullOrderedUnionCertified"->True,"ContactGraphCountIsNotClaimedOriginalCubicCount"->True,
+   "SourceModelSHA256"->sourceBefore,"LowerModelSHA256"->lowerBefore,"NativeValidationPerformed"->False,
+   "IndependentBenchmarkRead"->False,"NumericalCoefficientFit"->False,"NumericalParameterAssignments"->{},
+   "InternalOnShellConditions"->{},"NewIndependentContacts"->False,"RequiresCheckAmplitudes"->True,
+   "ContinuationAssumption"->"MinimalCovariantCubicCurrentsWithExistingMetricContactsFixedByCompleteKnownLowerAmplitudes"|>
+ ],tag],seconds,HEPCATCovariantContactCalibration`Private`reject["CalibratedSourceTimeConstraint"]];
+ If[HEPCATCovariantContactCalibration`Private`objectSHA[diagramModel]=!=sourceBefore||HEPCATCovariantContactCalibration`Private`objectSHA[lowerModel]=!=lowerBefore,
+  Return[HEPCATCovariantContactCalibration`Private`reject["CalibratedSourceModelChanged"]]];
+ If[AssociationQ[result],Append[result,"Seconds"->N[AbsoluteTime[]-started]],result]
+];
+HEPCATCovariantContactCalibration`Private`calibratedCovariantSource[___]:=HEPCATCovariantContactCalibration`Private`reject["UnsupportedCalibratedSourceInput"];
+End[];
+
+(* Lower-amplitude calibrated parity-even four-adjoint metric continuation. *)
+(* Private phase 1 only. No source admission or production definitions change.
+   A later GO is required for calibrate. The basis uses all degree-four colour
+   traces and double traces, not an assumed ff-only answer. *)
+Begin["HEPCATCovariantContactCalibration`Private`"];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x_]:=IntegerString[Hash[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x,"SHA256"],16,64];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x_]:=TrueQ[Cancel[Together[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x]]===0];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1canonicalPairs[HEPCATCovariantContactCalibration`Private`adjointQuarticP1p_List]:=Sort[Sort/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1p];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1canonicalTrace[HEPCATCovariantContactCalibration`Private`adjointQuarticP1w_List]:=RotateLeft[HEPCATCovariantContactCalibration`Private`adjointQuarticP1w,First[FirstPosition[HEPCATCovariantContactCalibration`Private`adjointQuarticP1w,1]]-1];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourDescriptors[]:=Join[({"Trace",Prepend[#,1]}&/@Permutations[{2,3,4}]),
+ ({"DoubleTrace",#}&/@({{{1,2},{3,4}},{{1,3},{2,4}},{{1,4},{2,3}}}))];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricDescriptors[]:={{{1,2},{3,4}},{{1,3},{2,4}},{{1,4},{2,3}}};
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1relabelColour[{"Trace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1w_List},HEPCATCovariantContactCalibration`Private`adjointQuarticP1p_List]:={"Trace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1canonicalTrace[HEPCATCovariantContactCalibration`Private`adjointQuarticP1p[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1w]]]};
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1relabelColour[{"DoubleTrace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1w_List},HEPCATCovariantContactCalibration`Private`adjointQuarticP1p_List]:={"DoubleTrace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1canonicalPairs[(HEPCATCovariantContactCalibration`Private`adjointQuarticP1p[[#]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1w)]};
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourExpression[{"Trace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1w_List}]:=ColorTrace@@(ColorIndex/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1w);
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourExpression[{"DoubleTrace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1w_List}]:=Times@@(Apply[ColorTrace,ColorIndex/@#]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1w);
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricExpression[HEPCATCovariantContactCalibration`Private`adjointQuarticP1p_List]:=Times@@(Apply[LorentzMetric,LorentzIndex/@#]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1p);
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricPolarizationUnit[HEPCATCovariantContactCalibration`Private`adjointQuarticP1p_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicities_List]:=HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricExpression[HEPCATCovariantContactCalibration`Private`adjointQuarticP1p] (Times@@
+ Table[PolarizationVector[HEPCATCovariantContactCalibration`Private`adjointQuarticP1i,LorentzIndex[HEPCATCovariantContactCalibration`Private`adjointQuarticP1i],0,HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicities[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1i]]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1i,4}]);
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1firstPivots[HEPCATCovariantContactCalibration`Private`adjointQuarticP1m_]:=First/@DeleteCases[
+ (FirstPosition[#,Except[0],Missing["Zero"],{1},Heads->False]&/@RowReduce[HEPCATCovariantContactCalibration`Private`adjointQuarticP1m]),_Missing];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffTraceVector[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1a_,HEPCATCovariantContactCalibration`Private`adjointQuarticP1b_,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c_,HEPCATCovariantContactCalibration`Private`adjointQuarticP1d_},HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours_List]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1v=ConstantArray[0,Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1words},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1words={{{HEPCATCovariantContactCalibration`Private`adjointQuarticP1a,HEPCATCovariantContactCalibration`Private`adjointQuarticP1b,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,HEPCATCovariantContactCalibration`Private`adjointQuarticP1d},-2},{{HEPCATCovariantContactCalibration`Private`adjointQuarticP1a,HEPCATCovariantContactCalibration`Private`adjointQuarticP1b,HEPCATCovariantContactCalibration`Private`adjointQuarticP1d,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c},2},{{HEPCATCovariantContactCalibration`Private`adjointQuarticP1b,HEPCATCovariantContactCalibration`Private`adjointQuarticP1a,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,HEPCATCovariantContactCalibration`Private`adjointQuarticP1d},2},{{HEPCATCovariantContactCalibration`Private`adjointQuarticP1b,HEPCATCovariantContactCalibration`Private`adjointQuarticP1a,HEPCATCovariantContactCalibration`Private`adjointQuarticP1d,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c},-2}};
+ Do[HEPCATCovariantContactCalibration`Private`adjointQuarticP1v[[First[FirstPosition[HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours,{"Trace",HEPCATCovariantContactCalibration`Private`adjointQuarticP1canonicalTrace[First[HEPCATCovariantContactCalibration`Private`adjointQuarticP1word]]}]]]]+=Last[HEPCATCovariantContactCalibration`Private`adjointQuarticP1word],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,HEPCATCovariantContactCalibration`Private`adjointQuarticP1words}];HEPCATCovariantContactCalibration`Private`adjointQuarticP1v];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1basis[]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours=HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourDescriptors[],HEPCATCovariantContactCalibration`Private`adjointQuarticP1metrics=HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricDescriptors[],HEPCATCovariantContactCalibration`Private`adjointQuarticP1labels,HEPCATCovariantContactCalibration`Private`adjointQuarticP1permutations,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrices,HEPCATCovariantContactCalibration`Private`adjointQuarticP1reynolds,HEPCATCovariantContactCalibration`Private`adjointQuarticP1vectors,HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram,HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricGram,HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseGram,HEPCATCovariantContactCalibration`Private`adjointQuarticP1selected,HEPCATCovariantContactCalibration`Private`adjointQuarticP1columns,HEPCATCovariantContactCalibration`Private`adjointQuarticP1operators,HEPCATCovariantContactCalibration`Private`adjointQuarticP1relations,HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1q,HEPCATCovariantContactCalibration`Private`adjointQuarticP1relationProofs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseProofs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1jacobi,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fullColourBasis,HEPCATCovariantContactCalibration`Private`adjointQuarticP1coloursRaw},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1labels=Flatten[Table[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,HEPCATCovariantContactCalibration`Private`adjointQuarticP1m},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1m,HEPCATCovariantContactCalibration`Private`adjointQuarticP1metrics}],1];HEPCATCovariantContactCalibration`Private`adjointQuarticP1permutations=Permutations[Range[4]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrices=Table[Transpose[Table[UnitVector[27,First[FirstPosition[HEPCATCovariantContactCalibration`Private`adjointQuarticP1labels,
+   {HEPCATCovariantContactCalibration`Private`adjointQuarticP1relabelColour[HEPCATCovariantContactCalibration`Private`adjointQuarticP1label[[1]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1p],HEPCATCovariantContactCalibration`Private`adjointQuarticP1canonicalPairs[(HEPCATCovariantContactCalibration`Private`adjointQuarticP1p[[#]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1label[[2]])]}]]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1label,HEPCATCovariantContactCalibration`Private`adjointQuarticP1labels}]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1p,HEPCATCovariantContactCalibration`Private`adjointQuarticP1permutations}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1reynolds=Total[HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrices]/24;
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1coloursRaw=HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourExpression/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours;
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1fullColourBasis=ConstructiveDiagrams`Private`colorTensorBasis[HEPCATCovariantContactCalibration`Private`adjointQuarticP1coloursRaw,{8,8,8,8},65536,False];
+ If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fullColourBasis]||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fullColourBasis["Basis"]]=!=8,
+  Return[Failure["FullFourAdjointTraceColourRankNotEight",<|"Result"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1fullColourBasis|>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1vectors=ConstructiveDiagrams`Private`colorTensorVectorSparse[#,{8,8,8,8}]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1coloursRaw;
+ If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1vectors,Head[#]===SparseArray&],Return[Failure["ExactColourImageUnavailable",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram=ConstructiveDiagrams`Private`colorSparseTensorGram[HEPCATCovariantContactCalibration`Private`adjointQuarticP1vectors];HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricGram=KroneckerProduct[HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram,IdentityMatrix[3]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1relations=Join[ConstantArray[1,6],ConstantArray[-1,3]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1relationProofs=Simplify[HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram.HEPCATCovariantContactCalibration`Private`adjointQuarticP1relations];
+ If[HEPCATCovariantContactCalibration`Private`adjointQuarticP1relationProofs=!=ConstantArray[0,9],Return[Failure["SU3PolarizedTraceIdentityNotVerified",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseGram=Simplify[Transpose[HEPCATCovariantContactCalibration`Private`adjointQuarticP1reynolds].HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricGram.HEPCATCovariantContactCalibration`Private`adjointQuarticP1reynolds];HEPCATCovariantContactCalibration`Private`adjointQuarticP1selected=HEPCATCovariantContactCalibration`Private`adjointQuarticP1firstPivots[HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseGram];
+ If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1selected]=!=3,Return[Failure["BoseMetricColourRankNotThree",<|"Rank"->Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1selected]|>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1columns=HEPCATCovariantContactCalibration`Private`adjointQuarticP1reynolds[[All,HEPCATCovariantContactCalibration`Private`adjointQuarticP1selected]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1operators=Table[Sum[HEPCATCovariantContactCalibration`Private`adjointQuarticP1columns[[3(HEPCATCovariantContactCalibration`Private`adjointQuarticP1c-1)+HEPCATCovariantContactCalibration`Private`adjointQuarticP1m,HEPCATCovariantContactCalibration`Private`adjointQuarticP1j]]HEPCATCovariantContactCalibration`Private`adjointQuarticP1coloursRaw[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]]HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricExpression[HEPCATCovariantContactCalibration`Private`adjointQuarticP1metrics[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1m]]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,9},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1m,3}],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1j,3}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseProofs=Table[With[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1d=HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrices[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1p]].HEPCATCovariantContactCalibration`Private`adjointQuarticP1columns-HEPCATCovariantContactCalibration`Private`adjointQuarticP1columns},Simplify[Transpose[HEPCATCovariantContactCalibration`Private`adjointQuarticP1d].HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricGram.HEPCATCovariantContactCalibration`Private`adjointQuarticP1d]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1p,24}];
+ If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseProofs,#===ConstantArray[0,{3,3}]&],Return[Failure["AllOrderedBoseIdentitiesNotVerified",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff=HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffTraceVector[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours]&/@{{1,2,3,4},{1,3,2,4},{1,4,2,3}};
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1jacobi=HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff[[1]]-HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff[[2]]+HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff[[3]];
+ If[!HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1jacobi.HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram.HEPCATCovariantContactCalibration`Private`adjointQuarticP1jacobi],Return[Failure["ExactJacobiIdentityNotVerified",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1q=Flatten[Table[HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff[[1,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]]{0,1,-1}+HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff[[2,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]]{1,0,-1}+HEPCATCovariantContactCalibration`Private`adjointQuarticP1ff[[3,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]]{1,-1,0},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,9}]];
+ <|"Status"->"EXACT_FINITE_COLOUR_AND_BOSE_BASIS","RawColourDescriptors"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1colours,
+ "RawColours"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coloursRaw,"MetricDescriptors"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1metrics,"RawCoordinateLabels"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1labels,
+ "ColourGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram,"ColourRank"->8,"MetricColourGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricGram,
+ "ReynoldsProjector"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1reynolds,"BoseCoefficientColumns"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1columns,"Operators"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1operators,
+ "SelectedRawColumns"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1selected,"BoseMetricRank"->3,"OrderedBoseZeroGrams"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1boseProofs,
+ "PolarizedTraceIdentityZeroGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1relationProofs,"JacobiZeroGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1jacobi.HEPCATCovariantContactCalibration`Private`adjointQuarticP1gram.HEPCATCovariantContactCalibration`Private`adjointQuarticP1jacobi,
+ "YMFFDirection"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1q,"ModelCoefficientsDetermined"->False,"IndependentBenchmarkRead"->False,
+ "CompletenessAssumptions"->{"Four adjoint SU3 indices are represented by traceless fundamental matrices.",
+  "Degree-four invariant contractions are spanned by single and double traces; paired epsilon contractions reduce to delta contractions.",
+  "Only parity-even zero-derivative Lorentz metric tensors in four dimensions are admitted."}|>
+];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1chart[]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1lambda,HEPCATCovariantContactCalibration`Private`adjointQuarticP1square,HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrix,HEPCATCovariantContactCalibration`Private`adjointQuarticP1coords,HEPCATCovariantContactCalibration`Private`adjointQuarticP1refs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1angle,HEPCATCovariantContactCalibration`Private`adjointQuarticP1tilde,HEPCATCovariantContactCalibration`Private`adjointQuarticP1momenta,HEPCATCovariantContactCalibration`Private`adjointQuarticP1overrides,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain,HEPCATCovariantContactCalibration`Private`adjointQuarticP1shells,HEPCATCovariantContactCalibration`Private`adjointQuarticP1conservation},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1coords=Table[Unique["quarticKinematic"],{12}];HEPCATCovariantContactCalibration`Private`adjointQuarticP1lambda=Partition[Take[HEPCATCovariantContactCalibration`Private`adjointQuarticP1coords,8],2];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1square=Join[ConstantArray[{0,0},2],Partition[Drop[HEPCATCovariantContactCalibration`Private`adjointQuarticP1coords,8],2]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrix=Transpose[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lambda[[{1,2}]]];
+ Do[HEPCATCovariantContactCalibration`Private`adjointQuarticP1square[[{1,2},HEPCATCovariantContactCalibration`Private`adjointQuarticP1k]]=-Inverse[HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrix].(HEPCATCovariantContactCalibration`Private`adjointQuarticP1lambda[[3]]HEPCATCovariantContactCalibration`Private`adjointQuarticP1square[[3,HEPCATCovariantContactCalibration`Private`adjointQuarticP1k]]+HEPCATCovariantContactCalibration`Private`adjointQuarticP1lambda[[4]]HEPCATCovariantContactCalibration`Private`adjointQuarticP1square[[4,HEPCATCovariantContactCalibration`Private`adjointQuarticP1k]]),{HEPCATCovariantContactCalibration`Private`adjointQuarticP1k,2}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1angle=AssociationThread[Range[4],HEPCATCovariantContactCalibration`Private`adjointQuarticP1lambda];HEPCATCovariantContactCalibration`Private`adjointQuarticP1tilde=AssociationThread[Range[4],HEPCATCovariantContactCalibration`Private`adjointQuarticP1square];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1momenta=Association@Table[HEPCATCovariantContactCalibration`Private`adjointQuarticP1i->Outer[Times,HEPCATCovariantContactCalibration`Private`adjointQuarticP1angle[HEPCATCovariantContactCalibration`Private`adjointQuarticP1i],HEPCATCovariantContactCalibration`Private`adjointQuarticP1tilde[HEPCATCovariantContactCalibration`Private`adjointQuarticP1i]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1i,4}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1refs=Table[Unique["quarticXi"],{8}];HEPCATCovariantContactCalibration`Private`adjointQuarticP1overrides=<|"Angle"->AssociationThread[Range[4],({1,#}&/@Take[HEPCATCovariantContactCalibration`Private`adjointQuarticP1refs,4])],
+ "Square"->AssociationThread[Range[4],({1,#}&/@Drop[HEPCATCovariantContactCalibration`Private`adjointQuarticP1refs,4])]|>;
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1shells=HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[Det[#]]&/@Values[HEPCATCovariantContactCalibration`Private`adjointQuarticP1momenta];HEPCATCovariantContactCalibration`Private`adjointQuarticP1conservation=AllTrue[Flatten[Total[Values[HEPCATCovariantContactCalibration`Private`adjointQuarticP1momenta]]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain=Det[HEPCATCovariantContactCalibration`Private`adjointQuarticP1matrix];If[!And@@HEPCATCovariantContactCalibration`Private`adjointQuarticP1shells||!HEPCATCovariantContactCalibration`Private`adjointQuarticP1conservation||HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain],Return[Failure["GenericMasslessFourPointChartNotCertified",<||>]]];
+ <|"Chart"-><|"Momenta"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1momenta,"Masses"->AssociationThread[Range[4],ConstantArray[0,4]],
+ "Angle"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1angle,"Square"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1tilde,"AngleBasis"-><||>,"SquareBasis"-><||>,
+ "ReferenceOverrides"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1overrides,"PoleVariable"->Unique["unusedQuarticPole"],"ReferenceSeed"->0,
+ "AllowCutSpinors"->False|>,"KinematicVariables"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coords,"ReferenceVariables"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1refs,
+ "DenseChartDenominator"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain,"ExternalShellChecks"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1shells,"MomentumConservationVerified"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1conservation|>
+];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1metadata[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP1name_:Automatic]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1rows,HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen,HEPCATCovariantContactCalibration`Private`adjointQuarticP1names,HEPCATCovariantContactCalibration`Private`adjointQuarticP1words,HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching,HEPCATCovariantContactCalibration`Private`adjointQuarticP1keys},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1rows=Select[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[1]],Length[#]===11&&#[[5]]===2&&#[[6]]===0&&#[[8]]===8&];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen=If[HEPCATCovariantContactCalibration`Private`adjointQuarticP1name===Automatic,If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rows]===1,First[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rows],Missing["AmbiguousAdjoint"]],
+  SelectFirst[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rows,MemberQ[#[[{2,3}]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1name]&,Missing["UnknownAdjoint"]]];
+ If[!ListQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen]||!StringEndsQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen[[2]],".+"]||HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen[[3]]=!=StringDrop[HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen[[2]],-1]<>"-",
+  Return[Failure["UnsupportedSingleMasslessAdjointMetadata",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1names=HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen[[{2,3}]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1words=Tuples[HEPCATCovariantContactCalibration`Private`adjointQuarticP1names,4];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching=Table[Select[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower[[2]],Sort[HEPCATCovariantCurrentSources`Private`rowParticles[#]]===Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP1word]&],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,HEPCATCovariantContactCalibration`Private`adjointQuarticP1words}];
+ If[AnyTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching,Length[#]>1&],Return[Failure["AmbiguousCompleteLowerFourAdjointRow",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1keys=First/@Join[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[3]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[4]]];
+ <|"Status"->"METADATA_ONLY","VectorRow"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1chosen,"ParticleNames"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1names,"HelicityWords"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1words,
+ "Helicities"->Tuples[{1,-1},4],"MatchingLowerRowCounts"->(Length/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching),
+ "DistinctReadLowerRows"->DeleteDuplicates[Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching,1]],"MissingAmplitudesAreZero"->True,
+ "SourceModelSHA256"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model],"LowerModelSHA256"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower],
+ "OwnedParameterKeys"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1keys,"NoNumericalDefaultsUsed"->True,"NoIndependentBenchmarkRead"->True|>
+];
+(* Exact fitting of constant operator coefficients on an independent polynomial chart.
+   No radial ideal is admitted here. Each input is produced by the certified normalizer. *)
+HEPCATCovariantContactCalibration`Private`constantPolynomialFit[HEPCATCovariantContactCalibration`Private`cpfCandidates_List,HEPCATCovariantContactCalibration`Private`cpfVariables_List,HEPCATCovariantContactCalibration`Private`cpfScalarQ_,HEPCATCovariantContactCalibration`Private`cpfSeconds_,HEPCATCovariantContactCalibration`Private`cpfCallback_:None]:=Module[
+ {HEPCATCovariantContactCalibration`Private`cpfStarted=AbsoluteTime[],HEPCATCovariantContactCalibration`Private`cpfTag=Unique["HEPCATCovariantContactCalibration`Private`constantPolynomialFit"],HEPCATCovariantContactCalibration`Private`cpfAnswer},
+ If[!NumericQ[HEPCATCovariantContactCalibration`Private`cpfSeconds]||!TrueQ[0<HEPCATCovariantContactCalibration`Private`cpfSeconds<Infinity],Return[Failure["InvalidConstantFitBudget",<||>]]];
+ HEPCATCovariantContactCalibration`Private`cpfAnswer=TimeConstrained[Catch[Module[
+ {HEPCATCovariantContactCalibration`Private`cpfFail,HEPCATCovariantContactCalibration`Private`cpfEmit,HEPCATCovariantContactCalibration`Private`cpfLeft,HEPCATCovariantContactCalibration`Private`cpfPolynomial,HEPCATCovariantContactCalibration`Private`cpfDomain,HEPCATCovariantContactCalibration`Private`cpfCertificate,HEPCATCovariantContactCalibration`Private`cpfZero,HEPCATCovariantContactCalibration`Private`cpfKey,HEPCATCovariantContactCalibration`Private`cpfN,HEPCATCovariantContactCalibration`Private`cpfOrdered,HEPCATCovariantContactCalibration`Private`cpfSelected={},HEPCATCovariantContactCalibration`Private`cpfSelectedInfo={},HEPCATCovariantContactCalibration`Private`cpfClearing={},HEPCATCovariantContactCalibration`Private`cpfExtractions={},HEPCATCovariantContactCalibration`Private`cpfTrials=0,HEPCATCovariantContactCalibration`Private`cpfCandidate,HEPCATCovariantContactCalibration`Private`cpfRecords,HEPCATCovariantContactCalibration`Private`cpfDens,HEPCATCovariantContactCalibration`Private`cpfCommon,HEPCATCovariantContactCalibration`Private`cpfDomainProof,HEPCATCovariantContactCalibration`Private`cpfQuotients,HEPCATCovariantContactCalibration`Private`cpfReduction,HEPCATCovariantContactCalibration`Private`cpfProof,HEPCATCovariantContactCalibration`Private`cpfPoly,HEPCATCovariantContactCalibration`Private`cpfRules,HEPCATCovariantContactCalibration`Private`cpfPowers,HEPCATCovariantContactCalibration`Private`cpfMaps,HEPCATCovariantContactCalibration`Private`cpfRows,HEPCATCovariantContactCalibration`Private`cpfTuple,HEPCATCovariantContactCalibration`Private`cpfA,HEPCATCovariantContactCalibration`Private`cpfB,HEPCATCovariantContactCalibration`Private`cpfP,HEPCATCovariantContactCalibration`Private`cpfMinor,HEPCATCovariantContactCalibration`Private`cpfIndependent,HEPCATCovariantContactCalibration`Private`cpfCoefficients,HEPCATCovariantContactCalibration`Private`cpfSolution,HEPCATCovariantContactCalibration`Private`cpfInfo,HEPCATCovariantContactCalibration`Private`cpfUnit,HEPCATCovariantContactCalibration`Private`cpfFactorList,HEPCATCovariantContactCalibration`Private`cpfFactors,HEPCATCovariantContactCalibration`Private`cpfFactorColumns,HEPCATCovariantContactCalibration`Private`cpfLCMFactors,HEPCATCovariantContactCalibration`Private`cpfReconstructed,HEPCATCovariantContactCalibration`Private`cpfColumn,HEPCATCovariantContactCalibration`Private`cpfIndex,HEPCATCovariantContactCalibration`Private`cpfWitness,HEPCATCovariantContactCalibration`Private`cpfAllScalars,HEPCATCovariantContactCalibration`Private`cpfVisited=0},
+ HEPCATCovariantContactCalibration`Private`cpfFail[HEPCATCovariantContactCalibration`Private`cpfReason_String,HEPCATCovariantContactCalibration`Private`cpfData_:<||>]:=Throw[Failure[HEPCATCovariantContactCalibration`Private`cpfReason,HEPCATCovariantContactCalibration`Private`cpfData],HEPCATCovariantContactCalibration`Private`cpfTag];
+ HEPCATCovariantContactCalibration`Private`cpfLeft[]:=Max[0.000001,HEPCATCovariantContactCalibration`Private`cpfSeconds-(AbsoluteTime[]-HEPCATCovariantContactCalibration`Private`cpfStarted)];
+ HEPCATCovariantContactCalibration`Private`cpfEmit[HEPCATCovariantContactCalibration`Private`cpfEvent_Association]:=If[HEPCATCovariantContactCalibration`Private`cpfCallback===None,Null,HEPCATCovariantContactCalibration`Private`cpfCallback[HEPCATCovariantContactCalibration`Private`cpfEvent]];
+ HEPCATCovariantContactCalibration`Private`cpfZero[HEPCATCovariantContactCalibration`Private`cpfValue_]:=TrueQ[Cancel[Together[HEPCATCovariantContactCalibration`Private`cpfValue]]===0];
+ HEPCATCovariantContactCalibration`Private`cpfKey[HEPCATCovariantContactCalibration`Private`cpfExponent_List]:=Apply[HoldComplete,HEPCATCovariantContactCalibration`Private`cpfExponent];
+ HEPCATCovariantContactCalibration`Private`cpfPolynomial[HEPCATCovariantContactCalibration`Private`cpfValue_]:=PolynomialQ[HEPCATCovariantContactCalibration`Private`cpfValue,HEPCATCovariantContactCalibration`Private`cpfVariables]&&AllTrue[Last/@CoefficientRules[HEPCATCovariantContactCalibration`Private`cpfValue,HEPCATCovariantContactCalibration`Private`cpfVariables],TrueQ[HEPCATCovariantContactCalibration`Private`cpfScalarQ[#]]&&FreeQ[#,_Real]&];
+ HEPCATCovariantContactCalibration`Private`cpfDomain[HEPCATCovariantContactCalibration`Private`cpfValue_]:=Module[{HEPCATCovariantContactCalibration`Private`cpfRulesLocal,HEPCATCovariantContactCalibration`Private`cpfWitnessLocal},
+  If[!HEPCATCovariantContactCalibration`Private`cpfPolynomial[HEPCATCovariantContactCalibration`Private`cpfValue]||!FreeQ[HEPCATCovariantContactCalibration`Private`cpfValue,_ConstructiveDiagrams`ModelParameter],HEPCATCovariantContactCalibration`Private`cpfFail["UncertifiedParameterFreePolynomialDomain"]];
+  HEPCATCovariantContactCalibration`Private`cpfRulesLocal=CoefficientRules[HEPCATCovariantContactCalibration`Private`cpfValue,HEPCATCovariantContactCalibration`Private`cpfVariables];HEPCATCovariantContactCalibration`Private`cpfWitnessLocal=SelectFirst[HEPCATCovariantContactCalibration`Private`cpfRulesLocal,TrueQ[Element[Last[#],Algebraics]]&&RootReduce[Last[#]]=!=0&,Missing["NoWitness"]];
+  If[MissingQ[HEPCATCovariantContactCalibration`Private`cpfWitnessLocal],HEPCATCovariantContactCalibration`Private`cpfFail["NonzeroPolynomialDomainNotEstablished"]];
+  <|"Polynomial"->HEPCATCovariantContactCalibration`Private`cpfValue,"NonzeroAlgebraicCoefficient"->HEPCATCovariantContactCalibration`Private`cpfWitnessLocal|>];
+ HEPCATCovariantContactCalibration`Private`cpfCertificate[HEPCATCovariantContactCalibration`Private`cpfValue_]:=Module[{HEPCATCovariantContactCalibration`Private`cpfResult},
+  HEPCATCovariantContactCalibration`Private`cpfResult=ConstructiveDiagrams`Private`amplitudeCoherentPolynomialRules[HEPCATCovariantContactCalibration`Private`cpfValue,HEPCATCovariantContactCalibration`Private`cpfVariables,HEPCATCovariantContactCalibration`Private`cpfLeft[]];
+  If[!AssociationQ[HEPCATCovariantContactCalibration`Private`cpfResult]||Lookup[HEPCATCovariantContactCalibration`Private`cpfResult,"Status",None]=!="COMPLETE"||!And@@(TrueQ[Lookup[HEPCATCovariantContactCalibration`Private`cpfResult,#,False]]&/@{"FullCoefficientCoverage","ReconstructionVerified","AbstractRestorationExact","ConstantCoefficientIncluded"})||Lookup[Lookup[HEPCATCovariantContactCalibration`Private`cpfResult,"ReconstructionProof",<||>],"Method",None]=!="ExactRecursivePolynomialConvolution"||Lookup[HEPCATCovariantContactCalibration`Private`cpfResult,"NumericalSpinSamples",None]=!=0||!AllTrue[Last/@HEPCATCovariantContactCalibration`Private`cpfResult["CoefficientRules"],TrueQ[HEPCATCovariantContactCalibration`Private`cpfScalarQ[#]]&&FreeQ[#,_Real]&],HEPCATCovariantContactCalibration`Private`cpfFail["ConstantFitCoefficientCoverageUnresolved"]];HEPCATCovariantContactCalibration`Private`cpfResult];
+ If[HEPCATCovariantContactCalibration`Private`cpfCandidates==={}||!DuplicateFreeQ[HEPCATCovariantContactCalibration`Private`cpfVariables]||!AllTrue[HEPCATCovariantContactCalibration`Private`cpfVariables,MatchQ[#,_Symbol]&],HEPCATCovariantContactCalibration`Private`cpfFail["UnsupportedIndependentPolynomialChart"]];
+ If[!AllTrue[HEPCATCovariantContactCalibration`Private`cpfCandidates,AssociationQ[#]&&ContainsAll[Keys[#],{"Key","Target","Templates"}]&&ListQ[#["Templates"]]&],HEPCATCovariantContactCalibration`Private`cpfFail["MalformedConstantFitCandidates"]];
+ HEPCATCovariantContactCalibration`Private`cpfN=Length[First[HEPCATCovariantContactCalibration`Private`cpfCandidates]["Templates"]];If[HEPCATCovariantContactCalibration`Private`cpfN===0,HEPCATCovariantContactCalibration`Private`cpfFail["EmptyOperatorBasis"]];
+ If[!AllTrue[HEPCATCovariantContactCalibration`Private`cpfCandidates,AssociationQ[#]&&KeyExistsQ[#,"Key"]&&AssociationQ[#["Target"]]&&ListQ[#["Templates"]]&&Length[#["Templates"]]===HEPCATCovariantContactCalibration`Private`cpfN&],HEPCATCovariantContactCalibration`Private`cpfFail["MalformedConstantFitCandidates"]];
+ HEPCATCovariantContactCalibration`Private`cpfOrdered=SortBy[HEPCATCovariantContactCalibration`Private`cpfCandidates,{Total[LeafCount/@Flatten[({#["Numerator"],#["NonzeroDenominatorWitness"]}&/@Join[{#["Target"]},#["Templates"]]),1]]&,#["Key"]&}];
+ Do[
+  If[Length[HEPCATCovariantContactCalibration`Private`cpfSelected]===HEPCATCovariantContactCalibration`Private`cpfN,Break[]];HEPCATCovariantContactCalibration`Private`cpfVisited++;HEPCATCovariantContactCalibration`Private`cpfEmit[<|"Event"->"CONSTANT_FIT_COORDINATE_START","Key"->HEPCATCovariantContactCalibration`Private`cpfCandidate["Key"]|>];
+  HEPCATCovariantContactCalibration`Private`cpfRecords=Join[{HEPCATCovariantContactCalibration`Private`cpfCandidate["Target"]},HEPCATCovariantContactCalibration`Private`cpfCandidate["Templates"]];
+  If[!AllTrue[HEPCATCovariantContactCalibration`Private`cpfRecords,AssociationQ[#]&&ContainsAll[Keys[#],{"Value","Numerator","NonzeroDenominatorWitness"}]&&HEPCATCovariantContactCalibration`Private`cpfPolynomial[#["Numerator"]]&],HEPCATCovariantContactCalibration`Private`cpfFail["MalformedOrForeignNormalizerRecord"]];
+  HEPCATCovariantContactCalibration`Private`cpfDens=Lookup[HEPCATCovariantContactCalibration`Private`cpfRecords,"NonzeroDenominatorWitness"];HEPCATCovariantContactCalibration`Private`cpfDomain/@HEPCATCovariantContactCalibration`Private`cpfDens;
+  (* LCM is bounded by the original helper deadline. No dense product is guessed. *)
+  HEPCATCovariantContactCalibration`Private`cpfCommon=PolynomialLCM@@HEPCATCovariantContactCalibration`Private`cpfDens;HEPCATCovariantContactCalibration`Private`cpfDomainProof=HEPCATCovariantContactCalibration`Private`cpfDomain[HEPCATCovariantContactCalibration`Private`cpfCommon];
+  HEPCATCovariantContactCalibration`Private`cpfQuotients=Table[HEPCATCovariantContactCalibration`Private`cpfReduction=PolynomialReduce[HEPCATCovariantContactCalibration`Private`cpfCommon,{HEPCATCovariantContactCalibration`Private`cpfDens[[HEPCATCovariantContactCalibration`Private`cpfIndex]]},HEPCATCovariantContactCalibration`Private`cpfVariables];
+   If[!MatchQ[HEPCATCovariantContactCalibration`Private`cpfReduction,{{_},_}]||Last[HEPCATCovariantContactCalibration`Private`cpfReduction]=!=0||!HEPCATCovariantContactCalibration`Private`cpfPolynomial[First[First[HEPCATCovariantContactCalibration`Private`cpfReduction]]],HEPCATCovariantContactCalibration`Private`cpfFail["ExactCommonDenominatorQuotientUnresolved"]];
+   HEPCATCovariantContactCalibration`Private`cpfUnit=First[First[HEPCATCovariantContactCalibration`Private`cpfReduction]];HEPCATCovariantContactCalibration`Private`cpfProof=HEPCATCovariantContactCalibration`Private`cpfCertificate[HEPCATCovariantContactCalibration`Private`cpfCommon-HEPCATCovariantContactCalibration`Private`cpfDens[[HEPCATCovariantContactCalibration`Private`cpfIndex]]HEPCATCovariantContactCalibration`Private`cpfUnit];
+   If[!AllTrue[Last/@HEPCATCovariantContactCalibration`Private`cpfProof["CoefficientRules"],HEPCATCovariantContactCalibration`Private`cpfZero],HEPCATCovariantContactCalibration`Private`cpfFail["CommonDenominatorReconstructionFailed"]];HEPCATCovariantContactCalibration`Private`cpfUnit,{HEPCATCovariantContactCalibration`Private`cpfIndex,Length[HEPCATCovariantContactCalibration`Private`cpfDens]}];
+  AppendTo[HEPCATCovariantContactCalibration`Private`cpfClearing,<|"Key"->HEPCATCovariantContactCalibration`Private`cpfCandidate["Key"],"CommonDenominator"->HEPCATCovariantContactCalibration`Private`cpfCommon,"NonzeroWitness"->HEPCATCovariantContactCalibration`Private`cpfDomainProof,"OriginalDenominators"->HEPCATCovariantContactCalibration`Private`cpfDens,"ExactPolynomialQuotients"->HEPCATCovariantContactCalibration`Private`cpfQuotients,"AllReconstructionIdentitiesVerified"->True|>];
+  HEPCATCovariantContactCalibration`Private`cpfRules=Table[HEPCATCovariantContactCalibration`Private`cpfProof=HEPCATCovariantContactCalibration`Private`cpfCertificate[HEPCATCovariantContactCalibration`Private`cpfRecords[[HEPCATCovariantContactCalibration`Private`cpfIndex]]["Numerator"]HEPCATCovariantContactCalibration`Private`cpfQuotients[[HEPCATCovariantContactCalibration`Private`cpfIndex]]];AppendTo[HEPCATCovariantContactCalibration`Private`cpfExtractions,<|"Key"->HEPCATCovariantContactCalibration`Private`cpfCandidate["Key"],"Column"->HEPCATCovariantContactCalibration`Private`cpfIndex,"Certificate"->HEPCATCovariantContactCalibration`Private`cpfProof|>];HEPCATCovariantContactCalibration`Private`cpfProof["CoefficientRules"],{HEPCATCovariantContactCalibration`Private`cpfIndex,Length[HEPCATCovariantContactCalibration`Private`cpfRecords]}];
+  HEPCATCovariantContactCalibration`Private`cpfMaps=Association[(HEPCATCovariantContactCalibration`Private`cpfKey[First[#]]->Last[#])&/@#]&/@HEPCATCovariantContactCalibration`Private`cpfRules;HEPCATCovariantContactCalibration`Private`cpfPowers=Union@@(First/@#&/@HEPCATCovariantContactCalibration`Private`cpfRules);
+  HEPCATCovariantContactCalibration`Private`cpfRows=Table[HEPCATCovariantContactCalibration`Private`cpfTuple=Lookup[#,HEPCATCovariantContactCalibration`Private`cpfKey[HEPCATCovariantContactCalibration`Private`cpfP],0]&/@HEPCATCovariantContactCalibration`Private`cpfMaps;<|"Key"->HEPCATCovariantContactCalibration`Private`cpfCandidate["Key"],"Exponent"->HEPCATCovariantContactCalibration`Private`cpfP,"Target"->First[HEPCATCovariantContactCalibration`Private`cpfTuple],"Row"->Rest[HEPCATCovariantContactCalibration`Private`cpfTuple]|>,{HEPCATCovariantContactCalibration`Private`cpfP,HEPCATCovariantContactCalibration`Private`cpfPowers}];
+  HEPCATCovariantContactCalibration`Private`cpfRows=SortBy[HEPCATCovariantContactCalibration`Private`cpfRows,{Count[#["Row"],HEPCATCovariantContactCalibration`Private`cpfTerm_/;HEPCATCovariantContactCalibration`Private`cpfTerm=!=0]&,Total[LeafCount/@#["Row"]]&,Total[#["Exponent"]]&,#["Exponent"]&}];
+  Do[HEPCATCovariantContactCalibration`Private`cpfTrials++;HEPCATCovariantContactCalibration`Private`cpfA=HEPCATCovariantContactCalibration`Private`cpfInfo["Row"];HEPCATCovariantContactCalibration`Private`cpfB=HEPCATCovariantContactCalibration`Private`cpfInfo["Target"];
+   If[!AllTrue[HEPCATCovariantContactCalibration`Private`cpfA,TrueQ[Element[#,Algebraics]]&&FreeQ[#,_Real]&],HEPCATCovariantContactCalibration`Private`cpfFail["NonAlgebraicUnitOperatorCoefficient"]];
+   HEPCATCovariantContactCalibration`Private`cpfA=RootReduce/@HEPCATCovariantContactCalibration`Private`cpfA;
+   If[AllTrue[HEPCATCovariantContactCalibration`Private`cpfA,HEPCATCovariantContactCalibration`Private`cpfZero],If[!HEPCATCovariantContactCalibration`Private`cpfZero[HEPCATCovariantContactCalibration`Private`cpfB],HEPCATCovariantContactCalibration`Private`cpfFail["InconsistentConstantPolynomialConstraint",<|"Constraint"->HEPCATCovariantContactCalibration`Private`cpfInfo|>]],
+    HEPCATCovariantContactCalibration`Private`cpfP=Length[HEPCATCovariantContactCalibration`Private`cpfSelected]+1;HEPCATCovariantContactCalibration`Private`cpfIndependent=AnyTrue[Subsets[Range[HEPCATCovariantContactCalibration`Private`cpfN],{HEPCATCovariantContactCalibration`Private`cpfP}],!HEPCATCovariantContactCalibration`Private`cpfZero[RootReduce[Det[Append[HEPCATCovariantContactCalibration`Private`cpfSelected,HEPCATCovariantContactCalibration`Private`cpfA][[All,#]]]]]&];
+    If[TrueQ[HEPCATCovariantContactCalibration`Private`cpfIndependent],AppendTo[HEPCATCovariantContactCalibration`Private`cpfSelected,HEPCATCovariantContactCalibration`Private`cpfA];AppendTo[HEPCATCovariantContactCalibration`Private`cpfSelectedInfo,HEPCATCovariantContactCalibration`Private`cpfInfo];HEPCATCovariantContactCalibration`Private`cpfEmit[<|"Event"->"CONSTANT_FIT_RANK_ADVANCED","Rank"->Length[HEPCATCovariantContactCalibration`Private`cpfSelected],"Key"->HEPCATCovariantContactCalibration`Private`cpfCandidate["Key"],"Exponent"->HEPCATCovariantContactCalibration`Private`cpfInfo["Exponent"]|>]]];
+   If[Length[HEPCATCovariantContactCalibration`Private`cpfSelected]===HEPCATCovariantContactCalibration`Private`cpfN,Break[]],{HEPCATCovariantContactCalibration`Private`cpfInfo,HEPCATCovariantContactCalibration`Private`cpfRows}],{HEPCATCovariantContactCalibration`Private`cpfCandidate,HEPCATCovariantContactCalibration`Private`cpfOrdered}];
+ If[Length[HEPCATCovariantContactCalibration`Private`cpfSelected]=!=HEPCATCovariantContactCalibration`Private`cpfN,HEPCATCovariantContactCalibration`Private`cpfFail["ConstantOperatorBasisNotIdentifiable",<|"Rank"->Length[HEPCATCovariantContactCalibration`Private`cpfSelected]|>]];
+ HEPCATCovariantContactCalibration`Private`cpfMinor=RootReduce[Det[HEPCATCovariantContactCalibration`Private`cpfSelected]];If[!TrueQ[Element[HEPCATCovariantContactCalibration`Private`cpfMinor,Algebraics]]||HEPCATCovariantContactCalibration`Private`cpfZero[HEPCATCovariantContactCalibration`Private`cpfMinor],HEPCATCovariantContactCalibration`Private`cpfFail["ConstantMinorNotCertifiedNonzero"]];
+ HEPCATCovariantContactCalibration`Private`cpfSolution=LinearSolve[HEPCATCovariantContactCalibration`Private`cpfSelected,Lookup[HEPCATCovariantContactCalibration`Private`cpfSelectedInfo,"Target"]];HEPCATCovariantContactCalibration`Private`cpfCoefficients=Cancel[Together[#]]&/@HEPCATCovariantContactCalibration`Private`cpfSolution;
+ If[!FreeQ[HEPCATCovariantContactCalibration`Private`cpfCoefficients,Alternatives@@HEPCATCovariantContactCalibration`Private`cpfVariables]||!AllTrue[HEPCATCovariantContactCalibration`Private`cpfCoefficients,TrueQ[HEPCATCovariantContactCalibration`Private`cpfScalarQ[#]]&&FreeQ[#,_Real]&],HEPCATCovariantContactCalibration`Private`cpfFail["NonModelScalarConstantFit"]];
+ If[!AllTrue[HEPCATCovariantContactCalibration`Private`cpfSelected.HEPCATCovariantContactCalibration`Private`cpfCoefficients-Lookup[HEPCATCovariantContactCalibration`Private`cpfSelectedInfo,"Target"],HEPCATCovariantContactCalibration`Private`cpfZero],HEPCATCovariantContactCalibration`Private`cpfFail["SelectedConstantRowsDoNotReconstruct"]];
+ <|"Status"->"EXACT_CONSTANT_CANDIDATE_FROM_POLYNOMIAL_ROWS","Coefficients"->HEPCATCovariantContactCalibration`Private`cpfCoefficients,"Rank"->HEPCATCovariantContactCalibration`Private`cpfN,"SelectedRows"->HEPCATCovariantContactCalibration`Private`cpfSelectedInfo,"SelectedMatrix"->HEPCATCovariantContactCalibration`Private`cpfSelected,"Minor"->HEPCATCovariantContactCalibration`Private`cpfMinor,"ClearingCertificates"->HEPCATCovariantContactCalibration`Private`cpfClearing,"PolynomialExtractionCertificates"->HEPCATCovariantContactCalibration`Private`cpfExtractions,"CandidateCoordinatesVisited"->HEPCATCovariantContactCalibration`Private`cpfVisited,"ConstantRowsConsidered"->HEPCATCovariantContactCalibration`Private`cpfTrials,"NoKinematicCoefficientSolve"->True,"NumericalKinematicSamples"->0,"CompleteAmplitudeValidationStillRequired"->True|>
+ ],HEPCATCovariantContactCalibration`Private`cpfTag],HEPCATCovariantContactCalibration`Private`cpfSeconds,Failure["ConstantPolynomialFitTimeConstraint",<||>]];HEPCATCovariantContactCalibration`Private`cpfAnswer
+];
+
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1$phase1CalibrationGO=False;
+Options[HEPCATCovariantContactCalibration`Private`adjointQuarticP1calibrate]={"TimeConstraint"->900,"MemoryConstraint"->4*1024^3,"ProgressFunction"->None,"CheckpointFunction"->None};
+HEPCATCovariantContactCalibration`Private`adjointQuarticP1calibrate[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP1name_:Automatic,OptionsPattern[]]:=Module[
+ {HEPCATCovariantContactCalibration`Private`adjointQuarticP1before=HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model],HEPCATCovariantContactCalibration`Private`adjointQuarticP1lowerBefore=HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower],HEPCATCovariantContactCalibration`Private`adjointQuarticP1seconds=OptionValue["TimeConstraint"],
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1memory=OptionValue["MemoryConstraint"],HEPCATCovariantContactCalibration`Private`adjointQuarticP1callback=OptionValue["ProgressFunction"],HEPCATCovariantContactCalibration`Private`adjointQuarticP1checkpoint=OptionValue["CheckpointFunction"],HEPCATCovariantContactCalibration`Private`adjointQuarticP1started=AbsoluteTime[],HEPCATCovariantContactCalibration`Private`adjointQuarticP1answer,HEPCATCovariantContactCalibration`Private`adjointQuarticP1tag=Unique["quarticCalibration"]},
+ If[!TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1$phase1CalibrationGO],Return[Failure["CalibrationNotAuthorizedYet",<|"Status"->"GATED"|>]]];
+ If[!NumericQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1seconds]||!TrueQ[0<HEPCATCovariantContactCalibration`Private`adjointQuarticP1seconds<Infinity]||!IntegerQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1memory]||HEPCATCovariantContactCalibration`Private`adjointQuarticP1memory<=0,
+  Return[Failure["InvalidPrivateCalibrationBudget",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1answer=TimeConstrained[MemoryConstrained[Catch[Module[
+ {HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail,HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit,HEPCATCovariantContactCalibration`Private`adjointQuarticP1remaining,HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta,HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics,HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive,HEPCATCovariantContactCalibration`Private`adjointQuarticP1derivedModel,HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicModel,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allowedRows,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1sourceRows,HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicities,HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching,HEPCATCovariantContactCalibration`Private`adjointQuarticP1known,HEPCATCovariantContactCalibration`Private`adjointQuarticP1transport,HEPCATCovariantContactCalibration`Private`adjointQuarticP1originalGraphs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1used,HEPCATCovariantContactCalibration`Private`adjointQuarticP1graphs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1pairs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1converted,HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubic,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawMetricUnits,HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricUnits,HEPCATCovariantContactCalibration`Private`adjointQuarticP1units,HEPCATCovariantContactCalibration`Private`adjointQuarticP1external,HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected,HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientsByInput,HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownCoefficients,HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficients,HEPCATCovariantContactCalibration`Private`adjointQuarticP1templateCoefficients,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables,HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize,HEPCATCovariantContactCalibration`Private`adjointQuarticP1polynomialCoefficients,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldScalarQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP1normal,HEPCATCovariantContactCalibration`Private`adjointQuarticP1unsupported,HEPCATCovariantContactCalibration`Private`adjointQuarticP1independent={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1minorTrials={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedMatrix,HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedTarget,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedDescriptor={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1row,HEPCATCovariantContactCalibration`Private`adjointQuarticP1independentQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP1minor,HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientProofs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients,HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedKnown,HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedCubic,HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits,HEPCATCovariantContactCalibration`Private`adjointQuarticP1record,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1proofRecords={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1residuals,HEPCATCovariantContactCalibration`Private`adjointQuarticP1referenceChecks,HEPCATCovariantContactCalibration`Private`adjointQuarticP1complete,HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownReferenceChecks,HEPCATCovariantContactCalibration`Private`adjointQuarticP1candidateVector,HEPCATCovariantContactCalibration`Private`adjointQuarticP1q,HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffCoefficient,HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffRemainder,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficient,HEPCATCovariantContactCalibration`Private`adjointQuarticP1quarticToCubicRatio,HEPCATCovariantContactCalibration`Private`adjointQuarticP1lowerRowHashes,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fullSpinorBasisProof,HEPCATCovariantContactCalibration`Private`adjointQuarticP1proof,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldVariables,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawCubicChart,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawUnitChart,HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedRemainder,HEPCATCovariantContactCalibration`Private`adjointQuarticP1derivedCubic,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain,HEPCATCovariantContactCalibration`Private`adjointQuarticP1identitySigmaQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domains={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawBases,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawDomainCertificates,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainInput,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainRecord,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainProof,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fitCandidates,HEPCATCovariantContactCalibration`Private`adjointQuarticP1one,HEPCATCovariantContactCalibration`Private`adjointQuarticP1coordinate,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainIndex},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail[HEPCATCovariantContactCalibration`Private`adjointQuarticP1k_,HEPCATCovariantContactCalibration`Private`adjointQuarticP1data_:<||>]:=Throw[Failure[HEPCATCovariantContactCalibration`Private`adjointQuarticP1k,Join[<|"Phase"->"FourAdjointLowerCalibration","IndependentBenchmarkRead"->False|>,HEPCATCovariantContactCalibration`Private`adjointQuarticP1data]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1tag];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1remaining[]:=Max[0.000001,HEPCATCovariantContactCalibration`Private`adjointQuarticP1seconds-(AbsoluteTime[]-HEPCATCovariantContactCalibration`Private`adjointQuarticP1started)];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit[HEPCATCovariantContactCalibration`Private`adjointQuarticP1event_,HEPCATCovariantContactCalibration`Private`adjointQuarticP1data_:<||>]:=If[HEPCATCovariantContactCalibration`Private`adjointQuarticP1callback===None,Null,HEPCATCovariantContactCalibration`Private`adjointQuarticP1callback[Join[<|"Event"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1event,"ElapsedTime"->N[AbsoluteTime[]-HEPCATCovariantContactCalibration`Private`adjointQuarticP1started]|>,HEPCATCovariantContactCalibration`Private`adjointQuarticP1data]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta=HEPCATCovariantContactCalibration`Private`adjointQuarticP1metadata[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model,HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower,HEPCATCovariantContactCalibration`Private`adjointQuarticP1name];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta,HEPCATCovariantContactCalibration`Private`adjointQuarticP1tag]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis=HEPCATCovariantContactCalibration`Private`adjointQuarticP1basis[];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis,HEPCATCovariantContactCalibration`Private`adjointQuarticP1tag]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics=HEPCATCovariantContactCalibration`Private`adjointQuarticP1chart[];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics,HEPCATCovariantContactCalibration`Private`adjointQuarticP1tag]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables=Join[HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["KinematicVariables"],HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["ReferenceVariables"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldScalarQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x_]:=HEPCATCovariantCurrentSources`Private`modelScalarQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x,HEPCATCovariantContactCalibration`Private`adjointQuarticP1model]&&FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1x,_Real];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[HEPCATCovariantContactCalibration`Private`adjointQuarticP1value_]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1v,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fraction,HEPCATCovariantContactCalibration`Private`adjointQuarticP1numerator,HEPCATCovariantContactCalibration`Private`adjointQuarticP1denominator,HEPCATCovariantContactCalibration`Private`adjointQuarticP1scalarCoefficients},
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1v=Cancel[Together[ConstructiveDiagrams`Private`modelExpandParameterDefinitions[HEPCATCovariantContactCalibration`Private`adjointQuarticP1value,HEPCATCovariantContactCalibration`Private`adjointQuarticP1model]]];
+  If[!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1v,_Spinor|_SpinorChain|_SpinorTrace|_Mom|_MomProd|_PropDen|_Mandelstahm|_Xi|_Missing|_Failure|_ModelFunction|_Real],
+   HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["UnsupportedExactMappedStructure"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1fraction=Together[HEPCATCovariantContactCalibration`Private`adjointQuarticP1v];HEPCATCovariantContactCalibration`Private`adjointQuarticP1numerator=Expand[Numerator[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fraction]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1denominator=Expand[Denominator[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fraction]];
+  If[!PolynomialQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1numerator,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables]||!PolynomialQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1denominator,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables]||HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1denominator],
+   HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["UncertifiedRationalChartField"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1scalarCoefficients=Join[Last/@CoefficientRules[HEPCATCovariantContactCalibration`Private`adjointQuarticP1numerator,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables],Last/@CoefficientRules[HEPCATCovariantContactCalibration`Private`adjointQuarticP1denominator,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables]];
+  If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1scalarCoefficients,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldScalarQ],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["ForeignOrNonModelScalarChartCoefficient"]];
+  <|"Value"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1v,"Numerator"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1numerator,"NonzeroDenominatorWitness"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1denominator|>
+ ];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1identitySigmaQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1values_List]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1used,HEPCATCovariantContactCalibration`Private`adjointQuarticP1declared,HEPCATCovariantContactCalibration`Private`adjointQuarticP1defined},
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1used=DeleteDuplicates[Cases[HEPCATCovariantContactCalibration`Private`adjointQuarticP1values,_ConstructiveDiagrams`ModelParameter,Infinity]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1declared=First/@Join[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[3]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[4]]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1defined=First/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[4]];
+  AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1used,MemberQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1declared,#]&]&&Intersection[HEPCATCovariantContactCalibration`Private`adjointQuarticP1used,HEPCATCovariantContactCalibration`Private`adjointQuarticP1defined]==={}&&FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1values,_Real|_ConstructiveDiagrams`ModelFunction]&&AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1values,ConstructiveDiagrams`Private`modelExpandParameterDefinitions[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP1model]===#&]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[HEPCATCovariantContactCalibration`Private`adjointQuarticP1poly_]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1cr,HEPCATCovariantContactCalibration`Private`adjointQuarticP1w},
+  If[!PolynomialQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1poly,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables]||!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1poly,_ConstructiveDiagrams`ModelParameter]||!AllTrue[Last/@CoefficientRules[HEPCATCovariantContactCalibration`Private`adjointQuarticP1poly,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldScalarQ],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["UncertifiedParameterFreeDomain"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1cr=CoefficientRules[HEPCATCovariantContactCalibration`Private`adjointQuarticP1poly,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables];HEPCATCovariantContactCalibration`Private`adjointQuarticP1w=SelectFirst[HEPCATCovariantContactCalibration`Private`adjointQuarticP1cr,TrueQ[Element[Last[#],Algebraics]]&&RootReduce[Last[#]]=!=0&,Missing["NoWitness"]];If[MissingQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1w],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["NonzeroDomainNotEstablished"]];<|"Polynomial"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1poly,"NonzeroAlgebraicCoefficient"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1w|>];
+ AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domains,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["DenseChartDenominator"]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive=HEPCATMinimalAdjointCubicSources`Private`match[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model,HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta["VectorRow"]];
+ If[!AssociationQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive]||Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive,"Status",None]=!="EXACT_FULL_COLOUR_MINIMAL_YM3_MATCH"||
+   !And@@(TrueQ[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive,#,False]]&/@{"BothLegalComplexBranchesProved","EveryOrderedBosePermutationProved","ColourPhaseIncludedBeforeMatching"})||
+   Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive,"IndependentBenchmarkRead",True]=!=False||Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive,"NumericalCoefficientFit",True]=!=False,
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["CertifiedModelOnlyYM3PrimitiveRequired",<|"Primitive"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive|>]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficient=HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive["Coefficient"];If[HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficient],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["DegenerateCubicCoupling"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1derivedModel=FeynmanModel[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive["DerivedParticleRow"]},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive["DerivedFeynmanRow"]},HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[3]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[4]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicModel=ReplacePart[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model,2->Select[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model[[2]],Length[HEPCATCovariantCurrentSources`Private`rowParticles[#]]===3&]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1allowedRows=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive["BranchCertificates"],"OriginalRow"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1external=Thread[(Mass/@Range[4])->ConstantArray[0,4]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["BASIS_AND_PRIMITIVE_CERTIFIED",<|"ColourRank"->8,"BoseMetricRank"->3|>];
+ Do[
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1word=HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta["HelicityWords"][[HEPCATCovariantContactCalibration`Private`adjointQuarticP1h]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicities=HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta["Helicities"][[HEPCATCovariantContactCalibration`Private`adjointQuarticP1h]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching=Select[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower[[2]],Sort[HEPCATCovariantCurrentSources`Private`rowParticles[#]]===Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP1word]&];
+  If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching]>1,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["AmbiguousKnownLowerHelicityWord"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1known=Block[{ConstructiveDiagrams`Private`$colorFactorizationEnabled=True,ConstructiveDiagrams`Private`$colorExternalLegs=Range[4]},
+   RetreiveAmplitude[MapIndexed[{#1,First[#2]}&,HEPCATCovariantContactCalibration`Private`adjointQuarticP1word],ReplacePart[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower,2->HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching],False,Table[Unique["unusedQuarticSpin"],{4}]]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1transport=HEPCATCovariantContactCalibration`Private`parameterTransport[HEPCATCovariantContactCalibration`Private`adjointQuarticP1known,HEPCATCovariantContactCalibration`Private`adjointQuarticP1model,HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower];
+  If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1transport],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["LowerParameterTransportFailed",<|"Reason"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1transport|>]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1known=HEPCATCovariantContactCalibration`Private`adjointQuarticP1transport["Expression"];
+  If[!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1known,_Real|_ModelFunction|_SpinorHat|_MomHat|_MomQ|_HEPCATCovariantContactCalibration`Private`adjointQuarticP1xFactor|_HEPCATCovariantContactCalibration`Private`adjointQuarticP1xTildeFactor],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["UnsupportedCompleteLowerExpression"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1originalGraphs=CreateDiagrams[HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicModel];If[!ListQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1originalGraphs],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["OriginalCubicGraphMetadataUnavailable"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1used=HEPCATCovariantCurrentSources`Private`usedRows[HEPCATCovariantContactCalibration`Private`adjointQuarticP1originalGraphs];
+  If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1used,MemberQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1allowedRows,#]&],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["AdditionalNonYM3FourAdjointExchange",<|"UsedRows"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1used|>]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1graphs=CreateDiagrams[HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,HEPCATCovariantContactCalibration`Private`adjointQuarticP1derivedModel];If[!ListQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1graphs]||HEPCATCovariantContactCalibration`Private`adjointQuarticP1graphs==={},HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["DerivedYM3ExchangeGraphsUnavailable"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1pairs=DiagramAmplitudes[HEPCATCovariantContactCalibration`Private`adjointQuarticP1graphs];HEPCATCovariantContactCalibration`Private`adjointQuarticP1converted=FeynmanToSpinorProducts[HEPCATCovariantContactCalibration`Private`adjointQuarticP1pairs,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,"TimeConstraint"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1remaining[]];
+  If[!TrueQ[ConstructiveDiagrams`Private`constructBenchmarkConversionCompleteQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1pairs,HEPCATCovariantContactCalibration`Private`adjointQuarticP1converted]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["ModelOnlyOffShellYM3ConversionIncomplete"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubic=Total[Last/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1converted];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawMetricUnits=(HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricPolarizationUnit[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicities]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["MetricDescriptors"]);
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricUnits=FeynmanToSpinorProducts[#,"ReferenceSpinors"->Automatic,"ReduceSpinorProducts"->False,"TimeConstraint"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1remaining[]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawMetricUnits;
+  If[AnyTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricUnits,FailureQ],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["MetricPolarizationTemplateConversionIncomplete"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1units=Table[Sum[HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["BoseCoefficientColumns"][[3(HEPCATCovariantContactCalibration`Private`adjointQuarticP1c-1)+HEPCATCovariantContactCalibration`Private`adjointQuarticP1m,HEPCATCovariantContactCalibration`Private`adjointQuarticP1j]]HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["RawColours"][[HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]]HEPCATCovariantContactCalibration`Private`adjointQuarticP1metricUnits[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1m]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,9},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1m,3}],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1j,3}];
+  (* Include every raw trace colour in the union even when its target coefficient
+     is zero. Projecting only the ff colour plane would miss other directions. *)
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected=ConstructiveDiagrams`Private`colorProjectionData[
+   Join[({HEPCATCovariantContactCalibration`Private`adjointQuarticP1external,#}&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["RawColours"]),{{HEPCATCovariantContactCalibration`Private`adjointQuarticP1external,HEPCATCovariantContactCalibration`Private`adjointQuarticP1known},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1external,HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubic}},({HEPCATCovariantContactCalibration`Private`adjointQuarticP1external,#}&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1units)],{},{8,8,8,8}];
+  If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected]||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected["Basis"]]=!=8||
+    !TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected["ColorTensorDeduplication"]["UniqueGramReconstructionVerified"]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["CompleteColourUnionNotCertified"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientsByInput=HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected["DiagramCoefficients"];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownCoefficients=HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientsByInput[[10]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficients=HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientsByInput[[11]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1templateCoefficients=HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientsByInput[[12;;14]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart=ConstructiveDiagrams`Private`residueEvaluateChart[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["Chart"],{}]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownCoefficients;
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawCubicChart=ConstructiveDiagrams`Private`residueEvaluateChart[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["Chart"],{}]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficients;
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawUnitChart=Map[ConstructiveDiagrams`Private`residueEvaluateChart[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["Chart"],{}]&,HEPCATCovariantContactCalibration`Private`adjointQuarticP1templateCoefficients,{2}];
+  If[!HEPCATCovariantContactCalibration`Private`adjointQuarticP1identitySigmaQ[Join[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawCubicChart,Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawUnitChart,1]]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["CommonOwnedIdentitySpecializationRequired"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawBases=DeleteDuplicates[Cases[Join[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawCubicChart,Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawUnitChart,1]],Power[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainInput_,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainIndex_]/;TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainIndex<0]:>HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainInput,{0,Infinity}]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawDomainCertificates=Table[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainRecord=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainInput];HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainProof={HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainRecord["Numerator"]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainRecord["NonzeroDenominatorWitness"]]};<|"Base"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainInput,"DirectNormalization"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainRecord,"NonzeroFactorWitnesses"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainProof|>,{HEPCATCovariantContactCalibration`Private`adjointQuarticP1domainInput,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawBases}];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedKnown=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart;
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedRemainder=MapThread[HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[#1-#2]&,{HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawCubicChart}];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits=Map[HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawUnitChart,{2}];
+  Scan[(AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domains,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[#]])&,DeleteDuplicates[Flatten[Lookup[#,"NonzeroDenominatorWitness"]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits,1]]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedCubic=MapThread[Function[{HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk,HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr},
+   AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domains,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk["NonzeroDenominatorWitness"]]];AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domains,HEPCATCovariantContactCalibration`Private`adjointQuarticP1domain[HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr["NonzeroDenominatorWitness"]]];
+   <|"Value"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk["Value"]-HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr["Value"]),"Numerator"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk["Numerator"]HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr["NonzeroDenominatorWitness"]-HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr["Numerator"]HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk["NonzeroDenominatorWitness"]),
+    "NonzeroDenominatorWitness"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk["NonzeroDenominatorWitness"]HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr["NonzeroDenominatorWitness"]),"DenominatorFactors"->{HEPCATCovariantContactCalibration`Private`adjointQuarticP1kk["NonzeroDenominatorWitness"],HEPCATCovariantContactCalibration`Private`adjointQuarticP1rr["NonzeroDenominatorWitness"]},"FieldEvidence"->"DerivedFromExactKnownAndRemainderUnderCommonIdentitySpecialization","DirectCubicNormalizationPerformed"->False,"MinimalDenominatorOrMaximalDomainClaim"->False|>],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedKnown,HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedRemainder}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1record=<|"HelicityWord"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,"Helicities"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicities,"KnownLowerWasMissingAndZero"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching==={}),
+   "LowerRowSHA256"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1matching),"ParameterTransport"->KeyDrop[HEPCATCovariantContactCalibration`Private`adjointQuarticP1transport,"Expression"],
+   "ColourBasis"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected["Basis"],"ColourGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1projected["GramMatrix"],
+   "Known"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedKnown,"Cubic"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedCubic,"Templates"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits,
+   "RawKnownChart"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawKnownChart,"RawCubicChart"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawCubicChart,"RawTemplateChart"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawUnitChart,"Remainder"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedRemainder,"RawInverseBaseCertificates"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1rawDomainCertificates,
+   "OriginalUsedRows"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1used,"OriginalCubicGraphCount"->Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1originalGraphs],"DerivedCubicGraphCount"->Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP1graphs]|>;
+  If[HEPCATCovariantContactCalibration`Private`adjointQuarticP1checkpoint=!=None,HEPCATCovariantContactCalibration`Private`adjointQuarticP1checkpoint[<|"Event"->"NORMALIZED_WORD_CHECKPOINT","HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,"Record"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1record|>]];
+  AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords,HEPCATCovariantContactCalibration`Private`adjointQuarticP1record];HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["HELICITY_MAPPED",<|"HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,"HelicityWord"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1word,"ColourComponents"->8|>],
+ {HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,16}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1fitCandidates=Flatten[Table[<|"Key"->{HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c},"Target"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,Key["Remainder"],HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]],"Templates"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,Key["Templates"]]][[All,HEPCATCovariantContactCalibration`Private`adjointQuarticP1c]]|>,{HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,16},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1c,8}],1];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit=HEPCATCovariantContactCalibration`Private`constantPolynomialFit[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fitCandidates,HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables,Function[HEPCATCovariantContactCalibration`Private`adjointQuarticP1one,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldScalarQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1one]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1remaining[],Function[HEPCATCovariantContactCalibration`Private`adjointQuarticP1one,HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["CONSTANT_FIT_PROGRESS",HEPCATCovariantContactCalibration`Private`adjointQuarticP1one]]];
+ If[!AssociationQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit]||Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit,"Status",None]=!="EXACT_CONSTANT_CANDIDATE_FROM_POLYNOMIAL_ROWS",HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["ConstantPolynomialFitUnresolved",<|"Report"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit|>]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedDescriptor=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit["SelectedRows"],"Key"];HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedMatrix=HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit["SelectedMatrix"];HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedTarget=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit["SelectedRows"],"Target"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1minor=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit["Minor"]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1minorTrials=HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit["SelectedRows"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientProofs=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit["Coefficients"];HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientProofs,"Value"];
+ If[!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients,Alternatives@@HEPCATCovariantContactCalibration`Private`adjointQuarticP1allVariables]||!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients,HEPCATCovariantContactCalibration`Private`adjointQuarticP1fieldScalarQ],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["QuarticCoefficientsNotExactKinematicsIndependentModelScalars"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["COEFFICIENTS_DERIVED",<|"Coefficients"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients,"SelectedRows"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedDescriptor|>];
+ Do[
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1record=HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords[[HEPCATCovariantContactCalibration`Private`adjointQuarticP1h]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedKnown=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Known"],"Value"];HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedCubic=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Cubic"],"Value"];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits=Map[#["Value"]&,HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Templates"],{2}];HEPCATCovariantContactCalibration`Private`adjointQuarticP1complete=HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["RawCubicChart"]+Transpose[HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits].HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients;
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["HELICITY_RESIDUALS_START",<|"HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h|>];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1residuals=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize/@(Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Remainder"],"Value"]-Transpose[HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedUnits].HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients);
+  If[!AllTrue[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1residuals,"Value"],#===0&],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["NonzeroExactHelicityColourResidual",<|"Helicity"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,"Residuals"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1residuals|>]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["COMPLETE_NORMALIZATION_START",<|"HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h|>];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1complete=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1complete,"Value"];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["COMPLETE_REFERENCE_DERIVATIVES_START",<|"HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h|>];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1referenceChecks=Flatten[Table[HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[D[HEPCATCovariantContactCalibration`Private`adjointQuarticP1component,HEPCATCovariantContactCalibration`Private`adjointQuarticP1reference]]["Value"]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1component,HEPCATCovariantContactCalibration`Private`adjointQuarticP1complete},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1reference,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["ReferenceVariables"]}]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["LOWER_REFERENCE_DERIVATIVES_START",<|"HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h|>];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownReferenceChecks=Flatten[Table[HEPCATCovariantContactCalibration`Private`adjointQuarticP1zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[D[HEPCATCovariantContactCalibration`Private`adjointQuarticP1component,HEPCATCovariantContactCalibration`Private`adjointQuarticP1reference]]["Value"]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1component,HEPCATCovariantContactCalibration`Private`adjointQuarticP1mappedKnown},{HEPCATCovariantContactCalibration`Private`adjointQuarticP1reference,HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics["ReferenceVariables"]}]];
+  If[!And@@Join[HEPCATCovariantContactCalibration`Private`adjointQuarticP1referenceChecks,HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownReferenceChecks],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["CompleteAmplitudeReferenceIndependenceNotProved",<|"Helicity"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h|>]];
+  AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP1proofRecords,<|"HelicityWord"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["HelicityWord"],"KnownLowerWasMissingAndZero"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["KnownLowerWasMissingAndZero"],
+   "ColourComponents"->8,"ExactResiduals"->Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1residuals,"Value"],
+   "ResidualDenominatorWitnesses"->Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1residuals,"NonzeroDenominatorWitness"],
+   "CompleteSumReferenceChecks"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1referenceChecks,"KnownAmplitudeReferenceChecks"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1knownReferenceChecks,
+   "AllIndependentReferenceDirectionsCancel"->True|>];HEPCATCovariantContactCalibration`Private`adjointQuarticP1emit["HELICITY_PROVED",<|"HelicityIndex"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1h|>],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1h,16}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1candidateVector=HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["BoseCoefficientColumns"].HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients;HEPCATCovariantContactCalibration`Private`adjointQuarticP1q=HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["YMFFDirection"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffCoefficient=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[(HEPCATCovariantContactCalibration`Private`adjointQuarticP1q.HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["MetricColourGram"].HEPCATCovariantContactCalibration`Private`adjointQuarticP1candidateVector)/(HEPCATCovariantContactCalibration`Private`adjointQuarticP1q.HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["MetricColourGram"].HEPCATCovariantContactCalibration`Private`adjointQuarticP1q)]["Value"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffRemainder=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize/@(HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["MetricColourGram"].(HEPCATCovariantContactCalibration`Private`adjointQuarticP1candidateVector-HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffCoefficient HEPCATCovariantContactCalibration`Private`adjointQuarticP1q));
+ If[!AllTrue[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffRemainder,"Value"],#===0&],HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["ExactMetricContactHasNonYMColourDirections",<|"Coefficients"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients,"FFRemainder"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffRemainder|>]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP1quarticToCubicRatio=HEPCATCovariantContactCalibration`Private`adjointQuarticP1normalize[HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffCoefficient/HEPCATCovariantContactCalibration`Private`adjointQuarticP1cubicCoefficient^2]["Value"];
+ If[!NumericQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1quarticToCubicRatio]||!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP1quarticToCubicRatio,_ModelParameter|_Real],
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP1fail["QuarticNotFixedByCertifiedCubicCoupling",<|"Ratio"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1quarticToCubicRatio|>]];
+ <|"Status"->"EXACT_LOWER_FOUR_ADJOINT_METRIC_CALIBRATION","SourceModelSHA256"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1before,"LowerModelSHA256"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1lowerBefore,
+ "Metadata"->KeyDrop[HEPCATCovariantContactCalibration`Private`adjointQuarticP1meta,"OwnedParameterKeys"],"BasisCertificate"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis,"ChartCertificate"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1kinematics,
+ "CertifiedYM3Primitive"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1primitive,"DerivedMetricCoefficients"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients,"CoefficientProofs"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficientProofs,
+ "DerivedQuarticAmplitudeTensor"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1coefficients.HEPCATCovariantContactCalibration`Private`adjointQuarticP1colourBasis["Operators"],"FFCoefficient"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1ffCoefficient,
+ "QuarticCoefficientOverCertifiedYM3Squared"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1quarticToCubicRatio,"OtherBoseColourDirectionsProvedZero"->True,
+ "SelectedMinorRows"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedDescriptor,"SelectedMinorMatrix"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedMatrix,"SelectedMinorTarget"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1selectedTarget,
+ "MinorCertificate"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1minor,"MinorTrials"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1minorTrials,
+ "ConstantPolynomialFitCertificate"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1fit,"CommonIdentitySpecializationVerified"->True,"SufficientGenericDomainCertificates"->DeleteDuplicates[HEPCATCovariantContactCalibration`Private`adjointQuarticP1domains],"DirectKnownCoordinates"->128,"DirectRemainderCoordinates"->128,"DerivedCubicFieldCertificates"->128,"DirectCubicNormalizations"->0,"CompleteReferenceInput"->"ActualRawCubicPlusContact",
+ "AllHelicityInputBindings"->(KeyTake[#, {"HelicityWord","Helicities","KnownLowerWasMissingAndZero","LowerRowSHA256",
+   "ParameterTransport","ColourBasis","ColourGram","OriginalUsedRows","OriginalCubicGraphCount","DerivedCubicGraphCount"}]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords),
+ "AllMappedDenominatorWitnesses"->DeleteDuplicates[Flatten[Table[Join[
+   Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Known"],"NonzeroDenominatorWitness"],Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Cubic"],"NonzeroDenominatorWitness"],
+   Flatten[(Lookup[#,"NonzeroDenominatorWitness"]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP1record["Templates"]),1]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP1record,HEPCATCovariantContactCalibration`Private`adjointQuarticP1helicityRecords}],1]],
+ "AllSixteenHelicityColourProofs"->HEPCATCovariantContactCalibration`Private`adjointQuarticP1proofRecords,"AllSixteenHelicitiesProved"->True,
+ "AllIndependentReferenceDirectionsCancelInCompleteSum"->True,"ContactAloneReferenceIndependentClaimed"->False,
+ "AllEightColourCoordinatesCovered"->True,"AllBoseMetricDirectionsFitted"->True,
+ "IndependentBenchmarkRead"->False,"SavedFivePointAmplitudeRead"->False,"NumericalCoefficientFit"->False,
+ "NumericalParameterAssignments"->{},"InternalOnShellConditions"->{},"NewIndependentCoupling"->False,
+ "OriginalQuarticUsedForCoefficientFit"->False,"NativeFivePointValidationPerformed"->False,
+ "SourceAdmissionChanged"->False,"RequiresIndependentFivePointValidation"->True,
+ "CoefficientConvention"->"AmplitudeWithOverallIFactoredOut_NoPosthocPhaseAdjustment",
+ "ElapsedTime"->N[AbsoluteTime[]-HEPCATCovariantContactCalibration`Private`adjointQuarticP1started]|>
+ ],HEPCATCovariantContactCalibration`Private`adjointQuarticP1tag],HEPCATCovariantContactCalibration`Private`adjointQuarticP1memory,Failure["PrivateQuarticMemoryLimit",<|"Status"->"UNRESOLVED"|>]],HEPCATCovariantContactCalibration`Private`adjointQuarticP1seconds,
+ Failure["PrivateQuarticTimeLimit",<|"Status"->"UNRESOLVED"|>]];
+ If[HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1model]=!=HEPCATCovariantContactCalibration`Private`adjointQuarticP1before||HEPCATCovariantContactCalibration`Private`adjointQuarticP1objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP1lower]=!=HEPCATCovariantContactCalibration`Private`adjointQuarticP1lowerBefore,
+  Return[Failure["InputModelsChangedDuringCalibration",<||>]]];HEPCATCovariantContactCalibration`Private`adjointQuarticP1answer
+];
+End[];
+
+(* Private structural realization only. This does not admit a five-point source.
+   It reads the exact phase1 four-point certificate, not a saved five-point answer. *)
+Begin["HEPCATCovariantContactCalibration`Private`"];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP2x_]:=IntegerString[Hash[HEPCATCovariantContactCalibration`Private`adjointQuarticP2x,"SHA256"],16,64];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP2x_]:=TrueQ[Cancel[Together[HEPCATCovariantContactCalibration`Private`adjointQuarticP2x]]===0];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2metricPairings[]:={{{1,2},{3,4}},{{1,3},{2,4}},{{1,4},{2,3}}};
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2metric[HEPCATCovariantContactCalibration`Private`adjointQuarticP2p_List]:=Times@@(Apply[LorentzMetric,LorentzIndex/@#]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2p);
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2operator[]:=LorentzMetric[LorentzIndex[1],LorentzIndex[3]] LorentzMetric[LorentzIndex[2],LorentzIndex[3,2]]-
+ LorentzMetric[LorentzIndex[1],LorentzIndex[3,2]] LorentzMetric[LorentzIndex[2],LorentzIndex[3]];
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2collisionGuard[HEPCATCovariantContactCalibration`Private`adjointQuarticP2model_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP2base_String,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux_String]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2names},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2names=DeleteDuplicates[Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP2model[[1,All,{2,3}]]]];
+ If[MemberQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2names,HEPCATCovariantContactCalibration`Private`adjointQuarticP2base]||MemberQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2names,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux]||
+  MemberQ[DeleteDuplicates[Flatten[Drop[#,-2]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2model[[2]]]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux],
+  Failure["DerivedAdjointAuxiliaryAliasCollision",<|"Base"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2base,"Auxiliary"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux|>],True]];
+
+(* Contract only pure metric forests. Every free index occurs once, every
+   internal index twice, and each component is an odd path with two free ends.
+   No loop, branching tensor, momentum, polarization or variance guess is used. *)
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2contractMetrics[HEPCATCovariantContactCalibration`Private`adjointQuarticP2expression_,HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols_List]:=Catch[Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2terms,HEPCATCovariantContactCalibration`Private`adjointQuarticP2records={},HEPCATCovariantContactCalibration`Private`adjointQuarticP2output={},HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail,HEPCATCovariantContactCalibration`Private`adjointQuarticP2term,HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors,HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scalar,HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices,HEPCATCovariantContactCalibration`Private`adjointQuarticP2counts,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2external=LorentzIndex/@Range[4],HEPCATCovariantContactCalibration`Private`adjointQuarticP2internal,HEPCATCovariantContactCalibration`Private`adjointQuarticP2components,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs,HEPCATCovariantContactCalibration`Private`adjointQuarticP2lengths,HEPCATCovariantContactCalibration`Private`adjointQuarticP2endpoints,HEPCATCovariantContactCalibration`Private`adjointQuarticP2path,HEPCATCovariantContactCalibration`Private`adjointQuarticP2position,HEPCATCovariantContactCalibration`Private`adjointQuarticP2graph},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail[HEPCATCovariantContactCalibration`Private`adjointQuarticP2k_]:=Throw[Failure[HEPCATCovariantContactCalibration`Private`adjointQuarticP2k,<||>],"MetricForestReject"];
+ If[!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2expression,_Mom|_MomProd|_LorentzMomentum|_PolarizationVector|_PropDen|_Spinor|_SpinorChain],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["NonMetricAuxiliaryTensor"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2terms=If[Head[Expand[HEPCATCovariantContactCalibration`Private`adjointQuarticP2expression]]===Plus,List@@Expand[HEPCATCovariantContactCalibration`Private`adjointQuarticP2expression],{Expand[HEPCATCovariantContactCalibration`Private`adjointQuarticP2expression]}];
+ If[HEPCATCovariantContactCalibration`Private`adjointQuarticP2terms==={0},Return[<|"Value"->0,"Terms"->{}|>]];
+ Do[
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors=If[Head[HEPCATCovariantContactCalibration`Private`adjointQuarticP2term]===Times,List@@HEPCATCovariantContactCalibration`Private`adjointQuarticP2term,{HEPCATCovariantContactCalibration`Private`adjointQuarticP2term}];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors=Flatten[(If[MatchQ[#,Power[_LorentzMetric,_Integer?Positive]],ConstantArray[#[[1]],#[[2]]],{#}]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors),1];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics=Select[HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors,Head[#]===LorentzMetric&];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2scalar=Times@@Select[HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors,FreeQ[#,_LorentzMetric]&];
+  If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics]=!=Count[HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors,_LorentzMetric]||!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scalar,_LorentzIndex]||
+     Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics]+Count[HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors,HEPCATCovariantContactCalibration`Private`adjointQuarticP2x_/;FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2x,_LorentzMetric]]=!=Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2factors],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["UnsupportedMetricFactor"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices=Flatten[List@@#&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics,1];HEPCATCovariantContactCalibration`Private`adjointQuarticP2counts=Tally[HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices];HEPCATCovariantContactCalibration`Private`adjointQuarticP2internal=Complement[First/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2counts,HEPCATCovariantContactCalibration`Private`adjointQuarticP2external];
+  If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,Count[HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices,#]===1&]||!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2internal,Count[HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices,#]===2&]||
+    AnyTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics,#[[1]]===#[[2]]&],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["MetricIndexMultiplicityNotCertified"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2graph=Graph[UndirectedEdge@@@((List@@#)&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2metrics)];HEPCATCovariantContactCalibration`Private`adjointQuarticP2components=ConnectedComponents[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graph];
+  If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2components]=!=2,HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["MetricForestNotTwoOpenPaths"]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs={};HEPCATCovariantContactCalibration`Private`adjointQuarticP2lengths={};
+  Do[HEPCATCovariantContactCalibration`Private`adjointQuarticP2endpoints=Intersection[HEPCATCovariantContactCalibration`Private`adjointQuarticP2component,HEPCATCovariantContactCalibration`Private`adjointQuarticP2external];If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2endpoints]=!=2,HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["MetricComponentNotTwoFreeEnds"]];
+   HEPCATCovariantContactCalibration`Private`adjointQuarticP2path=FindShortestPath[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graph,First[HEPCATCovariantContactCalibration`Private`adjointQuarticP2endpoints],Last[HEPCATCovariantContactCalibration`Private`adjointQuarticP2endpoints]];
+   If[Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP2path]=!=Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP2component]||!OddQ[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2path]-1],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["MetricComponentNotOddSimplePath"]];
+   AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs,Sort[First/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2endpoints]];AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP2lengths,Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2path]-1],{HEPCATCovariantContactCalibration`Private`adjointQuarticP2component,HEPCATCovariantContactCalibration`Private`adjointQuarticP2components}];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs=Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs];HEPCATCovariantContactCalibration`Private`adjointQuarticP2position=FirstPosition[HEPCATCovariantContactCalibration`Private`adjointQuarticP2metricPairings[],HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs,Missing["NoPairing"]];
+  If[MissingQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2position],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["UnknownFreeMetricPairing"]];
+  AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP2output,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scalar HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols[[First[HEPCATCovariantContactCalibration`Private`adjointQuarticP2position]]]];
+  AppendTo[HEPCATCovariantContactCalibration`Private`adjointQuarticP2records,<|"InternalIndexCount"->Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2internal],"FreePairing"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs,"OddPathLengths"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2lengths,
+    "ExactMetricForestContraction"->True|>],{HEPCATCovariantContactCalibration`Private`adjointQuarticP2term,HEPCATCovariantContactCalibration`Private`adjointQuarticP2terms}];
+ <|"Value"->Total[HEPCATCovariantContactCalibration`Private`adjointQuarticP2output],"Terms"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2records|>
+],"MetricForestReject"];
+
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripWavefunctions[HEPCATCovariantContactCalibration`Private`adjointQuarticP2diagram_Association,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pair_List]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations=HEPCATCovariantContactCalibration`Private`adjointQuarticP2diagram["Polarizations"],HEPCATCovariantContactCalibration`Private`adjointQuarticP2rules,HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor,HEPCATCovariantContactCalibration`Private`adjointQuarticP2external},
+ If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations]=!=4||Sort[First/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations]=!=Range[4]||
+   !DuplicateFreeQ[(#[[2]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations)],Return[Failure["ExternalWavefunctionCoverage",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor=Cancel[Together[Last[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pair]/(Times@@HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations)]];
+ If[!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor,_PolarizationVector]||!HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[Expand[Last[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pair]-HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor (Times@@HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations)]],
+  Return[Failure["WavefunctionStrippingNotExact",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2rules=(#[[2]]->LorentzIndex[#[[1]]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2polarizations);
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor=HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor/.HEPCATCovariantContactCalibration`Private`adjointQuarticP2rules;
+ <|"Tensor"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2tensor,"WavefunctionCount"->4,"ExactReconstruction"->True,"ExternalIndexRules"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2rules|>];
+
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2auxiliaryGraphs[HEPCATCovariantContactCalibration`Private`adjointQuarticP2model_FeynmanModel,HEPCATCovariantContactCalibration`Private`adjointQuarticP2word_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux_String]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs,HEPCATCovariantContactCalibration`Private`adjointQuarticP2partitions,HEPCATCovariantContactCalibration`Private`adjointQuarticP2checks,HEPCATCovariantContactCalibration`Private`adjointQuarticP2edge,HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop,HEPCATCovariantContactCalibration`Private`adjointQuarticP2components,HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripped},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs=CreateDiagrams[HEPCATCovariantContactCalibration`Private`adjointQuarticP2word,HEPCATCovariantContactCalibration`Private`adjointQuarticP2model];If[!ListQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs]||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs]=!=3||!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs,AssociationQ],
+  Return[Failure["AuxiliaryThreePairingCoverage",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2checks=Table[
+  If[Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2i]]["Propagators"]]=!=1||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2i]]["InternalVertices"]]=!=2,
+   Return[Failure["AuxiliaryTopologyNotTwoVerticesOneEdge",<||>]]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2edge=First[Keys[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2i]]["Propagators"]]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop=HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2i]]["Propagators"][HEPCATCovariantContactCalibration`Private`adjointQuarticP2edge];
+  If[!TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop["Auxiliary"]]||HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop["Particle"]=!=HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux||HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop["Spin2"]=!=4||HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop["Mass"]=!=0||
+    !FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop["Factor"],_Mom|_PropDen|_MomProd|_LorentzMomentum],
+   Return[Failure["AuxiliaryConstantPropagatorNotCertified",<||>]]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2components=ConnectedComponents[EdgeDelete[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2i]]["Graph"],HEPCATCovariantContactCalibration`Private`adjointQuarticP2edge]];
+  <|"Pairing"->Sort[Sort[Intersection[#,Range[4]]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2components],"AuxiliaryParticle"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux,
+    "ConstantPropagatorFactor"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2prop["Factor"],"PhysicalPoleCount"->0,"RawGraphIsOriginalCubic"->False|>,{HEPCATCovariantContactCalibration`Private`adjointQuarticP2i,3}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2partitions=Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP2checks,"Pairing"];
+ If[Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP2partitions]=!=Sort[HEPCATCovariantContactCalibration`Private`adjointQuarticP2metricPairings[]],Return[Failure["DistinctAuxiliaryPairingsNotCertified",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs=DiagramAmplitudes[HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs];If[!ListQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs]||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs]=!=3,Return[Failure["AuxiliaryAmplitudeCoverage",<||>]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripped=MapThread[HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripWavefunctions,{HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs}];If[AnyTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripped,FailureQ],Return[SelectFirst[HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripped,FailureQ]]];
+ <|"Graphs"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2graphs,"Pairs"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairs,"Stripped"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2stripped,"PairingCertificates"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2checks,
+ "PhysicalPropagatorCount"->0,"LogicalContactCount"->1,"RawAuxiliaryGraphCount"->3|>];
+
+HEPCATCovariantContactCalibration`Private`adjointQuarticP2realize[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1_Association,HEPCATCovariantContactCalibration`Private`adjointQuarticP2source_List,HEPCATCovariantContactCalibration`Private`adjointQuarticP2capsuleSHA_String]:=Catch[Module[
+ {HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail,HEPCATCovariantContactCalibration`Private`adjointQuarticP2before=HEPCATCovariantContactCalibration`Private`adjointQuarticP2objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP2source],HEPCATCovariantContactCalibration`Private`adjointQuarticP2basis,HEPCATCovariantContactCalibration`Private`adjointQuarticP2primitive,HEPCATCovariantContactCalibration`Private`adjointQuarticP2base,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux,HEPCATCovariantContactCalibration`Private`adjointQuarticP2guard,HEPCATCovariantContactCalibration`Private`adjointQuarticP2word,HEPCATCovariantContactCalibration`Private`adjointQuarticP2particle,HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitRow,HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitModel,HEPCATCovariantContactCalibration`Private`adjointQuarticP2physical,HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols=Table[Unique["metricCoordinate"],{3}],HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions,HEPCATCovariantContactCalibration`Private`adjointQuarticP2qTensor,HEPCATCovariantContactCalibration`Private`adjointQuarticP2qContract,HEPCATCovariantContactCalibration`Private`adjointQuarticP2rawColours,HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,HEPCATCovariantContactCalibration`Private`adjointQuarticP2projected,HEPCATCovariantContactCalibration`Private`adjointQuarticP2coords,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitCoords,HEPCATCovariantContactCalibration`Private`adjointQuarticP2qCoords,HEPCATCovariantContactCalibration`Private`adjointQuarticP2individualCoords,HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedUnit,HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pivot,HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient,HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio,HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledRow,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledModel,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledContractions,HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetContraction,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledCoords,HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetCoords,HEPCATCovariantContactCalibration`Private`adjointQuarticP2residuals,HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates,HEPCATCovariantContactCalibration`Private`adjointQuarticP2eta,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzImages,HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzGram,HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzRank,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLengths,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLemmaChecks,HEPCATCovariantContactCalibration`Private`adjointQuarticP2tests,HEPCATCovariantContactCalibration`Private`adjointQuarticP2templateParameters,HEPCATCovariantContactCalibration`Private`adjointQuarticP2allKnownColorCoords,
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledPhysical,HEPCATCovariantContactCalibration`Private`adjointQuarticP2summary},
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail[HEPCATCovariantContactCalibration`Private`adjointQuarticP2k_,HEPCATCovariantContactCalibration`Private`adjointQuarticP2data_:<||>]:=Throw[Failure[HEPCATCovariantContactCalibration`Private`adjointQuarticP2k,HEPCATCovariantContactCalibration`Private`adjointQuarticP2data],"AuxiliaryRealizationReject"];
+ If[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1,"Status",None]=!="EXACT_LOWER_FOUR_ADJOINT_METRIC_CALIBRATION"||
+   !TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["AllSixteenHelicitiesProved"]]||!TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["AllEightColourCoordinatesCovered"]]||
+   !TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["AllIndependentReferenceDirectionsCancelInCompleteSum"]]||
+   HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["IndependentBenchmarkRead"]=!=False||HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["SavedFivePointAmplitudeRead"]=!=False,
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["ExactPhaseOneCertificateRequired"]];
+ If[HEPCATCovariantContactCalibration`Private`adjointQuarticP2before=!=HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["SourceModelSHA256"],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["SourceModelBindingMismatch"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2basis=HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["BasisCertificate"];HEPCATCovariantContactCalibration`Private`adjointQuarticP2primitive=HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["CertifiedYM3Primitive"];
+ If[HEPCATCovariantContactCalibration`Private`adjointQuarticP2basis["ColourRank"]=!=8||HEPCATCovariantContactCalibration`Private`adjointQuarticP2basis["BoseMetricRank"]=!=3,HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["PhaseOneBasisCoverageMismatch"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2particle=HEPCATCovariantContactCalibration`Private`adjointQuarticP2primitive["DerivedParticleRow"];HEPCATCovariantContactCalibration`Private`adjointQuarticP2base=HEPCATCovariantContactCalibration`Private`adjointQuarticP2particle[[2]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux=HEPCATCovariantContactCalibration`Private`adjointQuarticP2base<>".t";
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2guard=HEPCATCovariantContactCalibration`Private`adjointQuarticP2collisionGuard[HEPCATCovariantContactCalibration`Private`adjointQuarticP2source,HEPCATCovariantContactCalibration`Private`adjointQuarticP2base,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2guard],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP2guard,"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2word=ConstantArray[First[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["Metadata"]["ParticleNames"]],4];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitRow={HEPCATCovariantContactCalibration`Private`adjointQuarticP2base,HEPCATCovariantContactCalibration`Private`adjointQuarticP2base,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux,"",1,HEPCATCovariantContactCalibration`Private`adjointQuarticP2operator[]};HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitModel=FeynmanModel[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2particle},{HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitRow},HEPCATCovariantContactCalibration`Private`adjointQuarticP2source[[3]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2source[[4]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2physical=ConstructiveDiagrams`Private`feynmanPhysicalModel[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitModel];
+ If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2physical]||Count[HEPCATCovariantContactCalibration`Private`adjointQuarticP2physical[[1,All,9]],"T"]=!=1||
+   Count[HEPCATCovariantContactCalibration`Private`adjointQuarticP2physical[[1]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2row_/;HEPCATCovariantContactCalibration`Private`adjointQuarticP2row[[2]]===HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux&&HEPCATCovariantContactCalibration`Private`adjointQuarticP2row[[3]]===HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux&&HEPCATCovariantContactCalibration`Private`adjointQuarticP2row[[5]]===4&&HEPCATCovariantContactCalibration`Private`adjointQuarticP2row[[6]]===0&&HEPCATCovariantContactCalibration`Private`adjointQuarticP2row[[8]]===8]=!=1,
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["DerivedAuxiliaryMetadataNotCertified"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit=HEPCATCovariantContactCalibration`Private`adjointQuarticP2auxiliaryGraphs[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitModel,HEPCATCovariantContactCalibration`Private`adjointQuarticP2word,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit,"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions=(HEPCATCovariantContactCalibration`Private`adjointQuarticP2contractMetrics[#["Tensor"],HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit["Stripped"]);
+ If[AnyTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions,FailureQ],Throw[SelectFirst[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions,FailureQ],"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2qTensor=Cancel[Together[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["DerivedQuarticAmplitudeTensor"]/HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["FFCoefficient"]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2qContract=HEPCATCovariantContactCalibration`Private`adjointQuarticP2contractMetrics[HEPCATCovariantContactCalibration`Private`adjointQuarticP2qTensor,HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2qContract],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP2qContract,"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2external=Thread[(Mass/@Range[4])->ConstantArray[0,4]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2rawColours=HEPCATCovariantContactCalibration`Private`adjointQuarticP2basis["RawColours"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2projected=ConstructiveDiagrams`Private`colorProjectionData[Join[({HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,#}&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2rawColours),
+   ({HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,#["Value"]}&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions),{{HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,Total[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions,"Value"]]},{HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,HEPCATCovariantContactCalibration`Private`adjointQuarticP2qContract["Value"]}}],{},{8,8,8,8}];
+ If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2projected]||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2projected["Basis"]]=!=8||
+  !TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2projected["ColorTensorDeduplication"]["UniqueGramReconstructionVerified"]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["FullColourProjectionNotCertified"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates[HEPCATCovariantContactCalibration`Private`adjointQuarticP2values_List]:=Module[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2matrix,HEPCATCovariantContactCalibration`Private`adjointQuarticP2reconstruction},
+  If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2values,PolynomialQ[#,HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols]&],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["NonPolynomialMetricCoordinates"]];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2matrix=Table[Coefficient[HEPCATCovariantContactCalibration`Private`adjointQuarticP2values[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2c]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2m]]],{HEPCATCovariantContactCalibration`Private`adjointQuarticP2c,8},{HEPCATCovariantContactCalibration`Private`adjointQuarticP2m,3}];
+  HEPCATCovariantContactCalibration`Private`adjointQuarticP2reconstruction=HEPCATCovariantContactCalibration`Private`adjointQuarticP2values-HEPCATCovariantContactCalibration`Private`adjointQuarticP2matrix.HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols;
+  If[!AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2reconstruction,HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["IncompleteMetricCoordinateCoverage"]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2matrix];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2coords=HEPCATCovariantContactCalibration`Private`adjointQuarticP2projected["DiagramCoefficients"];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2individualCoords=HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2coords[[10;;12]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitCoords=HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates[HEPCATCovariantContactCalibration`Private`adjointQuarticP2coords[[13]]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2qCoords=HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates[HEPCATCovariantContactCalibration`Private`adjointQuarticP2coords[[14]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedUnit=Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitCoords];HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedQ=Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP2qCoords];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2pivot=FirstPosition[HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP2x_/;!HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP2x],Missing["ZeroQ"],{1},Heads->False];
+ If[MissingQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2pivot],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["DegeneratePhaseOneFFTensor"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient=Cancel[Together[Extract[HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedUnit,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pivot]/Extract[HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pivot]]];
+ If[!NumericQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient]||HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient]||!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient,_Real]||
+   !AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedUnit-HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient HEPCATCovariantContactCalibration`Private`adjointQuarticP2flattenedQ,HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["UnitAuxiliaryTensorNotProportionalToCalibratedDirection"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio=Cancel[Together[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["FFCoefficient"]/(HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient HEPCATCovariantContactCalibration`Private`adjointQuarticP2primitive["Coefficient"]^2)]];
+ If[!(IntegerQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio]||Head[HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio]===Rational)||!TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio>0],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["UnsupportedExactAuxiliaryNormalizationRatio",<|"Ratio"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio|>]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling=HEPCATCovariantContactCalibration`Private`adjointQuarticP2primitive["Coefficient"] Sqrt[HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio];
+ If[!HEPCATCovariantCurrentSources`Private`modelScalarQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling,HEPCATCovariantContactCalibration`Private`adjointQuarticP2source]||!FreeQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling,_Real]||
+  !HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling^2-HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["FFCoefficient"]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["AuxiliaryCouplingNotFixedExactlyByPhaseOne"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledRow=ReplacePart[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitRow,-2->HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling];HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledModel=FeynmanModel[{HEPCATCovariantContactCalibration`Private`adjointQuarticP2particle},{HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledRow},HEPCATCovariantContactCalibration`Private`adjointQuarticP2source[[3]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2source[[4]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled=HEPCATCovariantContactCalibration`Private`adjointQuarticP2auxiliaryGraphs[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledModel,HEPCATCovariantContactCalibration`Private`adjointQuarticP2word,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux];If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled,"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledContractions=(HEPCATCovariantContactCalibration`Private`adjointQuarticP2contractMetrics[#["Tensor"],HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled["Stripped"]);
+ If[AnyTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledContractions,FailureQ],Throw[SelectFirst[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledContractions,FailureQ],"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetContraction=HEPCATCovariantContactCalibration`Private`adjointQuarticP2contractMetrics[HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["DerivedQuarticAmplitudeTensor"],HEPCATCovariantContactCalibration`Private`adjointQuarticP2symbols];
+ If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetContraction],Throw[HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetContraction,"AuxiliaryRealizationReject"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection=ConstructiveDiagrams`Private`colorProjectionData[Join[({HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,#}&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2rawColours),
+  {{HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,Total[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledContractions,"Value"]]},{HEPCATCovariantContactCalibration`Private`adjointQuarticP2external,HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetContraction["Value"]}}],{},{8,8,8,8}];
+ If[FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection]||Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection["Basis"]]=!=8||
+  !TrueQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection["ColorTensorDeduplication"]["UniqueGramReconstructionVerified"]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["ScaledFullColourProjectionNotCertified"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledCoords=HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection["DiagramCoefficients"][[10]]];HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetCoords=HEPCATCovariantContactCalibration`Private`adjointQuarticP2coordinates[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection["DiagramCoefficients"][[11]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2residuals=Map[Cancel[Together[#]]&,HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledCoords-HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetCoords,{2}];
+ If[!AllTrue[Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP2residuals],#===0&],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["AuxiliaryQuarticTensorMismatch",<|"Residuals"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2residuals|>]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2eta=DiagonalMatrix[{1,-1,-1,-1}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzImages=Table[Times@@(HEPCATCovariantContactCalibration`Private`adjointQuarticP2eta[[HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices[[#[[1]]]],HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices[[#[[2]]]]]]&/@HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairing),{HEPCATCovariantContactCalibration`Private`adjointQuarticP2pairing,HEPCATCovariantContactCalibration`Private`adjointQuarticP2metricPairings[]},{HEPCATCovariantContactCalibration`Private`adjointQuarticP2indices,Tuples[Range[4],4]}];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzGram=HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzImages.Transpose[HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzImages];HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzRank=MatrixRank[HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzGram];
+ If[HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzRank=!=3,HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["LorentzMetricBasisNotIndependentInFourDimensions"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLengths=DeleteDuplicates[Flatten[Lookup[Flatten[Lookup[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions,"Terms"],1],"OddPathLengths"]]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLemmaChecks=Table[MatrixPower[HEPCATCovariantContactCalibration`Private`adjointQuarticP2eta,HEPCATCovariantContactCalibration`Private`adjointQuarticP2n]===HEPCATCovariantContactCalibration`Private`adjointQuarticP2eta,{HEPCATCovariantContactCalibration`Private`adjointQuarticP2n,HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLengths}];
+ If[!And@@HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLemmaChecks,HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["FiniteMinkowskiPathContractionNotVerified"]];
+ HEPCATCovariantContactCalibration`Private`adjointQuarticP2tests=<|"AllThreeRawPairingsPresent"->(Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit["Graphs"]]===3&&Length[HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled["Graphs"]]===3),
+  "RawAuxiliaryGraphsAreNotOriginalCubicGraphs"->AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit["PairingCertificates"],#["RawGraphIsOriginalCubic"]===False&],
+  "NoAuxiliaryPhysicalPole"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit["PhysicalPropagatorCount"]===0&&HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled["PhysicalPropagatorCount"]===0),
+  "BothModelColourGramsExactlyReconstructed"->True,
+  "AllTwentyFourMetricColourResidualsZero"->AllTrue[Flatten[HEPCATCovariantContactCalibration`Private`adjointQuarticP2residuals],#===0&],
+  "ExactScalarNormalization"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling^2-HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["FFCoefficient"]],
+  "NoPosthocPhaseAdjustment"->True,
+  "EveryAuxiliaryPairingNonzero"->AllTrue[HEPCATCovariantContactCalibration`Private`adjointQuarticP2individualCoords,AnyTrue[Flatten[#],!HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[#]&]&],
+  "WrongGlobalSignRejected"->AnyTrue[Flatten[-HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledCoords-HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetCoords],!HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[#]&],
+  "WrongMagnitudeRejected"->AnyTrue[Flatten[4 HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledCoords-HEPCATCovariantContactCalibration`Private`adjointQuarticP2targetCoords],!HEPCATCovariantContactCalibration`Private`adjointQuarticP2zero[#]&],
+  "DerivedAliasCollisionRejected"->FailureQ[HEPCATCovariantContactCalibration`Private`adjointQuarticP2collisionGuard[ReplacePart[HEPCATCovariantContactCalibration`Private`adjointQuarticP2source,{1,1,2}->HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux],HEPCATCovariantContactCalibration`Private`adjointQuarticP2base,HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux]],
+  "AuxiliaryCannotBeExternal"->FailureQ[CreateDiagrams[ReplacePart[HEPCATCovariantContactCalibration`Private`adjointQuarticP2word,1->HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux],HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitModel]],
+  "InputSourceUnchanged"->(HEPCATCovariantContactCalibration`Private`adjointQuarticP2objectSHA[HEPCATCovariantContactCalibration`Private`adjointQuarticP2source]===HEPCATCovariantContactCalibration`Private`adjointQuarticP2before)|>;
+ If[!And@@Values[HEPCATCovariantContactCalibration`Private`adjointQuarticP2tests],HEPCATCovariantContactCalibration`Private`adjointQuarticP2fail["AuxiliaryStructuralControlFailed",<|"Tests"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2tests|>]];
+ <|"Status"->"EXACT_AUXILIARY_REALIZATION_OF_CALIBRATED_FOUR_ADJOINT_TENSOR",
+ "PhaseOneCapsuleSHA256"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2capsuleSHA,"SourceModelSHA256"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2before,"DerivedParticleRow"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2particle,
+ "AuxiliaryName"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2aux,"UnitAuxiliaryRow"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitRow,"DerivedAuxiliaryRow"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledRow,
+ "UnitAuxiliaryFFCoefficient"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitQCoefficient,"CalibratedFFCoefficient"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["FFCoefficient"],
+ "SquaredCouplingNormalizationRatio"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2ratio,"DerivedAuxiliaryCoupling"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2coupling,
+ "NoNewIndependentCoupling"->True,"NormalizationSignChoice"->"Positive exact square root; its negative is only an auxiliary-field redefinition.",
+ "GeneratedUnitGraphs"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2unit,"GeneratedScaledGraphs"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaled,
+ "UnitMetricForestCertificates"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2unitContractions,"ScaledMetricForestCertificates"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledContractions,
+ "ColourBasis"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection["Basis"],"ColourGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2scaledProjection["GramMatrix"],"ColourRank"->8,
+ "LorentzMetricGram"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzGram,"LorentzMetricRank"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2lorentzRank,"MinkowskiMetricPathLengths"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLengths,
+ "FiniteMinkowskiPathChecks"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2pathLemmaChecks,"LorentzCoordinateCount"->256,"ExternalColourCoordinateCount"->4096,
+ "TensorProductCoordinateCoverage"->8*3,"Residuals"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2residuals,"Tests"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2tests,
+ "RawAuxiliaryGraphsAreOriginalCubicGraphs"->False,"LogicalQuarticCount"->1,"PhysicalAuxiliaryPoleCount"->0,
+ "PhaseOneAllSixteenHelicityProofInheritedByExactTensorEquality"->True,
+ "AllBoseAndJacobiProofsInheritedByExactTensorEquality"->True,
+ "IndependentBenchmarkRead"->False,"SavedFivePointAmplitudeRead"->False,
+ "SourceAdmissionChanged"->False,"FivePointGraphUnionPerformed"->False,
+ "NoInternalOnShellConditions"->True,"CoefficientConvention"->HEPCATCovariantContactCalibration`Private`adjointQuarticP2phase1["CoefficientConvention"]|>
+],"AuxiliaryRealizationReject"];
+End[];

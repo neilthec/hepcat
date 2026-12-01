@@ -1,0 +1,1393 @@
+#include "spinas_export.hpp"
+#include "spinas_spin_schedule.hpp"
+#include "spinas_open_current.hpp"
+#include "reduce.hpp"
+#include "validation_numeric.hpp"
+#include "validation_color.hpp"
+#include "color_basis.hpp"
+#include "chart_scalar.hpp"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <iomanip>
+#include <limits>
+#include <numeric>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+namespace hepcat {
+namespace {
+namespace fs = std::filesystem;
+using ints = std::vector<int>;
+using strings = std::vector<std::string>;
+std::string join(const strings& items, const std::string& delimiter) {
+    std::string result;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (i)
+            result += delimiter;
+        result += items[i];
+    }
+    return result;
+}
+std::string literal(long double value) {
+    if (!std::isfinite(value))
+        throw std::invalid_argument("nonfinite numeric default in SPINAS export");
+    std::ostringstream stream;
+    stream << std::scientific << std::setprecision(std::numeric_limits<long double>::max_digits10) << value
+           << 'L';
+    return stream.str();
+}
+std::string string_value(std::string s) {
+    if (s.size() < 2 || s.front() != '"' || s.back() != '"')
+        throw std::invalid_argument("expected a model string");
+    return s.substr(1, s.size() - 2);
+}
+std::string head(const Node& n) { return n.head.substr(n.head.rfind('`') + 1); }
+std::string species(std::string s) {
+    if (s.size() > 2 && s[s.size() - 2] == '.' && (s.back() == '+' || s.back() == '-'))
+        s.resize(s.size() - 2);
+    return s;
+}
+std::string integer_list(const ints& v) {
+    strings text;
+    for (int i : v)
+        text.push_back(std::to_string(i));
+    return "{" + join(text, ", ") + "}";
+}
+bool incoming(const spinas_project& p, std::size_t i) { return p.incoming[0] == i || p.incoming[1] == i; }
+
+struct leg_info {
+    bool massive;
+    ints helicities;
+};
+int physical_helicity(const model_particle& p, const std::string& input, bool beam) {
+    int all_in = 0;
+    if (input != species(input))
+        all_in = input.back() == '+' ? p.spin2 : -p.spin2;
+    else if (p.spin2 == 1 && (p.auxiliary == "L" || p.auxiliary == "R"))
+        all_in = (input == p.name ? 1 : -1) * (p.auxiliary == "L" ? -1 : 1);
+    else if (p.spin2 && p.mass == "0")
+        throw std::invalid_argument("a massless spin-carrying external state needs a definite helicity: " +
+                                    input);
+    return !beam && p.spin2 % 2 ? -all_in : all_in;
+}
+// Stage calls and shared storage must pay for themselves in a spin sum.
+// Keep short straight-line components in the compiler register allocator.
+constexpr size_t spin_schedule_minimum = 32768;
+struct plan {
+    spinas_project project;
+    std::vector<leg_info> legs;
+    const model& m;
+    validation::parameters values;
+    std::vector<std::complex<long double>> defaults;
+    std::map<std::string, std::pair<std::string, std::complex<long double>>> known;
+    std::set<std::string> widths;
+    strings masses, point_lines, chain_lines, derived_updates;
+    struct point_cache {
+        std::map<std::string, size_t> entries;
+        strings statements;
+        std::string insert(const std::string& group, const std::string& expr, bool spin = false,
+                           const std::string& spin_value = "ls") {
+            auto [it, fresh] = entries.emplace(expr, entries.size());
+            auto name = group + "[" + std::to_string(it->second) + "]";
+            if (fresh) {
+                if (spin) statements.push_back("    for (int ls : {-1, 1})");
+                statements.push_back(std::string(spin ? "        " : "    ") + name + (spin ? "[(ls > 0)]" : "") + " = " + expr + ";");
+            }
+            return spin ? name + "[(" + spin_value + " > 0)]" : name;
+        }
+    };
+    point_cache sums, insertions, massless_bras, massive_bras, partials;
+    int spinning_massive_legs = 0;
+    ints binary_spin_legs;
+    bool has_higher_spin = false;
+    std::map<std::string,std::string> derived_slots;
+    std::map<std::string, size_t> scalars, chains, coefficients;
+    strings coefficient_lines;
+    std::vector<std::string> functions;
+    std::vector<std::string> dispatch, color_sums, color_amps;
+    strings spin_declarations, spin_sums;
+    bool has_spin_schedule = false;
+    bool colored = false;
+    std::vector<ints> exchangeable;
+    std::set<size_t> conditioned_components;
+    plan(const model& model, const spinas_export_options& opt, const strings& names)
+        : m(model), values(validation::model_parameters(m)) {
+        auto& p = project;
+        p.name = opt.name;
+        p.incoming = opt.incoming;
+        const auto n = names.size();
+        if (n < 4 || p.incoming[0] >= n || p.incoming[1] >= n || p.incoming[0] == p.incoming[1])
+            throw std::invalid_argument(
+                "SPINAS expects two distinct incoming legs in a process with at least four legs");
+        const auto& a = m.algebra();
+        for (auto entries : {&m.variables(), &m.functions()})
+            for (auto& par : *entries) {
+                auto key = a.format(par.symbol);
+                if (auto it = values.find(key); it != values.end())
+                    known.emplace(par.name, std::make_pair(key, it->second));
+            }
+        for (auto& particle : m.particles())
+            if (particle.width != "0")
+                widths.insert(particle.width);
+        for (const auto& particle : m.particles()) {
+            auto par = std::find_if(known.begin(), known.end(),
+                                    [&](const auto& item) { return item.second.first == particle.mass; });
+            if (par != known.end())
+                p.mass_parameter_pdgs.emplace(par->first, std::abs(particle.pdg));
+        }
+        std::map<int, int> outgoing_counts;
+        for (size_t i = 0; i < n; ++i) {
+            const auto& part = m.particle(names[i]);
+            const int dimension = std::abs(part.color);
+            if (dimension != 1 && dimension != 3 && dimension != 8)
+                throw std::invalid_argument("unsupported external SU(3) representation");
+            p.color_dimensions.push_back(dimension);
+            colored |= dimension != 1;
+            if (incoming(p, i))
+                p.normalization /= dimension;
+            bool beam = incoming(p, i), massive = part.mass != "0",
+                 neutral = species(part.name) == species(part.antiname);
+            int pdg = part.pdg * ((neutral || names[i] == part.name) ? 1 : -1);
+            if (!beam && !neutral)
+                pdg = -pdg;
+            p.pdgs.push_back(pdg);
+            p.physical_particles.push_back(species(beam ? names[i] : m.antiparticle(names[i])));
+            p.spin2.push_back(part.spin2);
+            ints helicities{0};
+            if (!massive && part.spin2) {
+                if (part.spin2 == 1 && (part.auxiliary == "L" || part.auxiliary == "R"))
+                    helicities = {physical_helicity(part, names[i], beam)};
+                else {
+                    helicities.clear();
+                    for (const auto& r : m.particles())
+                        for (const auto& tag : {r.name, r.antiname})
+                            if (species(tag) == species(names[i]) && tag != species(tag))
+                                helicities.push_back(physical_helicity(r, tag, beam));
+                    if (helicities.empty())
+                        helicities = {-part.spin2, part.spin2};
+                    std::sort(helicities.begin(), helicities.end());
+                    helicities.erase(std::unique(helicities.begin(), helicities.end()), helicities.end());
+                }
+            }
+            auto selected = opt.fixed_helicities.find(i);
+            if (selected != opt.fixed_helicities.end()) {
+                if (massive || !part.spin2 ||
+                    std::find(helicities.begin(), helicities.end(), selected->second) == helicities.end())
+                    throw std::invalid_argument("invalid fixed massless helicity selection");
+                if (helicities.size() > 1)
+                    p.complete_helicities = false;
+                helicities = {selected->second};
+            }
+            legs.push_back({massive, helicities});
+            if (massive && part.spin2) ++spinning_massive_legs;
+            if (massive && part.spin2 == 1) binary_spin_legs.push_back(static_cast<int>(i));
+            if (massive && part.spin2 > 1) has_higher_spin = true;
+            if (beam)
+                p.normalization /= massive ? part.spin2 + 1 : helicities.size();
+            else
+                p.symmetry_factor /= ++outgoing_counts[pdg];
+            if (!massive) {
+                masses.push_back("ldouble(0)");
+                p.mass_defaults.push_back(0);
+            } else {
+                auto mass = values.find(part.mass);
+                if (mass == values.end() || mass->second.imag() != 0 || mass->second.real() <= 0)
+                    throw std::invalid_argument("unresolved massive external parameter: " + part.mass);
+                auto par = std::find_if(known.begin(), known.end(),
+                                        [&](const auto& x) { return x.second.first == part.mass; });
+                if (par == known.end())
+                    throw std::invalid_argument("unsupported external mass expression: " + part.mass);
+                p.mass_parameter_pdgs.emplace(par->first, std::abs(pdg));
+                p.mass_defaults.push_back(static_cast<double>(mass->second.real()));
+                masses.push_back("hepcat_spinas::checked_mass(" + parameter(par->first) + ")");
+            }
+        }
+        if (!opt.fixed_helicities.empty() && opt.fixed_helicities.rbegin()->first >= n)
+            throw std::out_of_range("fixed helicity outside the process");
+        p.normalization *= p.symmetry_factor;
+        for (size_t i = 0; i < n; ++i) {
+            if (legs[i].massive || p.spin2[i] % 2)
+                continue;
+            auto equivalent = [&](const ints& group) {
+                auto j = static_cast<size_t>(group.front());
+                return p.pdgs[i] == p.pdgs[j] && incoming(p, i) == incoming(p, j) &&
+                       legs[i].helicities == legs[j].helicities;
+            };
+            auto it = std::find_if(exchangeable.begin(), exchangeable.end(), equivalent);
+            if (it == exchangeable.end())
+                exchangeable.push_back({static_cast<int>(i)});
+            else
+                it->push_back(static_cast<int>(i));
+        }
+        exchangeable.erase(std::remove_if(exchangeable.begin(), exchangeable.end(),
+                                          [](const auto& group) { return group.size() < 2; }),
+                           exchangeable.end());
+    }
+    // Export independent model inputs. A dependent coupling or mass stays a
+    // function of these inputs when SPINAS or the Monte Carlo changes them.
+    std::string definition(Id id) {
+        const auto& a = m.algebra();
+        const auto& n = a.node(id);
+        const auto name = head(n);
+        mpq_class q;
+        if (a.number(id, q))
+            return "ldouble(" + literal(q.get_d()) + ")";
+        if (name == "ModelParameter")
+            return parameter(string_value(a.node(n.args.at(0)).head));
+        if (name == "I")
+            return "cdouble(0,1)";
+        if (name == "Pi")
+            return "std::acos(ldouble(-1))";
+        strings args;
+        for (Id child : n.args)
+            args.push_back(definition(child));
+        if (name == "Plus" || name == "Times")
+            return "(" + join(args, name == "Times" ? " * " : " + ") + ")";
+        static const std::map<std::string, std::string> calls{
+            {"Sqrt", "sqrt"}, {"Power", "pow"}, {"Conjugate", "conj"}, {"Abs", "abs"},
+            {"Re", "real"},   {"Im", "imag"},   {"Sin", "sin"},        {"Cos", "cos"},
+            {"Tan", "tan"},   {"Exp", "exp"},   {"Log", "log"}};
+        if (auto it = calls.find(name); it != calls.end())
+            return "std::" + it->second + "(" + join(args, ", ") + ")";
+        throw std::invalid_argument("unsupported SPINAS model relation " + a.format(id));
+    }
+    std::string parameter(const std::string& name) {
+        const auto it = known.find(name);
+        if (it == known.end())
+            throw std::invalid_argument("SPINAS cannot resolve model parameter " + name);
+        if (auto found=derived_slots.find(name); found!=derived_slots.end()) return found->second;
+        for (const auto& f : m.functions()) if (f.name==name) {
+            // Recursively materialize dependencies first, once per parameter update.
+            auto rhs=definition(f.definition);
+            auto slot="derived[" + std::to_string(derived_updates.size()) + "]";
+            derived_updates.push_back("    "+slot+" = "+rhs+";");
+            derived_slots.emplace(name,slot);
+            return slot;
+        }
+        auto& p = project;
+        auto index =
+            std::find(p.parameter_names.begin(), p.parameter_names.end(), name) - p.parameter_names.begin();
+        if (static_cast<size_t>(index) == p.parameter_names.size()) {
+            p.parameter_names.push_back(name);
+            defaults.push_back(it->second.second);
+            p.parameter_defaults.push_back(it->second.second.imag() == 0
+                                               ? it->second.second.real()
+                                               : std::numeric_limits<double>::quiet_NaN());
+            if (widths.count(it->second.first))
+                p.width_parameters.push_back(index);
+        }
+        return "parameters[" + std::to_string(index) + "]";
+    }
+    std::string cache(const std::string& expr) {
+        auto [it, inserted] = scalars.emplace(expr, scalars.size());
+        auto name = "invariants[" + std::to_string(it->second) + "]";
+        if (inserted)
+            point_lines.push_back("    " + name + " = " + expr + ";");
+        return name;
+    }
+};
+struct endpoint {
+    int leg;
+    bool angle, upper;
+};
+struct compiler {
+    const Algebra& a;
+    plan& p;
+    const ints& perm;
+    bool track = false;
+    strings expressions;
+    std::map<std::string, std::string> temporaries;
+    bool point_scope = false;
+    using spin_slot = std::pair<int, int>;
+    static constexpr spin_slot independent{-1, 0}, several{-2, 0};
+    spin_slot dependency = independent;
+    const spinas_detail::current_catalog* currents = nullptr;
+    void include(spin_slot other) {
+        if (dependency == independent) dependency = other;
+        else if (other != independent && dependency != other) dependency = several;
+    }
+    static std::string spin_index(spin_slot s) {
+        return "indices[" + std::to_string(s.first) + "][" + std::to_string(s.second) + "]";
+    }
+    // Massive slot occurrences along a product define an arbitrary ordering of
+    // the symmetric spin tensor. Every summand starts with the same slot offsets.
+    size_t mapped(Id id) const {
+        int l = a.leg(id);
+        if (l <= 0 || static_cast<size_t>(l) > perm.size())
+            throw std::invalid_argument("invalid external momentum label: " + a.format(id));
+        return perm[l - 1];
+    }
+    std::string temporary(const std::string& s) {
+        // Brackets with only helicity endpoints and all kinematic coefficients
+        // have one value for every massive spin assignment at this point.
+        if (!point_scope && !track && dependency == independent) {
+            auto [it, fresh] = p.coefficients.emplace(s, p.coefficients.size());
+            auto name = "coefficients[" + std::to_string(it->second) + "]";
+            if (fresh) p.coefficient_lines.push_back("    " + name + " = " + s + ";");
+            return name;
+        }
+        // A contraction depending on one massive slot has just two values,
+        // shared across the spin sum over all the other legs. Bound the cache
+        // so a large generated process can still be used for polarized calls.
+        constexpr size_t max_two_value_contractions = 4096;
+        if (!point_scope && !track && dependency.first >= 0 && p.spinning_massive_legs >= 3 &&
+            p.partials.entries.size() < max_two_value_contractions) {
+            const auto index = spin_index(dependency);
+            auto expr = s;
+            for (size_t pos = 0; (pos = expr.find(index, pos)) != std::string::npos; pos += 2)
+                expr.replace(pos, index.size(), "ls");
+            return p.partials.insert("partials", expr, true, index);
+        }
+        if (point_scope)
+            return p.cache(s);
+        auto [it, added] = temporaries.emplace(s, "v" + std::to_string(temporaries.size()));
+        if (added)
+            expressions.push_back(s);
+        return it->second;
+    }
+    endpoint end(Id id) const {
+        auto& n = a.node(id);
+        if (head(n) != "Spinor" || n.args.size() < 3)
+            throw std::invalid_argument("unresolved spinor endpoint: " + a.format(id));
+        auto kind = a.node(n.args.front()).head;
+        if (kind != "\"Spin\"" && kind != "\"Helicity\"")
+            throw std::invalid_argument("SPINAS needs physical external spinors: " + a.format(id));
+        size_t type = 1;
+        bool upper = true;
+        if (a.node(n.args[type]).head == "\"Lower\"" || a.node(n.args[type]).head == "\"Upper\"")
+            upper = a.node(n.args[type++]).head == "\"Upper\"";
+        auto side = a.node(n.args.at(type)).head;
+        if (side != "\"Angle\"" && side != "\"Square\"")
+            throw std::invalid_argument("invalid spinor chirality");
+        int leg = static_cast<int>(mapped(n.args.at(type + 1)));
+        if ((kind == "\"Spin\"") != p.legs[leg].massive)
+            throw std::invalid_argument("wrong spinor type for external mass");
+        if (n.args.size() > type + 2) {
+            mpq_class fixed;
+            if (n.args.size() != type + 3 || a.number(n.args[type + 2], fixed))
+                throw std::invalid_argument("fixed massive spin index in exported complete spin tensor");
+        }
+        return {leg, side == "\"Angle\"", upper};
+    }
+    void momentum(Id id, std::vector<mpq_class>& coefficients, mpq_class weight = 1) const {
+        auto& n = a.node(id);
+        auto h = head(n);
+        if (h == "Mom" && n.args.size() == 1)
+            return momentum(n.args[0], coefficients, weight);
+        if (h == "Plus" || h == "Multiparticle") {
+            for (auto arg : n.args)
+                momentum(arg, coefficients, weight);
+        } else if (h == "Times") {
+            std::optional<Id> vector;
+            for (Id arg : n.args) {
+                mpq_class factor;
+                if (a.number(arg, factor))
+                    weight *= factor;
+                else if (vector)
+                    throw std::invalid_argument("nonlinear momentum: " + a.format(id));
+                else
+                    vector = arg;
+            }
+            if (!vector)
+                throw std::invalid_argument("expected a momentum in " + a.format(id));
+            momentum(*vector, coefficients, weight);
+        } else {
+            auto i = mapped(id);
+            coefficients[i] += incoming(p.project, i) ? weight : -weight;
+        }
+    }
+    std::string vector(const std::vector<Id>& labels) const {
+        std::vector<mpq_class> weights(perm.size());
+        for (Id l : labels)
+            momentum(l, weights);
+        ints signed_labels;
+        for (size_t i = 0; i < weights.size(); ++i) {
+            auto w = weights[i];
+            if (w.get_den() != 1 || abs(w) > 32) {
+                strings components;
+                for (int mu = 0; mu < 4; ++mu) {
+                    strings terms;
+                    for (size_t j = 0; j < weights.size(); ++j)
+                        if (weights[j] != 0)
+                            terms.push_back(rational(weights[j]) + " * momenta[" + std::to_string(j) + "][" +
+                                            std::to_string(mu) + "]");
+                    components.push_back(terms.empty() ? "0" : join(terms, " + "));
+                }
+                return p.sums.insert("sums", "hepcat_spinas::FourMomentum{" + join(components, ", ") + "}");
+            }
+            for (long k = 0; k < std::abs(w.get_num().get_si()); ++k)
+                signed_labels.push_back((w > 0 ? 1 : -1) * static_cast<int>(i + 1));
+        }
+        if (signed_labels.size() == 1 && signed_labels.front() > 0)
+            return "momenta[" + std::to_string(signed_labels.front() - 1) + "]";
+        return p.sums.insert("sums", "hepcat_spinas::sum_momenta(momenta, " + integer_list(signed_labels) + ")");
+    }
+    std::string insertion(Id momentum, bool upper) const {
+        return p.insertions.insert("insertions", "hepcat_spinas::momentum_matrix(" + vector({momentum}) +
+                                   (upper ? ", true)" : ", false)"));
+    }
+    static std::string rational(const mpq_class& q) {
+        auto base = "ldouble(" + q.get_num().get_str() + ".0L)";
+        return q.get_den() == 1 ? base : "(" + base + " / ldouble(" + q.get_den().get_str() + ".0L))";
+    }
+    std::string ep(endpoint s, bool left) const {
+        auto fn = std::string(left ? "l" : "r") + (s.angle ? "angle" : "square");
+        return "particles[" + std::to_string(s.leg) + "]." + fn + "(" +
+               (p.legs[s.leg].massive
+                    ? std::string(left ? "ls" : "rs") + ", " + (s.upper ? "true" : "false")
+                    : "") +
+               ")";
+    }
+    // Store both coordinates with the same crossing phase as the scalar
+    // chain. The open object can then be dotted with any compatible endpoint.
+    std::array<std::string, 2> coordinates(endpoint e, bool bra, const Node* chain, ints& slots) {
+        auto word = ep(e, bra);
+        if (chain) {
+            const bool angle = end(chain->args.front()).angle;
+            for (size_t k = 1; k + 1 < chain->args.size(); ++k) {
+                const size_t j = bra ? k : chain->args.size() - 1 - k;
+                auto matrix = insertion(chain->args[j], angle != (j % 2 != 0));
+                word = bra ? "(" + word + " * " + matrix + ")" : "(" + matrix + " * " + word + ")";
+            }
+        }
+        const bool minus = e.angle && !incoming(p.project, e.leg);
+        const auto sign = minus ? "-" : "";
+        const bool massive = p.legs[e.leg].massive;
+        const std::string spin = bra ? "ls" : "rs";
+        const auto [it, fresh] = p.chains.emplace("coordinates " + std::string(sign) + word, p.chains.size());
+        const auto array = "chains[" + std::to_string(it->second) + "]";
+        std::string index = "0";
+        if (massive) {
+            const spin_slot slot{e.leg, slots[e.leg]++};
+            if (slot.second >= p.project.spin2[e.leg]) throw std::invalid_argument("too many current spin slots");
+            include(slot);
+            index = "(" + spin_index(slot) + " > 0)";
+        }
+        std::array<std::string, 2> out;
+        for (size_t k = 0; k < out.size(); ++k) {
+            const auto ktext = std::to_string(k);
+            if (fresh) {
+                if (massive) p.chain_lines.push_back("    for (int " + spin + " : {-1, 1})");
+                p.chain_lines.push_back(std::string(massive ? "        " : "    ") + array + "[2 * " +
+                    (massive ? "(" + spin + " > 0)" : "0") + " + " + ktext + "] = " + sign + word + ".get(" + ktext + ");");
+            }
+            out[k] = array + "[2 * " + index + " + " + ktext + "]";
+        }
+        return out;
+    }
+    std::string current(const spinas_detail::open_current& form, ints& slots) {
+        const auto initial = slots;
+        std::optional<ints> degree;
+        std::array<strings, 2> terms;
+        spin_slot total = independent;
+        for (const auto& term : form.terms) {
+            slots = initial;
+            dependency = independent;
+            strings weights;
+            for (auto factor : term.weights) weights.push_back(emit(factor, slots));
+            const auto& chain = a.node(term.chain);
+            auto l = end(chain.args.front()), r = end(chain.args.back());
+            if ((l.angle != r.angle) != ((chain.args.size()-2) % 2 != 0))
+                throw std::invalid_argument("inconsistent open chain endpoint chiralities");
+            auto open = coordinates(form.probe_on_left ? r : l, !form.probe_on_left, &chain, slots);
+            for (size_t k = 0; k < open.size(); ++k) {
+                weights.push_back(open[k]);
+                terms[k].push_back(weights.size() == 1 ? open[k] : temporary(join(weights, " * ")));
+                weights.pop_back();
+            }
+            if (degree && slots != *degree) throw std::invalid_argument("inconsistent current spin weights");
+            degree = slots;
+            include(total);
+            total = dependency;
+        }
+        auto x = temporary(join(terms[0], " + "));
+        auto y = temporary(join(terms[1], " + "));
+        auto probe = coordinates(end(form.probe), form.probe_on_left, nullptr, slots);
+        return temporary(x + " * " + probe[0] + " + " + y + " * " + probe[1]);
+    }
+    std::string chain(const Node& n, ints& slots) {
+        if (n.args.size() < 2)
+            throw std::invalid_argument("SPINAS chain requires two endpoints");
+        endpoint l = end(n.args.front()), r = end(n.args.back());
+        const bool odd = (n.args.size() - 2) % 2 != 0;
+        if ((l.angle != r.angle) != odd)
+            throw std::invalid_argument("inconsistent chain endpoint chiralities");
+        auto bra = ep(l, true);
+        for (size_t j = 1; j + 1 < n.args.size(); ++j) {
+            auto product = bra + " * " + insertion(n.args[j], l.angle != (j % 2 != 0));
+            bra = p.legs[l.leg].massive ? p.massive_bras.insert("massive_bras", product, true)
+                                        : p.massless_bras.insert("massless_bras", product);
+        }
+        bool minus = (l.angle && !incoming(p.project, l.leg)) != (r.angle && !incoming(p.project, r.leg));
+        auto s = std::string(minus ? "-(" : "(") + bra + " * " + ep(r, false) + ")";
+        auto [c, new_chain] = p.chains.emplace(s, p.chains.size());
+        std::string name = "chains[" + std::to_string(c->second) + "]";
+        auto index = [&](endpoint e) {
+            if (!p.legs[e.leg].massive)
+                return std::string("0");
+            int slot = slots[e.leg]++;
+            if (slot >= p.project.spin2[e.leg])
+                throw std::invalid_argument("too many massive spinor slots on leg " +
+                                            std::to_string(e.leg + 1));
+            include({e.leg, slot});
+            return "(" + spin_index({e.leg, slot}) + " > 0)";
+        };
+        auto left = index(l), right = index(r);
+        if (new_chain) {
+            bool lm = p.legs[l.leg].massive, rm = p.legs[r.leg].massive;
+            auto statement = name + "[" + std::string(lm ? "2 * (ls > 0)" : "0") + " + " +
+                             (rm ? "(rs > 0)" : "0") + "] = " + s + ";";
+            std::string indent = "    ";
+            if (lm) {
+                p.chain_lines.push_back(indent + "for (int ls : {-1, 1})");
+                indent += "    ";
+            }
+            if (rm) {
+                p.chain_lines.push_back(indent + "for (int rs : {-1, 1})");
+                indent += "    ";
+            }
+            p.chain_lines.push_back(indent + statement);
+        }
+        return name + "[2 * " + left + " + " + right + "]";
+    }
+    std::string emit(Id id, ints& slots) {
+        const auto h = head(a.node(id));
+        const auto parent = dependency;
+        dependency = independent;
+        auto value = emit_raw(id, slots);
+        include(parent);
+        if (track && (h == "SpinorChain" || h == "ModelParameter" || h == "PropDen" || h == "MomProd" ||
+                      h == "Mandelstahm" || h == "SpinorTrace" || h == "Mass" || p.known.count(h)))
+            return "Scalar(" + value + ")";
+        return value;
+    }
+    std::string emit_raw(Id id, ints& slots) {
+        mpq_class q;
+        if (a.number(id, q))
+            return rational(q);
+        const auto& n = a.node(id);
+        auto h = head(n);
+        if (h == "SpinorChain") {
+            if (point_scope)
+                throw std::invalid_argument("propagator mass or width contains a spinor");
+            return chain(n, slots);
+        }
+        if (h == "ModelParameter")
+            return p.parameter(string_value(a.node(n.args.at(0)).head));
+        if (h == "Complex" && n.args.size() == 2) {
+            mpq_class re, im;
+            if (!a.number(n.args[0], re) || !a.number(n.args[1], im))
+                throw std::invalid_argument("expected an exact complex-number coefficient");
+            return "cdouble(" + rational(re) + ", " + rational(im) + ")";
+        }
+        if (h == "Pi")
+            return "ldouble(std::acos(ldouble(-1)))";
+        if (h == "I")
+            return "cdouble(0, 1)";
+        if (h == "Mass" && n.args.size() == 1)
+            return p.masses.at(mapped(n.args[0]));
+        if (h == "MomProd" && n.args.size() == 2)
+            return p.cache("hepcat_spinas::dot(" + vector({n.args[0]}) + ", " + vector({n.args[1]}) + ")");
+        if (h == "Mandelstahm")
+            return p.cache("hepcat_spinas::mass2(" + vector(n.args) + ")");
+        if (h == "PropDen" && (n.args.size() == 2 || n.args.size() == 3)) {
+            // Propagators are cached in set_momenta. Their mass and width can
+            // themselves be arithmetic expressions of model parameters.
+            compiler scalar{a, p, perm, false, {}, {}, true};
+            auto mass = scalar.emit_raw(n.args[1], slots);
+            std::string w = n.args.size() == 2 ? ""
+                                               : " + (widths_enabled ? cdouble(0, 1) * " + mass + " * " +
+                                                     scalar.emit_raw(n.args[2], slots) + " : cdouble(0, 0))";
+            return p.cache("hepcat_spinas::mass2(" + vector({n.args[0]}) + ") - " + mass + " * " + mass + w);
+        }
+        if (h == "SpinorTrace") {
+            if (n.args.size() % 2 != 0)
+                throw std::invalid_argument("odd chiral spinor trace");
+            if (n.args.empty())
+                return "ldouble(2)";
+            strings matrices;
+            for (size_t i = 0; i < n.args.size(); ++i)
+                matrices.push_back(insertion(n.args[i], i % 2 != 0));
+            return p.cache("hepcat_spinas::matrix_trace(" + join(matrices, " * ") + ")");
+        }
+        if (h == "Plus" && currents) {
+            const auto found = currents->find(id);
+            if (found != currents->end()) return current(found->second, slots);
+        }
+        if (h == "Times" || h == "Plus") {
+            strings terms;
+            auto initial = slots;
+            std::optional<ints> sum_degree;
+            for (auto arg : n.args) {
+                if (h == "Plus")
+                    slots = initial;
+                terms.push_back(emit(arg, slots));
+                if (h == "Plus" && sum_degree && *sum_degree != slots)
+                    throw std::invalid_argument("inconsistent massive spin weights in sum");
+                sum_degree = slots;
+            }
+            return temporary(join(terms, h == "Times" ? " * " : " + "));
+        }
+        if (h == "Power" && n.args.size() == 2) {
+            auto before = slots;
+            auto base = emit(n.args[0], slots);
+            if (slots != before) {
+                if (!a.number(n.args[1], q) || q.get_den() != 1 || q <= 0 || q > 64)
+                    throw std::invalid_argument("non-polynomial massive spin tensor");
+                strings factors{base};
+                for (long j = 1; j < q.get_num().get_si(); ++j)
+                    factors.push_back(emit(n.args[0], slots));
+                return temporary(join(factors, " * "));
+            }
+            if (a.number(n.args[1], q) && q == -1)
+                return temporary("ldouble(1) / (" + base + ")");
+            if (a.number(n.args[1], q) && q == 2)
+                return temporary(base + " * " + base);
+            if (a.number(n.args[1], q) && q == mpq_class(1, 2))
+                return temporary(std::string(track ? "hepcat_spinas::root(Scalar(" : "std::sqrt(cdouble(") +
+                                 base + "))");
+            return temporary(std::string(track ? "hepcat_spinas::power(Scalar(" : "std::pow(cdouble(") +
+                             base + "), " + emit(n.args[1], slots) + ")");
+        }
+        const std::map<std::string, std::string> unary{
+            {"Sqrt", "sqrt"}, {"Conjugate", "conj"}, {"Abs", "abs"}, {"Re", "real"}, {"Im", "imag"},
+            {"Sin", "sin"},   {"Cos", "cos"},        {"Tan", "tan"}, {"Exp", "exp"}, {"Log", "log"}};
+        if (auto it = unary.find(h); it != unary.end() && n.args.size() == 1)
+            return temporary("std::" + it->second + "(cdouble(" + emit(n.args[0], slots) + "))");
+        if (!n.compound && p.known.count(h))
+            return p.parameter(h);
+        throw std::invalid_argument("unsupported native SPINAS expression: " + a.format(id));
+    }
+};
+bool condition_sensitive(const Algebra& a, Id id) {
+    bool has_inverse_chain = false, supported = true;
+    std::set<Id> visited;
+    std::function<bool(Id)> contains_chain = [&](Id base) {
+        const auto& n = a.node(base);
+        return head(n) == "SpinorChain" || std::any_of(n.args.begin(), n.args.end(), contains_chain);
+    };
+    std::function<void(Id)> inspect = [&](Id term) {
+        if (!visited.insert(term).second)
+            return;
+        const auto& n = a.node(term);
+        auto h = head(n);
+        if (h == "Power" && n.args.size() == 2) {
+            mpq_class q;
+            if (a.number(n.args[1], q) && q < 0 && contains_chain(n.args[0]))
+                has_inverse_chain = true;
+        }
+        // Other analytic functions retain their original numeric evaluator.
+        if (h == "Sqrt" || h == "Conjugate" || h == "Abs" || h == "Re" || h == "Im" || h == "Sin" ||
+            h == "Cos" || h == "Tan" || h == "Exp" || h == "Log")
+            supported = false;
+        for (auto child : n.args)
+            inspect(child);
+    };
+    inspect(id);
+    return has_inverse_chain && supported;
+}
+// Each stage runs when its last required spin becomes known. Its shared
+// storage contains only values used by a later stage of this same helicity.
+bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
+                        const std::string& member, const ints& helicities, bool track) {
+    const auto& legs = p.binary_spin_legs;
+    if (p.colored || p.has_higher_spin || rhs.size() < spin_schedule_minimum ||
+        legs.size() < 3 || legs.size() > 12) return false;
+    rhs.push_back(value);
+    const auto schedule = spinas_detail::schedule_spins(rhs, legs);
+    const auto full_work = (std::uint64_t(1) << legs.size()) * rhs.size();
+    if (schedule.assignments > full_work * 9 / 10) {
+        rhs.pop_back();
+        return false;
+    }
+    p.has_spin_schedule = true;
+    const std::string type = track ? "Scalar" : "cdouble";
+    const std::string prefix = track ? "template<class Scalar> " : "";
+    const std::string signature = prefix + type + " ";
+    const std::string sum_type = track ? "hepcat_spinas::conditioned_complex" : "cdouble";
+    std::vector<strings> stages(legs.size() + 1);
+    for (size_t i = 0; i < rhs.size(); ++i) {
+        auto stage = schedule.stage[i];
+        auto expr = spinas_detail::scheduled_rhs(rhs[i], schedule, stage);
+        if (i + 1 == rhs.size()) {
+            stages[stage].push_back("    return " + expr + ";");
+        } else {
+            if (schedule.shared[i] >= 0)
+                expr = "shared[" + std::to_string(schedule.shared[i]) + "] = " + expr;
+            stages[stage].push_back("    const " + type + " v" + std::to_string(schedule.local[i]) +
+                                    " = " + expr + ";");
+        }
+    }
+    const auto& name = p.project.name;
+    auto storage = [&](const std::string& scalar, bool summing) {
+        return "spin_workspace<" + scalar + ", " + (summing ? "true" : "false") + ">(" +
+               std::to_string(schedule.shared_count) + ")";
+    };
+    std::ostringstream polarized, sum;
+    polarized << signature << name << "::" << member << "(const Indices& indices) const { // staged\n"
+              << "    auto* shared = " << storage(type, false) << ";\n";
+    sum << "ldouble " << name << "::" << member << "_sum() const {\n"
+        << "    Indices indices{};\n    ldouble result=0;\n"
+        << "    auto* shared = " << storage(sum_type, true) << ";\n";
+    if (track) sum << "    Spins spins" << integer_list(helicities) << ";\n";
+    std::string indent = "    ";
+    strings functions;
+    for (size_t i = 0; i < stages.size(); ++i) {
+        if (i != 0) {
+            auto leg = std::to_string(schedule.legs[i-1]);
+            sum << indent << "for (int spin" << leg << " : {-1, 1}) {\n";
+            indent += "    ";
+            sum << indent << "indices[" << leg << "][0] = spin" << leg << ";\n";
+            if (track) sum << indent << "spins[" << leg << "] = spin" << leg << ";\n";
+        }
+        if (stages[i].empty()) continue;
+        const auto stage = member + "_stage_" + std::to_string(i);
+        const auto args = "(const Indices& indices, " + type + "* shared) const";
+        p.spin_declarations.push_back("    " + signature + stage + args + ";");
+        const bool final = i == legs.size();
+        if (!final) stages[i].push_back("    return ldouble(0);");
+        functions.push_back(signature + name + "::" + stage + args + " {\n" + join(stages[i], "\n") + "\n}");
+        auto call = [&](const std::string& scalar) {
+            return stage + (track ? "<" + scalar + ">" : "") + "(indices, shared)";
+        };
+        polarized << "    " << (final ? "return " : "") << call(type) << ";\n";
+        sum << indent << (final ? "const auto amplitude = " : "") << call(sum_type) << ";\n";
+    }
+    if (track) {
+        sum << indent << "if (hepcat_spinas::relative_condition(amplitude) > "
+            << "1/std::sqrt(std::numeric_limits<ldouble>::epsilon())) result += amp_squared(spins);\n"
+            << indent << "else result += std::norm(amplitude.value);\n";
+    } else {
+        // In a mixed family an exceptional untracked branch can still be
+        // rescued by the ordinary conditioned helicity-permutation path.
+        sum << indent << "if constexpr (checks_conditioning) {\n"
+            << indent << "    if (!std::isfinite(std::abs(amplitude))) {\n"
+            << indent << "        Spins spins" << integer_list(helicities) << ";\n";
+        for (auto leg : legs)
+            sum << indent << "        spins[" << leg << "] = indices[" << leg << "][0];\n";
+        sum << indent << "        result += amp_squared(spins); continue;\n"
+            << indent << "    }\n" << indent << "}\n"
+            << indent << "result += std::norm(amplitude);\n";
+    }
+    for (size_t i = 0; i < legs.size(); ++i) {
+        indent.resize(indent.size()-4);
+        sum << indent << "}\n";
+    }
+    sum << "    return result;\n}";
+    polarized << "}";
+    functions.push_back(polarized.str());
+    p.spin_declarations.push_back("    ldouble " + member + "_sum() const;");
+    functions.push_back(sum.str());
+    p.functions.push_back(join(functions, "\n\n"));
+    return true;
+}
+// The kinematic coefficients are independent of the measured external colors.
+// Evaluate them once per spin state, then combine them coherently for an
+// individual assignment or sum its squared modulus with the SU(3) metric.
+struct export_color_basis {
+    std::vector<Id> amplitudes;
+    validation_detail::projected_colors profiles;
+    bool factored = false;
+};
+
+std::string color_weight(chart_detail::Parameters& numbers, Id id) {
+    const auto weight = numbers.value(id);
+    if (weight.c[1] || weight.c[3]) throw std::logic_error("unexpected irrational SU(3) weight");
+    if (!weight.c[2]) return "ldouble(" + literal(weight.c[0].get_d()) + ")";
+    return "cdouble(" + literal(weight.c[0].get_d()) + ", " + literal(weight.c[2].get_d()) + ")";
+}
+
+export_color_basis color_basis_for_export(Algebra& tree, Id root, const ints& dimensions, bool colored) {
+    validation_detail::fundamental_color_projections project(tree, dimensions);
+    if (colored && root != tree.integer(0)) {
+        auto basis = decompose_color(tree, dimensions, {root});
+        if (!basis.tensors.empty()) {
+            export_color_basis out;
+            out.profiles = project.components(basis.tensors);
+            for (const auto& coefficient : basis.coefficients) out.amplitudes.push_back(coefficient.front());
+            out.factored = true;
+            return out;
+        }
+    }
+    auto profiles = project.components({root});
+    std::vector<Id> amplitudes;
+    for (const auto& component : profiles.components) amplitudes.push_back(component.front());
+    return {std::move(amplitudes), std::move(profiles), false};
+}
+
+void compile_family(plan& p, const std::vector<spinas_component>& family) {
+    const auto& names = family.front().particles;
+    const size_t n = names.size();
+    // Permute labels while the expression still has its analytic all-incoming
+    // meaning. Crossing angles and momenta uses the target physical leg.
+    struct source {
+        Id expr;
+        ints helicities;
+    };
+    Algebra tree;
+    std::vector<source> sources;
+    std::set<ints> provided;
+    std::map<Id, export_color_basis> projected;
+    for (auto& row : family) {
+        if (row.expression.particle_count() != n || row.particles.size() != n)
+            throw std::invalid_argument("helicity family has inconsistent external leg count");
+        ints spins;
+        for (size_t i = 0; i < n; ++i) {
+            if (species(row.particles[i]) != species(names[i]))
+                throw std::invalid_argument("inconsistent species/order in helicity family");
+            auto& part = p.m.particle(row.particles[i]);
+            spins.push_back(
+                p.legs[i].massive ? 0 : physical_helicity(part, row.particles[i], incoming(p.project, i)));
+        }
+        if (!provided.insert(spins).second)
+            throw std::invalid_argument("duplicate explicit helicity component");
+        Id root = validation_detail::import_expression(tree, row.expression);
+        sources.push_back({root, spins});
+        if (!projected.count(root)) {
+            validation_detail::color_polynomial colors(tree);
+            if (p.colored && root != tree.integer(0)) {
+                // A stripped kinematic coefficient cannot be promoted to a full color amplitude.
+                for (const auto& term : colors.split(root)) {
+                    std::set<int> external;
+                    for (auto t : term.tensors)
+                        for (auto idx : tree.node(t).args) {
+                            const auto& n = tree.node(idx);
+                            if (head(n) == "ColorIndex" && n.args.size() == 1)
+                                external.insert(tree.leg(n.args[0]));
+                        }
+                    for (size_t i = 0; i < n; ++i)
+                        if (p.project.color_dimensions[i] > 1 && !external.count(i + 1))
+                            throw std::invalid_argument("incomplete external color tensor on leg " +
+                                                        std::to_string(i + 1));
+                }
+            }
+            projected.emplace(root, color_basis_for_export(tree, root, p.project.color_dimensions, p.colored));
+        }
+    }
+    std::map<Id, spinas_detail::current_catalog> open_sums;
+    std::function<void(ints&)> append = [&](ints& target) {
+        if (target.size() < n) {
+            for (int h : p.legs[target.size()].helicities) {
+                target.push_back(h);
+                append(target);
+                target.pop_back();
+            }
+            return;
+        }
+        for (const auto& source : sources) {
+            ints perm(n, -1);
+            std::vector<bool> used(n);
+            // Prefer the user's explicit representative, then Bose-related ones.
+            if (provided.count(target) && target != source.helicities)
+                continue;
+            bool success = true;
+            int sign = 1;
+            for (size_t i = 0; i < n; ++i) {
+                if (source.helicities[i] == target[i]) {
+                    used[i] = true;
+                    perm[i] = static_cast<int>(i);
+                }
+            }
+            for (size_t i = 0; i < n && success; ++i)
+                if (perm[i] < 0) {
+                    auto compatible = [&](size_t j) {
+                        if (used[j] || p.legs[i].massive || p.legs[j].massive ||
+                            species(names[j]) != species(names[i]))
+                            return false;
+                        // Fermionic helicity reverses when the external role changes.
+                        int h = source.helicities[i];
+                        if (p.project.spin2[i] % 2 && incoming(p.project, i) != incoming(p.project, j))
+                            h = -h;
+                        return h == target[j];
+                    };
+                    size_t j = i;
+                    for (j = 0; j < n && !compatible(j); ++j) {
+                    }
+                    if (j == n)
+                        success = false;
+                    else {
+                        perm[i] = static_cast<int>(j);
+                        used[j] = true;
+                    }
+                }
+            if (!success)
+                continue;
+            for (size_t i = 0; i < n; ++i)
+                if (p.project.spin2[i] % 2 && !p.legs[i].massive)
+                    for (size_t j = i + 1; j < n; ++j)
+                        if (species(names[i]) == species(names[j]) && perm[i] > perm[j])
+                            sign = -sign;
+            const auto& basis = projected.at(source.expr);
+            const auto& colors = basis.profiles;
+            strings conditions;
+            for (size_t i = 0; i < n; ++i)
+                if (!p.legs[i].massive && p.project.spin2[i])
+                    conditions.push_back("spins[" + std::to_string(i) + "] == " + std::to_string(target[i]));
+            const auto branch = conditions.empty() ? std::string{} : "if (" + join(conditions, " && ") + ") ";
+            strings contributions, members;
+            bool zero = true;
+            for (size_t ci = 0; ci < basis.amplitudes.size(); ++ci) {
+                Id root = basis.amplitudes[ci];
+                const bool component_zero = root == tree.integer(0);
+                zero &= component_zero;
+                const bool track = !p.colored && !p.exchangeable.empty() && condition_sensitive(tree, root);
+                compiler gen{tree, p, perm, track, {}, {}};
+                ints slots(n);
+                // Discover before scalar lowering so unused closed contractions
+                // never enter the phase-space-point cache. Related helicities
+                // can use the same analytic current with different leg mappings.
+                if (!track && !p.colored && !p.has_higher_spin && p.binary_spin_legs.size() >= 3 &&
+                    tree.size() >= spin_schedule_minimum) {
+                    auto [it, fresh] = open_sums.try_emplace(root);
+                    if (fresh)
+                        it->second = spinas_detail::find_open_currents(tree, root, spin_schedule_minimum);
+                    if (!it->second.empty()) gen.currents = &it->second;
+                }
+                auto value = gen.emit(root, slots);
+                for (size_t i = 0; i < n; ++i)
+                    if (!component_zero && p.legs[i].massive && slots[i] != p.project.spin2[i])
+                        throw std::invalid_argument("incomplete massive spin tensor on leg " +
+                                                    std::to_string(i + 1));
+                size_t number = p.functions.size();
+                const auto member = "component_" + std::to_string(number);
+                if (track)
+                    p.conditioned_components.insert(number);
+                const auto signed_value = (sign < 0 ? "-(" : "(") + value + ")";
+                if (emit_spin_schedule(p, gen.expressions, signed_value, member, target, track)) {
+                    p.spin_sums.push_back("    result += " + member + "_sum();");
+                } else {
+                    strings body{std::string(track ? "template<class Scalar> Scalar " : "cdouble ") +
+                                 p.project.name + "::" + member + "(const Indices& indices) const {"};
+                    for (size_t j = 0; j < gen.expressions.size(); ++j)
+                        body.push_back(std::string("    const ") + (track ? "Scalar" : "cdouble") + " v" +
+                                       std::to_string(j) + " = " + gen.expressions[j] + ";");
+                    body.push_back(std::string("    return ") + (sign < 0 ? "-(" : "(") + value + ");\n}");
+                    p.functions.push_back(join(body, "\n"));
+                    if (!p.colored) {
+                        std::ostringstream loop;
+                        loop << "    {\n        Spins spins" << integer_list(target) << ";\n";
+                        std::string indent = "        ";
+                        for (size_t i = 0; i < n; ++i) {
+                            if (!p.legs[i].massive || !p.project.spin2[i]) continue;
+                            const auto sub = "spins[" + std::to_string(i) + "]";
+                            const auto rank = p.project.spin2[i];
+                            loop << indent << "for (" << sub << " = " << -rank << "; " << sub
+                                 << " <= " << rank << "; " << sub << " += 2)\n";
+                            indent += "    ";
+                        }
+                        loop << indent << "result += amp_squared(spins);\n    }";
+                        p.spin_sums.push_back(loop.str());
+                    }
+                }
+                members.push_back(member + (track ? "<Scalar>" : "") + "(indices)");
+                if (p.colored && !basis.factored && !component_zero)
+                    contributions.push_back(literal(colors.summed_metric[ci].get_d()) +
+                                            " * std::norm(evaluate<cdouble>(spins, " + std::to_string(ci) +
+                                            "))");
+            }
+            if (!p.colored)
+                p.dispatch.push_back("    " + branch + "return " + members.front() + ";");
+            else {
+                strings choices;
+                for (size_t ci = 0; ci < members.size(); ++ci)
+                    choices.push_back("        case " + std::to_string(ci) + ": return " + members[ci] + ";");
+                p.dispatch.push_back("    " + branch + "{\n      switch (color_component) {\n" +
+                                     join(choices, "\n") + "\n      }\n    }");
+                strings evaluated, combinations, color_choices;
+                if (basis.factored) {
+                    chart_detail::Parameters weights(tree, 0);
+                    for (size_t i = 0; i < members.size(); ++i)
+                        evaluated.push_back("        const auto basis" + std::to_string(i) +
+                            " = evaluate<cdouble>(spins, " + std::to_string(i) + ");");
+                    for (size_t row = 0; row < colors.components.size(); ++row) {
+                        strings sum_terms, fixed_terms;
+                        for (size_t i = 0; i < members.size(); ++i) {
+                            const Id weight = colors.components[row][i];
+                            if (weight == tree.integer(0) || basis.amplitudes[i] == tree.integer(0)) continue;
+                            auto factor = weight == tree.integer(1) ? std::string{} : color_weight(weights, weight) + " * ";
+                            sum_terms.push_back(factor + "basis" + std::to_string(i));
+                            fixed_terms.push_back(factor + "evaluate<cdouble>(spins, " + std::to_string(i) + ")");
+                        }
+                        if (sum_terms.empty()) continue;
+                        combinations.push_back(literal(colors.summed_metric[row].get_d()) +
+                            " * std::norm(" + join(sum_terms, " + ") + ")");
+                        color_choices.push_back("        case " + std::to_string(row) +
+                            ": return normalization * (" + join(fixed_terms, " + ") + ");");
+                    }
+                    p.color_sums.push_back("    " + branch + "{\n" + join(evaluated, "\n") +
+                        "\n        return " + (combinations.empty() ? "0" : join(combinations, " +\n            ")) + ";\n    }");
+                } else {
+                    p.color_sums.push_back("    " + branch + "return " +
+                        (contributions.empty() ? std::string("0") : join(contributions, " +\n        ")) + ";");
+                }
+                if (zero)
+                    p.color_amps.push_back("    " + branch + "return {};");
+                else {
+                    strings lookup, strides;
+                    size_t stride = 1;
+                    for (auto x : colors.assignment_component)
+                        lookup.push_back(std::to_string(x));
+                    for (size_t i = 0; i < n; ++i) {
+                        if (p.project.color_dimensions[i] > 1)
+                            strides.push_back(std::to_string(stride) + " * colors[" +
+                                              std::to_string(perm[i]) + "]");
+                        stride *= p.project.color_dimensions[i];
+                    }
+                    const auto index = "profile[" + join(strides, " + ") + "]";
+                    const auto choose = basis.factored ?
+                        "switch (" + index + ") {\n" + join(color_choices, "\n") + "\n        default: return {};\n        }" :
+                        "return normalization * evaluate<cdouble>(spins, " + index + ");";
+                    p.color_amps.push_back("    " + branch + "{\n        static constexpr unsigned profile[] = {" +
+                        join(lookup, ",") + "};\n        " + choose + "\n    }");
+                }
+            }
+            p.project.helicities.push_back(target);
+            if (zero)
+                p.project.exact_zero_helicities.push_back(target);
+            return;
+        }
+        throw std::invalid_argument("incomplete SPINAS helicity coverage for " + integer_list(target));
+    };
+    ints t;
+    append(t);
+}
+std::string header(const plan& p) {
+    auto& name = p.project.name;
+    std::ostringstream out;
+    int max_rank = 1;
+    for (size_t i = 0; i < p.legs.size(); ++i)
+        if (p.legs[i].massive)
+            max_rank = std::max(max_rank, p.project.spin2[i]);
+    out << "#pragma once\n#include \"spinas-runtime.hpp\"\n";
+    if (!p.conditioned_components.empty())
+        out << "#include \"spinas-conditioning.hpp\"\n";
+    out << "\nnamespace hepcat_generated {\nclass " << name << " {\npublic:\n"
+        << "    static constexpr std::size_t leg_count = " << p.legs.size()
+        << ", parameter_count = " << p.defaults.size() << ";\n"
+        << "    using Parameters = std::array<cdouble, parameter_count>;\n"
+        << "    using Spins = std::array<int, leg_count>;\n    using Momenta = "
+           "hepcat_spinas::Momenta<leg_count>;\n"
+        << "    " << name << "();\n    explicit " << name << "(const Parameters& values);\n"
+        << "    static Parameters default_parameters();\n    static Spins default_spins();\n"
+        << "    static constexpr std::array<std::size_t, 2> incoming_legs() { return {"
+        << p.project.incoming[0] << ", " << p.project.incoming[1] << "}; }\n"
+        << "    const Parameters& get_parameters() const { return parameters; }\n"
+        << "    const std::array<ldouble, leg_count>& masses() const { return external_masses; }\n"
+        << "    void set_parameters(const Parameters& values);\n"
+        << "    void set_widths_enabled(bool enabled) { if (enabled != widths_enabled) { "
+           "widths_enabled=enabled; ready=false; } }\n"
+        << "    void set_momenta(const Momenta& physical);\n"
+        << (p.colored ? "    using Colors = std::array<unsigned,leg_count>;\n    cdouble amp(const Spins& "
+                        "spins,const Colors& colors) const;\n"
+                      : "    cdouble amp(const Spins& spins) const;\n")
+        << "    ldouble amp_squared(const Spins& spins) const;\n "
+           "   ldouble spin_sum() const;\n"
+        << "    ldouble amp2() const { return spin_sum() * " << literal(p.project.normalization) << "; }\n"
+        << "private:\n    using Indices = std::array<std::array<int, " << max_rank << ">, leg_count>;\n"
+        << "    Parameters parameters;\n    std::array<cdouble, " << p.derived_updates.size()
+        << "> derived;\n    std::array<ldouble, leg_count> external_masses{};\n"
+        << "    std::array<spinas::particle, leg_count> particles;\n    Momenta momenta;\n"
+        << "    bool ready=false, widths_enabled=true;\n"
+        << "    std::array<cdouble, " << p.scalars.size() << "> invariants;\n"
+        << "    std::array<std::array<cdouble, 4>, " << p.chains.size() << "> chains;\n"
+        << "    template<class Scalar> Scalar evaluate(const Spins&,std::size_t color_component=0) const;\n"
+        << "    template<class Scalar> Scalar component(const Spins&, const Indices&,std::size_t "
+           "color_component) const;\n";
+    if (!p.partials.entries.empty())
+        out << "    std::array<std::array<cdouble, 2>, " << p.partials.entries.size() << "> partials;\n";
+    if (!p.coefficients.empty())
+        out << "    std::array<cdouble, " << p.coefficients.size() << "> coefficients;\n";
+    if (p.has_spin_schedule)
+        out << "    static constexpr bool checks_conditioning = "
+            << (p.conditioned_components.empty() ? "false" : "true") << ";\n";
+    for (const auto& decl : p.spin_declarations) out << decl << "\n";
+    for (size_t i = 0; i < p.functions.size(); ++i)
+        out << (p.conditioned_components.count(i) ? "    template<class Scalar> Scalar component_"
+                                                  : "    cdouble component_")
+            << i << "(const Indices&) const;\n";
+    out << "};\n} // namespace hepcat_generated\n";
+    return out.str();
+}
+std::string source(const plan& p) {
+    const auto& project = p.project;
+    auto& name = project.name;
+    std::ostringstream out;
+    out << "#include \"process.hpp\"\n\nnamespace hepcat_generated {\n";
+    if (p.has_spin_schedule)
+        out << "template<class Scalar, bool Summing> static Scalar* spin_workspace(std::size_t count) {\n"
+            << "    static thread_local std::vector<Scalar> values;\n"
+            << "    if (values.size() < count) values.resize(count);\n    return values.data();\n}\n";
+    out << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
+        << name << "::" << name << "(const Parameters& values) { set_parameters(values); }\n\n"
+        << name << "::Parameters " << name << "::default_parameters() {\n    return {\n";
+    for (size_t i = 0; i < p.defaults.size(); ++i)
+        out << "        cdouble(" << literal(p.defaults[i].real()) << ", " << literal(p.defaults[i].imag())
+            << "), // " << project.parameter_names[i] << "\n";
+    out << "    };\n}\n\n";
+    ints defaults = project.helicities.front();
+    for (size_t i = 0; i < p.legs.size(); ++i)
+        if (p.legs[i].massive)
+            defaults[i] = -project.spin2[i];
+    out << name << "::Spins " << name << "::default_spins() { return " << integer_list(defaults) << "; }\n"
+        << "void " << name << "::set_parameters(const Parameters& values) {\n    ready = false;\n"
+        << "    for (auto v : values) if (!hepcat_spinas::finite_complex(v)) throw "
+           "std::invalid_argument(\"Nonfinite parameter.\");\n"
+        << "    parameters = values;\n" << join(p.derived_updates,"\n") << "\n    external_masses = {" << join(p.masses, ", ") << "};\n";
+    for (size_t i = 0; i < p.legs.size(); ++i)
+        if (p.legs[i].massive && project.spin2[i] > 0)
+            out << "    if (external_masses[" << i
+                << "] == 0) throw std::invalid_argument(\"Re-export to change the massive spin "
+                   "representation.\");\n";
+    out << "    for (std::size_t i=0; i<leg_count; ++i) particles[i].set_mass(external_masses[i]);\n}\n\n"
+        << "void " << name << "::set_momenta(const Momenta& physical) {\n"
+        << "    auto test = hepcat_spinas::validate_momenta(physical, external_masses, incoming_legs());\n"
+        << "    if (!test.valid) throw std::invalid_argument(test.message);\n    ready = false;\n    momenta "
+           "= physical;\n"
+        << "    for (std::size_t i=0; i<leg_count; ++i) particles[i].set_momentum(momenta[i].data());\n";
+    auto declare = [&](const auto& cache, const char* type, const char* name) {
+        if (!cache.entries.empty())
+            out << "    std::array<" << type << ", " << cache.entries.size() << "> " << name << ";\n";
+    };
+    declare(p.sums, "hepcat_spinas::FourMomentum", "sums");
+    declare(p.insertions, "spinas::cmatrix", "insertions");
+    declare(p.massive_bras, "std::array<spinas::cvector, 2>", "massive_bras");
+    declare(p.massless_bras, "spinas::cvector", "massless_bras");
+    out << join(p.sums.statements, "\n") << "\n" << join(p.insertions.statements, "\n") << "\n"
+        << join(p.massive_bras.statements, "\n") << "\n" << join(p.massless_bras.statements, "\n") << "\n"
+        << join(p.point_lines, "\n") << "\n"
+        << join(p.chain_lines, "\n") << "\n" << join(p.coefficient_lines, "\n") << "\n"
+        << join(p.partials.statements, "\n") << "\n    ready = true;\n}\n\n"
+        << join(p.functions, "\n\n") << "\n\n"
+        << "template<class Scalar> Scalar " << name
+        << "::component(const Spins& spins, const Indices& indices, std::size_t color_component) const {\n"
+        << join(p.dispatch, "\n")
+        << "\n    throw std::invalid_argument(\"Unavailable helicity in exported family.\");\n}\n\n"
+        << "template<class Scalar> Scalar " << name
+        << "::evaluate(const Spins& spins, std::size_t color_component) const {\n"
+        << "    if (!ready) throw std::logic_error(\"Call set_momenta before amp.\");\n    Indices "
+           "indices{};\n";
+    std::string indent = "    ";
+    strings vector_legs;
+    for (size_t i = 0; i < p.legs.size(); ++i) {
+        const auto s = "spins[" + std::to_string(i) + "]";
+        int rank = project.spin2[i];
+        if (!p.legs[i].massive && rank)
+            continue;
+        out << "    hepcat_spinas::check_spin(" << rank << ", " << s << ");\n";
+        if (rank == 1)
+            out << "    indices[" << i << "][0] = " << s << ";\n";
+        if (rank > 1)
+            vector_legs.push_back(std::to_string(i));
+    }
+    if (vector_legs.empty())
+        out << "    return component<Scalar>(spins, indices, color_component);\n";
+    else {
+        out << "    Scalar result{};\n    ldouble normalization=1;\n";
+        for (auto& leg : vector_legs) {
+            auto rank = project.spin2[std::stoul(leg)];
+            out << "    auto choices" << leg << " = hepcat_spinas::spinor_assignments(" << rank << ", spins["
+                << leg << "]);\n";
+            out << "    normalization *= hepcat_spinas::spinor_normalization(" << rank << ", spins[" << leg
+                << "]);\n";
+        }
+        for (auto& leg : vector_legs) {
+            out << indent << "for (const auto& choice : choices" << leg << ") {\n";
+            indent += "    ";
+            out << indent << "std::copy(choice.begin(), choice.end(), indices[" << leg << "].begin());\n";
+        }
+        out << indent << "result += component<Scalar>(spins, indices, color_component);\n";
+        for (auto& leg : vector_legs) {
+            indent.resize(indent.size() - 4);
+            out << indent << "}\n";
+        }
+        out << "    return normalization * result;\n";
+    }
+    out << "}\n\n";
+    if (p.colored) {
+        out << "cdouble " << name << "::amp(const Spins& spins, const Colors& colors) const {\n";
+        out << "    ldouble normalization=1;\n";
+        for (size_t i = 0; i < project.color_dimensions.size(); ++i) {
+            const auto dim = project.color_dimensions[i];
+            out << "    if (colors[" << i << "] >= " << dim
+                << ") throw std::out_of_range(\"External color index.\");\n";
+            if (dim == 8)
+                out << "    normalization /= (colors[" << i
+                    << "] == 7 ? std::sqrt(ldouble(12)) : ldouble(2));\n";
+        }
+        out << join(p.color_amps, "\n")
+            << "\n    throw std::invalid_argument(\"Unavailable helicity.\");\n}\n";
+    } else
+        out << "cdouble " << name << "::amp(const Spins& spins) const { return evaluate<cdouble>(spins); }\n";
+    out << "\nldouble " << name << "::amp_squared(const Spins& spins) const {\n";
+    if (p.colored)
+        out << join(p.color_sums, "\n") << "\n    throw std::invalid_argument(\"Unavailable helicity.\");\n";
+    else if (p.conditioned_components.empty())
+        out << "    return std::norm(amp(spins));\n";
+    else {
+        strings groups;
+        for (const auto& group : p.exchangeable)
+            groups.push_back(integer_list(group));
+        out << "    using tracked = hepcat_spinas::conditioned_complex;\n"
+            << "    auto best = evaluate<tracked>(spins);\n"
+            << "    auto condition = hepcat_spinas::relative_condition(best);\n"
+            << "    const auto threshold = 1/std::sqrt(std::numeric_limits<ldouble>::epsilon());\n"
+            << "    if (condition > threshold) {\n"
+            << "        static const auto permutations = hepcat_spinas::bose_permutations<leg_count>({"
+            << join(groups, ", ") << "});\n"
+            << "        auto other = *this;\n"
+            << "        for (std::size_t k=1; k<permutations.size(); ++k) {\n"
+            << "            Momenta momenta_permuted; Spins spins_permuted;\n"
+            << "            for (std::size_t leg=0; leg<leg_count; ++leg) {\n"
+            << "                auto source=permutations[k][leg];\n"
+            << "                momenta_permuted[leg]=momenta[source]; spins_permuted[leg]=spins[source];\n"
+            << "            }\n"
+            << "            other.set_momenta(momenta_permuted);\n"
+            << "            auto trial=other.evaluate<tracked>(spins_permuted);\n"
+            << "            auto error=hepcat_spinas::relative_condition(trial);\n"
+            << "            if (error < condition) { best=trial; condition=error; }\n"
+            << "            if (condition <= threshold) break;\n"
+            << "        }\n    }\n    return std::norm(best.value);\n";
+    }
+    out << "}\n\nldouble " << name
+        << "::spin_sum() const {\n    if (!ready) throw std::logic_error(\"Call set_momenta before "
+           "spin_sum.\");\n"
+        << "    ldouble result=0;\n    Spins spins{};\n";
+    if (p.has_spin_schedule) {
+        out << join(p.spin_sums, "\n") << "\n    return result;\n}\n} // namespace hepcat_generated\n";
+        return out.str();
+    }
+    for (size_t i = 0; i < p.legs.size(); ++i) {
+        ints allowed = p.legs[i].helicities;
+        if (p.legs[i].massive) {
+            allowed.clear();
+            for (int j = -project.spin2[i]; j <= project.spin2[i]; j += 2)
+                allowed.push_back(j);
+        }
+        out << indent << "for (int h" << i << " : " << integer_list(allowed) << ") {\n";
+        indent += "    ";
+        out << indent << "spins[" << i << "] = h" << i << ";\n";
+    }
+    out << indent << "result += amp_squared(spins);\n";
+    for (size_t i = 0; i < p.legs.size(); ++i) {
+        indent.resize(indent.size() - 4);
+        out << indent << "}\n";
+    }
+    out << "    return result;\n}\n} // namespace hepcat_generated\n";
+    return out.str();
+}
+std::string cmake_path(const fs::path& path) {
+    auto text = path.generic_string();
+    std::string delim = "=";
+    while (text.find("]" + delim + "]") != std::string::npos)
+        delim += "=";
+    return "[" + delim + "[" + text + "]" + delim + "]";
+}
+std::string cmake(const std::string& name, const fs::path& spinas) {
+    return "cmake_minimum_required(VERSION 3.18)\nproject(" + name +
+           " LANGUAGES CXX)\n"
+           "if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)\n  set(CMAKE_BUILD_TYPE Release CACHE "
+           "STRING \"Build type\" FORCE)\nendif()\n"
+           "set(SPINAS_ROOT " +
+           cmake_path(spinas) +
+           " CACHE PATH \"Path to SPINAS\")\n"
+           "find_path(SPINAS_INCLUDE_DIR spinas.h HINTS \"${SPINAS_ROOT}/include\" REQUIRED)\n"
+           "find_library(SPINAS_LIBRARY NAMES spinas spinas_shared HINTS \"${SPINAS_ROOT}/build\" "
+           "\"${SPINAS_ROOT}/lib\" REQUIRED)\n"
+           "set(SPINAS_PRECISION AUTO CACHE STRING \"SPINAS ABI: AUTO, DOUBLE or LONG_DOUBLE\")\n"
+           "if(SPINAS_PRECISION STREQUAL AUTO)\n"
+           "  if(EXISTS \"${SPINAS_ROOT}/build/CMakeCache.txt\")\n"
+           "    file(STRINGS \"${SPINAS_ROOT}/build/CMakeCache.txt\" abi REGEX "
+           "\"^PRECISION_TYPE:STRING=(LONG_DOUBLE|DOUBLE)$\")\n"
+           "    string(REGEX REPLACE \"^PRECISION_TYPE:STRING=\" \"\" SPINAS_PRECISION \"${abi}\")\n"
+           "  endif()\nendif()\n"
+           "add_library(" +
+           name + "_process STATIC process.cpp)\nset_target_properties(" + name +
+           "_process PROPERTIES POSITION_INDEPENDENT_CODE ON)\n"
+           "target_include_directories(" +
+           name +
+           "_process PUBLIC \"${CMAKE_CURRENT_SOURCE_DIR}\" \"${SPINAS_INCLUDE_DIR}\")\n"
+           "target_link_libraries(" +
+           name +
+           "_process PUBLIC \"${SPINAS_LIBRARY}\")\n"
+           "target_compile_features(" +
+           name +
+           "_process PUBLIC cxx_std_17)\n"
+           "if(SPINAS_PRECISION STREQUAL LONG_DOUBLE)\n  target_compile_definitions(" +
+           name +
+           "_process PUBLIC WITH_LONG_DOUBLE)\n"
+           "elseif(NOT SPINAS_PRECISION STREQUAL DOUBLE)\n  message(FATAL_ERROR \"Set SPINAS_PRECISION to "
+           "the ABI of your SPINAS library.\")\nendif()\n"
+           "add_executable(" +
+           name + " main.cpp)\ntarget_link_libraries(" + name + " PRIVATE " + name +
+           "_process)\n"
+           "include(CTest)\nif(BUILD_TESTING)\n  add_test(NAME " +
+           name + "_examples COMMAND " + name +
+           ")\nendif()\n"
+           "include(\"${CMAKE_CURRENT_SOURCE_DIR}/external.cmake\" OPTIONAL)\n";
+}
+std::string main_example(const std::string& name) {
+    return "#include \"process.hpp\"\n#include <iostream>\nint main() {\n    hepcat_generated::" + name +
+           " process;\n"
+           "    auto incoming=process.incoming_legs();\n    auto "
+           "energy=hepcat_spinas::example_center_of_mass_energy(process.masses(), incoming);\n"
+           "    for(unsigned i=0; i<3; ++i) {\n        auto "
+           "p=hepcat_spinas::make_example_momenta(process.masses(), incoming, energy, i);\n"
+           "        process.set_momenta(p);\n        auto value=process.amp2();\n"
+           "        if(!std::isfinite(value) || value<0) return 1;\n        std::cout << \"Point \" << i+1 "
+           "<< \"  |M|^2 = \" << value << '\\n';\n    }\n}\n";
+}
+} // namespace
+spinas_project write_spinas_process(const fs::path& directory, const model& vertices,
+                                    const std::vector<spinas_component>& family,
+                                    const spinas_export_options& options) {
+    if (family.empty())
+        throw std::invalid_argument("no SPINAS components");
+    auto& name = options.name;
+    if (name.empty() || !std::isalpha(static_cast<unsigned char>(name[0])) ||
+        !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
+        throw std::invalid_argument("expected a C++ process identifier");
+    plan p(vertices, options, family.front().particles);
+    compile_family(p, family);
+    p.project.directory = fs::absolute(directory);
+    const fs::path templates = options.runtime_directory.empty()
+                                   ? fs::path(__FILE__).parent_path().parent_path() / "source/internal/export"
+                                   : options.runtime_directory;
+    auto spinas = options.spinas_directory;
+    if (spinas.empty()) {
+        if (const char* env = std::getenv("SPINAS_ROOT"))
+            spinas = env;
+        else
+            spinas = templates.parent_path().parent_path().parent_path().parent_path() / "spinas";
+    }
+    // Form and validate every output before opening any project source.
+    std::map<std::string, std::string> files{{"CMakeLists.txt", cmake(name, spinas)},
+                                             {"process.cpp", source(p)},
+                                             {"process.hpp", header(p)},
+                                             {"main.cpp", main_example(name)}};
+    strings runtime_files{"spinas-runtime.hpp", "spinas-validation.hpp"};
+    if (!p.conditioned_components.empty())
+        runtime_files.push_back("spinas-conditioning.hpp");
+    for (const auto& file : runtime_files) {
+        std::ifstream in(templates / file, std::ios::binary);
+        if (!in)
+            throw std::runtime_error("cannot read SPINAS runtime: " + (templates / file).string());
+        files.emplace(file, std::string(std::istreambuf_iterator<char>(in), {}));
+    }
+    fs::create_directories(directory);
+    for (auto& file : files)
+        if (fs::exists(directory / file.first) && !options.overwrite)
+            throw std::runtime_error("SPINAS output already exists: " + (directory / file.first).string());
+    for (auto& file : files) {
+        std::ofstream dest(directory / file.first, std::ios::binary);
+        dest.exceptions(std::ios::badbit | std::ios::failbit);
+        dest << file.second;
+        dest.close();
+    }
+    return p.project;
+}
+} // namespace hepcat
