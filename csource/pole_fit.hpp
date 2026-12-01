@@ -43,7 +43,8 @@ std::vector<tensor> spin_tensors(Algebra &, const std::vector<int> &spins, int d
                                  const std::vector<int> &chirality, const std::vector<int> &order,
                                  int spectator = 0, bool mixed_vector_indices = false,
                                  std::size_t max_terms = 0);
-samples model_points(Algebra &, const model &, const ids &, const std::vector<unsigned> &);
+samples model_points(Algebra &, const model &, const ids &, const std::vector<unsigned> &,
+                     bool probe_each_input = false);
 bool agrees(Algebra &, const cut &, Id candidate, const samples &, unsigned first_chart,
             factorization_report &);
 std::optional<Id> pole_correction(Algebra &, const cut &, Id partial_sum, const std::vector<tensor> &,

@@ -416,6 +416,8 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     parameter_grid points(assignments);
     const auto controls = assignments(1009);
     const auto audit = assignments(1077);
+    const auto probes = symbolic ? model_points(a, vertices, roots, {5381}, true) : samples{};
+    if (symbolic && probes.empty()) throw residue_unsupported("missing model-parameter probes");
     if (controls.empty() || audit.empty())
         throw residue_unsupported("no independent rational model assignments");
     std::vector<numerator_shell> shells;
@@ -548,18 +550,25 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                     compact = reduced_root;
                 const auto size = score(compact);
                 if (!best || size < best_score) {
+                    // The fit may interpolate correlated mass ratios. Test the
+                    // simplified result while changing one model input at a time.
+                    for (const auto &c : original)
+                        if (!agrees(a, c, compact, probes, 28277, report)) {
+                            reason = "independent parameter probe failed on " + a.format(c.propagator);
+                            return false;
+                        }
                     best = ordered_result{raw, compact};
                     best_score = size;
                     selected = attempt;
                 }
+                return true;
             };
             auto fit_tensors = [&] {
                 factorization_report attempt;
                 try {
                     const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
                                                        points, controls, audit, tensors, attempt, polarized_vectors);
-                    consider(candidate, attempt);
-                    return true;
+                    return consider(candidate, attempt);
                 } catch (const residue_unsupported &e) {
                     reason = e.what();
                 }
@@ -574,9 +583,8 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                     try {
                         if (auto candidate = fit_ordered_retained(a, order, helicities, spins, expanded, points,
                                                                   controls, audit, attempt)) {
-                            consider(*candidate, attempt);
-                            found = true;
-                            break;
+                            found = consider(*candidate, attempt);
+                            if (found) break;
                         }
                     } catch (const residue_unsupported &e) {
                         reason = e.what();

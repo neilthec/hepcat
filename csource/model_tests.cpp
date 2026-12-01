@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -110,6 +111,13 @@ void fixture_tests() {
         check(numeric.number(numeric.parse(p[0].second), g) &&
                   numeric.number(numeric.parse(p[1].second), y) && y == 2 * g * g,
               "derived parameter preserved at sample");
+    }
+    const auto probes = m.parameter_probes({param("g"), param("y")}, 29);
+    check(probes.size() == 2 && probes.front() != probes.back(), "one probe for one independent input");
+    for (const auto& point : probes) {
+        mpq_class g, y;
+        check(numeric.number(numeric.parse(point[0].second), g) && numeric.number(numeric.parse(point[1].second), y)
+                  && y == 2 * g * g, "derived coupling follows the perturbed input");
     }
     rejects([&] { m.high_energy_parameter_points({param("unknown")}); }, "undeclared parameter accepted");
     rejects([&] { m.high_energy_parameter_points({param("a")}); }, "cyclic definition accepted");
@@ -230,6 +238,20 @@ void repository_tests(const fs::path& repo) {
         check(sw * sw + cw * cw == 1 && values.at("\"MW\"") == values.at("\"MZ\"") * cw,
               "electroweak model identity");
     }
+    std::vector<std::string> masses;
+    for (const auto& v : sm.variables())
+        if (v.name == "Mtp" || v.name == "Mh") masses.push_back(sm.algebra().format(v.symbol));
+    check(masses.size() == 2, "mass-ratio test inputs");
+    std::set<mpq_class> mass_ratios;
+    Algebra numeric;
+    for (unsigned first = 1; first < 22; first += 3)
+        for (const auto& row : sm.high_energy_parameter_points(masses, first)) {
+            mpq_class x, y;
+            check(numeric.number(numeric.parse(row[0].second), x) &&
+                  numeric.number(numeric.parse(row[1].second), y), "exact mass ratio");
+            mass_ratios.insert(x / y);
+        }
+    check(mass_ratios.size() > 3, "independent masses confined to three ratios");
     auto ch = repo / "tests" / "reference-models" / "calchep";
     model ew(ch, 1);
     model qed(ch, 2);

@@ -245,6 +245,12 @@ Vanishing of the **target** at infinity is a physical input. The separate fixed-
 energy check tests a different limit. No deformation roots or Feynman amplitudes
 are used to determine coefficients. A supplied Feynman model enters after final reduction.
 
+The coefficients must work when the independent parameters of the model change.
+HEPCAT samples those inputs separately and evaluates the dependent couplings at each assignment.
+It also checks the proposed result on every physical cut while perturbing one input at a time.
+This detects a mass polynomial that fits the sampled ratios and gives the wrong residue
+when a single mass changes.
+
 The search accepts spin zero, one-half and one, including chiral massless particles.
 For colored legs it projects the entire vector of cut amplitudes onto an independent
 SU(3) color basis. A zero coefficient on one cut still constrains that component.

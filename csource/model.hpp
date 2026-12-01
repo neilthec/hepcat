@@ -55,6 +55,10 @@ class model {
     parameter_points high_energy_parameter_points(const std::vector<std::string>& active_parameters,
                                                   unsigned first_variant) const;
 
+    // A common base and one exact perturbation of each active independent input.
+    // Re-evaluate all dependent model functions after each perturbation.
+    parameter_points parameter_probes(const std::vector<std::string>& active_parameters, unsigned variant) const;
+
   private:
     struct data;
     std::shared_ptr<const data> data_;

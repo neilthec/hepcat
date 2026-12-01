@@ -477,7 +477,8 @@ std::optional<Id> exchange_correction(Algebra &a, const cut &channel, Id seed,
     return {};
 }
 
-samples model_points(Algebra &a, const model &vertices, const ids &roots, const std::vector<unsigned> &starts) {
+samples model_points(Algebra &a, const model &vertices, const ids &roots, const std::vector<unsigned> &starts,
+                     bool probe_each_input) {
     std::set<std::string> names;
     std::set<Id> seen;
     auto visit = [&](auto self, Id x) -> void {
@@ -493,9 +494,11 @@ samples model_points(Algebra &a, const model &vertices, const ids &roots, const 
     for (Id x : roots)
         visit(visit, x);
     samples result;
-    for (auto first : starts)
-        for (const auto &settings :
-             vertices.high_energy_parameter_points({names.begin(), names.end()}, first)) {
+    const std::vector<std::string> keys(names.begin(), names.end());
+    for (auto first : starts) {
+        const auto assignments = probe_each_input ? vertices.parameter_probes(keys, first)
+                                                  : vertices.high_energy_parameter_points(keys, first);
+        for (const auto &settings : assignments) {
             bindings values;
             for (const auto &[key, value] : settings) {
                 mpq_class q;
@@ -507,6 +510,7 @@ samples model_points(Algebra &a, const model &vertices, const ids &roots, const 
                 return {};
             result.push_back(std::move(values));
         }
+    }
     return result;
 }
 // The spin weight of a radiated vector can be carried by a single chain
