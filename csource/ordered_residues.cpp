@@ -483,6 +483,18 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             unit = a.masses()[leg - 1];
             break;
         }
+    const bool has_null_vector =
+        std::any_of(vectors.begin(), vectors.end(), [&](int i) { return a.masses()[i - 1] == a.integer(0); });
+    // Few external spin slots give a small polynomial tensor basis. Compare
+    // its expression with the direct continuation instead of committing to the
+    // first representation that happens to satisfy the residue constraints.
+    const bool compare_tensors = !has_null_vector && std::accumulate(spins.begin(), spins.end(), 0) <= 4;
+    const bool single_chirality =
+        has_null &&
+        std::all_of(a.masses().begin(), a.masses().end(), [&](Id m) { return m == a.integer(0); }) &&
+        std::abs(std::accumulate(helicities.begin(), helicities.end(), 0)) == 2 * (n - 4) &&
+        std::all_of(channels.begin(), channels.end(),
+                    [](const cut &c) { return c.shell.legs.size() == 2 && c.shell.mass == "0"; });
     // Use the same shift and physical-pole inventory in every color coefficient.
     // A color component with a zero target on a cut must still satisfy that cut.
     ids retained_components, reduced_components;
@@ -510,26 +522,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 keys.push_back(c.propagator);
             if (!tried.insert(keys).second)
                 continue;
-            factorization_report attempt;
-            try {
-                std::optional<Id> direct;
-                if (has_null || colored) {
-                    try {
-                        for (bool expand_basis : {false, true}) {
-                            factorization_report retained;
-                            direct = fit_ordered_retained(a, order, helicities, spins, expand_basis, points,
-                                                          controls, audit, retained);
-                            if (direct) {
-                                attempt = retained;
-                                break;
-                            }
-                        }
-                    } catch (const residue_unsupported &) {
-                    }
-                }
-                Id raw = direct ? *direct
-                                : match_order(a, order, n, spins, vectors, helicities, masses, unit, points,
-                                              controls, audit, tensors, attempt);
+            auto consider = [&](Id raw, const factorization_report &attempt) {
                 amp_expression reduced(a, raw, process.external_masses());
                 reduced.reduce();
                 const Id reduced_root = validation_detail::import_expression(a, reduced);
@@ -548,9 +541,39 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                     best_score = size;
                     selected = attempt;
                 }
-            } catch (const residue_unsupported &e) {
-                reason = e.what();
+            };
+            auto fit_tensors = [&] {
+                factorization_report attempt;
+                try {
+                    const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
+                                                       points, controls, audit, tensors, attempt);
+                    consider(candidate, attempt);
+                    return true;
+                } catch (const residue_unsupported &e) {
+                    reason = e.what();
+                    return false;
+                }
+            };
+            if (single_chirality && fit_tensors())
+                continue;
+            bool found = false;
+            if (has_null || colored) {
+                for (bool expanded : {false, true}) {
+                    factorization_report attempt;
+                    try {
+                        if (auto candidate = fit_ordered_retained(a, order, helicities, spins, expanded, points,
+                                                                  controls, audit, attempt)) {
+                            consider(*candidate, attempt);
+                            found = true;
+                            break;
+                        }
+                    } catch (const residue_unsupported &e) {
+                        reason = e.what();
+                    }
+                }
             }
+            if (!single_chirality && (!found || compare_tensors))
+                fit_tensors();
         }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);

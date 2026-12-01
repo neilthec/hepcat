@@ -18,12 +18,24 @@ FIELDS = ("case", "sector", "family", "particles", "method", "status", "points",
           "complexity", "leaves", "construction_s", "validation_s", "total_s", "peak_MB", "workers", "construction_cpu_s", "validation_cpu_s", "detail")
 
 
-def fingerprint(binary, root):
-    stamp = hashlib.sha256()
+def inputs(binary, root):
     files = [binary, root / "tests/SM-5-point/inventory.json"]
     for directory, numbers in [(root / "models", (1, 2)), (root / "tests/reference-models/calchep", (1,))]:
         for n in numbers:
             files.extend(sorted(directory.glob(f"*{n}.mdl")))
+    return files
+
+
+def revisions(files):
+    result = []
+    for path in files:
+        info = path.stat()
+        result.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
+    return result
+
+
+def fingerprint(files):
+    stamp = hashlib.sha256()
     for file in files:
         stamp.update(file.name.encode())
         with file.open("rb") as src:
@@ -41,7 +53,8 @@ def save_table(path, rows, fields):
     pending.replace(path)
 
 
-def run_case(row, args, signature):
+def run_case(row, args, signature, verify_inputs):
+    verify_inputs()
     case, method = row["case"], row["method"]
     directory = args.output / case / method
     directory.mkdir(parents=True, exist_ok=True)
@@ -94,6 +107,7 @@ def run_case(row, args, signature):
         row.update(status="TIMEOUT", detail=f"{args.timeout} s limit reached during {stage}")
     except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
         row.update(status="ERROR", detail=str(error))
+    verify_inputs()
     pending = receipt.with_suffix(".tmp")
     pending.write_text(json.dumps({"signature": signature, "timeout": args.timeout, "row": row}, indent=2) + "\n")
     pending.replace(receipt)
@@ -150,7 +164,15 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.error("another comparison is writing this directory")
-        signature = [fingerprint(args.binary, args.root), args.points, args.seed, args.workers]
+        files = inputs(args.binary, args.root)
+        initial = revisions(files)
+
+        def verify_inputs():
+            if revisions(files) != initial:
+                raise SystemExit("The executable, inventory or models changed. Restart with the intended build.")
+
+        signature = [fingerprint(files), args.points, args.seed, args.workers]
+        verify_inputs()
         rows = inventory(args)
         manifest = args.output / "selection.json"
         selection = [[r["case"], r["method"]] for r in rows]
@@ -160,7 +182,7 @@ def main():
         table = args.output / "comparison.tsv"
         save_table(table, rows, FIELDS)
         for i, row in enumerate(rows, 1):
-            rows[i-1] = run_case(row, args, signature)
+            rows[i-1] = run_case(row, args, signature, verify_inputs)
             save_table(table, rows, FIELDS)
             result = rows[i-1]
             print(f'{i}/{len(rows)} {result["family"]} {result["case"]} {result["method"]} '
