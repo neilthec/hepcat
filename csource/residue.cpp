@@ -167,6 +167,10 @@ struct PoleValue {
     int order = 0;
     Scalar coefficient;
 };
+struct vanishing_cut_denominator : zero_chart_denominator {
+    Id base;
+    explicit vanishing_cut_denominator(Id id) : base(id) {}
+};
 class Evaluator {
     friend class modular_tensor_row;
     const Algebra& a;
@@ -440,6 +444,8 @@ class Evaluator {
                             throw residue_singular("singular reference for the null exchange");
                     }
                 }
+                if (k < 0 && !p.order && p.coefficient.zero())
+                    throw vanishing_cut_denominator(n.args[0]);
                 long order = p.order * k;
                 if (std::abs(order) > 10000) throw residue_unsupported("unsupported pole multiplicity");
                 return {static_cast<int>(order), power(p.coefficient, k)};
@@ -968,7 +974,7 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
                 return limit->residue(id);
             } else
                 return p.order == -1 ? p.coefficient : Scalar{};
-        } catch (const zero_chart_denominator &) {
+        } catch (const zero_chart_denominator &error) {
             // A residue in one channel is defined at a generic point of that
             // divisor. A second propagator on shell contaminates this limit.
             if (!checked_intersections) {
@@ -990,9 +996,33 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
             }
             if (!limit) limit.emplace(local, params, chart, mass, 16);
             if (!second) second.emplace(local, params, chart, mass, 16, true);
-            auto first = limit->laurent_residue(id);
-            if (first.c != second->laurent_residue(id).c) throw residue_singular("path-dependent cut limit");
-            return first;
+            try {
+                auto first = limit->laurent_residue(id);
+                if (first.c != second->laurent_residue(id).c)
+                    throw residue_singular("path-dependent cut limit");
+                return first;
+            } catch (const residue_unsupported&) {
+                // An extra denominator can mimic a higher pole at one sample.
+                // A nonzero witness on the same chiral branch, with the same
+                // masses and couplings, distinguishes it from a divisor
+                // intrinsic to this cut. Keep the original failure otherwise.
+                const auto* zero = dynamic_cast<const vanishing_cut_denominator*>(&error);
+                if (!zero) throw;
+                for (unsigned retry = 1; retry <= 3; ++retry) {
+                    bool separate;
+                    try {
+                        Chart sibling(chart.cut, chart.masses, chart.internalMass, sample + 4 * retry);
+                        Evaluator probe(local, params, sibling, mass);
+                        const auto& v = probe.get(zero->base);
+                        separate = v.order == 0 && !v.coefficient.zero();
+                    } catch (const residue_singular&) {
+                        continue;
+                    }
+                    if (separate)
+                        throw residue_singular("additional denominator vanishes at this cut sample");
+                }
+                throw;
+            }
         }
     };
     Evaluator shared(local, params, chart, mass);

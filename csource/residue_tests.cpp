@@ -166,6 +166,32 @@ int main() {
                               {pole(external_bracket, invariant), pole(external_bracket, massless)}, i);
         require(hidden[0] == hidden[1], "Laurent residue of implicit physical denominator");
     }
+    // A second denominator can vanish accidentally at a particular point on
+    // the cut. Fix it there by an exact subtraction, keeping the mass fixed.
+    const numerator_shell cut{{1, 2}, "0"};
+    const Id other_dot = a.call("MomProd", {a.integer(1), a.integer(3)});
+    std::vector<std::pair<unsigned, mpq_class>> charts;
+    for (unsigned sample = 3; sample < 128 && charts.size() < 2; sample += 4) {
+        try {
+            auto dot = residue_components(a, cut, {pole(other_dot, massless)}, sample, {{m, 1}})[0][0];
+            if (charts.empty() || dot != charts.front().second)
+                charts.emplace_back(sample, dot);
+        } catch (const residue_singular&) {
+        }
+    }
+    require(charts.size() == 2, "need two distinct regular points on the same branch");
+    const Id extra = a.add({other_dot, a.exact(-charts.front().second)});
+    const Id intersection = pole(a.pow(extra, -1), massless);
+    bool retry_intersection = false;
+    try {
+        residue_components(a, cut, {intersection}, charts.front().first, {{m, 1}});
+    } catch (const residue_singular&) {
+        retry_intersection = true;
+    }
+    require(retry_intersection, "a second divisor at one cut point must retry");
+    const auto sibling = residue_components(a, cut, {intersection, pole(extra, massless)}, charts.back().first, {{m, 1}});
+    require(sibling[0][0] * sibling[1][0] == 1, "same-branch sample must recover the simple residue");
+
     // Both spellings of the external massive-vector spin slot use the
     // same coherent state as an unindexed external spinor.
     Id explicit_slot = a.parse("Spinor[\"Spin\",\"Upper\",\"Angle\",1,VectorSpinIndex[1,2]]");
