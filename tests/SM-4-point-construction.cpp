@@ -20,9 +20,8 @@
 //
 // To add a process, add its construction and export to the Mathematica notebook.
 // Process selections below contain only external particles, crossings and identifiers.
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include "construction-progress.hpp"
-#include "external_export.hpp"
 
 #include <charconv>
 #include <chrono>

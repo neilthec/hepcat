@@ -1,9 +1,16 @@
 # Native amplitude generation, reduction, completion and validation
 
+Include [hepcat.hpp](hepcat.hpp) and link against the CMake target
+`hepcat_reduce`. The header gives you the amplitude, model, spinor identity,
+and validation interfaces, including SPINAS export and the CalcHEP and
+MadGraph integrations. It prints the HEPCAT version and a short welcome
+message once at program startup on standard error, leaving standard output
+available for calculation results.
+
 `hepcat::amp_expression` holds a symbolic expression, the ordered external masses, and any internal numerator shells declared for that expression. Its particle count is the length of the mass list. Labels start at 1 and all momenta are incoming. Construct it once, then call `amp.reduce()` to simplify it in place. To keep the original for comparison, copy the object before reduction. Copies share their stored expression nodes. An ordinary native process needs no Wolfram installation.
 
 ```cpp
-#include "amp_expression.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {
@@ -124,7 +131,7 @@ tests/results/native-reduce-build/hepcat-qed --list
 The C++ equivalent of the notebook's construction call returns the reduced, mass-tagged expression. An optional third model supplies independently generated off-shell Feynman diagrams.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {
@@ -318,7 +325,7 @@ Large amplitude rows can store shared arithmetic in dependency order. For exampl
 The table syntax is `LegOrbit[groups;projections;common;Shared[...]]`. Each disjoint group is a signed list of external labels, for example `-1.3,+5.6` antisymmetrizes legs 1 and 3 and symmetrizes legs 5 and 6. Exchange the external labels in the shared polynomial first. Then replace its marked massless polarization endpoints. For example `A5=6` takes the angle endpoint of photon 5 from leg 6, and `A5=5@1` uses the square spinor of leg 5 contracted with momentum 1. Ordinary momentum insertions keep their particle momenta. The common scalar multiplies the entire sum after permutation. A dash denotes an empty group or projection list. The stored sums contain only external spinors.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 
 hepcat::model vertices("models", 3);
 hepcat::model lower_amplitudes("models", 4);
@@ -361,7 +368,7 @@ On the eight-worker release build, the electron pair with four positive-helicity
 Give the process its elementary model, lower-point amplitude model and, optionally, a separate CalcHEP model. Here the first two external legs are the incoming electron and positron. The stored analytic expression uses all momenta incoming.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {
@@ -399,7 +406,7 @@ The mixed five-point QED, four-W and ZZWW end-to-end tests carry the CTest label
 Use `hepcat::amplitude` when several items have the same ordered external masses. Add the diagrams and the sewn factorization products before calling `reduce()`. Each diagram can have several internal numerator shells. Each factorization product has its own channel shell. A product stores the complete HEPCAT channel expression, including its original denominator. Duplicate rows and their individual exchanged masses keep their positions.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 
 hepcat::amplitude amp({"me", "me", "0", "0"});
 amp.add_diagram("MomProd[1,3]", {{{1,3}, "me"}});
@@ -463,7 +470,7 @@ Once the process contains its diagrams and **all** its sewn channel rows, call
 of the process. An explicit worker count of one runs the completion serially.
 
 ```cpp
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include <iostream>
 
 int main() {

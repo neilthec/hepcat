@@ -14,10 +14,9 @@
 // For a cancellation-sensitive colorless export, the driver also constructs the
 // missing Bose-related helicity orderings and validates each explicit expression.
 
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include "construction-progress.hpp"
 #include "process_memory.hpp"
-#include "external_export.hpp"
 
 #include <algorithm>
 #include <charconv>

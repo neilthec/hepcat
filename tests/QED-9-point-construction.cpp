@@ -18,9 +18,8 @@
 // shows how to set up, construct, check, and save one amplitude. construct_family()
 // collects the checked helicities for the numerical export.
 
-#include "amplitude.hpp"
+#include "hepcat.hpp"
 #include "construction-progress.hpp"
-#include "external_export.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>

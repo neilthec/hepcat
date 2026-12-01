@@ -1,9 +1,12 @@
-#include "amp_expression.hpp"
+#include "hepcat.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
+
+static_assert(std::string_view(hepcat::version) == "0.1.0");
 
 using hepcat::amp_expression;
 void check(bool ok, const char* message) {

@@ -31,7 +31,9 @@ drMissingSource = FileNameJoin[{$TemporaryDirectory, "hepcat-missing-source-" <>
 drBadFresh = Block[{Global`$HEPCATpath = drMissingSource}, Quiet[Get[drLoader]]];
 drFreshInitialized = MemberQ[$Packages, "ConstructiveDiagrams`"];
 Clear[Global`$HEPCATpath];
-Block[{$MessageList = {}}, Get[drLoader]; drLoadMessages = $MessageList];
+drLoadPrints = {};
+Block[{$MessageList = {}, Print = (AppendTo[drLoadPrints, {##}]; Null) &},
+  Get[drLoader]; drLoadMessages = $MessageList];
 drChecks = 0; drFailures = {};
 SetAttributes[drCheck, HoldRest];
 drCheck[name_, assertion_] := Module[{result},
@@ -46,6 +48,11 @@ drCheck["an explicit bad source path fails before fresh initialization",
 drCheck["direct Get infers its source directory with no global setup",
   FileNameSplit[Global`$HEPCATpath] === FileNameSplit[drSource] && drLoadMessages === {} &&
     MemberQ[$ContextPath, "ConstructiveDiagrams`"] && $Context === "Global`"];
+drCheck["the headless welcome gives the version and Help search instructions",
+  !FreeQ[drLoadPrints, "HEPCAT 0.1.0"] &&
+  !FreeQ[drLoadPrints, "Search Wolfram Documentation for HEPCAT."] &&
+  !FreeQ[drLoadPrints, "We welcome contributions."] &&
+  FreeQ[drLoadPrints, text_String /; StringContainsQ[text, "Contributions by" | "Please contact Neil"]]];
 drCheck["the CamelCase numerator function changes only existing numerators",
   ApplyToNumerator[drNumerator/drDenominator + (drNumerator + 1)/drOtherDenominator,
     drNumerator -> 2] === 2/drDenominator + 3/drOtherDenominator];
@@ -109,7 +116,12 @@ Do[
   {symbolName, {"ReadModel", "SpinorChain", "DiagramAmplitudes", "ApplyToNumerator", "PrepareAmplitudes", "ConstructAmplitude", "WriteSPINASProcess", "ValidateMadGraph"}}
 ];
 
-Get[FileNameJoin[{$HEPCATpath, "HEPCAT.wl"}]];
+drNotebookPrints = {};
+Block[{$Notebooks = True, Print = (AppendTo[drNotebookPrints, {##}]; Null) &},
+  Get[drLoader]];
+drCheck["the notebook welcome links to the guide",
+  Cases[drNotebookPrints, ButtonBox[_, BaseStyle -> "Link", ButtonData -> uri_] :> uri,
+    Infinity] === {"paclet:HEPCAT/guide/HEPCAT"}];
 drCheck["reloading registers one local paclet without duplicates",
   Length[Select[PacletFind["HEPCAT"],
     ExpandFileName[#["Location"]] === ExpandFileName[drRoot] &]] === 1];
