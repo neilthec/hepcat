@@ -192,6 +192,13 @@ int main() {
     const auto sibling = residue_components(a, cut, {intersection, pole(extra, massless)}, charts.back().first, {{m, 1}});
     require(sibling[0][0] * sibling[1][0] == 1, "same-branch sample must recover the simple residue");
 
+    bool intrinsic_double = false;
+    try {
+        residue_components(a, cut, {a.pow(invariant, -2)}, charts.front().first, {{m, 1}});
+    } catch (const residue_unsupported&) {
+        intrinsic_double = true;
+    }
+    require(intrinsic_double, "an implicit double pole on the entire cut must remain unsupported");
     // Both spellings of the external massive-vector spin slot use the
     // same coherent state as an unindexed external spinor.
     Id explicit_slot = a.parse("Spinor[\"Spin\",\"Upper\",\"Angle\",1,VectorSpinIndex[1,2]]");
