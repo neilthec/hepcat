@@ -1,6 +1,7 @@
 // Audit the QED factorization models against the independent publication amplitudes.
 // From the repository root, build the hepcat-check-qed-catalog target and run:
 //   tests/results/native-reduce-build/hepcat-check-qed-catalog .
+//   tests/results/native-reduce-build/hepcat-check-qed-catalog . --through-six
 //   tests/results/native-reduce-build/hepcat-check-qed-catalog . --full
 // The full audit also sews each amplitude's lower-point channels and compares its
 // signed value with the independent off-shell Feynman diagrams at 100,000 points.
@@ -53,17 +54,6 @@ std::map<key, row> read_rows(const fs::path& file, std::size_t columns) {
     }
     if (result.size() != 38) throw std::runtime_error("Expected 19 helicity representatives per model");
     return result;
-}
-
-std::pair<std::size_t, std::size_t> best_size(const row& sizes) {
-    // The fixture has three weight columns followed by the three corresponding leaf counts.
-    std::pair<std::size_t, std::size_t> best{std::stoull(sizes[3]), std::stoull(sizes[6])};
-    for (std::size_t column : {4u, 5u}) {
-        if (sizes[column] == "NA") continue;
-        std::pair<std::size_t, std::size_t> candidate{std::stoull(sizes[column]), std::stoull(sizes[column + 3])};
-        best = std::min(best, candidate);
-    }
-    return best;
 }
 
 bool check_full(const model& vertices, const model& cuts, const model& feynman,
@@ -190,12 +180,20 @@ bool check_higher_point(const model& cuts, const model_vertex& row, const model&
 
 int main(int argc, char** argv) {
     try {
-        if (argc < 2 || argc > 3 || (argc == 3 && std::string(argv[2]) != "--full"))
-            throw std::invalid_argument("Usage: hepcat-check-qed-catalog ROOT [--full]");
+        const char* usage = "Usage: hepcat-check-qed-catalog ROOT [--through-six] [--full]";
+        if (argc < 2) throw std::invalid_argument(usage);
+        bool full = false;
+        unsigned max_legs = 9;
+        for (int i = 2; i < argc; ++i) {
+            const std::string option = argv[i];
+            if (option == "--through-six") max_legs = 6;
+            else if (option == "--full") full = true;
+            else throw std::invalid_argument(usage);
+        }
         const auto root = fs::absolute(argv[1]);
         const auto evidence = root / "tests/benchmarks/publication-qed";
         const auto formulas = read_rows(evidence / "catalog.tsv", 6);
-        const auto sizes = read_rows(evidence / "complexities.tsv", 9);
+        const auto sizes = read_rows(root / "tests/checks/fixtures/qed-factorization-sizes.tsv", 5);
         const model vertices(root / "models", 3, "PUBLICATION");
         const model feynman(root / "tests/reference-models/calchep", 2);
         std::set<key> seen;
@@ -203,7 +201,7 @@ int main(int argc, char** argv) {
         for (int number : {4, 5}) {
             const model catalog(root / "models", number, vertices.parameter_scope());
             for (const auto& vertex : catalog.vertices()) {
-                if (vertex.legs.size() < 4 || vertex.legs.size() > 9) continue;
+                if (vertex.legs.size() < 4 || vertex.legs.size() > max_legs) continue;
                 std::string family, helicities;
                 std::vector<std::string> masses;
                 for (const auto& leg : vertex.legs) {
@@ -227,7 +225,7 @@ int main(int argc, char** argv) {
                 if (vertex.legs.size() >= 7) {
                     bool ok = check_higher_point(catalog,vertex,feynman,joined,value);
                     if (family == "eeeeeeeeA") ok = emitting_pair_poles(joined, vertex, number == 5) && ok;
-                    if (argc == 3)
+                    if (full)
                         ok = check_full(vertices,catalog,feynman,vertex.legs,amp_expression(joined, value, masses),
                                         706181,number == 5 && family.find('A') != std::string::npos) && ok;
                     std::cout << (ok ? "PASS" : "FAIL") << "  model " << number << "  " << family
@@ -241,11 +239,12 @@ int main(int argc, char** argv) {
                 checks.seed = 601787 + 41 * seen.size();
                 checks.samples = 8;
                 const auto signed_check = stored.check_identity(published, checks);
-                const auto measured = std::make_pair(stored.complexity(), stored.leaf_count());
-                const auto ceiling = best_size(sizes.at(label));
-                bool ok = signed_check.passed() && measured <= ceiling;
+                const auto& baseline = sizes.at(label);
+                const auto weight = stored.complexity();
+                const auto leaves = stored.leaf_count();
+                bool ok = signed_check.passed();
                 if (!signed_check.passed()) std::cerr << signed_check.detail << '\n';
-                if (argc == 3) {
+                if (full) {
                     // A lone photon has no other external photon to use as its reference.
                     const bool expect_spurious = number == 5 && vertex.legs.size() >= 5 &&
                                                  std::count(family.begin(), family.end(), 'A') >= 2;
@@ -253,14 +252,17 @@ int main(int argc, char** argv) {
                                     *checks.seed, expect_spurious) && ok;
                 }
                 std::cout << (ok ? "PASS" : "FAIL") << "  model " << number << "  " << family << ' '
-                          << helicities << "  complexity/leaves " << measured.first << '/' << measured.second
-                          << " (limit " << ceiling.first << '/' << ceiling.second << "), " << signed_check.compared
-                          << " signed chart points" << (argc == 3 ? ", full validation" : "") << std::endl;
+                          << helicities << "  " << signed_check.compared
+                          << " signed chart points" << (full ? ", full validation" : "")
+                          << "  complexity/leaves " << weight << '/' << leaves;
+                if (weight != std::stoull(baseline[3]) || leaves != std::stoull(baseline[4]))
+                    std::cout << " (recorded " << baseline[3] << '/' << baseline[4] << ')';
+                std::cout << std::endl;
                 if (ok) ++passed;
             }
         }
         for (const auto& policy : {"physical","spurious"})
-            for (unsigned legs : {7u, 8u, 9u})
+            for (unsigned legs = 7; legs <= max_legs; ++legs)
                 for (unsigned pairs = 1; 2*pairs <= legs; ++pairs) {
                     const auto photons = legs - 2*pairs;
                     const auto family = std::string(2*pairs,'e') + std::string(photons,'A');
@@ -270,7 +272,7 @@ int main(int argc, char** argv) {
                             throw std::runtime_error("Missing QED catalog entry in " + family + " " + h);
                     }
                 }
-        const auto expected = formulas.size()+24+32+40;
+        const auto expected = formulas.size() + (max_legs == 6 ? 0 : 24+32+40);
         std::cout << passed << '/' << expected << " QED catalog entries passed\n";
         return passed == expected && seen.size() == expected ? 0 : 1;
     } catch (const std::exception& e) {

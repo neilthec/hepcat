@@ -13,6 +13,10 @@ struct cut_inventory {
     std::vector<channel_obligation> channels;
     std::vector<Id> other_denominators;
 };
+// Determine a constant normalization from one nonzero signed residue. The caller
+// must still check the proposed amplitude on every channel and independent chart.
+std::optional<mpq_class> residue_normalization(Algebra&, const amplitude&, const amp_expression&,
+    const validation_parameter_points&, const std::vector<int>& color_representations);
 bool has_nonpropagator_denominator(Algebra&, Id);
 cut_inventory validation_inventory(Algebra&, const amplitude&, const amp_expression&);
 // Test cancellation of additional kinematic denominators on conserved charts.

@@ -4,6 +4,8 @@
 #include "reduce.hpp"
 #include "validation_numeric.hpp"
 #include "validation_color.hpp"
+#include "color_basis.hpp"
+#include "chart_scalar.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -784,6 +786,40 @@ bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
     p.functions.push_back(join(functions, "\n\n"));
     return true;
 }
+// The kinematic coefficients are independent of the measured external colors.
+// Evaluate them once per spin state, then combine them coherently for an
+// individual assignment or sum its squared modulus with the SU(3) metric.
+struct export_color_basis {
+    std::vector<Id> amplitudes;
+    validation_detail::projected_colors profiles;
+    bool factored = false;
+};
+
+std::string color_weight(chart_detail::Parameters& numbers, Id id) {
+    const auto weight = numbers.value(id);
+    if (weight.c[1] || weight.c[3]) throw std::logic_error("unexpected irrational SU(3) weight");
+    if (!weight.c[2]) return "ldouble(" + literal(weight.c[0].get_d()) + ")";
+    return "cdouble(" + literal(weight.c[0].get_d()) + ", " + literal(weight.c[2].get_d()) + ")";
+}
+
+export_color_basis color_basis_for_export(Algebra& tree, Id root, const ints& dimensions, bool colored) {
+    validation_detail::fundamental_color_projections project(tree, dimensions);
+    if (colored && root != tree.integer(0)) {
+        auto basis = decompose_color(tree, dimensions, {root});
+        if (!basis.tensors.empty()) {
+            export_color_basis out;
+            out.profiles = project.components(basis.tensors);
+            for (const auto& coefficient : basis.coefficients) out.amplitudes.push_back(coefficient.front());
+            out.factored = true;
+            return out;
+        }
+    }
+    auto profiles = project.components({root});
+    std::vector<Id> amplitudes;
+    for (const auto& component : profiles.components) amplitudes.push_back(component.front());
+    return {std::move(amplitudes), std::move(profiles), false};
+}
+
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
     const auto& names = family.front().particles;
     const size_t n = names.size();
@@ -796,7 +832,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     Algebra tree;
     std::vector<source> sources;
     std::set<ints> provided;
-    std::map<Id, validation_detail::projected_colors> projected;
+    std::map<Id, export_color_basis> projected;
     for (auto& row : family) {
         if (row.expression.particle_count() != n || row.particles.size() != n)
             throw std::invalid_argument("helicity family has inconsistent external leg count");
@@ -830,8 +866,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                                                         std::to_string(i + 1));
                 }
             }
-            validation_detail::fundamental_color_projections project(tree, p.project.color_dimensions);
-            projected.emplace(root, project.components({root}));
+            projected.emplace(root, color_basis_for_export(tree, root, p.project.color_dimensions, p.colored));
         }
     }
     std::map<Id, spinas_detail::current_catalog> open_sums;
@@ -887,7 +922,8 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     for (size_t j = i + 1; j < n; ++j)
                         if (species(names[i]) == species(names[j]) && perm[i] > perm[j])
                             sign = -sign;
-            const auto& colors = projected.at(source.expr);
+            const auto& basis = projected.at(source.expr);
+            const auto& colors = basis.profiles;
             strings conditions;
             for (size_t i = 0; i < n; ++i)
                 if (!p.legs[i].massive && p.project.spin2[i])
@@ -895,8 +931,8 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             const auto branch = conditions.empty() ? std::string{} : "if (" + join(conditions, " && ") + ") ";
             strings contributions, members;
             bool zero = true;
-            for (size_t ci = 0; ci < colors.components.size(); ++ci) {
-                Id root = colors.components[ci].front();
+            for (size_t ci = 0; ci < basis.amplitudes.size(); ++ci) {
+                Id root = basis.amplitudes[ci];
                 const bool component_zero = root == tree.integer(0);
                 zero &= component_zero;
                 const bool track = !p.colored && !p.exchangeable.empty() && condition_sensitive(tree, root);
@@ -949,7 +985,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     }
                 }
                 members.push_back(member + (track ? "<Scalar>" : "") + "(indices)");
-                if (p.colored && !component_zero)
+                if (p.colored && !basis.factored && !component_zero)
                     contributions.push_back(literal(colors.summed_metric[ci].get_d()) +
                                             " * std::norm(evaluate<cdouble>(spins, " + std::to_string(ci) +
                                             "))");
@@ -962,9 +998,33 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     choices.push_back("        case " + std::to_string(ci) + ": return " + members[ci] + ";");
                 p.dispatch.push_back("    " + branch + "{\n      switch (color_component) {\n" +
                                      join(choices, "\n") + "\n      }\n    }");
-                p.color_sums.push_back(
-                    "    " + branch + "return " +
-                    (contributions.empty() ? std::string("0") : join(contributions, " +\n        ")) + ";");
+                strings evaluated, combinations, color_choices;
+                if (basis.factored) {
+                    chart_detail::Parameters weights(tree, 0);
+                    for (size_t i = 0; i < members.size(); ++i)
+                        evaluated.push_back("        const auto basis" + std::to_string(i) +
+                            " = evaluate<cdouble>(spins, " + std::to_string(i) + ");");
+                    for (size_t row = 0; row < colors.components.size(); ++row) {
+                        strings sum_terms, fixed_terms;
+                        for (size_t i = 0; i < members.size(); ++i) {
+                            const Id weight = colors.components[row][i];
+                            if (weight == tree.integer(0) || basis.amplitudes[i] == tree.integer(0)) continue;
+                            auto factor = weight == tree.integer(1) ? std::string{} : color_weight(weights, weight) + " * ";
+                            sum_terms.push_back(factor + "basis" + std::to_string(i));
+                            fixed_terms.push_back(factor + "evaluate<cdouble>(spins, " + std::to_string(i) + ")");
+                        }
+                        if (sum_terms.empty()) continue;
+                        combinations.push_back(literal(colors.summed_metric[row].get_d()) +
+                            " * std::norm(" + join(sum_terms, " + ") + ")");
+                        color_choices.push_back("        case " + std::to_string(row) +
+                            ": return normalization * (" + join(fixed_terms, " + ") + ");");
+                    }
+                    p.color_sums.push_back("    " + branch + "{\n" + join(evaluated, "\n") +
+                        "\n        return " + (combinations.empty() ? "0" : join(combinations, " +\n            ")) + ";\n    }");
+                } else {
+                    p.color_sums.push_back("    " + branch + "return " +
+                        (contributions.empty() ? std::string("0") : join(contributions, " +\n        ")) + ";");
+                }
                 if (zero)
                     p.color_amps.push_back("    " + branch + "return {};");
                 else {
@@ -978,11 +1038,12 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                                               std::to_string(perm[i]) + "]");
                         stride *= p.project.color_dimensions[i];
                     }
-                    p.color_amps.push_back(
-                        "    " + branch + "{\n        static constexpr unsigned profile[] = {" +
-                        join(lookup, ",") +
-                        "};\n        return normalization * evaluate<cdouble>(spins, profile[" +
-                        join(strides, " + ") + "]);\n    }");
+                    const auto index = "profile[" + join(strides, " + ") + "]";
+                    const auto choose = basis.factored ?
+                        "switch (" + index + ") {\n" + join(color_choices, "\n") + "\n        default: return {};\n        }" :
+                        "return normalization * evaluate<cdouble>(spins, " + index + ");";
+                    p.color_amps.push_back("    " + branch + "{\n        static constexpr unsigned profile[] = {" +
+                        join(lookup, ",") + "};\n        " + choose + "\n    }");
                 }
             }
             p.project.helicities.push_back(target);

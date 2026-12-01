@@ -1,6 +1,6 @@
 // Compare each photon helicity after summing massive spins. Inputs to MadGraph
 // use physical crossing. Both spinor expressions use the same all-incoming point.
-// Usage: check-contracted-external TABLE MADGRAPH_LIBRARY POINTS FIRST_SEED
+// Usage: check-contracted-external TABLE MADGRAPH_LIBRARY POINTS FIRST_SEED [ELECTRON_MASS]
 #include "contracted-evaluation.hpp"
 #include <dlfcn.h>
 #include <filesystem>
@@ -43,7 +43,9 @@ template<class T> T load(void *library, const char *name) {
 
 int main(int argc, char **argv) try {
     using namespace contracted_qed;
-    if (argc != 5) throw std::invalid_argument("Use TABLE MADGRAPH_LIBRARY POINTS FIRST_SEED");
+    if (argc != 5 && argc != 6) throw std::invalid_argument("Use TABLE MADGRAPH_LIBRARY POINTS FIRST_SEED [ELECTRON_MASS]");
+    const real mass = argc == 6 ? std::stold(argv[5]) : 1;
+    if (!std::isfinite(mass) || mass <= 0) throw std::invalid_argument("Expected a positive electron mass");
     const table input(argv[1]);
     const program amplitude(input);
     const unsigned n = input.legs.size(), charged = n - input.nphot;
@@ -51,7 +53,7 @@ int main(int argc, char **argv) try {
     std::vector<int> roles(n), helicities(n);
     for (unsigned j = 0; j < n; ++j) {
         roles[j] = input.legs[j] == "e" ? 1 : input.legs[j] == "E" ? -1 : 2;
-        masses[j] = j < charged ? 1 : 0;
+        masses[j] = j < charged ? mass : 0;
     }
     auto handle = dlopen(argv[2], RTLD_LOCAL | RTLD_NOW);
     if (!handle) throw std::runtime_error(dlerror());
@@ -91,7 +93,7 @@ int main(int argc, char **argv) try {
                 }
                 for (int backend = 0; backend < 3; ++backend) {
                     auto start = clock_type::now();
-                    if (backend < 2) values[backend] += std::norm(amplitude(point,roles,backend==0,1.L/3,1));
+                    if (backend < 2) values[backend] += std::norm(amplitude(point,roles,backend==0,1.L/3,mass));
                     else {
                         double value = 0;
                         fixed(momenta.data(),helicities.data(),&value);

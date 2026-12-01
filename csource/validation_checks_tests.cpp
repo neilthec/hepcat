@@ -1,4 +1,5 @@
 #include "amplitude.hpp"
+#include "validation_color.hpp"
 #include "validation_checks.hpp"
 #include <algorithm>
 #include <iostream>
@@ -80,6 +81,16 @@ int main() {
                                      {}, 4, 1, 73, reps);
     };
     const std::vector<int> reps{3, -3, 3, -3};
+    Algebra colors;
+    validation_detail::fundamental_color_projections project(colors, reps);
+    const std::vector<Id> flows_to_check{colors.parse(generators), colors.parse(flows("Rational[-1,6]")),
+        colors.parse("Times[" + delta(c1,c2) + "," + delta(c3,c4) + "]")};
+    const auto span=project.independent_components(flows_to_check);
+    const auto all=project.project(flows_to_check);
+    if (span.size()!=2 || all.size()<=span.size() ||
+        std::any_of(span.begin(),span.end(),[&](const auto& row) {
+            return std::find(all.begin(),all.end(),row)==all.end() || row[0]!=row[1];
+        })) throw std::runtime_error("Exact spanning colors must be physical assignments of both singlet flows");
     require(check_color(flows("Rational[-1,6]"), reps), "Physical", check_outcome::pass);
     require(check_color(flows("Rational[1,6]"), reps), "Physical", check_outcome::fail);
     require(check_color(generators, {}), "Physical", check_outcome::unresolved);

@@ -10,6 +10,21 @@ It reads the actual reports in `tests/results/spinas-output/SM-5-point/`.
 The earlier Mathematica runner keeps its own `progress.json` and records in
 `tests/results/SM-5-point/`.
 
+The November 26, 2026 C++ calculation completed all 1,422 cases across all
+11 sectors. Every expression passed a signed comparison with the independent
+Feynman calculation at 100,000 points. All 869 families passed the CalcHEP
+polarization sum and the MadGraph comparisons for every labeled photon or
+gluon helicity assignment and their sum, each at 100,000 points. The reports
+preserve the original discrepancies whenever a higher-precision replay was
+needed. Use the progress command above to check which results are available
+in a particular checkout.
+
+The nonzero results are stored in [SM factorization model 2](../../models/amps2.mdl)
+for use in six-point cuts. Both HEPCAT readers recovered the signed formulas
+for all 1,418 stored entries. The five-gluon multisets with zero, one, four
+or five negative helicities retrieve zero. Use model 1 for elementary
+diagrams and model 2 for the complete lower-point amplitudes.
+
 The model uses diagonal generation mixing, massless neutrinos, and the masses
 and elementary vertices declared in `models/`. There are 1,420 multisets with
 allowed trees. Completing each photon/gluon helicity family adds the two
@@ -76,10 +91,14 @@ and bounds each component change by 16 binary64 machine epsilons times the
 center-of-mass energy. The original SPINAS value must also agree at the
 requested tolerance. The precision report retains each earlier comparison.
 
-For an entirely massless final and initial state, MadGraph validation can replay
-numerical outliers at 113-bit precision. It first uses the original momenta. If
-rounding in those inputs still affects the comparison, it reconstructs the
-massless center-of-mass kinematics from the sampled beam energy and outgoing
+MadGraph first checks every requested point at native precision. For each
+fixed-helicity row and for the independent sum over all helicities, it can
+replay discrepant points at 113-bit precision using the original momenta.
+This also works with massive external particles. If the user selects only
+some helicities, their summed replay evaluates all the selected contributions
+together. For entirely massless processes, if rounding in the original
+momenta still affects agreement, MadGraph can reconstruct the
+center-of-mass kinematics from the sampled beam energy and outgoing
 momentum ratios. A change larger than 16 binary64 machine epsilons times the
 beam energy rejects the point. HEPCAT's original squared amplitude must agree
 at the requested tolerance. The MadGraph report retains the native and
@@ -89,6 +108,18 @@ Each invocation prints its directory under `tests/results/spinas-output/SM-5-poi
 A family's directory contains the validated native expressions in exact C++ input,
 plain text, LaTeX and Mathematica syntax and the numerical reports. `results.tsv`
 records the complexity, expression size and separate external outcomes.
+For a colorless export with identical massless particles, the driver constructs
+the missing assignments of helicities to labeled legs when it detects spurious
+denominators and the final reduction required higher precision. Use
+`--independent-helicities` to construct the additional assignments explicitly
+for any family or in a native-only run.
+For example, the two incoming photon orderings `+,-` and `-,+` can then
+have different analytical representations. Near a spurious pole the numerical
+export can use the Bose-related ordering with the smaller estimated rounding
+error. The constructor checks each additional ordering against its own
+factorization channels and runs the signed Feynman comparison. Its formula,
+ordered particles and checks are saved together under `labeled-*` in the
+family directory. The inventory counts each independent process once.
 `NATIVE_PASS` records a case's signed and built-in checks. `EXTERNAL_PASS` records
 both independent programs for the complete family. A missing result, interrupted
 run or timeout leaves the calculation open for six-point use. To repeat a case in
@@ -111,13 +142,31 @@ python3 tests/SM-5-point/native-progress.py --run-pending tests/results/native-r
 ```
 
 This runs one C++ process at a time and skips families with complete retained
-comparisons at the requested point count. A failed family keeps its diagnostic
+comparisons at the requested point count. Add `--native-only` to construct
+individual missing cases and run their intrinsic and signed Feynman checks.
+The usual family sweep runs CalcHEP and MadGraph on complete sets of helicities.
+A failed family keeps its diagnostic
 report and the sweep continues. Use `--sector FourFermionGluon` to finish one
 sector first. Running the C++ executable directly always makes a fresh calculation.
+
+To find the formula and its validation reports for any helicity assignment, run
+`python3 tests/SM-5-point/native-progress.py --catalog tests/results/sm-five-point-catalog.tsv`
+from the repository root after starting a calculation. The table lists every inventory
+entry, including unfinished cases. It selects the lowest-complexity expression
+with complete validation available for each case and links to the checks for that
+same expression. A case with only signed native evidence is marked `NATIVE_PASS`.
+For `PASS_AFTER_REPLAY`, the CalcHEP log records the initial discrepancies and
+the `calchep_precision` column points directly to the replay that resolved them.
 For an exploratory sweep, add `--stage-seconds 180` to move to the next family if
 one construction stage exceeds three minutes. That family stays pending. Signed
 physics checks, precision replays and external validations can run to completion.
 Omitting the option gives every construction stage unlimited time.
+
+The worked C++ example calls the general constructor for each selected process. Use
+`--retrieve` to read its amplitude from SM model 2 and run the same independent
+checks. A new run needs only the models and the configured validation programs.
+The family and case filters can select a single calculation.
+
 
 For identical external fermions the plain-text and LaTeX outputs can display
 one summand with its antisymmetrizations. The C++ driver prints the summand's
@@ -215,23 +264,14 @@ WolframKernel -script tests/SM-5-point/check-inventory.wl
 
 ## Construct, validate and resume
 
-Open `tests/SM-5-point-construction.nb` and evaluate Setup. Each displayed
-family has ordinary `ConstructAmplitude` calls followed by a grouped
-`WriteSPINASProcess` call. The diagram input is SM model 1; the factorization
-input is model 2. The separate matched Feynman model is used for the native
-comparison. The export uses the full SM in CalcHEP and MadGraph, with diagonal
-flavor mixing and widths disabled by the normal validation adapters.
-
-When the captured notebook exceeds 64 MiB, its main file becomes a setup and
-sector index. Linked notebooks beside it retain every calculation and captured
-output, and each includes its own simple Setup. Keep the notebook files together
-when moving them. This avoids an oversized single file as the catalog grows;
-it changes neither the calculations nor their validation evidence.
-
-The notebook begins with the starter families and adds each attempted family
-when refreshed. The inventory retains the complete work list, including the
-sectors not yet attempted. A missing output or a failed construction is never
-shown as a completed validation.
+Open `tests/SM-5-point-construction.nb`, follow a sector link, and evaluate
+Setup in that sector notebook. The eleven sectors cover all 1,422 cases. By
+default each case calls `ConstructAmplitude` with SM model 1 for vertices,
+model 2 for lower amplitudes, and the matched Feynman model for validation.
+Set `useStoredAmplitudes = True` in Setup to retrieve the amplitude from
+model 2 and run its checks again. Evaluate the family's `WriteSPINASProcess`
+cell to compare with CalcHEP and MadGraph. The examples request 100,000
+phase-space points and can run with an empty results directory.
 
 For an unattended resumable batch from the repository root:
 
@@ -253,7 +293,9 @@ full native diagnostics, random seeds, native check rows and numerical reports
 are saved as compressed WXF records in `tests/results/SM-5-point/`. Live stage
 logs and short JSON summaries are in that directory too. Generated numerical
 projects go to `tests/results/spinas-output/SM-5-point/` with readable names.
-The worked notebook retains the actual stage milestones, check tables and expressions. Repeated working heartbeats are omitted from its saved preview; the complete prints remain in the WXF records and live logs.
+The batch option `--notebook` writes a separate snapshot under
+`tests/results/SM-5-point/recorded/`. It contains the recorded stage
+milestones, check tables and expressions from the selected runs.
 
 An amplitude counts as fully validated only when its native construction
 passes all required checks, including the Feynman comparison, and its complete
@@ -270,7 +312,7 @@ The constructor's own automatic resource limits remain in force. A timeout
 is never promoted to a pass. Ctrl-C stops the owned worker and saves the
 ledger; completed siblings are reused on the next run.
 
-To refresh the notebook from saved actual records without doing new physics:
+To refresh the campaign snapshot from saved runs:
 
 ```sh
 python3 tests/SM-5-point/run.py --refresh-only --notebook
@@ -644,7 +686,7 @@ The notebook preserves the original results and shows the actual extra table
 beside a literal input for repeating the check. Missing or changed evidence
 produces an unavailable note and no supplemental result. A recorded failure is
 a limitation of that saved formula at the additional inputs; the probe never
-overwrites its construction or export records. `build-notebook.wl --probes FILE`
+overwrites its construction or export records. `build-recorded-notebook.wl --probes FILE`
 selects another registry for a separate notebook.
 
 

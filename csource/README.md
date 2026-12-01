@@ -22,6 +22,13 @@ When a calculation has already built its result in an `Algebra` arena, use
 `amp_expression(arena, root, external_masses)`. It copies the reachable nodes
 while retaining shared subexpressions, so a large sum need not be expanded into text.
 
+A catalog calculation can supply `construct_options::symmetry_candidates` with
+spinor expressions obtained by transforming an already constructed process.
+The constructor generates the target's own lower-point products and checks
+the signed residues, high-energy bound, locality and reference independence.
+A nonzero lower-point residue fixes any overall rational normalization, including the crossing sign. The other checks use independent samples. If every image fails, ordinary construction
+continues. An attached Feynman model is consulted during final validation.
+
 ## Read, publish or reuse an expression
 
 | In C++ | Notebook output | Use |
@@ -139,14 +146,14 @@ The call generates and reduces the tree diagrams and factorization products, com
 
 Both C++ notebooks save each amplitude in the four expression formats above. The terminal shows short amplitudes inline. Each validation table gives the check, its outcome and the number of checks or phase-space points covered.
 
-The [C++ QED example](../tests/QED-6-point-construction.cpp) covers the notebook's helicity families through six external legs, all three seven-point tree families of electron-photon QED, all four eight-point families, and the separate all-positive formula study. From the HEPCAT repository root, run one complete family with
+The [C++ QED example](../tests/QED-6-point-construction.cpp) constructs each selected amplitude with `amplitude::construct`. To validate the catalog entry itself, pass `--retrieve`. This calls `model::retrieve_amplitude` on model 4 (physical poles) or model 5 (spurious poles) and passes the returned expression to `amplitude::validate`. The catalog covers four through nine points. Ten-point construction can be selected with `--legs 10`.
 
 ```sh
-tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical --skip-formulas \
+tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical \
   --spinas ../spinas --calchep ../CalcHEP/calchep_3.9.2 --madgraph ../MadGraph
 ```
 
-Point `--calchep` to the CalcHEP installation containing `include` and `lib`. If MadGraph uses a particular Python installation, pass its interpreter with `--python`. Remove the family, preference and formula filters to run the full study. Use `--construct-only` to run the built-in and signed comparisons alone. Each run prints its directory under `tests/results/spinas-output/run-*`, the QED notebook’s output area. The terminal shows construction stages, validation outcomes, and a final summary. Its `construction.tsv` contains the automatic and reference scores, and each family's `checks.txt` records individual checks. The driver constructs from elementary vertices and lower-point amplitudes. It reads the stored same-multiplicity expression separately to test the signed answer. If the notebook has a shorter worked form, the driver validates that form too and records which one it exports. A fixed seed, for example `--seed 9123`, reproduces a run.
+Point `--calchep` to the CalcHEP installation and `--madgraph` to MadGraph. Use `--python` if MadGraph needs a particular interpreter. With `--construct-only`, the program runs the native checks including the signed Feynman comparison. Each invocation creates a new directory in `tests/results/spinas-output` with the amplitudes, scores and fresh validation reports. The examples can start with that directory absent.
 
 The generated process evaluates a signed momentum sum and each required chiral matrix once in `set_momenta`. For chains that begin with the same external spinor and ordered matrix insertions, it also shares the resulting two-component spinor. For example, both $\langle a|Q|b]$ and $\langle a|Q|c]$ use the same $\langle a|Q$. The endpoint spin, chirality, crossing signs and order of insertions enter the calculation. $Q$ can be off shell.
 
@@ -170,7 +177,7 @@ From the repository root, run the automatic construction and its signed benchmar
 tests/results/native-reduce-build/hepcat-qed --root . --publication --construct-only
 ```
 
-The test reads the signed expressions from publication commit `aa676a9` after selecting the validation reference for each helicity. Candidate generation uses only the vertices and lower-point amplitudes. The publication comparison requires at least 100,000 points, uses seed 861811 by default and fails if the automatic expression misses a complexity target. Each result records the weighted score, syntax tree size, wall time and check counts.
+The run compares the constructed amplitudes with the selected HEPCAT model at 100,000 or more phase-space points. The publication preset uses seed 861811 unless overridden. Each row reports the complexity, leaf count, elapsed time and validation results. A larger expression is recorded separately from a failed physics check.
 
 | Photon helicities | C++ physical | C++ spurious | Best published physical | Best published spurious |
 | --- | ---: | ---: | ---: | ---: |
@@ -193,7 +200,7 @@ tests/results/native-reduce-build/hepcat-sm-four-point --family sm01_uUCc
 tests/results/native-reduce-build/hepcat-sm-four-point
 ```
 
-Each family produces the reduced expressions, their weighted complexity and syntax tree size, and a report for each check. The signed notebook expressions enter only at final validation. The constructor checks physical and spurious poles, fixed-angle growth and reference independence. By default it compares the amplitudes at 100,000 points against the saved expressions and the independent Feynman diagrams. SPINAS then runs the unpolarized CalcHEP comparison and both the polarized and summed MadGraph comparisons. A nonzero exit code indicates a failed check, an incomplete family or an expression exceeding either the notebook’s weighted complexity or its leaf count. The [validation inventory](../tests/benchmarks/native-sm-four-point/README.md) explains how the notebook and generation-expanded reference cases were obtained.
+Each family produces the reduced expressions, their weighted complexity and syntax tree size, and a report for each check. The signed reference expressions are retrieved from SM model 2 for final validation. The constructor checks physical and spurious poles, fixed-angle growth and reference independence. By default it compares the amplitudes at 100,000 points against the saved expressions and the independent Feynman diagrams. SPINAS then runs the unpolarized CalcHEP comparison and both the polarized and summed MadGraph comparisons. A nonzero exit code indicates a failed check, an incomplete family or an expression exceeding either the notebook’s weighted complexity or its leaf count. The [validation inventory](../tests/benchmarks/native-sm-four-point/README.md) explains how the notebook and generation-expanded reference cases were obtained.
 
 Each family directory contains one `.expr` file per constructed amplitude, `checks.txt`, `calchep-comparison.log`, and `madgraph-comparison.json`. For example, the first notebook amplitude is saved as `sm01_uUCc/sm01.expr` under the displayed run directory. Its parent contains `scores.tsv` for the whole run. The runner removes successful temporary builds after recording their results. When a precision replay is necessary, it retains the original residuals as well as the replay outcome.
 
@@ -214,6 +221,18 @@ exchange supplies a previously fitted numerator. The destination residue must ag
 before the exchange is accepted. The fit varies the model masses and couplings
 and checks the assembled amplitude on fresh exact cut samples. The construction
 report calls this route `LocalSinglePoleNumerators`.
+
+For two fermions and three massive vector bosons, the constructor can expand
+each missing pole numerator in products of the external vector spinors.
+Signed residues from the lower-point model determine their coefficients.
+With a massless fermion it tries this form early to avoid cancellations from
+shift denominators. With all external legs massive it tests the prepared
+diagram sum first. A local solution must also admit high-energy completion.
+
+When supplying a color coefficient with `add_prepared_factorization_product`,
+pass the prepared lower product and its discarded remainder. HEPCAT applies
+the sewing sign when it forms the target residue. When working directly with
+the target residue, that sign is already included.
 
 For four fermions and a massive boson the constructor can choose three legs and
 use the lower amplitudes on all three pairs among them. Every pair intersects
@@ -644,3 +663,31 @@ All 36 timed outputs matched their input at every spin and sample. The native re
 The mixed three-photon case illustrates the remaining gap in the native identity search. Mathematica preparation finds a representation with score 212, compared with 272 from C++. On four positive-helicity photons C++ reduces the score from 9,792 to 932. Mathematica's bare reduction finishes quickly on that input and reduces the leaf count from 3,745 to 2,228 while retaining the same public complexity score. All comparisons here use the original diagram sums, so the numbers describe reduction before amplitude completion.
 
 The [run records](benchmark-results.json) include each repetition's timing, peak memory, input and output hashes, parameter choices and exact test coordinates.
+
+### Independent single-flavor QED reference
+
+Link the optional CMake target `hepcat_qed_sewing` and include `qed_sewing.hpp`.
+`generate_qed_amitude` takes the all-incoming process, the two on-shell QED
+sewing blocks and a pole preference. It returns a signed permutation sum
+with the internal spins contracted. The electron, positron and photon labels
+are `e`, `E`, `A.+` and `A.-`. The method covers connected tree processes
+from four legs with a massive electron. The upper limit on label masks is 64.
+The number of labeled sewings limits practical multiplicity much earlier.
+
+```cpp
+hepcat::model vertices("models", 3);
+hepcat::model blocks("tests/reference-models/qed-sewing", 3, vertices.parameter_scope());
+auto sewn = hepcat::generate_qed_amitude({"e","E","A.+","A.-"}, blocks,
+                                        hepcat::generation_references::physical);
+auto formula = sewn.expanded();  // Ordinary amp_expression for small processes
+auto evaluate = sewn.evaluator(hepcat::validation::model_parameters(blocks));
+```
+
+Pass a HEPCAT on-shell phase-space point to `evaluate` to obtain the signed
+complex amplitude at its external spin state. For large processes,
+`compact_expression()` retains the signed permutation groups, polarization
+projections and common denominator. `orbit_count()` counts the independently
+sewn charged topologies. `labeled_sewings()` counts their labeled images.
+Only the optional QED library implements this method. The ordinary C++
+`amplitude::construct` function uses the same implementation for QED and the SM.
+The `qed_sewing_reference` regression and `check_qed_sewing_madgraph` benchmark exercise this optional QED-specific construction. The separate `hepcat-qed-formulas` target runs the explicit equal-helicity conjectures and their precision replays.

@@ -1,0 +1,66 @@
+Notebook[{Cell["Higgs amplitudes", "Title"],
+  Cell[CellGroupData[{Cell["Setup", "Section"], Cell["hepcatDirectory = \
+ParentDirectory[NotebookDirectory[]];\nGet[FileNameJoin[{hepcatDirectory, \
+\"source\", \"HEPCAT.wl\"}]]", "Input", CellTags -> "sm5-setup-load"],
+     Cell["sm = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], \
+1];\nsmFactorization = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], \
+2];\nsmFeynman = ReadModel[FileNameJoin[{hepcatDirectory, \"tests\", \
+\"reference-models\", \"calchep\"}], 1];", "Input",
+      CellTags -> "sm5-setup-models"], Cell["useStoredAmplitudes = False;",
+      "Input", CellTags -> "sm5-setup-source"], Cell["Set useStoredAmplitudes \
+to True to test the amplitudes in model 2. Each selected formula is checked \
+against its factorization channels and the independent Feynman amplitude. The \
+family export runs CalcHEP and MadGraph in either mode.", "Text"],
+     Cell["Model 1 supplies elementary SM interactions for the diagrams. \
+Model 2 supplies complete four-point amplitudes for the five-point \
+factorization channels. The Feynman calculation uses the separate SM \
+Feynman-rule model. Change the paths below to match your installation. \
+Independent numerical comparisons match the parameters and turn off widths in \
+their private benchmark copies.", "Text"], Cell["spinasDirectory = \
+FileNameJoin[{ParentDirectory[hepcatDirectory], \
+\"spinas\"}];\nspinasOutputDirectory = FileNameJoin[{hepcatDirectory, \
+\"tests\", \"results\", \"spinas-output\", \
+\"SM-5-point\"}];\ncalcHEPDirectory = \
+FileNameJoin[{ParentDirectory[hepcatDirectory], \"CalcHEP\", \
+\"calchep_3.9.2\"}];\ncalcHEPModel = {FileNameJoin[{hepcatDirectory, \
+\"tests\", \"reference-models\", \"calchep\"}], 1};\nmadGraphDirectory = \
+FileNameJoin[{ParentDirectory[hepcatDirectory], \
+\"MadGraph\"}];\nmadGraphModel = FileNameJoin[{hepcatDirectory, \"tests\", \
+\"reference-models\", \"madgraph\", \"sm\"}];\nmadGraphParameterRules = \
+{\"lamWS\" -> 0};\nvalidationPoints = 100000;\nvalidationOptions = {\n  \
+\"SPINASDirectory\" -> spinasDirectory,\n  \"Build\" -> True, \"RunExamples\" \
+-> True, \"Overwrite\" -> True,\n  \"CalcHEPDirectory\" -> calcHEPDirectory, \
+\"CalcHEPModel\" -> calcHEPModel,\n  \"CalcHEPPoints\" -> validationPoints, \
+\"RunCalcHEPValidation\" -> True,\n  \"MadGraphDirectory\" -> \
+madGraphDirectory, \"MadGraphModel\" -> madGraphModel,\n  \
+\"MadGraphParameterRules\" -> madGraphParameterRules,\n  \"MadGraphPoints\" \
+-> validationPoints, \"RunMadGraphValidation\" -> True,\n  \"ReturnDetails\" \
+-> True};", "Input", CellTags -> "sm5-setup-validation"],
+     Cell["Both reference programs retain the full SM. The lamWS setting \
+selects diagonal quark flavor mixing to match the constructive model. The \
+massive-quark reference models include their Higgs couplings. No \
+electron/photon-only restriction is applied.", "Text"]}, Open]],
+  Cell[CellGroupData[{Cell["Processes", "Section"],
+     Cell[CellGroupData[{Cell["h, h, h, h, h", "Subsection",
+         CellTags -> "sm5-family-sm5f_7f553e102e15"], Cell["Physical export: \
+h, h -> h, h, h. Evaluate the amplitudes before the family export.", "Text"],
+        Cell["h, h, h, h, h", "Subsubsection"], Cell["sm5hhhhhParticles = \
+{\"h\", \"h\", \"h\", \"h\", \"h\"};\nsm5hhhhhAmplitude = \
+If[useStoredAmplitudes,\n  RetreiveAmplitude[sm5hhhhhParticles, \
+smFactorization],\n  ConstructAmplitude[sm5hhhhhParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5hhhhhAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5hhhhhParticles, smFactorization], \
+smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5hhhhhParticles, smFeynman]],\n    \
+\"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5hhhhhAmplitude", "Input", CellTags ->
+          "sm5-construction-sm5_7f553e102e15"], Cell["sm5hhhhhExport = \
+WriteSPINASProcess[\n  FileNameJoin[{spinasOutputDirectory, \"hhhhh\"}],\n  \
+{\"h\", \"h\"} -> {\"h\", \"h\", \"h\"},\n  {\n    {sm5hhhhhParticles, \
+sm5hhhhhAmplitude}\n  }, sm, \"ProcessName\" -> \"sm5hhhhh\", Sequence @@ \
+validationOptions]", "Input", CellTags -> "sm5-export-sm5f_7f553e102e15"]},
+       Open]]}, Open]]}, WindowTitle ->
+  "SM Five-Point Construction and Validation",
+ StyleDefinitions -> "Default.nb"]

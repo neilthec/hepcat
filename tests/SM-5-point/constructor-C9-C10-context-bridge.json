@@ -1,0 +1,415 @@
+{
+  "Status": "SEALED",
+  "Kind": "ExactTwoFermionThreeVectorSourceClassHistoricalValidationTransition",
+  "BeforeContextSHA256": "15ec8a88eaca261d3fd071c79b159b819abe70303f4c2024fbd7d8dc51ba4c9f",
+  "AfterContextSHA256": "ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74",
+  "ChangedExistingFiles": [
+    "source/HEPCAT-Model.wl",
+    "source/internal/HEPCAT-Color.wl",
+    "source/internal/HEPCAT-CovariantSources.wl"
+  ],
+  "ChangedDefinitionFields": {
+    "ConstructiveDiagrams`ConstructAmplitude": [
+      "DownValues"
+    ],
+    "ConstructiveDiagrams`Private`colorSpectatorPrepare": [
+      "DownValues"
+    ],
+    "ConstructiveDiagrams`Private`colorSpectatorSource": [
+      "DownValues"
+    ],
+    "ConstructiveDiagrams`Private`$amplitudeParallelLoadedSignature": [
+      "OwnValues"
+    ],
+    "HEPCATCovariantCurrentSources`Private`covariantCurrentSource": [
+      "DownValues"
+    ]
+  },
+  "ExistingSymbolsChecked": 8521,
+  "NewSymbolsChecked": 0,
+  "NewDefinedPrivateSymbols": [],
+  "NoNewDefinedHelpers": true,
+  "NewEmptyPrivateSymbols": [],
+  "NewTemporaryPrivateSymbols": [],
+  "BeforeColdDefinitionsSHA256": "0822d3fc77c262b842b5412601b565158062fe6dd1f0653e73406bc6097f9006",
+  "AfterColdDefinitionsSHA256": "0a53f6bbf34996ded67e5dda14d44be94df9a2d117a759872fbda33e17dcf174",
+  "AllOtherTenFieldDefinitionsExactlyUnchanged": true,
+  "MechanicalLoaderSignatureEvidence": {
+    "Before": 6419343259606609767,
+    "After": 7959181686854293563,
+    "InputCount": 17,
+    "InputsSHA256": "343d37c76475d07531ba9599070ba9ad6170c33ec4791cc10f8d889b1e5894dc",
+    "ValuesSHA256": "8df8f11fb6b4a6b8be16b3b3f3e64bde4d451669a3748744a9fa49bc5d9638f7",
+    "ScriptSHA256": "bc3b69006483f82eb79b76db068cfec49a989b78c8b7260b8746bd402e727688"
+  },
+  "HistoricalEvidenceOnly": true,
+  "ConstructorRerunPerformed": false,
+  "ValidationRerunPerformed": false,
+  "CurrentConstructorSuccessClaimed": false,
+  "BaselineDirectory": "tests/results/SM-5-point/compatibility/constructor-C9-pre-C10-15ec8a88eaca261d3fd071c79b159b819abe70303f4c2024fbd7d8dc51ba4c9f-20261113T104037Z",
+  "BaselineSHA256": "6c85b0f14e6891a5ffa4031307f0bb8bd5e013601017a5645f55e93151af329c",
+  "PriorProofSHA256": "866ad859b0b32c281b149ebe9a0db2dac17a05f5e1d3c3bdd8bf82b55367173a",
+  "RecursiveProofArchivesCopied": false,
+  "AfterManifestSHA256": "66ce20b49680e1220ab06d4d12e34aa052f182fc3d9c92885ef396f3e3d74f5b",
+  "AfterCaptureSHA256": [
+    "5b0ee72c0f6257f25ede01bb0ac74110a876e5c765f828cbafe609757a345073",
+    "1b6246aba4e477ff450d53a91c732611b47abfe7c50a4a3c6310c9f75d5aaab5"
+  ],
+  "SourceDiffsSHA256": "86f3d188996c4d21934283648ec40713614f6ec1fd318ff7ac8ecf3dc5beada7",
+  "AnalysisSHA256": "530b2fa98072b226241829b495d6b5f0af9855d3f50c7a680f5d24fee625c9b9",
+  "CodeReviewSHA256": "b4788cfefd728b0fe4eb6ca15ae16e7e15b5c2e1bde8710fd983e754a8662719",
+  "ReviewEvidenceSHA256": "2466bfb37d939634b05420b1ea1fb1db30ca4a06ef88ff37ff51cec6b15f0765",
+  "SupplementalCounterexampleChecksStillRequired": true,
+  "PrecisionQualificationUnchangedRequired": true,
+  "AfterManifest": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/after-manifest.json",
+  "AfterCaptures": [
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/definitions-1-raw.json",
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/definitions-2-raw.json"
+  ],
+  "CodeReview": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/root-code-review.json",
+  "CodeReviewFileSHA256": "7ded054a78918555cc13a8757ceadb55a51b2d7df20f66854ee6d05da14d4045",
+  "ReviewEvidenceFiles": {
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/help-build.log": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/help-build.log",
+      "SHA256": "722d58e4e41c18d02ce01305c4de959e8ee71f7da7ae856de444df4fd5f1bea2"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/help-tests.log": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/help-tests.log",
+      "SHA256": "f32836cfda5f9b365cdb48a0e583972c2bc8ef596af1fdc9ba8d74d86a47039f"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/source/HEPCAT-Model.wl": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/source/HEPCAT-Model.wl",
+      "SHA256": "c5a836c977341a04c4c865788c981b095b92e33390ddd07e2666fb8a89e6e890"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/source/internal/HEPCAT-Color.wl": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/source/internal/HEPCAT-Color.wl",
+      "SHA256": "13838a219e0947dfc5c10eda649d8d02ab50efa284cdb86733436d2fa0c9abcf"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/source/internal/HEPCAT-CovariantSources.wl": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/source/internal/HEPCAT-CovariantSources.wl",
+      "SHA256": "0f29359956598fa743f1164165c296ab83f24ce2ca129fb634a86c5ee66586b1"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/tests/checks/run-wolfram-tests.py": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/tests/checks/run-wolfram-tests.py",
+      "SHA256": "a0e9c5f2a37169f5b02b2180eade217b7141519191e0660ba2195f1a149b9d4f"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/tests/checks/two-fermion-three-vector-source-tests.wl": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/immutable-controls/tests/checks/two-fermion-three-vector-source-tests.wl",
+      "SHA256": "113dc78cd4a37b0b5541c3d0def805dc372f3f08d20a8f5b4c85f6e730f3a1dc"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/installed-focused-tests.log": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/installed-focused-tests.log",
+      "SHA256": "f7a50bbdf9adc034e6772aa7d80ccddefc7bb2e3539f2d4baaa73f2065145631"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/loader-signature-inputs.json": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/loader-signature-inputs.json",
+      "SHA256": "343d37c76475d07531ba9599070ba9ad6170c33ec4791cc10f8d889b1e5894dc"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/loader-signature-values.json": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/loader-signature-values.json",
+      "SHA256": "8df8f11fb6b4a6b8be16b3b3f3e64bde4d451669a3748744a9fa49bc5d9638f7"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/recompute-loader-signature.wl": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/recompute-loader-signature.wl",
+      "SHA256": "bc3b69006483f82eb79b76db068cfec49a989b78c8b7260b8746bd402e727688"
+    },
+    "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/source-diffs.json": {
+      "Path": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113/source-diffs.json",
+      "SHA256": "4c90e40b168358a26752e7f575e78323bee3aae06ee30ff58c0afce6c2f627e8"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.json",
+      "SHA256": "80db824e80c671d574291d1a845b117c6ab87a2d22b5d7f6a23eebea94e4bb34"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.wl",
+      "SHA256": "bede0a2039682c08e67672ffbeee2468a4f338cc34dd8d82083d96fde173e073"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.wxf",
+      "SHA256": "bbce37436c6dcb612fb607c46385ed0b9cb8f83a1eb186babf7246b6d02dc617"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/check.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/check.log",
+      "SHA256": "b91721cdb7a2ea537ef79c91ae450b9a0d6a1ce521dfe1b5ece2b279419d112a"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/controller-summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/controller-summary.json",
+      "SHA256": "758e0411a977ccf025e83bc3b63c6ab40e683a23e16e5aacc5589b373b7d7e75"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/controller.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/controller.log",
+      "SHA256": "35b80f90d40107fc18b93b65125a72094be6696a53c51b3f5e094505ebdf3337"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/controller.py": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/controller.py",
+      "SHA256": "ac5467cd94443bbbc5f893710c49b5629e365f48840515e6c287dad6df0452f7"
+    },
+    "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/fresh-feynman-conversion.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/fresh-feynman-conversion.wl",
+      "SHA256": "bc675712d6855c6b2c29ed430814a3053cb2071529a8e0ddd97dbe88c100450e"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-batch-summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-batch-summary.json",
+      "SHA256": "415ba916bd8870c9cbbdb45e2dfbe92caa9b9bb539fba73be56d85f3624ced7d"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/controller.json",
+      "SHA256": "5799493313c897479c48109d7bcc8bc84209cf61e9d664d6b04a2ce354054005"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/kernel.log",
+      "SHA256": "79c5c0e482338e6939af180536d4568ef8401edcd5a7735fa0d073f091d47f06"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/plan.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/plan.json",
+      "SHA256": "630ba6c7c82f15c92fb9bf13667e20b618da2c91cb9da69d669a3d139749cd3e"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/result.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/result.wxf",
+      "SHA256": "2034576044a573da13fa327b287398e771e49a41792bae1c732587c984c1f710"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/summary.json",
+      "SHA256": "714cfcbdef1b4b9b5dae759d535a2d94fdd146652a827c26658ee0a133aa1fda"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEAZZ/worker.live.txt",
+      "SHA256": "6ee90cca2d421f2cd0ff063815ecb150f488c3f4b920e2021b84997b153ee91c"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/controller.json",
+      "SHA256": "7167bcb39dd8d6003f8be3759cac33676c8881c7158dcf7eaeb38c96e1b131b6"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/kernel.log",
+      "SHA256": "db3b7f7b0237e2c5883c26357ce7ae5d3cf7ec6479aed59d252cd6a695e9791f"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/plan.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/plan.json",
+      "SHA256": "387220c26ff5133524d2aba36836acd4cf7837b21c397050499c04a43f79bce6"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/result.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/result.wxf",
+      "SHA256": "b20c257d751df5b60ca07b5f623da8872b1823c103a7b1dd8d596626fa7bec11"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/summary.json",
+      "SHA256": "9941b153b35962cb3d8ab9377a0a2d03114e0e3ab35c59ae7b984af31beee54e"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZAplusAminus/worker.live.txt",
+      "SHA256": "9e42ffd0016dd9eb9507a823b34528f0cfc6312cfdd847c079d21068de60d2b7"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/controller.json",
+      "SHA256": "f5f2098cdbdf86ad8c4f7d8f0228a80778fe9af2216e9ce0c5ec0f4a6fad6d15"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/kernel.log",
+      "SHA256": "19f20bdfaf8a9743c42fb58ccb546c9062154bbadb29412d5f8e33d34883de2f"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/plan.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/plan.json",
+      "SHA256": "5ed4378345cbdde668e0e49f72f582dc9ee70097724ad3bb0b4adf219091aed2"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/result.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/result.wxf",
+      "SHA256": "e3b2737dd6d35d090ebe1c6bda0b0b2ff5b801b6a69a7de4769ef4f9f097f5cc"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/summary.json",
+      "SHA256": "af153087ae2b7187eafd74a0014c63ef99580a3d37795994ac542bbe6398576c"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-eEZZZ/worker.live.txt",
+      "SHA256": "a8b47ccebaeb74ce7fc92bce6a1aaeec2bbf42477f8e291982689f40053859e3"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/controller.json",
+      "SHA256": "4ee39cb63322caebf8fc37d4fc47c9529a69160531a45089a501b285234dca5c"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/kernel.log",
+      "SHA256": "645966724a2b85ea2885ea39761946b3be134d73da3d0f01cd5da82e211047fa"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/plan.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/plan.json",
+      "SHA256": "c45fd0e4acaf110b25089f8f545c797739c05bd2fc9f39eaf8fb627275c84902"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/result.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/result.wxf",
+      "SHA256": "d04849a2bd6aaafbc9beabc0f4fc09a4b54f3e3ad097ddf298dbcd162f6476e3"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/summary.json",
+      "SHA256": "2a0b865efc55f20173db6b6f2bc17dea46e48f6052d5bd4b94da251b7a0ae405"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-neNeZZZ/worker.live.txt",
+      "SHA256": "6d703f72180742003c6420ef30b52ba7b1e2f9740df21d848dfb3a567382c427"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/controller.json",
+      "SHA256": "1d9e1a294f144fe35302c85570181397a31c3a055afa658c70ac807f922a573c"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/intentional-interruption.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/intentional-interruption.json",
+      "SHA256": "43c793395e3afdf925a154a4ce2bd54f29e865d3762d79fa8d8922ac8c0ed60d"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/kernel.log",
+      "SHA256": "156570ce7c110542605131d806a67117c60654e8cfa07f31c7018f962ec17c3d"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-uUZZZ/worker.live.txt",
+      "SHA256": "723a97e1cbddd888eccbc1bebff91502427a7f8e598bdc8252d7f21afa668262"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-worker.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/public-worker.wl",
+      "SHA256": "71f9f8b6120696931b1aa46bbe7fb61283da0e9189075d9b601bd0c0add5e331"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/supported-case-ids.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/supported-case-ids.txt",
+      "SHA256": "38848e62f95315a4c59b060b8f5fbc9d0d7471f3b7eea0f3f471a9acfb8895c7"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/supported-cases-and-families.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/supported-cases-and-families.json",
+      "SHA256": "b2b74e2cb30efe2b5b4613993210b9809037bd34cada705dbbf82e78d6e00802"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/supported-family-ids.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/supported-family-ids.txt",
+      "SHA256": "8d3e688955dcd0391ae2799a5b267a4fca4c7edc77dcd66914cd82c20ce77821"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/unsupported-cases.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/row-support-audit/unsupported-cases.json",
+      "SHA256": "0bdb99b6a27f77a9026a48f9fb7e528970e5078e9bf504cde8b5b8aa44f13b3a"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/cold-static-analysis.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/cold-static-analysis.json",
+      "SHA256": "f8e0c2e5ff9ac7463ad75adc2e233088768b80a03cf01daf15da3978330f6eae"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/compatibility-scaffold/metadata-tests.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/compatibility-scaffold/metadata-tests.log",
+      "SHA256": "42957e0b1cae388c3d72ee321035e2bac52dcbf0332fb867e42c3674e6548c41"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/compatibility-scaffold/test_sm_five_point_validation_context_c10.py": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/compatibility-scaffold/test_sm_five_point_validation_context_c10.py",
+      "SHA256": "fbb8d2b1ef54c593105fef9f32c0d1d8f90317079aecf6a3c95eda23872902d4"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/compatibility-scaffold/validation_context_c10.py": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/compatibility-scaffold/validation_context_c10.py",
+      "SHA256": "9eebf94ed2bb23f3b504d2b6ba50b7ee0c92289fda216c3829f6e0eaf059cf17"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/eligibility-tests.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/eligibility-tests.json",
+      "SHA256": "822d57f572a1367f9feb95f55bfa80cb032e1a5b31ad7fe8280995515f31ff54"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/eligibility-tests.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/eligibility-tests.log",
+      "SHA256": "f99d9a62988c722fc8060a8823d69f0789c48c67a819a2889e1d8896b4646229"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/eligibility-tests.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/eligibility-tests.wl",
+      "SHA256": "5ee7c542178536091fd27f4a8b7e0c7c47bbefaaae5b467a498b08862f6bd7ee"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/portable-tests/tests.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/portable-tests/tests.log",
+      "SHA256": "7c6c6b65924c897d118d4c84833a9c740c01af71ac8651314d049ff6511d627e"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/portable-tests/two-fermion-three-vector-source-tests.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/portable-tests/two-fermion-three-vector-source-tests.wl",
+      "SHA256": "be70ea809a4c16bc135787cccdb2d970faea4d2c17b05566b38dc6aa86d5725b"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-batch-summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-batch-summary.json",
+      "SHA256": "b4068703567d35f09098f809a32b47e49abcd0f7b6c7eb2af7d5d1f1aab142fa"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/controller.json",
+      "SHA256": "e3c7cd1c0db9e98ea9341b91e8cf076cf4ae6a552a8ede9c39aceb786dd0600c"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/kernel.log",
+      "SHA256": "674d9b42071b7592d9ef230c349d5918ce0b1753ba95dc770593eb149509ef55"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/plan.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/plan.json",
+      "SHA256": "090dd5c83f609ebe7c915fb9a37f2afb709b2c6eea4d3404ca61de93c20f730b"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/result.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/result.wxf",
+      "SHA256": "bb45be8faa4da1163252db92e51212dd17435d8b1b29264225e8c422b656f547"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/summary.json",
+      "SHA256": "0536003f095fe745b21a6fe64e7c8fa23c3f2782753354cb42060320def1b8e0"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUAZZ/worker.live.txt",
+      "SHA256": "6f7f235ca60a5d17a93c4e052b6efd9dc08c7b64aa82d5ede32cecf474bd3098"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/controller.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/controller.json",
+      "SHA256": "17de679e32169944c275cac48619406831cb950b7670510bcbce8fd904357512"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/kernel.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/kernel.log",
+      "SHA256": "2db81b2928c71c8439cb625a5cfe66281d5c7ee861eac8182dfd409b9a51a8d7"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/plan.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/plan.json",
+      "SHA256": "cef6fde348e9e2a45129001a2141d5b666df589e23ed57dcdd84ff52e9157649"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/result.wxf": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/result.wxf",
+      "SHA256": "28ee28e8eaecd15e9e16edbf3e05784e4be400912222f8270ac89cbc271c5093"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/summary.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/summary.json",
+      "SHA256": "e322d6a69de8f76867381cceb7f965e84bd9a49393a1dcaed1123e1a82d079bb"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/worker.live.txt": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-uUZZZ/worker.live.txt",
+      "SHA256": "5db63e7d5ae539e6739d2267320b8887c905e0767e3e09c898462833a885406a"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-worker.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/public-worker.wl",
+      "SHA256": "71f9f8b6120696931b1aa46bbe7fb61283da0e9189075d9b601bd0c0add5e331"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/scheduler-reachability-tests.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/scheduler-reachability-tests.json",
+      "SHA256": "fedb50641a1bf09470703a7bd195143931a33d8bbe241f988eb9dba8c10a8fb2"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/scheduler-reachability-tests.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/scheduler-reachability-tests.log",
+      "SHA256": "e0931923f29bbe76575cdd07d2578de490a30e84bb797ac9bdab7fc1678b7d31"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/scheduler-reachability-tests.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/scheduler-reachability-tests.wl",
+      "SHA256": "bf5a41fb54547c6a0af9f037bc93ee44aa9cfe7193a81ad0696e2f447c0f2a8a"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/source-diffs.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/source-diffs.json",
+      "SHA256": "4c90e40b168358a26752e7f575e78323bee3aae06ee30ff58c0afce6c2f627e8"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/structural-tests.json": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/structural-tests.json",
+      "SHA256": "81ef0a1d859ed46ea808eb42db4e495b01b5845444613cdacf1eb5eaf1215438"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/structural-tests.log": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/structural-tests.log",
+      "SHA256": "ef8adee5875a1dee5d4513383d74a3ec32f026ead2991cc49d26813d14959d39"
+    },
+    "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/structural-tests.wl": {
+      "Path": "tests/results/SM-5-point/diagnostics/two-fermion-three-vector-source-prototype-C9-20261113/production-candidate/scheduler-gate-retry/structural-tests.wl",
+      "SHA256": "21222d8088ce03c64ad6c5b480add7093c82a726cb0ac92ff0ba702a82f51819"
+    }
+  },
+  "LoaderSignatureEvidenceDirectory": "tests/results/SM-5-point/compatibility/constructor-C10-postpatch-ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74-20261113",
+  "VerifierToolsSHA256": {
+    "tests/SM-5-point/validation_context_c10.py": "9eebf94ed2bb23f3b504d2b6ba50b7ee0c92289fda216c3829f6e0eaf059cf17",
+    "tests/SM-5-point/constructor_context.py": "706941defe577d4141a0bd054e715706cccb1370758853655fcc403caaba548f",
+    "tests/SM-5-point/stage_context.py": "1b59c5d9fbd569e1092c2b10bf90a9ed30004641b30f312a0237e2dc3f47bf98"
+  }
+}

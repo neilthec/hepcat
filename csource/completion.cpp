@@ -144,29 +144,33 @@ class expressions {
 
   public:
     explicit expressions(Algebra& arena) : a(arena) {}
+    Id make_canonical(const std::string& head, std::vector<Id> args, bool compound) {
+        if (!compound) return a.atom(head);
+        if (head == "Power" && args.size() == 2) {
+            Q exponent;
+            if (a.number(args[1], exponent) && exponent < 0 && exponent.get_den() == 1) {
+                if (a.node(args[0]).head == "Mom" && exponent.get_num() % 2 == 0) {
+                    Id normalized = denominator(a.pow(args[0], 2));
+                    if (a.node(normalized).head == "PropDen") args = {normalized, a.exact(exponent / 2)};
+                } else {
+                    args[0] = denominator(args[0]);
+                }
+            }
+        }
+        Id result = a.call(head,std::move(args));
+        return head == "PropDen" ? propagator(a,prop_key(a,result)) : result;
+    }
+
     Id canonical(Id id) {
         if (auto it = normal.find(id); it != normal.end()) return it->second;
         const auto& n = a.node(id);
         Id result = id;
         if (n.compound) {
             auto args = n.args;
-            for (Id& child : args)
-                child = canonical(child);
-            if (n.head == "Power" && args.size() == 2) {
-                Q exponent;
-                if (a.number(args[1], exponent) && exponent < 0 && exponent.get_den() == 1) {
-                    if (a.node(args[0]).head == "Mom" && exponent.get_num() % 2 == 0) {
-                        Id normalized = denominator(a.pow(args[0], 2));
-                        if (a.node(normalized).head == "PropDen") args = {normalized, a.exact(exponent / 2)};
-                    } else {
-                        args[0] = denominator(args[0]);
-                    }
-                }
-            }
-            result = a.call(n.head, std::move(args));
-            if (n.head == "PropDen") result = propagator(a, prop_key(a, result));
+            for (Id& child : args) child = canonical(child);
+            result = make_canonical(n.head,std::move(args),true);
         }
-        normal.emplace(id, result);
+        normal.emplace(id,result);
         return result;
     }
     bool has_kinematics(Id id) {
@@ -342,9 +346,10 @@ struct sample_row {
 };
 std::vector<sample_row> sample(const Algebra& a, const std::vector<channel>& channels, Id seed,
                                const std::vector<Id>& basis, std::size_t first, std::size_t count,
-                               std::size_t workers) {
-    std::vector<sample_row> rows(channels.size() * count);
-    fit_detail::parallel_indices(channels.size(), workers, [&](std::size_t i) {
+                               std::size_t workers, std::size_t cut_begin, std::size_t cut_end) {
+    std::vector<sample_row> rows((cut_end - cut_begin) * count);
+    fit_detail::parallel_indices(cut_end - cut_begin, workers, [&](std::size_t offset) {
+        const auto i = cut_begin + offset;
         std::vector<Id> expressions{channels[i].target, seed};
         expressions.insert(expressions.end(), basis.begin(), basis.end());
         for (std::size_t j = 0; j < count; ++j) {
@@ -353,7 +358,7 @@ std::vector<sample_row> sample(const Algebra& a, const std::vector<channel>& cha
             auto index = (first + j) * 256 + (first + j) % 4;
             for (unsigned retry = 0;; ++retry, index += 4) {
                 try {
-                    rows[i * count + j] = {i, index, residue_sample(a, channels[i].cut, expressions, index)};
+                    rows[offset * count + j] = {i, index, residue_sample(a, channels[i].cut, expressions, index)};
                     break;
                 } catch (const residue_singular& e) {
                     if (retry == 63)
@@ -364,6 +369,12 @@ std::vector<sample_row> sample(const Algebra& a, const std::vector<channel>& cha
         }
     });
     return rows;
+}
+
+std::vector<sample_row> sample(const Algebra& a, const std::vector<channel>& channels, Id seed,
+                               const std::vector<Id>& basis, std::size_t first, std::size_t count,
+                               std::size_t workers) {
+    return sample(a, channels, seed, basis, first, count, workers, 0, channels.size());
 }
 
 struct completion {
@@ -393,9 +404,28 @@ struct completion {
         (holdout ? report.validation_samples : report.training_samples) += rows.size();
         return rows;
     }
+    // Consume exact rows in cut order. An inconsistent row rules out an ansatz
+    // immediately. A passing proposal still visits every cut and every sample.
+    template<class Accept>
+    bool test_rows(Id root, const std::vector<Id>& columns, bool holdout, Accept accept) {
+        constexpr std::size_t count = 4;
+        const auto first = next_sample;
+        next_sample += count;
+        const auto batch = cuts.size() < 32 ? std::max<std::size_t>(1, cuts.size())
+                                            : std::max<std::size_t>(1, report.workers);
+        for (std::size_t i = 0; i < cuts.size(); i += batch) {
+            const auto end = std::min(cuts.size(), i + batch);
+            auto rows = sample(a, cuts, root, columns, first, count, report.workers, i, end);
+            (holdout ? report.validation_samples : report.training_samples) += rows.size();
+            for (const auto& row : rows)
+                if (!accept(row)) return false;
+        }
+        return true;
+    }
     bool verified(Id expression) {
-        const auto rows = samples(expression, {}, 4, true);
-        return std::all_of(rows.begin(), rows.end(), [](const auto& r) { return r.values[0] == r.values[1]; });
+        return test_rows(expression, {}, true, [](const sample_row& row) {
+            return row.values[0] == row.values[1];
+        });
     }
 
     std::optional<Id> fit_numerator() {
@@ -449,10 +479,10 @@ struct completion {
 
     std::optional<Id> fit(const std::string& route) {
         if (basis.empty()) return {};
-        auto training = samples(seed, basis, 4, false);
         fit_detail::sparse_system system(basis.size());
-        for (const auto& r : training)
-            if (!system.add(r.values, 2, r.values[0] - r.values[1])) return {};
+        if (!test_rows(seed, basis, false, [&](const sample_row& row) {
+            return system.add(row.values, 2, row.values[0] - row.values[1]);
+        })) return {};
         for (;;) {
             auto coefficients = system.solution();
             std::vector<Id> terms{seed};
@@ -675,9 +705,9 @@ amp_expression amplitude::channel_sum_candidate(std::optional<std::pair<int,int>
                                                  unsigned multiplicity) const {
     if (products_.empty() || !multiplicity || (null_pair && multiplicity != 1))
         throw std::invalid_argument("Supply constructive channel products and a valid multiplicity");
-    Algebra arena;
-    std::vector<Id> masses;
-    for (const auto& mass : masses_) masses.push_back(arena.parse(mass));
+    amp_expression result("0", masses_);
+    Algebra& arena = *result.arena_;
+    const auto masses = result.import_masses(arena);
     arena.setKinematics(masses, {});
     if (null_pair) {
         const auto [i,j] = *null_pair;
@@ -690,27 +720,134 @@ amp_expression amplitude::channel_sum_candidate(std::optional<std::pair<int,int>
         if (channel.shells.size() != 1)
             throw std::invalid_argument("Each factorization product must declare one channel");
         const auto& cut = channel.shells.front();
-        if (null_pair) {
-            auto includes = [&](int leg) {
-                return std::find(cut.legs.begin(),cut.legs.end(),leg) != cut.legs.end();
-            };
-            if (includes(null_pair->first) == includes(null_pair->second)) continue;
-        } else if (arena.parse(cut.mass) == arena.integer(0)) continue;
-        Id product = sewn(arena, channel.expression.import_into(arena, false));
-        if (product == arena.integer(0)) continue;
-        if (null_pair) {
-            auto lift = shifted_channel_continuations(arena, {{cut,product}}, null_pair->first, null_pair->second);
-            if (lift.size() != 1)
-                throw residue_unsupported("A moving nonzero channel could not be lifted");
-            product = lift.front();
+        if (!null_pair) {
+            if (arena.parse(cut.mass) != arena.integer(0)) {
+                Id product = sewn(arena, channel.expression.import_into(arena));
+                if (product != arena.integer(0)) terms.push_back(product);
+            }
+            continue;
         }
-        terms.push_back(product);
+        const auto [i,j] = *null_pair;
+        auto includes = [&](int leg) {
+            return std::find(cut.legs.begin(),cut.legs.end(),leg) != cut.legs.end();
+        };
+        if (includes(i) == includes(j)) continue;
+        // Only the continued residue survives the temporary algebra for this cut.
+        Algebra trial;
+        trial.setKinematics(result.import_masses(trial), {});
+        expressions trees(trial);
+        auto input = [&](bool rest) {
+            auto packed = channel.expression.import_packed(
+                [&](const std::string& h, std::vector<Id> args, bool compound) {
+                    return trees.make_canonical(h, std::move(args), compound);
+                }, rest);
+            return packed ? *packed : trees.canonical(channel.expression.import_into(trial, rest));
+        };
+        Id full = sewn(trial, trial.add({input(false), input(true)}));
+        if (full == trial.integer(0)) continue;
+        auto lift = shifted_channel_continuations(trial, {{cut,full}}, i, j);
+        if (lift.size() != 1)
+            throw residue_unsupported("A moving nonzero channel could not be lifted");
+        result.set_from(trial, lift.front());
+        terms.push_back(result.root_);
     }
     if (terms.empty()) throw residue_unsupported("No contributing factorization channels");
-    const Id answer = arena.mul({arena.exact(mpq_class(1,multiplicity)), arena.add(std::move(terms))});
-    amp_expression result("0", masses_);
-    result.set_from(arena, answer);
+    result.root_ = arena.mul({arena.exact(mpq_class(1,multiplicity)), arena.add(std::move(terms))});
     return result;
+}
+
+// Check a collective continuation independently of the width of the diagram
+// coefficient fit. The candidate is fixed before looking at any holdout chart.
+// Every pole in the inputs and the candidate remains an obligation, including
+// unlisted propagators whose required residue is zero.
+bool amplitude::try_wide_channel_sum(const factorization_options& options) {
+    // A square system of this width already needs a GiB even for one
+    // machine word per coefficient. Keep the established small-fit ordering.
+    constexpr std::size_t dense_word_limit = (std::size_t{1} << 30) / sizeof(std::uint32_t);
+    const auto width = diagrams_.size();
+    if (!vertices_model_ || products_.size() < 64 || !width || width <= dense_word_limit / width ||
+        !options.correction_basis.empty() || references_ == generation_references::keep ||
+        !std::all_of(diagrams_.begin(), diagrams_.end(),
+                     [](const auto& row) { return row.generated_ && !row.shells.empty(); }) ||
+        !std::all_of(products_.begin(), products_.end(), [](const auto& row) { return row.generated_; }))
+        return false;
+    std::vector<int> light;
+    for (std::size_t i=0; i<masses_.size(); ++i)
+        if (masses_[i] == "0") light.push_back(static_cast<int>(i+1));
+    if (light.size() < 2) return false;
+
+    try {
+        // Try one ordered null pair. A boundary or an unsupported continuation
+        // leaves the ordinary completion with its original inputs.
+        auto candidate = channel_sum_candidate(std::make_pair(light[0],light[1]));
+        Algebra& arena = *candidate.arena_;
+        expressions normalized(arena);
+        std::map<Cut,std::vector<const amplitude_item*>> inventory;
+        auto cut_key = [&](const numerator_shell& shell) {
+            return key(arena,shell.legs,normalized.canonical(arena.parse(shell.mass)));
+        };
+        std::map<Cut,Id> final_poles;
+        add_poles(arena,candidate.root_,final_poles,arena.integer(0));
+        for (const auto& entry : final_poles) inventory.try_emplace(entry.first);
+        auto source = [](Algebra& target, expressions& trees, const amp_expression& e, bool rest) {
+            auto packed = e.import_packed(
+                [&](const std::string& h,std::vector<Id> args,bool compound) {
+                    return trees.make_canonical(h,std::move(args),compound);
+                },rest);
+            return packed ? *packed : trees.canonical(e.import_into(target,rest));
+        };
+        auto inspect = [&](const amplitude_item& row) {
+            Algebra local;
+            local.setKinematics(row.expression.import_masses(local),{});
+            expressions trees(local);
+            std::map<Cut,Id> poles;
+            for (bool rest : {false,true})
+                add_poles(local,source(local,trees,row.expression,rest),poles,local.integer(0));
+            for (const auto& entry : poles)
+                inventory.try_emplace(cut_key({entry.first.first,local.format(entry.first.second)}));
+        };
+        for (const auto& row : diagrams_) {
+            for (const auto& shell : row.shells) inventory.try_emplace(cut_key(shell));
+            inspect(row);
+        }
+        for (const auto& row : products_) {
+            inventory[cut_key(row.shells.at(0))].push_back(&row);
+            inspect(row);
+        }
+        std::size_t compared = 0;
+        for (const auto& [cut,rows] : inventory) {
+            Algebra trial(&arena);
+            trial.setKinematics(arena.masses(),{});
+            expressions trees(trial);
+            std::vector<Id> targets;
+            for (auto row : rows)
+                targets.push_back(sewn(trial,trial.add({source(trial,trees,row->expression,false),
+                                                         source(trial,trees,row->expression,true)})));
+            const channel obligation{{cut.first,arena.format(cut.second)},trial.add(std::move(targets))};
+            // Four independent characteristic-zero samples cover the chiral
+            // branches. Sampling serially bounds memory on large expressions.
+            for (const auto& row : sample(trial,{obligation},candidate.root_,{},73,4,1)) {
+                if (row.values[0] != row.values[1]) return false;
+                ++compared;
+            }
+        }
+        factorization_report report{};
+        report.route = "VerifiedNullChannelSum";
+        report.channels = inventory.size();
+        report.validation_samples = compared;
+        report.candidates = 1;
+        report.workers = 1;
+        construction_.reset();
+        high_energy_result_.reset();
+        before_final_reduction_.reset();
+        completed_ = std::move(candidate);
+        report_ = std::move(report);
+        return true;
+    } catch (const residue_singular&) {
+        return false;
+    } catch (const residue_unsupported&) {
+        return false;
+    }
 }
 
 bool validation_detail::has_nonpropagator_denominator(Algebra& a, Id root) {
@@ -785,6 +922,7 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
         return *completed_;
     }
     if (complete_color_rows(&options, nullptr, nullptr)) return *completed_;
+    if (try_wide_channel_sum(options)) return *completed_;
     Algebra a;
     std::vector<Id> masses;
     for (const auto& mass : masses_)
@@ -801,7 +939,11 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
     bool different_lifts = false;
     std::map<Cut, Id> targets;
     auto import = [&](const amplitude_item& item, bool rest = false) {
-        return trees.canonical(item.expression.import_into(a, rest));
+        auto normalized = item.expression.import_packed(
+            [&](const std::string& h, std::vector<Id> children, bool compound) {
+                return trees.make_canonical(h,std::move(children),compound);
+            }, rest);
+        return normalized ? *normalized : trees.canonical(item.expression.import_into(a,rest));
     };
     for (const auto& item : diagrams_) {
         diagrams.push_back(import(item));
@@ -815,7 +957,7 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
         numerator_shell selected{shell.legs, a.format(cut.second)};
         Id expr = import(item), rest = import(item, true);
         Id full = sewn(a, a.add({expr, rest}));
-        Id reduced = sewn(a, expr);
+        Id reduced = rest == zero ? full : sewn(a, expr);
         products.push_back({reduced, full, selected});
         signed_sources.emplace_back(selected, full);
         prepared_sources.emplace_back(selected, reduced);
@@ -830,7 +972,7 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
             add_poles(a, expr, targets, zero);
     for (const auto& p : products) {
         add_poles(a, p.prepared, targets, zero);
-        add_poles(a, p.full, targets, zero);
+        if (p.full != p.prepared) add_poles(a, p.full, targets, zero);
     }
     std::vector<numerator_shell> inventory;
     for (const auto& [cut, target] : targets) {
@@ -941,6 +1083,76 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
         if (!vertices_model_ || !options.correction_basis.empty()) return {};
         return cyclic_spinor_fit(work, *vertices_model_, particles_);
     };
+    // A diagram seed can be singular on another channel. Independently
+    // continue the lower amplitudes to the moving poles and sum them. A
+    // shift can leave a boundary term. Test the other channels, locality and
+    // the energy bound on model-consistent parameter assignments before use.
+    bool tried_channel_shift = false;
+    auto channel_shift = [&]() -> std::optional<Id> {
+        if (tried_channel_shift || !mixed_kinematics || masses_.size()!=5 ||
+            !options.correction_basis.empty() || references_==generation_references::keep)
+            return {};
+        tried_channel_shift=true;
+        std::vector<std::pair<numerator_shell,Id>> full;
+        for (const auto& cut:work.cuts) if (cut.target!=zero) full.emplace_back(cut.cut,cut.target);
+        if (full.empty()) return {};
+        high_energy_options bound;
+        bind_model_parameters(a,work.seed,bound,true,71);
+        // Try null pairs first. Each trial owns the nodes introduced by its shift.
+        for (bool heavy:{false,true})
+            for (size_t i=0;i<masses_.size();++i) if (a.masses()[i]==zero)
+                for (size_t j=0;j<masses_.size();++j) if (j!=i && (a.masses()[j]!=zero)==heavy)
+                    for (bool square:{false,true}) {
+                        if (!heavy && !square) continue;
+                        Algebra trial(&a);
+                        trial.setKinematics(a.masses(),{});
+                        auto pieces=heavy ? massive_shifted_channel_continuations(trial,full,i+1,j+1,square)
+                                          : shifted_channel_continuations(trial,full,i+1,j+1);
+                        if (pieces.empty()) continue;
+                        amp_expression candidate(trial,trial.add(std::move(pieces)),masses_);
+                        const auto checks=native_builtin_checks(*this,candidate,4-int(masses_.size()),
+                            bound.parameter_points,4,1,90142,{},options.workers);
+                        if (checks.empty() || !std::all_of(checks.begin(),checks.end(),[](const auto& c){
+                            return c.status==check_outcome::pass;
+                        })) continue;
+                        work.report.route=heavy ? "ModelCheckedMassiveShift" : "ModelCheckedNullShift";
+                        for (const auto& c:checks) if (c.kind=="Physical") work.report.validation_samples+=c.samples;
+                        return candidate.import_into(a);
+                    }
+        return {};
+    };
+    // A polynomial in the external vector polarizations uses only physical
+    // poles. Fit its numerator to the constructive model's signed residues.
+    bool tried_polarization_fit = false;
+    auto local_vector_fit = [&]() -> std::optional<Id> {
+        if (tried_polarization_fit || !vertices_model_ || particles_.size() != 5 ||
+            !options.correction_basis.empty() || (references_ != generation_references::automatic &&
+            references_ != generation_references::physical)) return {};
+        tried_polarization_fit = true;
+        auto report = work.report;
+        auto local = fermion_vector_polarization_poles(a, *this, *vertices_model_, report);
+        if (!local || !can_complete_local_energy(amp_expression(a, *local, masses_), options.workers))
+            return {};
+        work.report = std::move(report);
+        work.report.route = "LocalPolarizationPoleNumerators";
+        return local;
+    };
+    auto recover_singular_seed = [&]() -> std::optional<Id> {
+        if (auto local = local_vector_fit()) return local;
+        if (masses_.size()==5 && vertices_model_ && options.correction_basis.empty() &&
+            (references_==generation_references::physical || references_==generation_references::automatic)) {
+            auto local=fermion_local_poles(a,*this,*vertices_model_,work.report);
+            if (local && can_complete_local_energy(amp_expression(a,*local,masses_),options.workers)) {
+                work.report.route="LocalPoleNumerators";
+                return local;
+            }
+        }
+        return channel_shift();
+    };
+    // With a chiral massless fermion, cancellations in shifted forms can
+    // cost precision near a physical zero. Prefer the local fit immediately.
+    if (mixed_kinematics)
+        if (auto local = local_vector_fit()) return publish(*local);
     std::exception_ptr singular_seed;
     try {
         if (work.verified(work.seed)) {
@@ -948,17 +1160,22 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
             return publish(work.seed);
         }
     } catch (const residue_singular&) {
+        if (auto answer = recover_singular_seed()) return publish(*answer);
         if (auto answer = cyclic_fit()) return publish(*answer);
         if (auto answer = massive_shift()) return publish(*answer);
         throw;
     } catch (const residue_unsupported&) {
         if (masses_.size() != 4 || !vertices_model_) {
+            if (auto answer = recover_singular_seed()) return publish(*answer);
             if (auto answer = cyclic_fit()) return publish(*answer);
             if (auto answer = massive_shift()) return publish(*answer);
             throw;
         }
         singular_seed = std::current_exception();
     }
+    // A regular fully massive seed already had its chance to close. Look for
+    // a local vector numerator before enlarging the generic correction basis.
+    if (auto local = local_vector_fit()) return publish(*local);
     if (auto answer = cyclic_fit()) return publish(*answer);
     // At four points a reference chosen on one diagram can create a double
     // pole on another diagram's cut. Fit a simple-pole numerator directly
@@ -1094,6 +1311,10 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
     } catch (const std::invalid_argument&) {
     }
     if (model_candidate) return publish(*model_candidate);
+    const auto two_fermions = vertices_model_ && std::count_if(particles_.begin(), particles_.end(),
+        [&](const auto& leg) { return vertices_model_->particle(leg).spin2 == 1; }) == 2;
+    if (light_count == 1 && two_fermions)
+        if (auto answer=channel_shift()) return publish(*answer);
     // Keep the inexpensive successful diagram and channel fits first. An
     // independently energy-completable local solution can bypass the expanded
     // search. Preserve the factorization-stage result for the public API.
@@ -1213,7 +1434,6 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
                         add_lift(x);
                     if (auto answer = attempt("ShiftedChannels", snapshot.size())) return publish(*answer);
                 }
-    if (auto answer = massive_shift()) return publish(*answer);
     if (local_candidate) {
         work.report.route = tried_radiation ? "RadiationPoleNumerators" : "LocalPoleNumerators";
         return publish(*local_candidate);
@@ -1225,6 +1445,8 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
             return publish(*answer);
         }
     }
+    if (auto answer=channel_shift()) return publish(*answer);
+    if (auto answer = massive_shift()) return publish(*answer);
     throw std::runtime_error("factorization unresolved: no combination of available corrections passed all " +
                              std::to_string(work.cuts.size()) + " physical channels");
 }

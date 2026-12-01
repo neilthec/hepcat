@@ -115,7 +115,7 @@ failed or unresolved check prevents an overall pass."}], "TechNoteText"],
 formula (.txt), a LaTeX math fragment (.tex), and a Wolfram expression with \
 its mass rules (.wl). Load HEPCAT before reading the .wl file with Get. The \
 .expr file is the exact native form. For comparing to a model read separately \
-in Mathematica, the native README explains how to share its parameter scope."}\
+in Mathematica, the native README explains how to share its parameter scope. The optional C++ function generate_qed_amitude builds a separate QED reference from two on-shell blocks. Run the QED example with --check-qed-sewing to compare this reference against the returned amplitude at signed phase-space points. Link hepcat_qed_sewing when using the reference in your own C++ program."}\
 ], "TechNoteText"], Cell[TextData[{"The standalone C++ example in \
 tests/QED-6-point-construction.cpp runs the QED notebook families with both \
 pole preferences. Use write_spinas_process to combine labeled helicities into \

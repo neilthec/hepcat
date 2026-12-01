@@ -78,8 +78,11 @@ Id read_leg_orbit(Algebra& a,view raw,Id scope,const std::vector<bool>& massive)
                                 parse_expression(a,common,scope,massive),parse_expression(a,raw,scope,massive)});
 }
 Id expand_leg_orbit(Algebra& a,Id root) {
+    return expand_leg_orbit(a, root, {});
+}
+Id expand_leg_orbit(Algebra& a, Id root, const std::function<Id(Id)>& embed) {
     const auto& r=a.node(root);
-    if(r.head!="ModelLegOrbit")return root;
+    if(r.head!="ModelLegOrbit")return embed ? embed(root) : root;
     const auto n=static_cast<size_t>(a.leg(r.args.at(0)));
     std::vector<int> p(n+1);std::iota(p.begin(),p.end(),0);
     struct group { bool antisymmetric; std::vector<int> legs; };
@@ -111,18 +114,23 @@ Id expand_leg_orbit(Algebra& a,Id root) {
             } while(std::next_permutation(perm.begin(),perm.end()));
             return;
         }
-        std::unordered_map<Id,Id> cache;
+        std::unordered_map<Id,Id> cache[2];
         auto map_label=[&](Id x) { return a.integer(p.at(a.leg(x))); };
-        auto visit=[&](auto& self,Id id)->Id {
-            if(auto it=cache.find(id);it!=cache.end())return it->second;
+        auto visit=[&](auto& self,Id id,bool local)->Id {
+            auto& memo=cache[local];
+            if(auto it=memo.find(id);it!=memo.end())return it->second;
             const auto& v=a.node(id);
             if(!v.compound||v.head=="ModelParameter")return id;
             Id out;
-            if(v.head=="SpinorChain") {
+            if(embed && !local && (v.head=="SpinorChain" || v.head=="Mom" || v.head=="Multiparticle")) {
+                // Map the complete chain once, including the orientation of
+                // every internal momentum, before inserting it into the sum.
+                out=embed(self(self,id,true));
+            } else if(v.head=="SpinorChain") {
                 std::vector<Id> chain;int orientation=1;
                 for(size_t j=0;j<v.args.size();++j) {
                     auto term=v.args[j];const auto& z=a.node(term);
-                    if(z.head!="Spinor"){chain.push_back(self(self,term));continue;}
+                    if(z.head!="Spinor"){chain.push_back(self(self,term,local));continue;}
                     if(z.args.size()!=3)throw std::invalid_argument("LegOrbit requires contracted external spinors");
                     auto c=z.args;const bool ang=c[1]==angle;int dest=p.at(a.leg(c[2]));
                     c[2]=a.integer(dest);
@@ -148,23 +156,23 @@ Id expand_leg_orbit(Algebra& a,Id root) {
                 out=a.call(v.head,args);
             } else if(v.head=="Mom") {
                 Id j=v.args.at(0);
-                out=a.call(v.head,{a.node(j).compound?self(self,j):map_label(j)});
+                out=a.call(v.head,{a.node(j).compound?self(self,j,local):map_label(j)});
             } else if (v.head=="Plus" || v.head=="Times" || v.head=="Power" || v.head=="Rational" ||
                        v.head=="Sqrt" || v.head=="PropDen") {
                 std::vector<Id> args;
-                for(auto x:v.args)args.push_back(self(self,x));
+                for(auto x:v.args)args.push_back(self(self,x,local));
                 if(v.head=="Times")out=a.mul(std::move(args));
                 else if(v.head=="Plus")out=a.add(std::move(args));
                 else out=a.call(v.head,std::move(args));
             } else {
                 throw std::invalid_argument("Unsupported head in external-spinor orbit: " + v.head);
             }
-            cache.emplace(id,out);return out;
+            memo.emplace(id,out);return out;
         };
-        auto result=visit(visit,r.args[4]);
+        auto result=visit(visit,r.args[4],false);
         sum.push_back(sign<0?a.mul({a.integer(-1),result}):result);
     };
     emit(0,1);
-    return a.mul({r.args[3],a.add(std::move(sum))});
+    return a.mul({embed ? embed(r.args[3]) : r.args[3],a.add(std::move(sum))});
 }
 }

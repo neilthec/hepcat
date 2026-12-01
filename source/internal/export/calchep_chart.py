@@ -42,7 +42,7 @@ def chart_points(source, destination, masses):
     changes = {}
     with localcontext() as ctx, source.open(newline='') as inp, destination.open('w', newline='') as out:
         ctx.prec = 80
-        m = [Decimal(float(x)) for x in masses]
+        m = [Decimal(x) for x in masses]
         keys = [f'p{i}_{j}' for i in range(1, len(m)+1) for j in range(4)]
         rows = csv.DictReader(inp)
         writer = csv.writer(out)
@@ -131,6 +131,12 @@ int main(int argc, char** argv) {
     @WIDTHS@
     process.set_parameters(parameters);
     const std::array<int,@LEGS@> order{@ORDER@};
+    if (std::string(argv[1]) == "--masses") {
+        std::ofstream out(argv[2]);
+        for (int slot : order)
+            out << hepcat_quad::to_string(process.masses()[slot]) << '\\n';
+        return !out;
+    }
     std::ifstream in(argv[1]);
     std::ofstream out(argv[2]);
     std::string line, value;
@@ -219,11 +225,24 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     chart.mkdir()
     order = config['LegOrder']
     masses = [manifest['Masses'][i-1] for i in order]
-    points = output/'calchep-chart.csv'
-    shifts = chart_points(output/'points.csv', points, masses)
-    source_hash = digest(points)
     gxx = str(Path(gcc).with_name(re.sub(r'gcc(?!.*gcc)', 'g++', Path(gcc).name)))
     spinas, hashes = build_spinas(chart, export, Path(spinas_header), config, manifest, gxx, run)
+    # A derived mass can round differently when reevaluated at 113 bits.
+    # Recover the actual shell of this process while keeping every captured
+    # CalcHEP parameter, including the native controls, unchanged.
+    mass_file = chart/'masses.txt'
+    run([spinas, '--masses', mass_file], chart, chart/'read-masses.log')
+    chart_masses = [Decimal(line) for line in mass_file.read_text().splitlines()]
+    if len(chart_masses) != len(masses):
+        raise ValueError('Incomplete external mass list from the binary128 process.')
+    for wide, value in zip(chart_masses, masses):
+        native = Decimal(value)
+        if (not wide.is_finite() or wide < 0 or (native == 0) != (wide == 0)
+                or abs(wide - native) > Decimal(COMPONENT_LIMIT) * native):
+            raise ValueError('Binary128 and captured external masses differ beyond input rounding.')
+    points = output/'calchep-chart.csv'
+    shifts = chart_points(output/'points.csv', points, chart_masses)
+    source_hash = digest(points)
     cpp_input = digest(points)
     run([spinas, points, chart/'spinas.csv'], chart, chart/'spinas.log')
     ch, library = build_calchep(chart, output, commands, run)
@@ -254,7 +273,8 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     failures=sum(max(r['RelativeError'], r['RawToRefinedSPINASRelativeChange'])>tolerance for r in rows)
     return dict(Status='FAIL' if failures else 'PASS',Seed=seed,Masses=masses,RequestedPoints=len(rows),ComparedPoints=len(rows),
                 Mismatches=failures, Errors=0, RelativeTolerance=tolerance, SPINASMantissaBits=113,
-                CalcHEPMantissaBits=113, MaximumComponentChangeOverECM=max(shifts.values()),
+                CalcHEPMantissaBits=113, SPINASChartMasses=[str(m) for m in chart_masses],
+                MaximumComponentChangeOverECM=max(shifts.values()),
                 ComponentChangeLimitOverECM=COMPONENT_LIMIT, MaximumRelativeError=max(r['RelativeError'] for r in rows),
                 MaximumSPINASRelativeChange=max(r['RawToRefinedSPINASRelativeChange'] for r in rows),
                 SourceOutliersSHA256=digest(raw_outliers), InputSHA256=source_hash, SPINASInputSHA256=cpp_input,

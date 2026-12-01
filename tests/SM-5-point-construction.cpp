@@ -8,7 +8,10 @@
 // writes a fresh run under tests/results/spinas-output/SM-5-point. A case is saved
 // only after its native amplitude checks pass. The separate family result includes
 // CalcHEP and MadGraph. --native-only runs the signed native checks alone.
+// --retrieve reads a complete five-point amplitude from SM model 2 and runs fresh checks.
 // The default is one worker and 100,000 phase-space points per numerical comparison.
+// For a cancellation-sensitive colorless export, the driver also constructs the
+// missing Bose-related helicity orderings and validates each explicit expression.
 
 #include "amplitude.hpp"
 #include "construction-progress.hpp"
@@ -32,14 +35,25 @@ using namespace hepcat;
 using legs = std::vector<std::string>;
 
 namespace {
-struct entry {
-    std::string id, family_id, name, sector, particles, incoming, outgoing;
+template<class Text> struct inventory_entry {
+    Text id, family_id, name, sector, particles, incoming, outgoing;
     bool has_tree;
     std::size_t labeled_helicities;
 };
-const entry inventory[] = {
-#include "sm-five-point-inventory.inc"
+using entry = inventory_entry<std::string>;
+constexpr inventory_entry<const char*> inventory_rows[] = {
+// External labels, beam crossings and identifiers only.
+#include "SM-5-point/process-labels.inc"
 };
+// A single loader keeps the compiler from expanding thousands of string constructors.
+const std::vector<entry> inventory = [] {
+    std::vector<entry> rows;
+    rows.reserve(std::size(inventory_rows));
+    for (const auto& r : inventory_rows)
+        rows.push_back({r.id, r.family_id, r.name, r.sector, r.particles, r.incoming, r.outgoing,
+                        r.has_tree, r.labeled_helicities});
+    return rows;
+}();
 
 legs split(const std::string &line) {
     std::istringstream stream(line);
@@ -53,7 +67,7 @@ legs sorted(legs v) { std::sort(v.begin(),v.end()); return v; }
 struct settings {
     fs::path root, output, spinas;
     std::string family, sector, start, case_id;
-    bool list = false, list_cases = false, native_only = false;
+    bool list = false, list_cases = false, native_only = false, retrieve = false, independent_helicities = false;
     std::size_t workers = 1;
     external_options external;
 };
@@ -71,14 +85,16 @@ settings options(int argc, char **argv) {
         std::string arg=argv[i];
         if (arg=="--help") {
             std::cout << "hepcat-sm-five-point [--list | --list-cases] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
-                         "  [--start-at NAME|ID] [--native-only] [--points N] [--seed N] [--workers N]\n"
-                         "  [--root DIR] [--output DIR] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
+                         "  [--start-at NAME|ID] [--native-only] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
+                         "  [--root DIR] [--output DIR] [--retrieve] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
                          "  [--python EXE] [--cmake EXE]\n";
             std::exit(0);
         }
         if (arg=="--list") { s.list=true; continue; }
         if (arg=="--list-cases") { s.list_cases=true; continue; }
+        if (arg=="--retrieve") { s.retrieve=true; continue; }
         if (arg=="--native-only") { s.native_only=true; continue; }
+        if (arg=="--independent-helicities") { s.independent_helicities=true; continue; }
         if (++i==argc) throw std::invalid_argument("Missing value for "+arg);
         std::string value=argv[i];
         if (arg=="--root") s.root=value;
@@ -97,6 +113,8 @@ settings options(int argc, char **argv) {
         else if (arg=="--cmake") s.external.cmake_executable=value;
         else throw std::invalid_argument("Unknown option "+arg);
     }
+    if (s.retrieve && s.independent_helicities)
+        throw std::invalid_argument("Independent helicity constructions require construction mode.");
     if (!s.case_id.empty() && !s.native_only && !s.list && !s.list_cases)
         throw std::invalid_argument("Use --native-only with --case. External comparisons require the full family.");
     if (s.root.empty()) {
@@ -222,16 +240,57 @@ void save_checks(const fs::path &path,const validation_report &v) {
     }
 }
 
+bool needs_independent_order(const validation_report& report) {
+    const bool has_spurious = std::any_of(report.checks.begin(),report.checks.end(),
+        [](const auto& row) {
+            return row.kind=="Spurious" && row.status==check_outcome::pass && row.samples>0;
+        });
+    return has_spurious && std::any_of(report.numerical.begin(),report.numerical.end(),
+        [](const auto& row) {
+            return row.kind=="FinalReduction" && row.status==check_outcome::pass && row.replays>0;
+        });
+}
+
+struct construction_target {
+    std::string id;
+    legs particles;
+    bool independent_order = false;
+};
+
+// An independent ordering supplies another expression near a spurious pole.
+// Exchanging identical legs in a Bose copy repeats the same arithmetic.
+void add_helicity_orderings(const legs& labels, std::vector<construction_target>& targets,
+                            std::set<legs>& scheduled, std::size_t& serial) {
+    auto other=sorted(labels);
+    do {
+        if (std::equal(labels.begin(), labels.end(), other.begin(),
+                [](const auto& a,const auto& b) { return species(a)==species(b); }) &&
+            scheduled.insert(other).second)
+            targets.push_back({"labeled-"+std::to_string(++serial),other,true});
+    } while (std::next_permutation(other.begin(),other.end()));
+}
+
 bool run_family(const family &rows,const settings &s,const model &sm,const model &cuts,
                 const model &reference,const fs::path &run,std::ostream &ledger) {
     const auto &f=*rows.front();
     const auto dir=run/f.family_id;
     fs::create_directory(dir);
     std::vector<spinas_component> components;
-    for (const auto *row:rows) {
-        const auto p=split(row->particles);
-        const auto stem=dir/row->id;
-        std::cout<<"  "<<row->id<<"  "<<row->particles<<std::endl;
+    std::vector<construction_target> targets;
+    std::set<legs> scheduled;
+    for (const auto* row : rows) {
+        auto labels=split(row->particles);
+        scheduled.insert(labels);
+        targets.push_back({row->id,std::move(labels)});
+    }
+    std::size_t serial=0;
+    for (std::size_t index=0; index<targets.size(); ++index) {
+        const auto target=targets[index];
+        const auto& p=target.particles;
+        const auto stem=dir/target.id;
+        std::cout<<"  "<<target.id;
+        for (const auto& particle : p) std::cout<<' '<<particle;
+        std::cout<<std::endl;
         try {
             amplitude process(p,sm,cuts);
             process.set_feynman_model(reference); // construct() consults this only in its final validation stage.
@@ -240,32 +299,47 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             opt.validation.points=s.external.points;
             opt.validation.seed=s.external.seed;
             opt.progress=notebook_output::print_stage;
-            const auto &amp=process.construct(opt);
-            const auto &report=process.last_construction();
-            save_checks(stem.string()+".checks.tsv",report.validation);
-            const auto &numerical=report.validation.numerical;
+            opt.validation.workers=s.workers;
+            const auto start=std::chrono::steady_clock::now();
+            auto amp=s.retrieve ? cuts.retrieve_amplitude(p) : process.construct(opt);
+            auto checks=s.retrieve ? process.validate(amp,opt.validation) : process.last_construction().validation;
+            const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+            if (!checks.passed()) throw construction_validation_error(std::move(checks));
+            save_checks(stem.string()+".checks.tsv",checks);
+            const auto &numerical=checks.numerical;
             if (std::none_of(numerical.begin(),numerical.end(),[&](const auto& r){
                 return r.kind=="Feynman" && r.status==check_outcome::pass && r.compared==s.external.points;
             })) throw std::runtime_error("Missing signed Feynman comparison");
             notebook_output::write_expression(stem,amp);
             std::cout<<"    Complexity "<<amp.complexity()<<", "<<amp.leaf_count()<<" leaves, "
-                     <<notebook_output::seconds(report.total_seconds)<<" total. Factorization: "
-                     <<process.last_factorization().route<<std::endl;
+                     <<notebook_output::seconds(seconds)<<" total. Factorization: "
+                     <<(s.retrieve ? "model retrieval" : process.last_factorization().route)<<std::endl;
             if (const auto weight=amp.permutation_summand_complexity())
                 std::cout<<"    Complexity of the displayed permutation summand: "<<*weight<<std::endl;
-            ledger<<row->id<<'\t'<<f.name<<"\tNATIVE_PASS\t"<<amp.complexity()<<'\t'<<amp.leaf_count()
-                  <<'\t'<<report.total_seconds<<"\t\t"<<std::endl;
-            notebook_output::print_validation(report.validation);
+            if (target.independent_order) {
+                auto ordering=output(stem.string()+".particles");
+                for (const auto& leg : p) ordering<<leg<<'\n';
+            }
+            ledger<<target.id<<'\t'<<f.name<<'\t'
+                  <<(target.independent_order ? "LABELED_PASS" : (s.retrieve ? "MODEL_PASS" : "NATIVE_PASS"))<<'\t'<<amp.complexity()<<'\t'<<amp.leaf_count()
+                  <<'\t'<<seconds<<"\t\t"<<std::endl;
+            notebook_output::print_validation(checks);
             components.push_back({p,amp});
+            if (!target.independent_order) {
+                const bool check_conditioning=!s.retrieve && !s.native_only && needs_independent_order(checks)
+                    && std::all_of(p.begin(),p.end(),[&sm](const auto& leg){return sm.particle(leg).color==1;});
+                if (s.independent_helicities || check_conditioning)
+                    add_helicity_orderings(p,targets,scheduled,serial);
+            }
         } catch(const std::exception &error) {
             if (const auto *v=dynamic_cast<const construction_validation_error*>(&error))
                 save_checks(stem.string()+".checks.tsv",v->report);
             output(stem.string()+".error.txt")<<error.what()<<'\n';
             std::cerr<<"  Unresolved: "<<error.what()<<std::endl;
-            ledger<<row->id<<'\t'<<f.name<<"\tUNRESOLVED\t\t\t\t\t"<<std::endl;
+            ledger<<target.id<<'\t'<<f.name<<"\tUNRESOLVED\t\t\t\t\t"<<std::endl;
         }
     }
-    if (components.size()!=rows.size()) {
+    if (components.size()!=targets.size()) {
         ledger<<f.family_id<<'\t'<<f.name<<"\tINCOMPLETE_FAMILY\t\t\t\t\t"<<std::endl;
         return false;
     }
@@ -328,7 +402,7 @@ int main(int argc,char **argv) try {
     if (!fs::create_directory(run)) throw std::runtime_error("Output directory already exists");
     auto ledger=output(run/"results.tsv");
     ledger<<"id\tfamily\tstatus\tcomplexity\tleaves\tseconds\tcalchep_exit\tmadgraph_exit\n";
-    std::cout<<"SM five-point construction, "<<selected.size()<<" families, "<<s.external.points
+    std::cout<<(s.retrieve ? "SM five-point model validation, " : "SM five-point construction, ")<<selected.size()<<" families, "<<s.external.points
              <<" points per comparison, seed "<<*s.external.seed<<"\nOutput: "<<run<<std::endl;
     std::size_t passed=0;
     for (const auto &group:selected) {

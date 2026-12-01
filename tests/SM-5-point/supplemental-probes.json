@@ -6,10 +6,10 @@
       "CaseID": "sm5_46dff720d04e",
       "Kind": "ParameterCheck",
       "Title": "Additional mass-parameter check",
-      "Note": "The retained expression also passes this equal-mass assignment with the current checker and fresh independent Feynman diagrams. The numerical parameter values change; the expression and external labels do not. The earlier failure and subsequent passing rechecks remain archived with their original source contexts.",
+      "Note": "The actual fresh installed C12 checker run passes all13 rows at the equal-mass assignment with fresh independent Feynman diagrams. The recorded seed, parameters, expression, external labels and source-native producer context are preserved. Earlier actual reports remain in History under their original contexts.",
       "InputTemplate": "$CASEParameterProbeChannels = FactorizationAmplitudeChannels[\n  $CASEParticles, smFactorization];\n$CASEParameterProbeFeynman = FeynmanToSpinorProducts[\n  DiagramAmplitudes[CreateDiagrams[$CASEParticles, smFeynman]],\n  \"ReferenceSpinors\" -> Automatic, \"ReduceSpinorProducts\" -> False,\n  \"TimeConstraint\" -> 30];\n$CASEParameterProbe = CheckAmplitudes[\n  $CASEAmplitude, $CASEParameterProbeChannels, smFactorization,\n  \"FeynmanAmplitudes\" -> $CASEParameterProbeFeynman,\n  \"FeynmanModel\" -> smFeynman, \"ParameterRules\" -> $PARAMETER_RULES,\n  \"RandomSeed\" -> $RANDOM_SEED, \"TimeConstraint\" -> $CHECK_SECONDS,\n  \"Output\" -> \"Details\"];\n$CASEParameterProbe[\"Table\"]",
       "SourceCapsuleSHA256": "33b43a0075b17bd081d1fa8123ca09007e1cf3becef9c861c6771069c5b1afde",
-      "ProbeContextSHA256": "15ec8a88eaca261d3fd071c79b159b819abe70303f4c2024fbd7d8dc51ba4c9f",
+      "ProbeContextSHA256": "1a9929f037dca092fb9c41b8d55a8f94954a17fa0fd8f7de5293bf312a85f31b",
       "Status": "ALL_PASS",
       "StatusCounts": {
         "PASS": 13
@@ -17,21 +17,27 @@
       "CheckTimeConstraint": 90,
       "Files": {
         "Capsule": {
-          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/canonical-Mm-override.wxf",
-          "SHA256": "dfcb4a88b4d24525b39c35b33f06ed845c7129af2c881a0a44424f0cc23e6f82"
+          "Path": "diagnostics/constructive-covariant-lift/fresh-installed-C12-equal-mass-20261113/canonical-Mm-override.wxf",
+          "SHA256": "7dbcccab9ef104d225f7acc828c46d0d8b8263b2acb796ba492120702c279048"
         },
         "Summary": {
-          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/canonical-Mm-override.json",
-          "SHA256": "49cbd6bbbf1be6469158e25d1bd13689fe62f99038c5f1ae82debf8e4677989f"
+          "Path": "diagnostics/constructive-covariant-lift/fresh-installed-C12-equal-mass-20261113/canonical-Mm-override.json",
+          "SHA256": "06533501bdddb2bab8cf28fc8b9bfcdb6c6e65506564bd11ff24b9efae436b01"
         },
         "Script": {
-          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/canonical-Mm-override.wl",
-          "SHA256": "c0625fc7ac2fd3c263d38664bfd6114a97a137d57dd67f3f5c1f84b2af9b8431"
+          "Path": "diagnostics/constructive-covariant-lift/fresh-installed-C12-equal-mass-20261113/canonical-Mm-override.wl",
+          "SHA256": "00bfc75df52f0132555e7cf2890e721443370db57cc3a947aed5ac1e8d8cfb8f"
         },
         "ConversionScript": {
-          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/fresh-feynman-conversion.wl",
+          "Path": "diagnostics/constructive-covariant-lift/fresh-installed-C12-equal-mass-20261113/fresh-feynman-conversion.wl",
           "SHA256": "bc675712d6855c6b2c29ed430814a3053cb2071529a8e0ddd97dbe88c100450e"
         }
+      },
+      "ActualRunScope": "FocusedInstalledC12EqualMassControlNotWholeCampaignRevalidation",
+      "RandomSeed": 840071863,
+      "SourceBinding": {
+        "Path": "diagnostics/constructive-covariant-lift/fresh-installed-C12-equal-mass-20261113/probe-binding.json",
+        "SHA256": "ec41a075c856ac2ca0927130404d4d1bcdac1cae1aa5418f6b33319cf1db39c6"
       }
     }
   ],
@@ -273,6 +279,111 @@
         }
       },
       "SupersededByProbeContextSHA256": "15ec8a88eaca261d3fd071c79b159b819abe70303f4c2024fbd7d8dc51ba4c9f"
+    },
+    {
+      "ID": "muon-mass-equal-electron",
+      "CaseID": "sm5_46dff720d04e",
+      "Kind": "ParameterCheck",
+      "Title": "Additional mass-parameter check",
+      "Note": "The retained expression also passes this equal-mass assignment with the current checker and fresh independent Feynman diagrams. The numerical parameter values change; the expression and external labels do not. The earlier failure and subsequent passing rechecks remain archived with their original source contexts.",
+      "InputTemplate": "$CASEParameterProbeChannels = FactorizationAmplitudeChannels[\n  $CASEParticles, smFactorization];\n$CASEParameterProbeFeynman = FeynmanToSpinorProducts[\n  DiagramAmplitudes[CreateDiagrams[$CASEParticles, smFeynman]],\n  \"ReferenceSpinors\" -> Automatic, \"ReduceSpinorProducts\" -> False,\n  \"TimeConstraint\" -> 30];\n$CASEParameterProbe = CheckAmplitudes[\n  $CASEAmplitude, $CASEParameterProbeChannels, smFactorization,\n  \"FeynmanAmplitudes\" -> $CASEParameterProbeFeynman,\n  \"FeynmanModel\" -> smFeynman, \"ParameterRules\" -> $PARAMETER_RULES,\n  \"RandomSeed\" -> $RANDOM_SEED, \"TimeConstraint\" -> $CHECK_SECONDS,\n  \"Output\" -> \"Details\"];\n$CASEParameterProbe[\"Table\"]",
+      "SourceCapsuleSHA256": "33b43a0075b17bd081d1fa8123ca09007e1cf3becef9c861c6771069c5b1afde",
+      "ProbeContextSHA256": "15ec8a88eaca261d3fd071c79b159b819abe70303f4c2024fbd7d8dc51ba4c9f",
+      "Status": "ALL_PASS",
+      "StatusCounts": {
+        "PASS": 13
+      },
+      "CheckTimeConstraint": 90,
+      "Files": {
+        "Capsule": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/canonical-Mm-override.wxf",
+          "SHA256": "dfcb4a88b4d24525b39c35b33f06ed845c7129af2c881a0a44424f0cc23e6f82"
+        },
+        "Summary": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/canonical-Mm-override.json",
+          "SHA256": "49cbd6bbbf1be6469158e25d1bd13689fe62f99038c5f1ae82debf8e4677989f"
+        },
+        "Script": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/canonical-Mm-override.wl",
+          "SHA256": "c0625fc7ac2fd3c263d38664bfd6114a97a137d57dd67f3f5c1f84b2af9b8431"
+        },
+        "ConversionScript": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C9-20261113/fresh-feynman-conversion.wl",
+          "SHA256": "bc675712d6855c6b2c29ed430814a3053cb2071529a8e0ddd97dbe88c100450e"
+        }
+      }
+    },
+    {
+      "ID": "muon-mass-equal-electron",
+      "CaseID": "sm5_46dff720d04e",
+      "Kind": "ParameterCheck",
+      "Title": "Additional mass-parameter check",
+      "Note": "The retained expression also passes this equal-mass assignment with the current checker and fresh independent Feynman diagrams. The numerical parameter values change; the expression and external labels do not. The earlier failure and subsequent passing rechecks remain archived with their original source contexts.",
+      "InputTemplate": "$CASEParameterProbeChannels = FactorizationAmplitudeChannels[\n  $CASEParticles, smFactorization];\n$CASEParameterProbeFeynman = FeynmanToSpinorProducts[\n  DiagramAmplitudes[CreateDiagrams[$CASEParticles, smFeynman]],\n  \"ReferenceSpinors\" -> Automatic, \"ReduceSpinorProducts\" -> False,\n  \"TimeConstraint\" -> 30];\n$CASEParameterProbe = CheckAmplitudes[\n  $CASEAmplitude, $CASEParameterProbeChannels, smFactorization,\n  \"FeynmanAmplitudes\" -> $CASEParameterProbeFeynman,\n  \"FeynmanModel\" -> smFeynman, \"ParameterRules\" -> $PARAMETER_RULES,\n  \"RandomSeed\" -> $RANDOM_SEED, \"TimeConstraint\" -> $CHECK_SECONDS,\n  \"Output\" -> \"Details\"];\n$CASEParameterProbe[\"Table\"]",
+      "SourceCapsuleSHA256": "33b43a0075b17bd081d1fa8123ca09007e1cf3becef9c861c6771069c5b1afde",
+      "ProbeContextSHA256": "ac5e1399927d6be0e94a4b956591600fd949213f2ad479d43a7c3db27972fc74",
+      "Status": "ALL_PASS",
+      "StatusCounts": {
+        "PASS": 13
+      },
+      "CheckTimeConstraint": 90,
+      "Files": {
+        "Capsule": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.wxf",
+          "SHA256": "bbce37436c6dcb612fb607c46385ed0b9cb8f83a1eb186babf7246b6d02dc617"
+        },
+        "Summary": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.json",
+          "SHA256": "80db824e80c671d574291d1a845b117c6ab87a2d22b5d7f6a23eebea94e4bb34"
+        },
+        "Script": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/canonical-Mm-override.wl",
+          "SHA256": "bede0a2039682c08e67672ffbeee2468a4f338cc34dd8d82083d96fde173e073"
+        },
+        "ConversionScript": {
+          "Path": "diagnostics/constructive-covariant-lift/canonical-equal-mass-recheck-C10-20261113/fresh-feynman-conversion.wl",
+          "SHA256": "bc675712d6855c6b2c29ed430814a3053cb2071529a8e0ddd97dbe88c100450e"
+        }
+      }
+    },
+    {
+      "ID": "muon-mass-equal-electron",
+      "CaseID": "sm5_46dff720d04e",
+      "Kind": "ParameterCheck",
+      "Title": "Additional mass-parameter check",
+      "Note": "The actual fresh private C11 checker run passes all13 rows at the equal-mass assignment with fresh independent Feynman diagrams. Its source bytes equal the installed C11 tree. The recorded seed, parameters, expression, external labels and original source-native context are preserved. Earlier reports remain in History under their actual contexts.",
+      "InputTemplate": "$CASEParameterProbeChannels = FactorizationAmplitudeChannels[\n  $CASEParticles, smFactorization];\n$CASEParameterProbeFeynman = FeynmanToSpinorProducts[\n  DiagramAmplitudes[CreateDiagrams[$CASEParticles, smFeynman]],\n  \"ReferenceSpinors\" -> Automatic, \"ReduceSpinorProducts\" -> False,\n  \"TimeConstraint\" -> 30];\n$CASEParameterProbe = CheckAmplitudes[\n  $CASEAmplitude, $CASEParameterProbeChannels, smFactorization,\n  \"FeynmanAmplitudes\" -> $CASEParameterProbeFeynman,\n  \"FeynmanModel\" -> smFeynman, \"ParameterRules\" -> $PARAMETER_RULES,\n  \"RandomSeed\" -> $RANDOM_SEED, \"TimeConstraint\" -> $CHECK_SECONDS,\n  \"Output\" -> \"Details\"];\n$CASEParameterProbe[\"Table\"]",
+      "SourceCapsuleSHA256": "33b43a0075b17bd081d1fa8123ca09007e1cf3becef9c861c6771069c5b1afde",
+      "ProbeContextSHA256": "df7b89b04aef874fa933acb5daa1e502c7d34e387ccfba55e27cd8a21bd399ed",
+      "Status": "ALL_PASS",
+      "StatusCounts": {
+        "PASS": 13
+      },
+      "CheckTimeConstraint": 90,
+      "Files": {
+        "Capsule": {
+          "Path": "diagnostics/constructive-covariant-lift/fresh-private-C11-equal-mass-20261113/canonical-Mm-override.wxf",
+          "SHA256": "47b38a446688f3c99bdddc7168b4208821a55403d9cdd725b01b808cd93325da"
+        },
+        "Summary": {
+          "Path": "diagnostics/constructive-covariant-lift/fresh-private-C11-equal-mass-20261113/canonical-Mm-override.json",
+          "SHA256": "66f011f7fc7eb61add0368bba96ab07a058e07758a342ce60a1aef56f4274522"
+        },
+        "Script": {
+          "Path": "diagnostics/constructive-covariant-lift/fresh-private-C11-equal-mass-20261113/canonical-Mm-override.wl",
+          "SHA256": "2a6e54c7fa6752c5141badbdc51fc5013301d9cd27f34b4bcdef29404bd3d94a"
+        },
+        "ConversionScript": {
+          "Path": "diagnostics/constructive-covariant-lift/fresh-private-C11-equal-mass-20261113/fresh-feynman-conversion.wl",
+          "SHA256": "bc675712d6855c6b2c29ed430814a3053cb2071529a8e0ddd97dbe88c100450e"
+        }
+      },
+      "ActualRunScope": "FocusedPrivateC11EqualMassControlNotWholeCampaignRevalidation",
+      "RandomSeed": 840071863,
+      "SourceBinding": {
+        "Path": "diagnostics/constructive-covariant-lift/fresh-private-C11-equal-mass-20261113/probe-binding.json",
+        "SHA256": "306db6a0497ca95adc43bc41801ddb56e6e60845ee8e113fe8cfcc87514e046c"
+      }
     }
   ]
 }

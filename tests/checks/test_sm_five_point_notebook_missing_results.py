@@ -15,7 +15,7 @@ import time
 import unittest
 import zlib
 
-ROOT=Path(__file__).resolve().parents[2];HERE=ROOT/'tests/SM-5-point';BUILDER=HERE/'build-notebook.wl'
+ROOT=Path(__file__).resolve().parents[2];HERE=ROOT/'tests/SM-5-point';BUILDER=HERE/'build-recorded-notebook.wl'
 KERNEL=Path('/Applications/Wolfram.app/Contents/MacOS/WolframKernel')
 spec=importlib.util.spec_from_file_location('missing_results_wire',HERE/'prime-notebook-display-cache.py')
 WIRE=importlib.util.module_from_spec(spec);spec.loader.exec_module(WIRE)

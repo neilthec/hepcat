@@ -201,6 +201,12 @@ def calchep_chart(directory, replay, original, seed):
     observed, shifts, unprojected, generated_changes = [], [], [], []
     masses = [Decimal.from_float(float(x)) for x in chart["Masses"]]
     require(len(masses) == 4 and all(m.is_finite() and m >= 0 for m in masses), "invalid CalcHEP chart masses")
+    if "SPINASChartMasses" in chart:
+        wide_masses = [finite_decimal(m) for m in chart["SPINASChartMasses"]]
+        require(len(wide_masses) == len(masses) and all(
+            w >= 0 and (w == 0) == (m == 0) and abs(w - m) <= limit * m
+            for w, m in zip(wide_masses, masses)), "replay masses exceed native input rounding")
+        masses = wide_masses
     with localcontext() as ctx:
         ctx.prec = 64
         for index, row in rows.items():

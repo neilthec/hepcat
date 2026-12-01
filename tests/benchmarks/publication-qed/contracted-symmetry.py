@@ -80,7 +80,7 @@ def compact(data):
         den=tuple(f["poles"]); raw={tuple(w):v for v,*w in f["terms"]}
         # Two endpoints belong to the same charged line exactly when no
         # neutral propagator separates them. This determines a unique pairing.
-        neutral=[set(map(int,s[1:])) for s in den if s[0]=="s"]
+        neutral=[set(base.indices(s[1:])) for s in den if s[0]=="s"]
         def signature(i):return tuple(i in g for g in neutral)
         ordered=[]
         for i in electrons:

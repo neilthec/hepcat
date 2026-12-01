@@ -152,11 +152,11 @@ struct Jet {
     std::map<int, Scalar> terms;
     int unknown = exact;
     int degree() const { return terms.empty() ? unknown : terms.rbegin()->first; }
-    void add(int k, const Scalar& s) {
+    template<class Coefficient> void add(int k, Coefficient&& s) {
         if (s.zero() || k <= unknown) return;
-        auto [it, fresh] = terms.emplace(k, s);
+        auto [it, fresh] = terms.try_emplace(k, std::forward<Coefficient>(s));
         if (!fresh) {
-            it->second = it->second + s;
+            it->second += s;
             if (it->second.zero()) terms.erase(it);
         }
     }
@@ -220,7 +220,7 @@ class Jets {
             for (const auto& [i, v] : p.terms) {
                 if (i == k) continue;
                 auto it = r.terms.find(j + k - i);
-                if (it != r.terms.end()) sum = sum + v * it->second;
+                if (it != r.terms.end()) sum += v * it->second;
             }
             r.add(j, Scalar(-1) * factor * sum);
         }

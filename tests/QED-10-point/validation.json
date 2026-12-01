@@ -1,0 +1,738 @@
+{
+  "scope": "Connected ten-point tree amplitudes, single-species massive QED",
+  "producer": "Dedicated QED sewing driver (independent reference)",
+  "construction": "On-shell four-fermion amplitude and the emission numerator from its photon-pole residue, with all internal charged spin indices contracted.",
+  "signed_comparison": {
+    "reference": "Independent HEPCAT Dirac-current Feynman validator",
+    "first_seed": 2026112701,
+    "points_per_helicity_class": 32,
+    "mass": 1,
+    "charge": "1/3",
+    "relative_tolerance": 1e-07
+  },
+  "ward": {
+    "first_seed": 2026112801,
+    "points_per_photon_sector": 1,
+    "relative_tolerance": 1e-07
+  },
+  "native_export": {
+    "rows_read_per_preference": 25,
+    "unpermuted_kernel_points_per_row": 3,
+    "first_kernel_seed": 2026113001
+  },
+  "sectors": [
+    {
+      "pairs": 1,
+      "photons": 8,
+      "labeled_helicities": 256,
+      "sha256_uncompressed_polynomial": "9b58ac2d126c2cbab431e6bb999490f5843ad1d02457a6a8b2228bb22a91fbea",
+      "pole_products": 40320,
+      "permutation_representatives": 1,
+      "physical_channels": 254,
+      "mass_dimension": -6,
+      "signed": [
+        {
+          "negative_photons": 0,
+          "max_physical": 2.333365e-13,
+          "max_spurious": 3.989772e-13,
+          "worst_physical_seed": 2026112727,
+          "worst_spurious_seed": 2026112727
+        },
+        {
+          "negative_photons": 1,
+          "max_physical": 1.275472e-13,
+          "max_spurious": 2.660808e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112732
+        },
+        {
+          "negative_photons": 2,
+          "max_physical": 1.667725e-13,
+          "max_spurious": 2.623112e-13,
+          "worst_physical_seed": 2026112731,
+          "worst_spurious_seed": 2026112708
+        },
+        {
+          "negative_photons": 3,
+          "max_physical": 6.420211e-13,
+          "max_spurious": 7.10519e-13,
+          "worst_physical_seed": 2026112727,
+          "worst_spurious_seed": 2026112727
+        },
+        {
+          "negative_photons": 4,
+          "max_physical": 5.455106e-13,
+          "max_spurious": 5.470426e-13,
+          "worst_physical_seed": 2026112710,
+          "worst_spurious_seed": 2026112710
+        },
+        {
+          "negative_photons": 5,
+          "max_physical": 3.692584e-13,
+          "max_spurious": 3.622467e-13,
+          "worst_physical_seed": 2026112723,
+          "worst_spurious_seed": 2026112723
+        },
+        {
+          "negative_photons": 6,
+          "max_physical": 1.92641e-13,
+          "max_spurious": 5.039338e-13,
+          "worst_physical_seed": 2026112727,
+          "worst_spurious_seed": 2026112716
+        },
+        {
+          "negative_photons": 7,
+          "max_physical": 2.953402e-13,
+          "max_spurious": 5.519555e-13,
+          "worst_physical_seed": 2026112727,
+          "worst_spurious_seed": 2026112727
+        },
+        {
+          "negative_photons": 8,
+          "max_physical": 3.64592e-13,
+          "max_spurious": 4.179847e-13,
+          "worst_physical_seed": 2026112727,
+          "worst_spurious_seed": 2026112727
+        }
+      ],
+      "max_native_unpermuted_kernel_physical": 1.17757e-14,
+      "max_native_unpermuted_kernel_spurious": 5.95251e-15,
+      "ward_checks": 144,
+      "max_ward": 3.92803097071e-14
+    },
+    {
+      "pairs": 2,
+      "photons": 6,
+      "labeled_helicities": 64,
+      "sha256_uncompressed_polynomial": "ffca79f06b7bce03219865438dee2a38c9ff82a0ce218b9b6b70ff73e772602c",
+      "pole_products": 120960,
+      "permutation_representatives": 44,
+      "physical_channels": 380,
+      "mass_dimension": -6,
+      "signed": [
+        {
+          "negative_photons": 0,
+          "max_physical": 4.278469e-13,
+          "max_spurious": 5.120364e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112732
+        },
+        {
+          "negative_photons": 1,
+          "max_physical": 4.272937e-13,
+          "max_spurious": 6.397651e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112716
+        },
+        {
+          "negative_photons": 2,
+          "max_physical": 4.232258e-13,
+          "max_spurious": 8.138472e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112727
+        },
+        {
+          "negative_photons": 3,
+          "max_physical": 4.181451e-13,
+          "max_spurious": 8.139526e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112727
+        },
+        {
+          "negative_photons": 4,
+          "max_physical": 4.241416e-13,
+          "max_spurious": 1.063358e-12,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112716
+        },
+        {
+          "negative_photons": 5,
+          "max_physical": 4.233796e-13,
+          "max_spurious": 1.980558e-12,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112716
+        },
+        {
+          "negative_photons": 6,
+          "max_physical": 4.253477e-13,
+          "max_spurious": 7.532655e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112727
+        }
+      ],
+      "max_native_unpermuted_kernel_physical": 9.50625e-15,
+      "max_native_unpermuted_kernel_spurious": 9.286e-15,
+      "ward_checks": 84,
+      "max_ward": 2.03010639562e-14
+    },
+    {
+      "pairs": 3,
+      "photons": 4,
+      "labeled_helicities": 16,
+      "sha256_uncompressed_polynomial": "25876d7043975f1e261a96315c79398cb5196f2f78a3162f93e819a9e4613073",
+      "pole_products": 181440,
+      "permutation_representatives": 210,
+      "physical_channels": 378,
+      "mass_dimension": -6,
+      "signed": [
+        {
+          "negative_photons": 0,
+          "max_physical": 7.693187e-13,
+          "max_spurious": 5.254788e-13,
+          "worst_physical_seed": 2026112730,
+          "worst_spurious_seed": 2026112730
+        },
+        {
+          "negative_photons": 1,
+          "max_physical": 1.614668e-11,
+          "max_spurious": 1.528675e-11,
+          "worst_physical_seed": 2026112730,
+          "worst_spurious_seed": 2026112730
+        },
+        {
+          "negative_photons": 2,
+          "max_physical": 1.471172e-12,
+          "max_spurious": 1.412568e-12,
+          "worst_physical_seed": 2026112730,
+          "worst_spurious_seed": 2026112730
+        },
+        {
+          "negative_photons": 3,
+          "max_physical": 3.212126e-13,
+          "max_spurious": 3.434986e-13,
+          "worst_physical_seed": 2026112730,
+          "worst_spurious_seed": 2026112730
+        },
+        {
+          "negative_photons": 4,
+          "max_physical": 5.095849e-13,
+          "max_spurious": 4.566528e-13,
+          "worst_physical_seed": 2026112719,
+          "worst_spurious_seed": 2026112719
+        }
+      ],
+      "max_native_unpermuted_kernel_physical": 2.88139e-14,
+      "max_native_unpermuted_kernel_spurious": 7.76539e-14,
+      "ward_checks": 40,
+      "max_ward": 6.45071588521e-16
+    },
+    {
+      "pairs": 4,
+      "photons": 2,
+      "labeled_helicities": 4,
+      "sha256_uncompressed_polynomial": "d010e5f2997f6bc0c7bf8420815db292fbbfd0c9a6b868cba5f826ab382022c0",
+      "pole_products": 190080,
+      "permutation_representatives": 170,
+      "physical_channels": 352,
+      "mass_dimension": -6,
+      "signed": [
+        {
+          "negative_photons": 0,
+          "max_physical": 6.290298e-13,
+          "max_spurious": 4.572421e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112732
+        },
+        {
+          "negative_photons": 1,
+          "max_physical": 6.353597e-13,
+          "max_spurious": 3.992229e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112732
+        },
+        {
+          "negative_photons": 2,
+          "max_physical": 6.643381e-13,
+          "max_spurious": 4.230347e-13,
+          "worst_physical_seed": 2026112732,
+          "worst_spurious_seed": 2026112732
+        }
+      ],
+      "max_native_unpermuted_kernel_physical": 1.95064e-14,
+      "max_native_unpermuted_kernel_spurious": 6.58336e-14,
+      "ward_checks": 12,
+      "max_ward": 5.15469080032e-16
+    },
+    {
+      "pairs": 5,
+      "photons": 0,
+      "labeled_helicities": 1,
+      "sha256_uncompressed_polynomial": "aa756ae55664ea722544532c1c49a3181afba715b0e78f3b4664764546afaaac",
+      "pole_products": 158400,
+      "permutation_representatives": 11,
+      "physical_channels": 325,
+      "mass_dimension": -6,
+      "signed": [
+        {
+          "negative_photons": 0,
+          "max_physical": 2.86129e-13,
+          "max_spurious": 2.86129e-13,
+          "worst_physical_seed": 2026112709,
+          "worst_spurious_seed": 2026112709
+        }
+      ],
+      "max_native_unpermuted_kernel_physical": 1.47425e-14,
+      "max_native_unpermuted_kernel_spurious": 1.47425e-14
+    }
+  ],
+  "madgraph": {
+    "pairs": 1,
+    "photons": 8,
+    "seed": 2026112901,
+    "points": 1,
+    "compared_photon_helicity_assignments": 256,
+    "charged_spin_states_per_assignment": 4,
+    "mass": 1.5,
+    "charge": "1/3",
+    "widths": 0,
+    "relative_tolerance": 1e-06,
+    "max_helicity_relative_error": 4.423423659469464e-14,
+    "spin_averaged_symmetry_weighted_rates": {
+      "AllPhysical": 1.424858055879001e-05,
+      "AllSpurious": 1.424858055878995e-05,
+      "MadGraph": 1.424858055878981e-05
+    },
+    "reference": "tests/benchmarks/build-all-positive-high-multiplicity/reference-N8-split-v2",
+    "library_sha256": "596b526d5b5a1ec2f2550036185014cf973f8c4b982215589a3858c99f33d5d8"
+  },
+  "clean_reconstruction": "The dedicated QED sewing driver reproduced all five uncompressed reference formulas byte for byte.",
+  "cpp_sewing_api": {
+    "function": "hepcat::generate_qed_amitude",
+    "signed_reference": "Independent Dirac-current Feynman validator, complex amplitudes with external spin states fixed",
+    "signed_first_seed": 2026112711,
+    "signed_points_per_class_and_pole_form": 8,
+    "signed_mass": 1,
+    "signed_charge": "1/3",
+    "signed_relative_tolerance": 1e-07,
+    "by_charged_pair_count": [
+      {
+        "pairs": 1,
+        "helicity_classes": 9,
+        "max_physical": 7.2586e-14,
+        "max_spurious": 2.585e-12
+      },
+      {
+        "pairs": 2,
+        "helicity_classes": 7,
+        "max_physical": 3.7191e-13,
+        "max_spurious": 7.7668e-12
+      },
+      {
+        "pairs": 3,
+        "helicity_classes": 5,
+        "max_physical": 5.439e-13,
+        "max_spurious": 4.431e-13
+      },
+      {
+        "pairs": 4,
+        "helicity_classes": 3,
+        "max_physical": 4.7171e-13,
+        "max_spurious": 2.6518e-13
+      },
+      {
+        "pairs": 5,
+        "helicity_classes": 1,
+        "max_physical": 4.1498e-13,
+        "max_spurious": 4.1498e-13
+      }
+    ],
+    "madgraph": {
+      "pairs": 1,
+      "photons": 8,
+      "first_seed": 2026112741,
+      "phase_space_points": 2,
+      "photon_helicity_representatives": 9,
+      "initial_spin_states_summed": 4,
+      "mass": 1.5,
+      "charge": "1/3",
+      "widths": 0,
+      "relative_tolerance": 1e-06,
+      "max_physical": 7.49470110958e-14,
+      "max_spurious": 6.76017445451e-14,
+      "library_sha256": "596b526d5b5a1ec2f2550036185014cf973f8c4b982215589a3858c99f33d5d8",
+      "parameter_card_replay": {
+        "first_seed": 2026112741,
+        "parameters": "Read from each generated project parameter card and ordered process. Zero widths.",
+        "processes": [
+          {
+            "pairs": 3,
+            "photons": 0,
+            "photon_helicity_classes": 1,
+            "phase_space_points_per_class": 8,
+            "summed_charged_spin_states": 64,
+            "max_physical": 9.83939643636e-15,
+            "max_spurious": 9.83939643636e-15
+          },
+          {
+            "pairs": 3,
+            "photons": 1,
+            "photon_helicity_classes": 2,
+            "phase_space_points_per_class": 4,
+            "summed_charged_spin_states": 64,
+            "max_physical": 1.06110351012e-13,
+            "max_spurious": 1.08642529843e-13
+          },
+          {
+            "pairs": 3,
+            "photons": 2,
+            "photon_helicity_classes": 3,
+            "phase_space_points_per_class": 2,
+            "summed_charged_spin_states": 64,
+            "max_physical": 1.24832852918e-13,
+            "max_spurious": 9.23631477652e-14
+          },
+          {
+            "pairs": 4,
+            "photons": 0,
+            "photon_helicity_classes": 1,
+            "phase_space_points_per_class": 2,
+            "summed_charged_spin_states": 256,
+            "max_physical": 2.0390450638e-14,
+            "max_spurious": 2.0390450638e-14
+          },
+          {
+            "pairs": 1,
+            "photons": 8,
+            "photon_helicity_classes": 9,
+            "phase_space_points_per_class": 2,
+            "summed_charged_spin_states": 4,
+            "max_physical": 7.1861713898e-14,
+            "max_spurious": 6.50229314017e-14
+          }
+        ]
+      }
+    },
+    "lower_multiplicity_signed_sweeps": {
+      "6": {
+        "helicity_classes_times_pole_forms": 18,
+        "points_per_case": 8,
+        "max_relative_difference": 3.1497e-14
+      },
+      "7": {
+        "helicity_classes_times_pole_forms": 24,
+        "points_per_case": 8,
+        "max_relative_difference": 1.3694e-13
+      },
+      "8": {
+        "helicity_classes_times_pole_forms": 32,
+        "points_per_case": 8,
+        "max_relative_difference": 6.8688e-13
+      },
+      "9": {
+        "helicity_classes_times_pole_forms": 40,
+        "points_per_case": 8,
+        "max_relative_difference": 1.9383e-12
+      }
+    },
+    "general_constructor_signed_controls": {
+      "e,E,A.+,A.-": {
+        "pole_form": "AllPhysical",
+        "points": 100000,
+        "first_seed": 2026112702,
+        "max_relative_difference": 8.05632e-14
+      },
+      "e,E,A.+,A.+,A.-": {
+        "pole_form": "AllPhysical",
+        "points": 100000,
+        "first_seed": 2026112761,
+        "max_relative_difference": 1.26798e-11
+      },
+      "e,E,E,e,A.-": {
+        "pole_form": "AllPhysical",
+        "points": 100000,
+        "first_seed": 2026112761,
+        "max_relative_difference": 1.31054e-11
+      },
+      "e,E,A.+,A.+,A.+,A.+": {
+        "pole_form": "AllPhysical",
+        "points": 100000,
+        "first_seed": 2026112771,
+        "max_relative_difference": 7.10094e-11,
+        "residue_channels": 14,
+        "residue_chart_samples": 336,
+        "signed_feynman_points": 100000,
+        "elementary_complexity": 1520,
+        "reference_complexity": 108
+      }
+    }
+  },
+  "general_constructor": {
+    "entry_point": "hepcat::amplitude::construct",
+    "ten_point_class_and_pole_forms_requested": 50,
+    "validated_class_and_pole_forms": 0,
+    "attempted_process": "e,E,A.+,A.+,A.+,A.+,A.+,A.+,A.+,A.+",
+    "preference": "AllPhysical",
+    "vertices_model": 3,
+    "factorization_model": 4,
+    "workers": 1,
+    "constructed_diagrams": 40320,
+    "factorization_channels": 254,
+    "status": "Unresolved in factorization completion",
+    "residue_diagnostics": {
+      "electron_mass": 1,
+      "charge": "1/3",
+      "prime": 2147483647,
+      "normalization_witness": {
+        "electron_cut_legs": [
+          1,
+          7,
+          8,
+          9,
+          10
+        ],
+        "chart_ordinals": [
+          19,
+          20
+        ],
+        "targets_mod_p": [
+          1748433740,
+          406705704
+        ],
+        "diagram_sum_mod_p": [
+          1998550102,
+          1225957046
+        ],
+        "retained_sum_mod_p": [
+          0,
+          0
+        ],
+        "cross_product_mod_p": 1372491969,
+        "exact_rational_evaluations_reduced_mod_prime_agree": true
+      },
+      "grouped_channel_trial": {
+        "basis": "Prepared diagram sum plus one sum of complete lower-point continuations for each external particle multiset on the two sides of the cut, in first-seen planner order.",
+        "group_count": 7,
+        "source_channels": 254,
+        "result": "Inconsistent on sampled residues",
+        "rank": 8,
+        "augmented_rank": 9,
+        "first_inconsistent_row": 9,
+        "cut_index_base": 0,
+        "equations": [
+          {
+            "cut": 0,
+            "chart": 19,
+            "coefficients": [
+              2004808737,
+              316232160,
+              1132287259,
+              316186213,
+              317353977,
+              1428997492,
+              927714564,
+              912066406
+            ],
+            "target": 316232160
+          },
+          {
+            "cut": 0,
+            "chart": 20,
+            "coefficients": [
+              1282137922,
+              1483657452,
+              1826923495,
+              223155798,
+              1873285041,
+              903863159,
+              267633869,
+              2129864839
+            ],
+            "target": 1483657452
+          },
+          {
+            "cut": 8,
+            "chart": 19,
+            "coefficients": [
+              945848990,
+              228412203,
+              1822543474,
+              42183411,
+              1829249271,
+              266629024,
+              1936858797,
+              1918835421
+            ],
+            "target": 1822543474
+          },
+          {
+            "cut": 8,
+            "chart": 20,
+            "coefficients": [
+              2050811096,
+              206053442,
+              339476573,
+              67361434,
+              161594861,
+              1736237458,
+              1680884914,
+              1498685331
+            ],
+            "target": 339476573
+          },
+          {
+            "cut": 16,
+            "chart": 19,
+            "coefficients": [
+              1546568462,
+              1024560969,
+              1836694409,
+              1891089606,
+              1773164114,
+              971001681,
+              1425324519,
+              1704875416
+            ],
+            "target": 1891089606
+          },
+          {
+            "cut": 16,
+            "chart": 20,
+            "coefficients": [
+              360616635,
+              464776493,
+              627897653,
+              785197744,
+              239640503,
+              1542119118,
+              2004310379,
+              978478603
+            ],
+            "target": 785197744
+          },
+          {
+            "cut": 44,
+            "chart": 19,
+            "coefficients": [
+              827327801,
+              61017817,
+              1167269332,
+              1210934690,
+              4263535,
+              444919333,
+              1142312260,
+              1316328158
+            ],
+            "target": 4263535
+          },
+          {
+            "cut": 44,
+            "chart": 20,
+            "coefficients": [
+              2078149542,
+              1758510484,
+              132261038,
+              662113580,
+              1856097539,
+              1842569064,
+              1671295045,
+              661148668
+            ],
+            "target": 1856097539
+          },
+          {
+            "cut": 72,
+            "chart": 19,
+            "coefficients": [
+              30530170,
+              506193155,
+              1392257476,
+              593028721,
+              798247149,
+              1036477442,
+              294443645,
+              1838502499
+            ],
+            "target": 1036477442
+          }
+        ]
+      }
+    },
+    "last_full_run": {
+      "seed": 2026112701,
+      "workers": 1,
+      "validation_points_requested": 100000,
+      "stage_reached": "Complete factorization: VerifiedNullChannelSum trial, characteristic-zero residue sampling",
+      "elapsed_seconds": 377.4,
+      "peak_process_rss_MiB": 4373.5,
+      "stopped_by": "local memory guard during exact residue checks",
+      "disk_available_GiB_at_stop": 2.01,
+      "completed_amplitudes": 0
+    },
+    "two_line_continuation_diagnostic": {
+      "construction": "Model 4 signed full lower-point residues only. Shift the square spinor of leg 3 and the angle spinor of leg 4. Sum every moving cut once. Reference comparisons evaluated after fixing this expression.",
+      "status": "Fixed candidate tested on the listed charts. The general constructor also attempted the collective continuation. Full validation pending.",
+      "moving_cuts_summed": 128,
+      "total_physical_channels": 254,
+      "signed_comparison": "Independent Dirac-current Feynman at four ordinary kinematic points",
+      "first_seed": 2026112771,
+      "max_signed_relative_error": 8.17106026509e-12,
+      "summand_stream_peak_MiB": 707.5,
+      "summand_stream_elapsed_seconds": 45.4,
+      "assembled_expression_dag_nodes": 4610421,
+      "assembled_leaf_count": 957693388,
+      "physical_cut_examples": {
+        "comparison": "Projected residue modulo 2147483647. Equal values for proposal and independent target.",
+        "chart_indices": [
+          19,
+          20
+        ],
+        "values_by_channel_plan_index": {
+          "253": [
+            1748433740,
+            406705704
+          ],
+          "0": [
+            316232160,
+            1483657452
+          ]
+        }
+      },
+      "assembled_two_cut_check": {
+        "elapsed_seconds": 54.33,
+        "peak_rss_MiB": 1874.6
+      },
+      "whole_expression_rational_check": {
+        "channel_plan_index": 73,
+        "status": "Stopped at local diagnostic RSS limit before an exact residue was returned",
+        "peak_rss_MiB": 3586.3
+      },
+      "termwise_rational_check": {
+        "channel_plan_index": 73,
+        "chart_indices": [
+          19,
+          20
+        ],
+        "method": "Sum the signed residue of all 128 continued terms in Q(sqrt(2),i), then compare all four rational coefficients with the lower model target.",
+        "agrees": [
+          true,
+          true
+        ],
+        "elapsed_seconds": 54.02,
+        "peak_rss_MiB": 914.3
+      }
+    },
+    "dense_fit_run": {
+      "seed": 2026112701,
+      "validation_points_requested": 100000,
+      "stage_reached": "Complete factorization",
+      "elapsed_seconds": 297.9,
+      "peak_process_rss_MiB": 4356.5,
+      "stopped_by": "local memory guard",
+      "disk_available_GiB_at_stop": 2.03,
+      "completed_amplitudes": 0
+    },
+    "campaign_status": "Paused at the user’s request. No ten-point run remains active.",
+    "five_pair_attempt": {
+      "process": "e,E,e,E,e,E,e,E,e,E",
+      "preference": "AllPhysical",
+      "entry_point": "hepcat::amplitude::construct",
+      "seed": 2026112701,
+      "workers": 1,
+      "status": "Stopped at the user’s request during diagram generation and reduction",
+      "elapsed_seconds": 326.0,
+      "peak_process_rss_MiB": 3735.7,
+      "completed_amplitudes": 0,
+      "resume": "Rerun the five-pair family from the beginning. No completed amplitude was written."
+    }
+  }
+}

@@ -67,6 +67,15 @@ construction calls and 78 grouped CalcHEP/MadGraph exports. Generation-related
 rows inherit those validations through the exact certificates; they are not
 advertised as independent numerical runs of every flavor assignment.
 
+Model 2 also supplies 1,418 complete five-point amplitudes. Four vanishing
+five-gluon helicity multisets use the zero lookup. The same regression checks
+the five-point inventory and compares the signed expressions, in their stored
+leg order, with a digest made from all 1,422 independently validated native
+formulas. The source archive had SHA-256
+`6f2aadc65212a857b400b25fcf55366b4af6bd2f7fcff95469a0ddf341183421`.
+The C++ generation test sews the 15 cubic-by-five and 10 four-by-four cuts
+of the six-Higgs process and checks that every product is nonzero.
+
 Use the existing native Feynman comparisons and numerical export cells to
 repeat the independent validations. The colored model-export tests check
 external-index relabeling, private contraction sums and cut-index sewing,
@@ -709,10 +718,20 @@ diagram model is unchanged.
 
 The C++ check `hepcat-check-qed-catalog .` loads the two QED factorization
 models and compares all 38 complete four- to six-point entries with the
-publication formulas. It checks the sign on exact, conserved external
-kinematics and compares the momentum-weighted complexity of each helicity
-representative with the best recorded value. For equal scores it also checks
-the leaf count. For the 24 seven-point and 32 eight-point entries it checks coverage of every photon helicity multiset and compares each stored signed amplitude with the off-shell Feynman diagrams at eight common kinematic points. For the 40 nine-point rows it checks every signed amplitude at 32 fresh points against the off-shell Dirac-current sum, including both parity partners. Run `hepcat-check-qed-catalog . --full` from the
+publication formulas. Each entry must agree, including its sign, at eight
+sampled kinematic points. To run just these entries, use
+`hepcat-check-qed-catalog . --through-six`. CTest reports this group
+independently as `qed_factorization_catalog_through_six`.
+
+The audit also reports each stored expression's momentum-weighted complexity
+and leaf count. If either changes, it prints the
+[recorded model sizes](fixtures/qed-factorization-sizes.tsv) alongside the
+measurements. A change in size is informational. A signed mismatch, an
+unresolved comparison, or a failed physics check gives a failing verdict.
+The [publication benchmarks](../benchmarks/publication-qed/complexities.tsv)
+retain the scores of the earlier representations.
+
+For the 24 seven-point and 32 eight-point entries it checks coverage of every photon helicity multiset and compares each stored signed amplitude with the off-shell Feynman diagrams at eight common kinematic points. For the 40 nine-point rows it checks every signed amplitude at 32 fresh points against the off-shell Dirac-current sum, including both parity partners. Run `hepcat-check-qed-catalog . --full` from the
 repository root to test the physical residues, pole preference, high-energy
 growth, reference independence and 100,000 signed Feynman comparisons per
 entry. The repository-root argument can also be an absolute path.

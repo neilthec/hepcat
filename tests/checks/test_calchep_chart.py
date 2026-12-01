@@ -3,13 +3,59 @@ import csv
 from decimal import Decimal, localcontext
 import importlib.util
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
+from unittest import mock
 
 MODULE = Path(__file__).resolve().parents[2] / 'source/internal/export/calchep_chart.py'
 spec = importlib.util.spec_from_file_location('calchep_chart', MODULE)
 chart = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(chart)
+
+
+class CapturedCalcHEPSources(unittest.TestCase):
+    def test_reuse_requires_matching_sources_and_the_captured_library(self):
+        collect = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['capture_symbolic_sources']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            captured = root / 'original' / 'aux'
+            compiled = captured / 'so_generated' / 'hepcat_validation_u.so'
+            compiled.parent.mkdir(parents=True)
+            sources = captured / 'results'
+            sources.mkdir()
+            output = root / 'reference'
+            (output / 'results').mkdir(parents=True)
+            (output / 'so_generated').mkdir()
+            for name in ('sqme.c', 'num_out.h', 'nType.h', 'sqme.inc', 'f1.o'):
+                (sources / name).write_text(name)
+            self.assertFalse(collect(captured.parent, output))
+            compiled.write_bytes(b'original native matrix')
+            self.assertFalse(collect(captured.parent, output))
+            self.assertFalse(any((output / 'results').iterdir()))
+            (sources / 'f1.c').write_text('source for f1')
+            self.assertTrue(collect(captured.parent, output))
+            self.assertEqual((output / 'results' / 'f1.c').read_text(), 'source for f1')
+            self.assertFalse((output / 'results' / 'f1.o').exists())
+            self.assertEqual((output / 'so_generated' / 'hepcat_precision.so').read_bytes(),
+                             compiled.read_bytes())
+
+
+class ReplayTimeBudget(unittest.TestCase):
+    def test_remaining_time_for_each_compiler_and_explicit_total_deadline(self):
+        run = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['run']
+        with tempfile.TemporaryDirectory() as directory, mock.patch('subprocess.Popen') as launch, \
+                mock.patch('time.monotonic', return_value=3500):
+            root = Path(directory)
+            process = launch.return_value
+            process.wait.return_value = 0
+            run(['compiler'], root, root / 'compiler.log', None)
+            process.wait.assert_called_with(timeout=1800)
+            run(['compiler'], root, root / 'compiler.log', 3550)
+            process.wait.assert_called_with(timeout=50)
+            with self.assertRaises(TimeoutError):
+                run(['compiler'], root, root / 'compiler.log', 3450)
+            self.assertEqual(launch.call_count, 2)
 
 
 class TwoBodyReplayTests(unittest.TestCase):
@@ -86,6 +132,21 @@ class TwoBodyReplayTests(unittest.TestCase):
                 self.input.write_text('point,squared\n'+rows+'\n')
                 with self.assertRaises(ValueError):
                     chart.read_values(self.input, 'squared')
+
+    def test_chart_keeps_a_mass_recomputed_at_extended_precision(self):
+        self.write([(1125, self.outlier)])
+        masses = [Decimal(x) for x in self.masses]
+        # The wide model resolves a difference smaller than a binary64 ulp.
+        with localcontext() as ctx:
+            ctx.prec = 80
+            masses[2] += Decimal('1.7e-17')
+            self.assertEqual(float(masses[2]), self.masses[2])
+            chart.chart_points(self.input, self.chart, masses)
+            with self.chart.open() as stream:
+                row = next(csv.DictReader(stream))
+            energy, *spatial = [Decimal(row[f'p3_{j}']) for j in range(4)]
+            self.assertLess(abs(energy**2 - sum(x*x for x in spatial) - masses[2]**2),
+                            Decimal('1e-42'))
 
 
 if __name__ == '__main__':

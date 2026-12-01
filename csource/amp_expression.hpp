@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -112,6 +113,12 @@ private:
     std::vector<std::uint32_t> import_masses(Algebra& destination) const;
     void reduce_from(Algebra& worker, std::uint32_t source, std::optional<std::uint32_t> original = {}, bool search = true);
     void set_from(const Algebra& source, std::uint32_t result);
+    using node_builder = std::function<std::uint32_t(const std::string&, std::vector<std::uint32_t>, bool)>;
+    std::optional<std::uint32_t> import_packed(const node_builder&, bool remainder) const;
+    void pack_prepared_storage();
+    void materialize_storage() const; // Caller holds the expression's context lock.
+    void share_prepared_storage(amp_expression& pool);
+    void set_prepared_from(const Algebra&, std::uint32_t result, std::optional<std::uint32_t> remainder);
     std::uint32_t apply_in_trial(Algebra& trial, const identity_candidate& edit) const;
     struct context;
     // This representation belongs to a certified complete graph sum. Propagate

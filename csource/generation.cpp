@@ -4,12 +4,47 @@
 #include "generation_current.hpp"
 #include "generation_feynman.hpp"
 #include "native_fit.hpp"
+#include "permutation_sum.hpp"
 
 #include <algorithm>
 #include <numeric>
 #include <thread>
 
 namespace hepcat {
+
+namespace {
+// Use the placement of external legs on a representative's vertices to
+// propose a permutation within each external species. Exact raw-expression
+// equality and the mapped numerator shells decide whether it may be reused.
+std::vector<int> diagram_order(const generation::term& term, const std::vector<std::string>& particles) {
+    std::map<std::string,std::vector<int>> by_species;
+    for (const auto& vertex : term.vertices)
+        for (int slot : vertex.slots)
+            if (slot > 0) by_species[particles.at(slot-1)].push_back(slot);
+    std::vector<int> order;
+    for (const auto& entry : by_species)
+        order.insert(order.end(), entry.second.begin(), entry.second.end());
+    return order;
+}
+using shell_signature = std::vector<std::pair<std::vector<int>,std::string>>;
+shell_signature diagram_shells(const std::vector<numerator_shell>& shells, const std::vector<int>& order) {
+    std::vector<int> inverse(order.size()+1);
+    for (std::size_t i = 0; i < order.size(); ++i) inverse.at(order[i]) = i+1;
+    shell_signature key;
+    for (const auto& shell : shells) {
+        auto mapped = shell.legs;
+        for (int& leg : mapped) leg = inverse.at(leg);
+        std::sort(mapped.begin(), mapped.end());
+        key.emplace_back(std::move(mapped), shell.mass);
+    }
+    std::sort(key.begin(), key.end());
+    return key;
+}
+struct prepared_diagram {
+    std::vector<int> order;
+    amp_expression original, prepared;
+};
+} // namespace
 
 amplitude::amplitude(std::vector<std::string> particles, model vertices, generation_references references)
     : particles_(std::move(particles)), vertices_model_(std::move(vertices)), references_(references) {
@@ -83,7 +118,7 @@ amplitude& amplitude::generate(std::size_t workers) {
     return generate_rows(true, channels_model_.has_value(), feynman_model_.has_value(), workers);
 }
 
-amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers, bool search) {
+amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers, bool search, bool resolve_emission) {
     if (!vertices_model_) throw std::logic_error("supply particles and a model to generate amplitude rows");
     if (products && !channels_model_)
         throw std::logic_error("supply a factorization model to generate channels");
@@ -128,8 +163,46 @@ amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, 
             });
         std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) { return costs[a] > costs[b]; });
     }
-    fit_detail::parallel_indices(count, threads, [&](std::size_t position) {
-        const auto i = order[position];
+    auto make_shells = [&](const model& m, const generation::plan& p, bool channel) {
+        std::vector<numerator_shell> shells;
+        if (!m.is_feynman())
+            for (const auto& edge : p.terms.front().edges) {
+                auto cut = edge.legs;
+                if (!channel && !std::binary_search(cut.begin(), cut.end(), 1)) {
+                    cut.clear();
+                    for (int k = 1; k <= static_cast<int>(particles_.size()); ++k)
+                        if (!std::binary_search(edge.legs.begin(), edge.legs.end(), k))
+                            cut.push_back(k);
+                }
+                shells.push_back({std::move(cut), m.particle(edge.particle_a).mass});
+            }
+        return shells;
+    };
+    // For small collections a direct reduction avoids the cost of transporting
+    // and comparing two expressions. Channel targets keep their own reduction.
+    const bool reuse = dp.size() >= 256 && !vertices_model_->is_feynman();
+    std::optional<amp_expression> diagram_storage;
+    std::vector<std::size_t> leader, first_wave;
+    std::vector<std::optional<prepared_diagram>> exemplars;
+    if (reuse) {
+        diagram_storage.emplace("0", masses_);
+        leader.resize(dp.size());
+        exemplars.resize(dp.size());
+        std::map<shell_signature,std::size_t> first;
+        // Choose the first labeled plan deterministically, independently of
+        // worker count. An unsupported permutation falls back to normal reduction.
+        for (std::size_t i = 0; i < dp.size(); ++i) {
+            if (dp[i].terms.empty()) throw std::logic_error("empty diagram plan");
+            auto slots = diagram_order(dp[i].terms.front(), particles_);
+            auto key = diagram_shells(make_shells(*vertices_model_, dp[i], false), slots);
+            leader[i] = first.try_emplace(std::move(key), i).first->second;
+        }
+        auto leaders = [&](std::size_t i) { return i < dp.size() && leader[i] == i; };
+        auto boundary = std::stable_partition(order.begin(), order.end(), leaders);
+        first_wave.assign(order.begin(), boundary);
+        order.erase(order.begin(), boundary);
+    }
+    auto prepare = [&](std::size_t i) {
         visit(i, [&](const model& m, const generation::plan& p, bool channel) {
             try {
                 if (p.terms.empty()) throw std::logic_error("empty diagram or channel plan");
@@ -137,25 +210,53 @@ amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, 
                 auto root = m.is_feynman() ? generation::sew_feynman(tree, m, particles_, p)
                                            : generation::sew(tree, m, particles_, p, channel,
                                                              references_ != generation_references::keep,
-                                                             references_ == generation_references::physical);
+                                                             references_ == generation_references::physical, resolve_emission);
                 if (channel && root == tree.integer(0)) return;
-                std::vector<numerator_shell> shells;
-                if (!m.is_feynman())
-                    for (const auto& edge : p.terms.front().edges) {
-                        auto cut = edge.legs;
-                        if (!channel && !std::binary_search(cut.begin(), cut.end(), 1)) {
-                            cut.clear();
-                            for (int k = 1; k <= static_cast<int>(particles_.size()); ++k)
-                                if (!std::binary_search(edge.legs.begin(), edge.legs.end(), k))
-                                    cut.push_back(k);
-                        }
-                        shells.push_back({std::move(cut), m.particle(edge.particle_a).mass});
-                    }
+                auto shells = make_shells(m, p, channel);
                 amplitude_item item("0", i >= first_feynman ? feynman_masses : masses_, std::move(shells));
                 if (m.is_feynman())
                     item.expression.set_from(tree, root);
-                else
+                else if (reuse && i < dp.size()) {
+                    auto slots = diagram_order(p.terms.front(), particles_);
+                    const auto& sample = exemplars[leader[i]];
+                    bool matched = false;
+                    if (sample) {
+                        tree.setKinematics(item.expression.import_masses(tree), {});
+                        auto transport = [&](const amp_expression& source, bool rest = false) {
+                            return permute_current(tree, source.import_into(tree, rest), sample->order, slots);
+                        };
+                        auto raw = transport(sample->original);
+                        auto target = permute_current(tree, root, {}, {});
+                        if (raw && target) {
+                            int sign = 0;
+                            if (*raw == *target) sign = 1;
+                            else if (tree.mul({tree.integer(-1), *raw}) == *target) sign = -1;
+                            if (sign) {
+                                auto prepared = transport(sample->prepared), rest = transport(sample->prepared, true);
+                                if (prepared && rest) {
+                                    auto signed_value = [&](Id v) { return tree.mul({tree.integer(sign),v}); };
+                                    item.expression.set_prepared_from(tree, signed_value(*prepared),
+                                        *rest == tree.integer(0) ? std::nullopt : std::optional{signed_value(*rest)});
+                                    matched = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!matched) {
+                        item.expression.reduce_from(tree, root, root, search);
+                        if (leader[i] == i)
+                            exemplars[i].emplace(prepared_diagram{
+                                std::move(slots), amp_expression(tree, root, masses_), item.expression});
+                    }
+                } else if (channel && tree.cost(root) > 1000000 && tree.size() - m.algebra().size() > 60000) {
+                    // Very large sewn targets already contain their full off-cut
+                    // continuation. Keep that exact expression when searching
+                    // polynomial bases would duplicate a large expanded orbit.
+                    item.expression.set_prepared_from(tree, root, std::nullopt);
+                    item.expression.pack_prepared_storage();
+                } else
                     item.expression.reduce_from(tree, root, root, search);
+                if (diagram_storage && i < dp.size()) item.expression.share_prepared_storage(*diagram_storage);
                 item.reduced_ = true;
                 item.generated_ = true;
                 generated[i] = std::move(item);
@@ -165,7 +266,14 @@ amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, 
                 throw std::runtime_error(std::string(label) + std::to_string(i - offset + 1) + ": " + e.what());
             }
         });
-    });
+    };
+    auto prepare_wave = [&](const std::vector<std::size_t>& indices) {
+        if (!indices.empty())
+            fit_detail::parallel_indices(indices.size(), std::min(threads, indices.size()),
+                [&](std::size_t j) { prepare(indices[j]); });
+    };
+    prepare_wave(first_wave);
+    prepare_wave(order);
     // Reserve both before publishing either one, including on retry after an
     // allocation or worker failure. Hand-added rows retain their positions.
     diagrams_.reserve(diagrams_.size() + dp.size());

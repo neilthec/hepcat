@@ -60,8 +60,11 @@ inline Scalar operator*(const Scalar& p, const Scalar& q) {
                 }
     return z;
 }
+struct zero_chart_denominator : residue_singular {
+    zero_chart_denominator() : residue_singular("zero chart denominator") {}
+};
 inline Scalar inverse(const Scalar& p) {
-    if (p.zero()) throw residue_singular("zero chart denominator");
+    if (p.zero()) throw zero_chart_denominator{};
     if (p.rational()) return Scalar(1 / p.c[0]);
     Scalar conj = p;
     conj.c[2] *= -1;

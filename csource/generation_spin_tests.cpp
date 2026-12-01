@@ -1,5 +1,6 @@
 #include "generation_spin.hpp"
 #include "generation_sew.hpp"
+#include "model_orbit.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -80,6 +81,36 @@ int main() {
         Id momentum = a.call("Mom", {q});
         check(sew_spin(a, a.mul({lq, chain({ls, rs})}), q, mass, 1), chain({l, momentum, rs}),
               "momentum sewing");
+        // A scalar coefficient multiplies both branches of an open spinor
+        // polynomial. Contract both helicities with the same signed map.
+        Id x = a.atom("x"), y = a.atom("y"), z = a.atom("z");
+        Id mixed = chain({ls, rs}), joined = chain({l, momentum, rs});
+        Id open = a.add({qr, a.mul({x, a.add({a.mul({y,qr}),mixed})})});
+        Id closed = a.add({a.mul({mass,mr}), a.mul({x,a.add({a.mul({y,mass,mr}),joined})})});
+        check(sew_spin(a,a.mul({z,lq,open}),q,mass,1),a.mul({z,closed}),
+              "preserve coefficients outside a linear spin contraction");
+
+        // Compare embedding a stored orbit directly with embedding its full
+        // expansion. This crosses the internal momentum in a projected chain
+        // and in a propagator, and retains the alternating permutation sign.
+        Id common = a.atom("c"), cscope = a.atom("\"test\"");
+        Id orbit = model_detail::read_leg_orbit(a,
+            "LegOrbit[-1.2;A3=3@1;c;Shared[SpinorChain[Spinor[\"Polarization\",\"Angle\",3],"
+            "Mom[1],Spinor[\"Spin\",\"Square\",2]];PropDen[Mom[Multiparticle[1,3]],m];*:1,2]]",
+            cscope,{true,true,false});
+        auto embedding = [&](auto& self,Id id) -> Id {
+            const auto& n = a.node(id);
+            if (n.head == "Mom") return a.mul({a.integer(-1), id});
+            if (id == a.node(orbit).args[3]) return a.mul({common,id});
+            if (n.head == "ModelParameter") return id;
+            if (!n.compound) return id;
+            auto args=n.args;
+            for (Id& child:args) child=self(self,child);
+            return a.call(n.head,std::move(args));
+        };
+        auto embed = [&](Id id){return embedding(embedding,id);};
+        check(model_detail::expand_leg_orbit(a,orbit,embed),embed(model_detail::expand_leg_orbit(a,orbit)),
+              "embedded permutation sum");
         Id qang = a.parse("Spinor[\"Helicity\",\"Angle\",Multiparticle[1,2]]");
         Id qsqr = a.parse("Spinor[\"Helicity\",\"Square\",Multiparticle[1,2]]");
         Id pair = a.mul({chain({l, qang}), chain({qsqr, rs})});

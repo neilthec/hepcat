@@ -62,6 +62,9 @@ struct construct_options {
     std::optional<amp_expression> reference_amplitude;
     // Called on the calling thread, at stage boundaries.
     std::function<void(const std::string& stage)> progress;
+    // Optional images of completed constructive amplitudes under particle symmetries.
+    // Each must satisfy this process's signed cuts, reference, locality and energy tests.
+    std::vector<amp_expression> symmetry_candidates;
 };
 
 struct construction_report {
@@ -160,13 +163,15 @@ public:
     std::size_t last_worker_count() const { return last_workers_; }
 
 private:
+    void compact_four_point_fermion_poles(const high_energy_options&);
     bool can_complete_local_energy(const amp_expression&, std::size_t workers) const;
     const amp_expression& complete_energy_components(const amp_expression&, const high_energy_options&);
+    bool try_wide_channel_sum(const factorization_options&);
     bool complete_color_rows(const factorization_options*, const high_energy_options*, const amp_expression* seed);
     validation_report validate_impl(amp_expression candidate, const amp_expression* original,
                                     const validation_options&, const amp_expression* reference = nullptr);
     amplitude& generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers,
-                             bool search = true);
+                             bool search = true, bool resolve_emission = false);
     void bind_model_parameters(Algebra&, std::uint32_t seed, high_energy_options&, bool include_targets = false) const;
     void bind_model_parameters(Algebra&, std::uint32_t seed, high_energy_options&, bool include_targets, unsigned first_variant) const;
     std::vector<std::string> masses_, particles_;

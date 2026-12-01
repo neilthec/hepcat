@@ -57,7 +57,20 @@ def shorter(group, n):
 
 
 def digits(g):
-    return "".join(map(str, g))
+    return "".join(str(i) if i < 10 else "{%d}" % i for i in g)
+
+
+_label = r"(?:[1-9]|\{[1-9][0-9]+\})"
+_labels = re.compile(_label)
+_bracket = re.compile(r"([<\[])("+_label+r")((?:\((?:"+_label+r")+\))*)("+_label+r")([>\]])")
+
+
+@lru_cache(None)
+def indices(s):
+    pieces = _labels.findall(s)
+    if not pieces or "".join(pieces) != s:
+        raise ValueError("Invalid leg labels: " + s)
+    return tuple(int(x.strip("{}")) for x in pieces)
 
 
 def momentum(s):
@@ -107,7 +120,7 @@ def word(t, p):
         sign *= mult
         mids.append(a)
     def fmt(k, a, gs, b, z):
-        return k + str(a) + "".join("("+digits(g)+")" for g in gs) + str(b) + (">" if z == "<" else "]")
+        return k + digits((a,)) + "".join("("+digits(g)+")" for g in gs) + digits((b,)) + (">" if z == "<" else "]")
     first = fmt(l, i, mids, j, r)
     second = fmt(r, j, reversed(mids), i, l)
     if first == second and len(mids) % 2 == 0:
@@ -119,7 +132,11 @@ def word(t, p):
 
 @lru_cache(None)
 def deword(s):
-    return s[0], int(s[1]), tuple(tuple(map(int, g)) for g in re.findall(r"\(([1-9]+)\)", s)), int(s[-2]), "<" if s[-1] == ">" else "["
+    match = _bracket.fullmatch(s)
+    if not match:
+        raise ValueError("Invalid contracted spinor: " + s)
+    l, i, mid, j, r = match.groups()
+    return l, indices(i)[0], tuple(indices(g) for g in re.findall(r"\(([^)]+)\)", mid)), indices(j)[0], "<" if r == ">" else "["
 
 
 def terms(s):
@@ -195,7 +212,7 @@ def collect(path, n, k):
 
 
 def move_den(den,p):
-    return tuple(sorted(t[0]+digits(shorter((p[int(i)] for i in t[1:]),len(p)-1)[0]) for t in den))
+    return tuple(sorted(t[0]+digits(shorter((p[i] for i in indices(t[1:])),len(p)-1)[0]) for t in den))
 
 
 def move_poly(poly,p,sgn):
@@ -226,7 +243,7 @@ def catalog(path):
             polynomials = collect(path/f"seed-{seed}.expr",n,k)
             # A labeled product of physical denominators fixes the constructive
             # term. Account exactly for permutations fixing the charged cuts.
-            charged = tuple(sorted("t"+digits(shorter(map(int,g),n)[0]) for g in re.findall(r"\(([1-9]+)\)",row["charged_cuts"])))
+            charged = tuple(sorted("t"+digits(shorter(indices(g),n)[0]) for g in re.findall(r"\(([^)]+)\)",row["charged_cuts"])))
             stabilizers = [(p,s) for p,s in permutations_all if move_den(charged,p) == charged]
             if len(stabilizers) != int(row["stabilizer_order"]):
                 raise ValueError("Charged stabilizer")

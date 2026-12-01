@@ -1,5 +1,6 @@
 #pragma once
 #include "residue.hpp"
+#include <algorithm>
 #include <numeric>
 
 namespace hepcat::fit_detail {
@@ -12,7 +13,7 @@ class modular_system {
     using word = std::uint32_t;
     static constexpr word prime = 2147483647;
   private:
-    std::size_t n, rank_ = 0;
+    std::size_t n, outputs, rank_ = 0;
     std::vector<std::vector<word>> pivots;
   public:
     const auto& echelon() const { return pivots; }
@@ -49,35 +50,43 @@ class modular_system {
     }
 
   public:
-    explicit modular_system(std::size_t size) : n(size), pivots(n) {}
+    explicit modular_system(std::size_t size, std::size_t rhs_count = 1)
+        : n(size), outputs(rhs_count), pivots(n) {
+        if (!outputs) throw std::invalid_argument("a modular system needs a right-hand side");
+    }
     bool add(const std::vector<Q>& input, std::size_t offset, const Q& rhs) {
         std::vector<word> row(n + 1);
         for (std::size_t j = 0; j < n; ++j)
             row[j] = field(input[j + offset]);
         row[n] = field(rhs);
+        return add_row(std::move(row));
+    }
+    bool add_row(std::vector<word> row) {
+        if (row.size() != n + outputs) throw std::invalid_argument("incorrect modular row width");
         for (std::size_t j = 0; j < n; ++j)
             if (word c = row[j]) {
                 if (pivots[j].empty()) {
                     word inv = inverse(c);
-                    for (std::size_t k = j; k <= n; ++k)
+                    for (std::size_t k = j; k < row.size(); ++k)
                         row[k] = product(row[k], inv);
                     pivots[j] = std::move(row);
                     ++rank_;
                     return true;
                 }
-                for (std::size_t k = j; k <= n; ++k) {
+                for (std::size_t k = j; k < row.size(); ++k) {
                     auto v = product(c, pivots[j][k]);
                     row[k] = row[k] >= v ? row[k] - v : row[k] + (prime - v);
                 }
             }
-        return row[n] == 0;
+        return std::all_of(row.begin() + n, row.end(), [](word value) { return value == 0; });
     }
     std::size_t rank() const { return rank_; }
-    std::vector<word> residues() const {
+    std::vector<word> residues(std::size_t rhs = 0) const {
+        if (rhs >= outputs) throw std::out_of_range("modular right-hand side");
         std::vector<word> solved(n);
         for (std::size_t i = n; i-- > 0;) {
             if (pivots[i].empty()) continue;
-            word value = pivots[i][n];
+            word value = pivots[i][n + rhs];
             for (std::size_t j = i + 1; j < n; ++j)
                 if (solved[j] && pivots[i][j]) {
                     word x = product(pivots[i][j], solved[j]);
@@ -87,9 +96,9 @@ class modular_system {
         }
         return solved;
     }
-    std::optional<std::vector<Q>> solution() const {
+    std::optional<std::vector<Q>> solution(std::size_t rhs = 0) const {
         std::vector<Q> result;
-        for (word x : residues()) {
+        for (word x : residues(rhs)) {
             auto q = reconstruct(x);
             if (!q) return {};
             result.push_back(std::move(*q));

@@ -70,7 +70,43 @@ class null_shift {
                 terms.push_back(chain({left, a.call("Mom", {a.integer(leg)}), right}));
         return a.add(std::move(terms));
     }
+    // On the pole of two null legs, exactly one of their two brackets
+    // goes to zero. The spinor of the other chirality stays independent.
+    std::pair<int, int> branch_legs() const {
+        std::vector<int> side = selected;
+        if (side.size() != 2 || a.masses()[side[0]-1] != zero || a.masses()[side[1]-1] != zero) {
+            side.clear();
+            for (size_t i = 0; i < a.masses().size(); ++i)
+                if (!std::binary_search(selected.begin(), selected.end(), int(i + 1)))
+                    side.push_back(int(i + 1));
+        }
+        if (side.size() != 2 || a.masses()[side[0] - 1] != zero || a.masses()[side[1] - 1] != zero)
+            throw unavailable{};
+        if (side[1] == angle_leg || side[1] == square_leg) std::swap(side[0], side[1]);
+        if (side[0] != angle_leg && side[0] != square_leg) throw unavailable{};
+        return {side[0], side[1]};
+    }
     std::vector<choice> endpoint(Id p) {
+        if (is_spinor(p, "\"Helicity\"") && a.node(a.node(p).args[2]).head == "Multiparticle") {
+            auto [x, y] = branch_legs();
+            auto label = legs(a.node(p).args[2]);
+            std::sort(label.begin(), label.end());
+            std::vector<int> pair{std::min(x, y), std::max(x, y)}, complement;
+            for (size_t i = 0; i < a.masses().size(); ++i)
+                if (i + 1 != size_t(x) && i + 1 != size_t(y)) complement.push_back(int(i + 1));
+            if (label != pair && label != complement) throw unavailable{};
+            auto ch = kind(p);
+            Id sign = label != pair && ch == angle ? minus_one : one;
+            std::vector<choice> parts{{sign, h(ch, y)}};
+            const Id parallel = x == square_leg ? square : angle;
+            if (ch != parallel) {
+                const Id fixed = x == square_leg ? right : left;
+                Id bottom = chain({fixed, h(parallel, y)});
+                if (bottom == zero) throw unavailable{};
+                parts.push_back({a.mul({sign, chain({fixed, h(parallel, x)}), a.pow(bottom, -1)}), h(ch, x)});
+            }
+            return parts;
+        }
         if (is_spinor(p, "\"Xi\"")) {
             if (massive_leg) throw unavailable{};
             auto& blocked = excluded[p];
@@ -162,7 +198,14 @@ class null_shift {
         if (auto it = memo.find(x); it != memo.end()) return it->second;
         const auto& v = a.node(x);
         Id result = x;
-        if (v.head == "SpinorChain")
+        if (v.head == "NullChannelBranch" && v.args.size() == 3) {
+            auto [x, y] = branch_legs();
+            auto side = legs(v.args[0]);
+            std::sort(side.begin(), side.end());
+            if (side != std::vector<int>{std::min(x, y), std::max(x, y)}) throw unavailable{};
+            const Id surviving = x == square_leg ? angle : square;
+            result = v.args[1] == surviving ? transform(v.args[2]) : zero;
+        } else if (v.head == "SpinorChain")
             result = shifted_chain(v.args);
         else if (v.head == "PropDen" && v.args.size() == 2) {
             auto ls = legs(v.args[0]);
@@ -189,6 +232,8 @@ class null_shift {
                 if (!a.number(args[1], q) || q < 0) throw unavailable{};
             }
             result = a.call(v.head, std::move(args));
+        } else if (v.head.substr(v.head.find_last_of('`') + 1).rfind("Color", 0) == 0) {
+            result = x;
         } else if (v.compound && v.head != "ModelParameter" && v.head != "Rational" &&
                    v.head != "System`Complex")
             throw unavailable{};
@@ -206,24 +251,59 @@ class null_shift {
             if (!std::binary_search(ls.begin(), ls.end(), i)) other.push_back(i);
         return other == selected;
     }
+    // Extract the simple explicit pole even when it is nested inside a
+    // product of sums. Keeping the leading coefficient factored avoids
+    // distributing the other propagators or the spinor numerators.
     Id numerator(Id x, Id mass) {
-        const auto& v = a.node(x);
-        if (v.head == "Plus") {
-            std::vector<Id> terms;
-            for (Id p : v.args)
-                terms.push_back(numerator(p, mass));
-            return a.add(std::move(terms));
-        }
-        auto factors = v.head == "Times" ? v.args : std::vector<Id>{x};
-        for (auto p = factors.begin(); p != factors.end(); ++p) {
-            const auto& inv = a.node(*p);
-            if (inv.head == "Power" && inv.args.size() == 2 && inv.args[1] == minus_one &&
-                own_prop(inv.args[0], mass)) {
-                factors.erase(p);
-                return a.mul(std::move(factors));
+        using leading = std::pair<long, Id>;
+        std::map<Id, leading> cache;
+        auto coefficient = [&](auto self, Id id) -> leading {
+            if (auto hit = cache.find(id); hit != cache.end()) return hit->second;
+            const auto &n = a.node(id);
+            leading out{0, id};
+            if (own_prop(id, mass))
+                out = {1, one};
+            else if (n.head == "Times") {
+                std::vector<Id> factors;
+                for (Id c : n.args) {
+                    auto [power, term] = self(self, c);
+                    if (std::abs(power) > 10000 || std::abs(out.first + power) > 10000) throw unavailable{};
+                    out.first += power;
+                    factors.push_back(term);
+                }
+                out.second = a.mul(std::move(factors));
+            } else if (n.head == "Plus") {
+                std::map<long, std::vector<Id>> orders;
+                for (Id c : n.args) {
+                    auto [power, term] = self(self, c);
+                    orders[power].push_back(term);
+                }
+                out = {0, zero};
+                for (auto &[power, terms] : orders) {
+                    auto sum = a.add(std::move(terms));
+                    // Cancellation can expose a subleading term of any child.
+                    // A leading-order calculation cannot determine its coefficient.
+                    if (sum == zero) throw unavailable{};
+                    out = {power, sum};
+                    break;
+                }
+            } else if (n.head == "Power" && n.args.size() == 2) {
+                auto [power, base] = self(self, n.args[0]);
+                if (power) {
+                    mpq_class k;
+                    if (!a.number(n.args[1], k) || k.get_den() != 1 || abs(k) > 1024) throw unavailable{};
+                    auto exponent = k.get_num().get_si();
+                    if (std::abs(power) > 10000 || std::abs(power * exponent) > 10000) throw unavailable{};
+                    out = {power * exponent, a.pow(base, exponent)};
+                } else if (base != n.args[0]) {
+                    out = {0, a.call("Power", {base, n.args[1]})};
+                }
             }
-        }
-        throw unavailable{};
+            return cache[id] = out;
+        };
+        const auto [order, coefficient_at_cut] = coefficient(coefficient, x);
+        if (order != -1) throw unavailable{};
+        return coefficient_at_cut;
     }
 
   public:

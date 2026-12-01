@@ -3,6 +3,7 @@
 #include "identities_detail.hpp"
 #include "mathematica.hpp"
 #include "permutation_sum.hpp"
+#include "packed_expression.hpp"
 #include "reduce.hpp"
 
 #include <algorithm>
@@ -65,7 +66,10 @@ Id reduceInto(Algebra& storage, Id input, const std::vector<Id>& masses, const S
     return retain_borrowed(storage, trial, collectCandidate(trial, local), originalSize);
 }
 
+using storage_detail::packed_nodes;
+
 struct amp_expression::context {
+    std::shared_ptr<const packed_nodes> packed;
     std::vector<Id> masses;
     Shells shells;
     std::shared_ptr<std::mutex> lock=std::make_shared<std::mutex>();
@@ -119,6 +123,7 @@ amp_expression& amp_expression::reduce(generation_references preference) {
 amp_expression& amp_expression::reduce_with_factor_passes(unsigned passes) {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
     if (!reduced_) {
+        materialize_storage();
         root_=reduce_and_retain(*arena_,root_,kinematics_->masses,kinematics_->shells,remainder_);
         if (kinematics_->shells.empty())
             root_=collect_scalar_factors(*arena_,root_,passes);
@@ -164,6 +169,7 @@ Id copy_tree(const Algebra& from, Algebra& to, Id root) {
 }
 
 void amp_expression::restore_prepared(const std::string& remainder) {
+    materialize_storage();
     Id rest = arena_->parse(remainder);
     if (rest != arena_->integer(0)) remainder_ = rest;
     reduced_ = true;
@@ -172,7 +178,10 @@ void amp_expression::restore_prepared(const std::string& remainder) {
 Id amp_expression::import_into(Algebra& destination, bool remainder) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
     if (remainder && !remainder_) return destination.integer(0);
-    return copy_tree(*arena_, destination, remainder ? *remainder_ : root_);
+    const Id root = remainder ? *remainder_ : root_;
+    if (kinematics_->packed && std::size_t(root)+1 < kinematics_->packed->offsets.size())
+        return kinematics_->packed->import(packed_nodes::writer(destination),root);
+    return copy_tree(*arena_, destination, root);
 }
 
 Id validation_detail::import_expression(Algebra& a, const amp_expression& exp, bool remainder) {
@@ -182,7 +191,9 @@ Id validation_detail::import_expression(Algebra& a, const amp_expression& exp, b
 std::vector<Id> amp_expression::import_masses(Algebra& destination) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
     std::vector<Id> result;
-    for (Id mass : kinematics_->masses) result.push_back(copy_tree(*arena_,destination,mass));
+    for (Id mass : kinematics_->masses)
+        result.push_back(kinematics_->packed ? kinematics_->packed->import(packed_nodes::writer(destination),mass)
+                                             : copy_tree(*arena_,destination,mass));
     return result;
 }
 
@@ -192,7 +203,55 @@ amp_expression::amp_expression(const Algebra& source, Id expression, const std::
 }
 
 void amp_expression::set_from(const Algebra& source, Id result) {
+    materialize_storage();
     root_ = copy_tree(source, *arena_, result);
+}
+
+std::optional<Id> amp_expression::import_packed(const node_builder& build, bool remainder) const {
+    std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    if (!kinematics_->packed || (remainder && !remainder_)) return {};
+    const Id root = remainder ? *remainder_ : root_;
+    if (std::size_t(root)+1 >= kinematics_->packed->offsets.size()) return {};
+    return kinematics_->packed->import(build,root);
+}
+
+void amp_expression::pack_prepared_storage() {
+    // Only the unpublished worker-owned arena is eligible. Another expression
+    // could rely on further IDs or be concurrently reading a shared arena.
+    if (arena_.use_count() != 1 || kinematics_.use_count() != 1 || arena_->size() < 65536) return;
+    auto ctx = std::make_shared<context>(*kinematics_);
+    ctx->packed = std::make_shared<packed_nodes>(*arena_);
+    arena_ = std::make_shared<Algebra>();
+    kinematics_ = std::move(ctx);
+}
+
+void amp_expression::materialize_storage() const {
+    const auto& packed = kinematics_->packed;
+    if (!packed) return;
+    for (std::size_t i=arena_->size(); i+1<packed->offsets.size(); ++i) {
+        const auto id = packed->insert(packed_nodes::writer(*arena_),static_cast<Id>(i),[](Id k) { return k; });
+        if (id != i) throw std::logic_error("Packed expression has a noncanonical node order");
+    }
+}
+
+// Generated rows can share immutable subexpressions while keeping their
+// distinct on-shell assumptions. All views of the arena share its mutex.
+void amp_expression::share_prepared_storage(amp_expression& pool) {
+    std::lock_guard<std::mutex> guard(*pool.kinematics_->lock);
+    auto ctx = std::make_shared<context>(*pool.kinematics_);
+    for (const auto& [cut,mass] : kinematics_->shells)
+        ctx->shells.emplace(cut, copy_tree(*arena_, *pool.arena_, mass));
+    Id root = copy_tree(*arena_, *pool.arena_, root_);
+    if (remainder_) remainder_ = copy_tree(*arena_, *pool.arena_, *remainder_);
+    arena_ = pool.arena_;
+    kinematics_ = std::move(ctx);
+    root_ = root;
+}
+
+void amp_expression::set_prepared_from(const Algebra& worker, Id result, std::optional<Id> rest) {
+    set_from(worker, result);
+    remainder_ = rest ? std::optional{copy_tree(worker, *arena_, *rest)} : std::nullopt;
+    reduced_ = true;
 }
 
 // A generated row is born in a worker arena borrowing the model. Run the
@@ -221,13 +280,12 @@ void amp_expression::reduce_from(Algebra& worker, Id source, std::optional<Id> o
     } else {
         result = reduce_and_retain(worker,source,masses,shells,rest);
     }
-    set_from(worker,result);
-    if(rest) remainder_=copy_tree(worker,*arena_,*rest);
-    reduced_=true;
+    set_prepared_from(worker, result, rest);
 }
 
 std::string amp_expression::str() const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     return arena_->format(root_);
 }
 struct amp_expression::cached_permutations {
@@ -259,6 +317,7 @@ Id reduce_projected_candidate(Algebra& a, Id source, const permutation_sum& proj
 }
 
 const amp_expression::cached_permutations& amp_expression::reduced_permutations() const {
+    materialize_storage();
     if (permutations_ && permutations_->source == root_) return *permutations_;
     Algebra trial(arena_.get());
     trial.setKinematics(kinematics_->masses, {});
@@ -351,6 +410,7 @@ std::string cycles(const signed_exchange& exchange) {
 
 std::string amp_expression::plain_text() const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     if (reduced_ && kinematics_->shells.empty()) {
         if (const auto& sum = reduced_permutations().sum) {
             std::string groups = "(" + leg_list(sum->legs) + ")";
@@ -386,6 +446,7 @@ std::string amp_expression::plain_text() const {
 }
 std::string amp_expression::latex() const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     if (reduced_ && kinematics_->shells.empty()) {
         if (const auto& sum = reduced_permutations().sum) {
             std::string group;
@@ -425,11 +486,13 @@ std::string amp_expression::latex() const {
 }
 std::string amp_expression::mathematica(bool include_mass_rules) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     return format_mathematica(*arena_, root_, kinematics_->masses, kinematics_->shells, include_mass_rules);
 }
 
 std::vector<identity_candidate> amp_expression::identity_candidates(const identity_options& options) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     Algebra trial(arena_.get());
     trial.setKinematics(kinematics_->masses, {});
     return identity_detail::enumerate(trial, root_, kinematics_, options);
@@ -444,6 +507,7 @@ Id amp_expression::apply_in_trial(Algebra& trial, const identity_candidate& edit
 
 identity_score amp_expression::preview_identity(const identity_candidate& edit) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     Algebra trial(arena_.get());
     const auto alternative = apply_in_trial(trial, edit);
     return {expression_complexity(trial, alternative), trial.cost(alternative)};
@@ -451,6 +515,7 @@ identity_score amp_expression::preview_identity(const identity_candidate& edit) 
 
 amp_expression amp_expression::apply_identity(const identity_candidate& edit) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     const auto original_size = arena_->size();
     Algebra trial(arena_.get());
     const Id alternative = apply_in_trial(trial, edit);
@@ -461,10 +526,12 @@ amp_expression amp_expression::apply_identity(const identity_candidate& edit) co
 }
 std::size_t amp_expression::leaf_count() const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     return arena_->cost(root_);
 }
 std::size_t amp_expression::complexity() const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
     return reported_expression_complexity(*arena_, root_);
 }
 std::size_t amp_expression::particle_count() const { return kinematics_->masses.size(); }

@@ -8,6 +8,7 @@
 #include <iostream>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -27,25 +28,43 @@ struct spin_word {
         return std::tie(a,b,angle,end_angle,inserts) < std::tie(w.a,w.b,w.angle,w.end_angle,w.inserts);
     }
 };
+// Single digits retain the published table syntax. Braces delimit larger
+// external labels, so [1{10}] is unambiguously a two-endpoint bracket.
+inline unsigned leg_index(const std::string &s, size_t &i) {
+    if (i < s.size() && s[i] >= '1' && s[i] <= '9') return s[i++] - '1';
+    if (i == s.size() || s[i++] != '{') throw std::runtime_error("Invalid leg in "+s);
+    const auto start=i;
+    unsigned label=0;
+    while(i<s.size() && s[i]>='0' && s[i]<='9') {
+        label=10*label+(s[i++]-'0');
+        if(label>=sizeof(mask)*8) throw std::runtime_error("Leg exceeds subset mask in "+s);
+    }
+    if(i-start<2 || s[start]=='0' || i==s.size() || s[i++]!='}')
+        throw std::runtime_error("Invalid braced leg in "+s);
+    return label-1;
+}
 inline mask labels(const std::string &s) {
     mask g=0;
-    for(char c:s) {
-        if(c<'1'||c>'9'||(g & (1u<<(c-'1')))) throw std::runtime_error("Invalid subset "+s);
-        g |= 1u<<(c-'1');
+    for(size_t i=0;i<s.size();) {
+        const mask bit=1u<<leg_index(s,i);
+        if(g & bit) throw std::runtime_error("Repeated leg in "+s);
+        g |= bit;
     }
+    if (!g) throw std::runtime_error("Empty subset");
     return g;
 }
 inline spin_word parse_word(const std::string &s) {
     if(s.size()<4 || (s.front()!='[' && s.front()!='<') || (s.back()!=']' && s.back()!='>'))
         throw std::runtime_error("Expected an external bracket: "+s);
-    spin_word w{static_cast<unsigned>(s[1]-'1'),static_cast<unsigned>(s[s.size()-2]-'1'),s[0]=='<',s.back()=='>',{}};
-    size_t i=2;
-    for(;i<s.size()-2;) {
+    size_t i=1;
+    spin_word w{leg_index(s,i),0,s[0]=='<',s.back()=='>',{}};
+    while(i<s.size() && s[i]=='(') {
         auto j=s.find(')',i);
         if(s[i]!='('||j==s.npos) throw std::runtime_error(s);
         w.inserts.push_back(labels(s.substr(i+1,j-i-1))); i=j+1;
     }
-    if(i!=s.size()-2 || (w.angle!=w.end_angle) != (w.inserts.size()%2 != 0)) throw std::runtime_error(s);
+    w.b=leg_index(s,i);
+    if(i!=s.size()-1 || (w.angle!=w.end_angle) != (w.inserts.size()%2 != 0)) throw std::runtime_error(s);
     return w;
 }
 inline int parity(const perm &p) {
@@ -212,9 +231,24 @@ struct program {
     std::map<spin_word,unsigned> lookup;
     unsigned nphot,q;
     explicit program(const table &t):nphot(t.nphot),q(t.q) {
+        if (t.legs.size() >= 8*sizeof(mask)) throw std::runtime_error("Too many external legs for a subset mask");
         auto maps=permutations(t.legs);unsigned total=0, all=(1u<<t.legs.size())-1;
         for(auto &f:t.rows) {
             pieces.push_back({local_polynomial(f),{}});auto &piece=pieces.back();
+            for(auto [subset,mass]:f.poles)
+                if(subset & ~all) throw std::runtime_error("Unknown leg in propagator");
+            std::vector<std::optional<spin_word>> inputs;
+            for(const auto &variable:piece.poly.variables) {
+                if(variable=="m") {
+                    inputs.emplace_back(std::nullopt);
+                    continue;
+                }
+                auto w=parse_word(variable);
+                if(w.a>=t.legs.size() || w.b>=t.legs.size() ||
+                   std::any_of(w.inserts.begin(),w.inserts.end(),[&](mask g){return (g & ~all)!=0;}))
+                    throw std::runtime_error("Unknown leg in "+variable);
+                inputs.push_back(std::move(w));
+            }
             std::set<std::vector<unsigned>> seen;
             for(auto &[p,s]:maps) {
                 image im{s,{},{}};
@@ -224,9 +258,10 @@ struct program {
                 }
                 std::sort(im.poles.begin(),im.poles.end());
                 if(!seen.insert(im.poles).second)continue;
-                for(auto &v:piece.poly.variables) {
-                    if(v=="m"){im.vars.push_back(0);continue;}
-                    auto w=parse_word(v);w.a=p[w.a];w.b=p[w.b];
+                for(const auto &input:inputs) {
+                    if(!input){im.vars.push_back(0);continue;}
+                    auto w=*input;
+                    w.a=p[w.a];w.b=p[w.b];
                     for(auto &g:w.inserts)g=remap(g,p);
                     auto [it,fresh]=lookup.emplace(w,words.size()+1);
                     if(fresh)words.push_back(w);

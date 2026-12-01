@@ -1,15 +1,17 @@
 // Rational cut charts and HEPCAT's bispinor conventions. Matrices are
 // complexified momenta with rational entries, so det(p) is p^2 and both
 // mass shells and momentum conservation can be imposed without roundoff.
-#include "residue.hpp"
 #include "chart_scalar.hpp"
+#include "modular_fit.hpp"
+#include "residue.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cstdlib>
 #include <cstdint>
+#include <cstdlib>
 #include <random>
+#include <set>
 #include <string_view>
 #include <unordered_map>
 
@@ -166,6 +168,7 @@ struct PoleValue {
     Scalar coefficient;
 };
 class Evaluator {
+    friend class modular_tensor_row;
     const Algebra& a;
     Parameters& parameters;
     const Chart& c;
@@ -257,7 +260,8 @@ class Evaluator {
                     throw residue_unsupported("unknown index variance");
                 const auto& index = a.node(n.args[4]);
                 Q projection;
-                if (upper && index.head == "ConstructiveDiagrams`VectorSpinIndex" && index.args.size() == 2 &&
+                if (upper && (index.head == "VectorSpinIndex" || index.head == "ConstructiveDiagrams`VectorSpinIndex") &&
+                    index.args.size() == 2 &&
                     a.leg(index.args[0]) == i + 1 && (a.leg(index.args[1]) == 1 || a.leg(index.args[1]) == 2))
                     v = isAngle ? c.angles[i] : c.squares[i];
                 else if (a.number(n.args[4], projection) && (projection == Q(-1, 2) || projection == Q(1, 2))) {
@@ -410,6 +414,32 @@ class Evaluator {
                 const auto& p = get(n.args[0]);
                 if (k < -100000 || k > 100000 || (p.order && std::abs(k) > 10000))
                     throw residue_unsupported("exponent outside residue budget");
+                // A reference aligned with the exchanged null spinor makes its
+                // gauge denominator undefined. Retry at a generic point of the
+                // same branch. The internal spinor exists only on that cut.
+                if (k < 0 && !p.order && p.coefficient.zero() && !c.internalMass &&
+                    base.head == "SpinorChain") {
+                    auto reference = [&](Id id) {
+                        const auto& s = a.node(id);
+                        return s.head == "Spinor" && !s.args.empty() && a.node(s.args[0]).head == "\"Xi\"";
+                    };
+                    auto cut_helicity = [&](Id id) {
+                        const auto& s = a.node(id);
+                        if (s.head != "Spinor" || s.args.empty() || a.node(s.args[0]).head != "\"Helicity\"")
+                            return false;
+                        const Id label = s.args.at(typeSlot(id) + 1);
+                        return a.node(label).head == "Multiparticle" && c.isCut(legs(label));
+                    };
+                    const auto& w = base.args;
+                    if (w.size() == 2 && ((reference(w[0]) && cut_helicity(w[1])) ||
+                                          (reference(w[1]) && cut_helicity(w[0]))))
+                        throw residue_singular("singular reference for the null exchange");
+                    if (w.size() == 3 && reference(w.front()) && reference(w.back())) {
+                        const auto& insertion = a.node(w[1]);
+                        if (insertion.head == "Mom" && insertion.args.size() == 1 && c.isCut(legs(insertion.args[0])))
+                            throw residue_singular("singular reference for the null exchange");
+                    }
+                }
                 long order = p.order * k;
                 if (std::abs(order) > 10000) throw residue_unsupported("unsupported pole multiplicity");
                 return {static_cast<int>(order), power(p.coefficient, k)};
@@ -633,47 +663,274 @@ class double_cut_limit {
   }
 
 public:
-  double_cut_limit(const Algebra &a_, Parameters &params, const Chart &chart,
-                   Id mass, std::size_t max_degree)
+  double_cut_limit(const Algebra &a_, Parameters &params, const Chart &chart, Id mass, std::size_t max_degree,
+                   bool alternate = false)
       : a(a_), center(chart), parameters(params), cut_mass(mass) {
-    auto k = center.sum(center.cut);
-    for (int i : center.cut)
-      for (int j : center.other) {
-        if (l >= 0 || center.masses[i - 1] || center.masses[j - 1])
-          continue;
-        for (bool reverse : {false, true}) {
-          int x = (reverse ? j : i) - 1, y = (reverse ? i : j) - 1;
-          auto u = center.angles[y], v = center.squares[x];
-          Matrix q{u[0] * v[0], u[0] * v[1], u[1] * v[0], u[1] * v[1]};
-          Q delta = det(k + (reverse ? scale(-1, q) : q)) - det(k);
-          if (delta) {
-            l = x;
-            r = y;
-            transfer = q;
-            jacobian = delta;
-            break;
+      auto k = center.sum(center.cut);
+      for (int i : center.cut)
+          for (int j : center.other) {
+              if (alternate || l >= 0 || center.masses[i - 1] || center.masses[j - 1]) continue;
+              for (bool reverse : {false, true}) {
+                  int x = (reverse ? j : i) - 1, y = (reverse ? i : j) - 1;
+                  auto u = center.angles[y], v = center.squares[x];
+                  Matrix q{u[0] * v[0], u[0] * v[1], u[1] * v[0], u[1] * v[1]};
+                  Q delta = det(k + (reverse ? scale(-1, q) : q)) - det(k);
+                  if (delta) {
+                      l = x;
+                      r = y;
+                      transfer = q;
+                      jacobian = delta;
+                      break;
+                  }
+              }
           }
-        }
+      // A two-null-leg shift can be tangent to the selected channel or
+      // lack a massless leg on one side. Three rank-one deformations with
+      // the same angle spinor u also preserve every external determinant.
+      // For massive p, v.adj(p).u = 0 fixes the square spinor direction v.
+      // Schouten gives weights w_i such that sum_i w_i v_i = 0.
+      struct motion {
+          size_t leg;
+          Q weight;
+          Matrix step;
+      };
+      std::vector<motion> motions;
+      Vector shared{};
+      bool square_shift = false;
+      if (l < 0) {
+          auto bracket = [](const Vector &x, const Vector &y) -> Q { return x[0] * y[1] - x[1] * y[0]; };
+          const std::array<Vector, 3> directions = alternate
+                                                       ? std::array<Vector, 3>{{{3, 2}, {1, -4}, {2, 1}}}
+                                                       : std::array<Vector, 3>{{{1, 2}, {2, -1}, {1, 3}}};
+          for (bool transpose_shift : {alternate, !alternate}) {
+              for (const Vector &u : directions) {
+                  std::vector<Vector> v = transpose_shift ? center.angles : center.squares;
+                  for (size_t i = 0; i < v.size(); ++i)
+                      if (center.masses[i]) {
+                          auto p = transpose_shift ? transpose(center.momenta[i]) : center.momenta[i];
+                          auto normal = left(adj(p), u);
+                          v[i] = {normal[1], -normal[0]};
+                      }
+                  for (size_t i = 0; !jacobian && i < v.size(); ++i)
+                      for (size_t j = i + 1; !jacobian && j < v.size(); ++j)
+                          for (size_t h = j + 1; !jacobian && h < v.size(); ++h) {
+                              std::array<size_t, 3> legs{i, j, h};
+                              std::vector<motion> trial;
+                              Matrix channel_step{};
+                              for (size_t n = 0; n < 3; ++n) {
+                                  auto k = legs[n];
+                                  Q w = bracket(v[legs[(n + 1) % 3]], v[legs[(n + 2) % 3]]);
+                                  Matrix step = scale(
+                                      w, {u[0] * v[k][0], u[0] * v[k][1], u[1] * v[k][0], u[1] * v[k][1]});
+                                  if (transpose_shift) step = transpose(step);
+                                  trial.push_back({k, w, step});
+                                  if (std::binary_search(center.cut.begin(), center.cut.end(), int(k + 1)))
+                                      channel_step = channel_step + step;
+                              }
+                              jacobian = det(k + channel_step) - det(k);
+                              if (jacobian) {
+                                  motions = std::move(trial);
+                                  shared = u;
+                                  square_shift = transpose_shift;
+                              }
+                          }
+                  if (jacobian) break;
+              }
+              if (jacobian) break;
+          }
+          if (!jacobian) throw residue_singular("cut chart has no transverse spinor deformation");
       }
-    if (l < 0)
-      throw residue_unsupported("double-pole derivative requires a transverse "
-                                "massless shift across the cut");
-    frames.reserve(max_degree + 1);
-    for (std::size_t t = 0; t <= max_degree; ++t) {
-      frames.push_back(center);
-      auto &f = frames.back();
-      f.displaced = true;
-      Q z = Q(t) / jacobian;
-      f.momenta[l] = f.momenta[l] + scale(z, transfer);
-      f.momenta[r] = f.momenta[r] - scale(z, transfer);
-      for (int k = 0; k < 2; ++k) {
-        f.angles[l][k] += z * center.angles[r][k];
-        f.squares[r][k] -= z * center.squares[l][k];
+      frames.reserve(max_degree + 1);
+      for (std::size_t t = 0; t <= max_degree; ++t) {
+          frames.push_back(center);
+          auto &f = frames.back();
+          f.displaced = true;
+          Q z = Q(t) / jacobian;
+          if (motions.empty()) {
+              f.momenta[l] = f.momenta[l] + scale(z, transfer);
+              f.momenta[r] = f.momenta[r] - scale(z, transfer);
+              for (int k = 0; k < 2; ++k) {
+                  f.angles[l][k] += z * center.angles[r][k];
+                  f.squares[r][k] -= z * center.squares[l][k];
+              }
+          } else {
+              for (const auto &move : motions) {
+                  const auto i = move.leg;
+                  f.momenta[i] = center.momenta[i] + scale(z, move.step);
+                  if (!f.masses[i]) {
+                      auto &spinor = square_shift ? f.squares[i] : f.angles[i];
+                      for (size_t c = 0; c < 2; ++c)
+                          spinor[c] += z * move.weight * shared[c];
+                  } else {
+                      // Hold the massive angle basis and its little-group state fixed.
+                      // The corresponding square basis is linear in the adjugate.
+                      auto transport = scale(1 / f.masses[i], ::hepcat::multiply(epsilon, adj(f.momenta[i])));
+                      f.squareBasis[i] = ::hepcat::multiply(transport, center.angleBasis[i]);
+                      f.squares[i] = left(transport, center.angles[i]);
+                  }
+              }
+          }
+          evaluators.push_back(std::make_unique<Evaluator>(a, parameters, f, cut_mass));
       }
-      evaluators.push_back(
-          std::make_unique<Evaluator>(a, parameters, f, cut_mass));
-    }
   }
+  // A certificate of the known part of a Laurent series in D=P_cut^2-m^2.
+  // exact means that every coefficient above the stored interval is zero.
+  struct series {
+      int start = 0;
+      std::vector<Scalar> c;
+      bool exact = true;
+      bool zero() const { return exact && c.empty(); }
+      int end() const { return start + int(c.size()); }
+      Scalar at(int k) const { return k >= start && k < end() ? c[k - start] : Scalar{}; }
+      void normalize() {
+          size_t i = 0;
+          while (i < c.size() && c[i].zero())
+              ++i;
+          start += int(i);
+          c.erase(c.begin(), c.begin() + i);
+          if (exact) {
+              while (!c.empty() && c.back().zero())
+                  c.pop_back();
+              if (c.empty()) start = 0;
+          }
+      }
+  };
+  // Unknown tails are tracked explicitly. Exhaustion cannot certify a residue.
+  static constexpr int reserve_order = 8;
+  std::unordered_map<Id, series> coefficients;
+  series combine(const series &x, const series &y, bool product) {
+      if (x.zero()) return product ? x : y;
+      if (y.zero()) return product ? y : x;
+      series out;
+      if (std::abs(x.start) > 100000 || std::abs(y.start) > 100000)
+          throw residue_unsupported("cut series order exceeds exact chart budget");
+      out.start = product ? x.start + y.start : std::min(x.start, y.start);
+      const int maxend = out.start + reserve_order;
+      int end;
+      if (product) {
+          end = x.exact && y.exact ? x.end() + y.end() - 1 : maxend;
+          if (!x.exact) end = std::min(end, x.end() + y.start);
+          if (!y.exact) end = std::min(end, y.end() + x.start);
+      } else {
+          end = x.exact && y.exact ? std::max(x.end(), y.end()) : maxend;
+          if (!x.exact) end = std::min(end, x.end());
+          if (!y.exact) end = std::min(end, y.end());
+      }
+      out.exact = x.exact && y.exact && end <= maxend;
+      end = std::min(maxend, end);
+      for (int k = out.start; k < end; ++k) {
+          Scalar value;
+          if (product) {
+              for (int j = x.start; j < x.end() && j <= k - y.start; ++j)
+                  value = value + x.at(j) * y.at(k - j);
+          } else
+              value = x.at(k) + y.at(k);
+          out.c.push_back(value);
+      }
+      out.normalize();
+      return out;
+  }
+  series reciprocal(const series &x) {
+      if (x.c.empty()) throw residue_singular("vanishing denominator on transverse cut chart");
+      series out{-x.start, {inverse(x.c.front())}, x.exact && x.c.size() == 1};
+      size_t n = out.exact ? 1 : (x.exact ? reserve_order : std::min<size_t>(reserve_order, x.c.size()));
+      while (out.c.size() < n) {
+          auto k = out.c.size();
+          Scalar total;
+          for (size_t j = 1; j <= k && j < x.c.size(); ++j)
+              total = total + x.c[j] * out.c[k - j];
+          out.c.push_back(total * Scalar(Q(-1)) * out.c.front());
+      }
+      return out;
+  }
+  series primitive_series(Id id) {
+      const auto &n = a.node(id);
+      int degree = 0;
+      if (n.head == "SpinorChain" || n.head == "SpinorTrace") {
+          degree = int(n.args.size());
+          for (Id child : n.args) {
+              const auto &z = a.node(child);
+              if (z.head == "Spinor" && z.args.size() >= 3 && a.node(z.args[0]).head == "\"Helicity\"")
+                  if (a.node(z.args[2]).head == "Multiparticle")
+                      throw residue_unsupported("internal helicity spinor has no off-cut continuation");
+          }
+      } else if (n.head == "PropDen" || n.head == "MomProd" || n.head == "Mandelstahm" ||
+                 (n.head == "Power" && a.node(n.args[0]).head == "Mom"))
+          degree = 2;
+      else if (n.compound && n.head != "ModelParameter" && n.head != "Rational" &&
+               n.head != "System`Complex" && n.head != "Power")
+          throw residue_unsupported("on-shell-only or unsupported primitive in cut series");
+      if (n.head == "Power") {
+          Q exponent;
+          if (!a.number(n.args[1], exponent)) throw residue_unsupported("nonconstant cut-series exponent");
+          if (a.node(n.args[0]).head == "Mom" && exponent != 2)
+              throw residue_unsupported("unsupported momentum power in cut series");
+      }
+      if (degree >= int(evaluators.size())) throw residue_unsupported("primitive too large for cut series");
+      // Interpolate in the inverse propagator itself. The polynomial degree bound
+      // follows because every external spinor and every momentum is affine.
+      std::vector<Scalar> differences;
+      for (int t = 0; t <= degree; ++t)
+          differences.push_back(evaluators[t]->get(id).coefficient);
+      std::vector<Q> basis{1};
+      series out{0, std::vector<Scalar>(degree + 1), true};
+      for (int i = 0; i <= degree; ++i) {
+          for (size_t j = 0; j < basis.size(); ++j)
+              out.c[j] = out.c[j] + differences[0] * Scalar(basis[j]);
+          for (int j = 0; j < degree - i; ++j)
+              differences[j] = differences[j + 1] + differences[j] * Scalar(Q(-1));
+          std::vector<Q> next(basis.size() + 1);
+          for (size_t j = 0; j < basis.size(); ++j) {
+              next[j] -= basis[j] * i / (i + 1);
+              next[j + 1] += basis[j] / (i + 1);
+          }
+          basis = std::move(next);
+      }
+      out.normalize();
+      return out;
+  }
+  series expand(Id id) {
+      if (auto it = coefficients.find(id); it != coefficients.end()) return it->second;
+      const auto &n = a.node(id);
+      series out;
+      if (n.head == "Times" || n.head == "Plus") {
+          bool product = n.head == "Times";
+          if (product) out.c.push_back(Scalar(Q(1)));
+          for (Id child : n.args)
+              out = combine(out, expand(child), product);
+      } else if (n.head == "Power" && n.args.size() == 2 && a.node(n.args[0]).head != "Mom") {
+          Q k;
+          if (a.number(n.args[1], k) && k.get_den() == 1 && abs(k) <= 1024) {
+              long exponent = k.get_num().get_si();
+              auto base = expand(n.args[0]);
+              if (exponent < 0) {
+                  base = reciprocal(base);
+                  exponent = -exponent;
+              }
+              out.c.push_back(Scalar(Q(1)));
+              while (exponent) {
+                  if (exponent & 1) out = combine(out, base, true);
+                  exponent /= 2;
+                  if (exponent) base = combine(base, base, true);
+              }
+          } else if (a.node(n.args[0]).compound && a.node(n.args[0]).head != "ModelParameter")
+              throw residue_unsupported("nonintegral kinematic power in cut series");
+          else
+              out = primitive_series(id);
+      } else
+          out = primitive_series(id);
+      return coefficients[id] = out;
+  }
+
+public:
+  Scalar laurent_residue(Id id) {
+      const auto value = expand(id);
+      if (value.zero() || value.start >= 0) return {};
+      if (value.c.empty() || value.start < -1)
+          throw residue_unsupported("higher-order pole or insufficient cut series");
+      return value.c.front();
+  }
+
   Scalar residue(Id root) {
     auto v = visit(root);
     if (v.order < -2 || (v.order == -2 && !v.value.zero()))
@@ -693,24 +950,198 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
     for (Id id : algebra.masses())
         masses.push_back(params.rational(id));
     Chart chart(channel.legs, std::move(masses), params.rational(mass), sample);
-    Evaluator evaluator(local, params, chart, mass);
-    std::optional<double_cut_limit> limit;
+    bool checked_intersections = false;
+    using limit_type = std::optional<double_cut_limit>;
+    auto measure = [&](Id id, Evaluator& evaluator, limit_type& limit, limit_type& second) -> Scalar {
+        if (evaluator.internalWeight(id) != 0)
+            throw residue_unsupported("unbalanced sewn internal helicity weight");
+        try {
+            evaluator.prune_large_sums(algebra.cost(id) > 4096);
+            // A regular sum has zero residue. order() still evaluates all
+            // reciprocals and can request a Laurent limit for a hidden pole.
+            if (algebra.cost(id) > 4096 && evaluator.order(id) >= 0) return Scalar{};
+            const auto &p = evaluator.get(id);
+            if (p.order < -1) {
+                if (p.order < -2 || !p.coefficient.zero())
+                    throw residue_unsupported("uncancelled or unresolved higher-order physical pole");
+                if (!limit) limit.emplace(local, params, chart, mass, 16);
+                return limit->residue(id);
+            } else
+                return p.order == -1 ? p.coefficient : Scalar{};
+        } catch (const zero_chart_denominator &) {
+            // A residue in one channel is defined at a generic point of that
+            // divisor. A second propagator on shell contaminates this limit.
+            if (!checked_intersections) {
+                std::set<Id> visited;
+                auto check = [&](auto self, Id x) -> void {
+                    if (!visited.insert(x).second) return;
+                    const auto &n = local.node(x);
+                    if (n.head == "PropDen") {
+                        const auto &d = evaluator.get(x);
+                        if (d.order == 0 && d.coefficient.zero())
+                            throw residue_singular("coincident physical cuts");
+                    } else
+                        for (Id child : n.args)
+                            self(self, child);
+                };
+                for (Id root : expressions)
+                    check(check, root);
+                checked_intersections = true;
+            }
+            if (!limit) limit.emplace(local, params, chart, mass, 16);
+            if (!second) second.emplace(local, params, chart, mass, 16, true);
+            auto first = limit->laurent_residue(id);
+            if (first.c != second->laurent_residue(id).c) throw residue_singular("path-dependent cut limit");
+            return first;
+        }
+    };
+    Evaluator shared(local, params, chart, mass);
+    limit_type limit, second;
     std::vector<decltype(project(chart, Scalar{}))> row;
     row.reserve(expressions.size());
     for (Id id : expressions) {
-        if (evaluator.internalWeight(id) != 0)
-            throw residue_unsupported("unbalanced sewn internal helicity weight");
-        evaluator.prune_large_sums(algebra.cost(id) > 4096);
-        const auto& p = evaluator.get(id);
-        if (p.order < -1) {
-            if (p.order < -2 || !p.coefficient.zero())
-                throw residue_unsupported("uncancelled or unresolved higher-order physical pole");
-            if (!limit) limit.emplace(local, params, chart, mass, 16);
-            row.push_back(project(chart, limit->residue(id)));
-        } else row.push_back(project(chart, p.order == -1 ? p.coefficient : Scalar{}));
+        const auto& sum = algebra.node(id);
+        if (algebra.cost(id) > 10000000 && sum.head == "Plus" && sum.args.size() >= 8) {
+            // Linearity is enough when every summand has a well-defined residue
+            // and no higher pole. Release its chart cache before the next term.
+            // If higher poles or path dependence cancel only across terms, apply
+            // the original Laurent test to the full sum at the same point.
+            try {
+                Scalar coefficient;
+                for (Id term : sum.args) {
+                    Evaluator part(local, params, chart, mass);
+                    limit_type first_path, second_path;
+                    coefficient += measure(term, part, first_path, second_path);
+                }
+                row.push_back(project(chart, coefficient));
+                continue;
+            } catch (const residue_unsupported&) {
+            } catch (const residue_singular&) {
+            }
+        }
+        row.push_back(project(chart, measure(id, shared, limit, second)));
     }
     return row;
 }
+// Modular rows only propose coefficients. Evaluate the shared spinor/propagator
+// primitives on the same exact charts as the characteristic-zero control, then
+// compose their many distinct tensor products directly modulo the fitting prime.
+class modular_tensor_row {
+    using field = fit_detail::modular_system;
+    using word = field::word;
+    struct value {
+        int order;
+        std::array<word, 4> c;
+    };
+    const Algebra &a;
+    Evaluator &evaluator;
+    std::unordered_map<Id, value> cache;
+    std::array<word, 4> projection;
+    static word add(word a, word b) { return a + b >= field::prime ? a + b - field::prime : a + b; }
+    using vector = std::array<word, 2>;
+    using matrix = std::array<word, 4>;
+    std::unordered_map<Id, vector> spinors;
+    std::unordered_map<Id, matrix> momenta;
+
+    vector spinor(Id id) {
+        if (auto it = spinors.find(id); it != spinors.end()) return it->second;
+        const auto v = evaluator.spinor(id);
+        return spinors.emplace(id, vector{field::field(v[0]), field::field(v[1])}).first->second;
+    }
+    matrix momentum(Id id) {
+        if (auto it = momenta.find(id); it != momenta.end()) return it->second;
+        const auto p = evaluator.momentum(id);
+        return momenta.emplace(id, matrix{field::field(p.a), field::field(p.b),
+                                          field::field(p.c), field::field(p.d)}).first->second;
+    }
+    static word negative(word x) { return x ? field::prime - x : 0; }
+    static word inner(word a, word b, word c, word d) {
+        return add(field::product(a, b), field::product(c, d));
+    }
+    word chain(const std::vector<Id>& w) {
+        if (w.size() < 2) throw residue_unsupported("empty chain");
+        const bool start = evaluator.angle(w.front()), end = evaluator.angle(w.back());
+        if ((start == end) != ((w.size() - 2) % 2 == 0))
+            throw residue_unsupported("inconsistent chain chirality");
+        auto row = spinor(w.front()), column = spinor(w.back());
+        if (start) row = {row[1], negative(row[0])};
+        for (std::size_t i = 1; i + 1 < w.size(); ++i) {
+            auto p = momentum(w[i]);
+            if ((i % 2 == 1) != start) p = {p[3], negative(p[1]), negative(p[2]), p[0]};
+            row = {inner(row[0], p[0], row[1], p[2]), inner(row[0], p[1], row[1], p[3])};
+        }
+        if (!end) column = {column[1], negative(column[0])};
+        return inner(row[0], column[0], row[1], column[1]);
+    }
+    value get(Id id) {
+        if (auto hit = cache.find(id); hit != cache.end()) return hit->second;
+        value result{0, {}};
+        const auto &n = a.node(id);
+        if (n.head == "SpinorChain") {
+            const auto coefficient = chain(n.args);
+            // A bracket can vanish linearly on a collinear cut. Its leading
+            // coefficient and order then come from the exact residue chart.
+            if (coefficient || n.args.size() != 2) {
+                result.c[0] = coefficient;
+                cache.emplace(id, result);
+                return result;
+            }
+        }
+        if (n.head == "Times") {
+            result.c[0] = 1;
+            for (Id child : n.args) {
+                const auto x = get(child);
+                if ((long)result.order + x.order > 100000 || (long)result.order + x.order < -100000)
+                    throw residue_unsupported("excessive modular pole order");
+                result.order += x.order;
+                std::array<word, 4> next{};
+                for (unsigned i = 0; i < 4; ++i)
+                    if (result.c[i])
+                        for (unsigned j = 0; j < 4; ++j)
+                            if (x.c[j]) {
+                                auto v = field::product(result.c[i], x.c[j]);
+                                if (i & j & 1) v = add(v, v);
+                                if ((i & j & 2) && v) v = field::prime - v;
+                                next[i ^ j] = add(next[i ^ j], v);
+                            }
+                result.c = next;
+            }
+        } else if (n.head == "Plus" && !n.args.empty()) {
+            result = get(n.args.front());
+            for (std::size_t i = 1; i < n.args.size(); ++i) {
+                const auto x = get(n.args[i]);
+                if (x.order < result.order) result = x;
+                else if (x.order == result.order)
+                    for (unsigned j = 0; j < 4; ++j) result.c[j] = add(result.c[j], x.c[j]);
+            }
+        } else {
+            const auto &x = evaluator.get(id);
+            result.order = x.order;
+            for (unsigned i = 0; i < 4; ++i)
+                result.c[i] = field::field(x.coefficient.c[i]);
+        }
+        cache.emplace(id, result);
+        return result;
+    }
+
+  public:
+    modular_tensor_row(const Algebra &algebra, Evaluator &eval, const Chart &chart)
+        : a(algebra), evaluator(eval) {
+        for (unsigned i = 0; i < 4; ++i)
+            projection[i] = field::field(chart.projection[i]);
+    }
+    word residue(Id root) {
+        if (evaluator.internalWeight(root) != 0)
+            throw residue_unsupported("unbalanced sewn internal helicity weight");
+        const auto x = get(root);
+        if (x.order < -1) throw residue_unsupported("modular row requires a simple pole");
+        if (x.order > -1) return 0;
+        word result = 0;
+        for (unsigned i = 0; i < 4; ++i)
+            result = add(result, field::product(projection[i], x.c[i]));
+        return result;
+    }
+};
 } // namespace
 
 std::vector<mpq_class> residue_sample(const Algebra& a, const numerator_shell& cut,
@@ -726,6 +1157,37 @@ std::vector<mpq_class> residue_sample(const Algebra& a, const numerator_shell& c
 std::vector<mpq_class> residue_sample(const Algebra& a, const numerator_shell& cut, const std::vector<Id>& expressions, std::size_t sample) {
     return residue_sample(a, cut, expressions, sample, {});
 }
+std::vector<std::uint32_t> modular_residue_sample(const Algebra &a, const numerator_shell &channel,
+                                                  const std::vector<Id> &expressions, std::size_t sample,
+                                                  const std::map<Id, mpq_class> &parameter_values) {
+    using field = fit_detail::modular_system;
+    Algebra local(&a);
+    const Id mass = local.parse(channel.mass);
+    Parameters parameters(local, sample, parameter_values);
+    std::vector<Q> masses;
+    for (Id m : a.masses())
+        masses.push_back(parameters.rational(m));
+    Chart chart(channel.legs, std::move(masses), parameters.rational(mass), sample);
+    Evaluator evaluator(local, parameters, chart, mass);
+    modular_tensor_row tensor(local, evaluator, chart);
+    std::vector<field::word> row;
+    row.reserve(expressions.size());
+    // The target and seed contain general sums. Their exact limit handles hidden
+    // denominators. The wide remainder of the row consists of local tensors.
+    try {
+        for (Id root : expressions)
+            row.push_back(tensor.residue(root));
+        return row;
+    } catch (const zero_chart_denominator &) {
+    } catch (const residue_unsupported &) {
+    }
+    // The exact fallback must see the entire row to detect intersecting cuts.
+    row.clear();
+    for (const auto &x : residue_sample(a, channel, expressions, sample, parameter_values))
+        row.push_back(field::field(x));
+    return row;
+}
+
 std::vector<std::array<mpq_class, 4>> residue_components(const Algebra& a, const numerator_shell& cut,
                                                          const std::vector<Id>& expressions,
                                                          std::size_t sample,

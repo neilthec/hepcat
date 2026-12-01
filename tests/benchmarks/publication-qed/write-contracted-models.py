@@ -63,7 +63,7 @@ def chain(s,massive):
 
 
 def prop(d):
-    return "PropDen["+momentum(tuple(map(int,d[1:])))+","+("Me" if d[0]=="t" else "0")+"]"
+    return "PropDen["+momentum(base.indices(d[1:]))+","+("Me" if d[0]=="t" else "0")+"]"
 
 
 def kernel(data):
@@ -96,8 +96,8 @@ def row_body(legs,physical,body):
         ang=legs[i-1]=="A.+"
         if physical or len(photons)==1:
             rule=str(i)+"@"+("1" if physical else "1.2")
-            ds=prop("t1"+str(i))
-            if not physical:ds="("+ds+"+"+prop("t2"+str(i))+")"
+            ds=prop("t"+base.digits((1,i)))
+            if not physical:ds="("+ds+"+"+prop("t"+base.digits((2,i)))+")"
         else:
             j=photons[(ix+1)%len(photons)]
             rule=str(j)

@@ -3,6 +3,8 @@ import importlib.util
 import itertools
 import json
 from pathlib import Path
+import runpy
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +23,13 @@ class SMFivePointInventoryTests(unittest.TestCase):
 
     def test_inventory_rebuilds_from_current_elementary_model(self):
         self.assertEqual(module.build_inventory(ROOT), self.inventory)
+
+    def test_cpp_process_labels_cover_the_current_inventory(self):
+        generate = runpy.run_path(str(INVENTORY_DIRECTORY / "native-inventory.py"))["generate"]
+        with tempfile.TemporaryDirectory() as folder:
+            generated = Path(folder) / "process-labels.inc"
+            generate(INVENTORY_DIRECTORY / "inventory.json", generated)
+            self.assertEqual(generated.read_bytes(), (INVENTORY_DIRECTORY / "process-labels.inc").read_bytes())
 
     def test_full_progress_inventory_counts(self):
         summary = self.inventory["Summary"]

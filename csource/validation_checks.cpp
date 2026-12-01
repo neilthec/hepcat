@@ -181,8 +181,7 @@ builtin_check energy_check(const Algebra& a, Id final, int bound, const std::vec
     return energy;
 }
 
-// Every color assignment is projected. Coinciding scalar functions share
-// their charts. Count the actual chart evaluations across distinct components.
+// Count the actual chart evaluations across distinct spanning components.
 template <class T, class F> builtin_check components(const std::set<T>& versions, F evaluate) {
     builtin_check out;
     bool first = true;
@@ -202,10 +201,48 @@ template <class T, class F> builtin_check components(const std::set<T>& versions
             break;
     }
     if (versions.size() > 1)
-        out.detail += " (" + std::to_string(versions.size()) + " distinct color components)";
+        out.detail += " (" + std::to_string(versions.size()) + " independent color projections)";
     return out;
 }
 } // namespace
+
+std::optional<mpq_class> validation_detail::residue_normalization(
+    Algebra& a, const amplitude& process, const amp_expression& proposal,
+    const validation_parameter_points& parameters, const std::vector<int>& colors) {
+    auto inventory = validation_inventory(a, process, proposal);
+    const auto points = assignments(a, parameters);
+    fundamental_color_projections projection(a, colors);
+    for (const auto& channel : inventory.channels) {
+        if (!channel.supplied || channel.target == a.integer(0)) continue;
+        const auto components = projection.independent_components({inventory.final, channel.target});
+        for (const auto& pair : components) {
+            if (pair[1] == a.integer(0)) continue;
+            for (unsigned branch = 0; branch < 4; ++branch) {
+                try {
+                    const auto values = at_chart(49193, branch, [&](auto chart) {
+                        return residue_components(a, channel.shell, pair, chart, points.front());
+                    });
+                    std::optional<mpq_class> scale;
+                    for (unsigned i = 0; i < 4; ++i) {
+                        if (values[0][i] == 0) {
+                            if (values[1][i] != 0) return {};
+                        } else {
+                            mpq_class ratio = values[1][i] / values[0][i];
+                            if (scale && ratio != *scale) return {};
+                            scale = std::move(ratio);
+                        }
+                    }
+                    if (scale && *scale != 0) return scale;
+                } catch (const residue_singular&) {
+                    // A sibling branch or another physical channel may be regular.
+                }
+            }
+        }
+    }
+    // A contact term or an identically zero process has no normalization witness.
+    // Leave its proposed value untouched for the ordinary physical checks.
+    return mpq_class(1);
+}
 
 check_outcome validation_detail::locality_status(Algebra& a, const cut_inventory& inventory,
                                                   const validation_parameter_points& parameters,
@@ -241,7 +278,10 @@ std::vector<builtin_check> native_builtin_checks(const amplitude& process, const
         for (const auto& channel : inventory.channels)
             roots.push_back(channel.target);
         validation_detail::fundamental_color_projections projection(a, color_representations);
-        auto versions = projection.project(roots);
+        // Residues, absence of a spurious pole and fixed-angle upper bounds
+        // are linear conditions on the color tensor. Exact spanning rows
+        // cover every assignment, including coherent interference directions.
+        auto versions = projection.independent_components(roots);
         if (!process.factorization_products_generated() && process.factorization_products().empty()) {
             rows.push_back({"Physical", "Factorization inventory", unresolved, 0,
                             "No channel products were generated or supplied"});

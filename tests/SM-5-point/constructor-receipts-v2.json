@@ -1,4 +1,10 @@
 {
   "SchemaVersion": 2,
-  "Receipts": {}
+  "Receipts": {
+    "4bc9159e8e4781c6b8cd055290fe6590138721ef26e4a282580aa9c07b0946d2": {
+      "Path": "tests/results/SM-5-point/source-transitions/C13-combined-v2-20261117/installed-proof/receipt-reviewed-durable.json",
+      "SHA256": "d3ac2c4b7d155d212f5e11094bcedfae7ce715ba6a0731ef7465a24dbfb27488",
+      "PolicyCanonicalSHA256": "0cb6f94aa6e77e92f6a2085e6aef4a1a192f4cefd2ccc277ff82d3b62b174a65"
+    }
+  }
 }

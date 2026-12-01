@@ -24,10 +24,11 @@ class sewing {
     const model& mdl;
     const std::vector<std::string>& process;
     const term& tree;
-    bool channel, cyclic, physical;
+    bool channel, cyclic, physical, resolve_emission;
     bool stored_reference = false;
     std::optional<std::size_t> chiral_vertex;
     unsigned chiral_kind = 0;
+    std::vector<int> chiral_legs;
     Id zero, one, angle, square, spin, helicity, xi, upper, lower;
     std::vector<Id> mass;
     std::vector<int> light;
@@ -192,13 +193,68 @@ class sewing {
         cache.emplace(id, out);
         return out;
     }
+    // Resolve x_ij <ij> using Schouten, p_i+p_j+k=0, and the equal-mass
+    // Dirac equations at the cubic vertex. The square identity follows by
+    // exchanging chiralities. For higher spin each remaining bracket is a
+    // spectator. The model factor, crossing and spin symmetrization persist.
+    std::optional<Id> resolved_emission(std::size_t v, Id expression, std::unordered_map<Id,Id>& cache) {
+        if (!resolve_emission || !channel || !physical) return {};
+        const auto& vert = tree.vertices[v];
+        if (vert.slots.size() != 3) return {};
+        const auto& row = mdl.vertices()[vert.row];
+        const auto& product = a.node(expression);
+        if (product.head != "Times" || product.args.size() != 2) return {};
+        for (std::size_t term = 0; term < 2; ++term) {
+            const auto& x = a.node(product.args[term]);
+            const bool ang = is_x(x.head);
+            if ((!ang && !is_xt(x.head)) || x.args.size() != 2) continue;
+            const int i = a.leg(x.args[0]), j = a.leg(x.args[1]);
+            if (i < 1 || i > 3 || j < 1 || j > 3 || i == j) continue;
+            const auto& p = mdl.particle(row.legs[i-1]);
+            const auto& other = mdl.particle(row.legs[j-1]);
+            const int degree = p.spin2;
+            if (degree <= 0 || p.mass == "0" || other.mass != p.mass || other.spin2 != degree) continue;
+            const int k = 6-i-j, external = vert.slots[k-1];
+            if (external <= 0 || mass[external-1] != zero || mdl.particle(row.legs[k-1]).spin2 != 2) continue;
+            auto bracket = product.args[1-term];
+            if (degree != 1) {
+                const auto& power = a.node(bracket);
+                if (power.head != "Power" || power.args.size()!=2 || power.args[1]!=a.integer(degree)) continue;
+                bracket=power.args[0];
+            }
+            const auto& chain = a.node(bracket);
+            if (chain.head != "SpinorChain" || chain.args != ids{external_spinor(a.integer(i),spin,ang),
+                                                                  external_spinor(a.integer(j),spin,ang)}) continue;
+            const Id q = a.integer(external), photon = external_spinor(q,helicity,!ang);
+            const Id reference = external_spinor(a.integer(next_reference++),xi,ang);
+            auto part = [&](int first, int second) {
+                int sign=1;
+                Id left=leg_spinor(v,first-1,ang,sign), right=leg_spinor(v,second-1,!ang,sign);
+                return a.mul({a.integer(sign),a.call("SpinorChain",{left,reference}),
+                               a.call("SpinorChain",{right,photon})});
+            };
+            auto numerator = a.add({part(i,j),part(j,i)});
+            auto denominator = a.call("SpinorChain",{reference,external_spinor(q,helicity,ang)});
+            stored_reference=true;
+            return a.mul({numerator,a.pow(denominator,-1),a.pow(kinematic(v,bracket,cache),degree-1)});
+        }
+        return {};
+    }
     Id vertex_value(size_t v) {
         const auto& row = mdl.vertices().at(tree.vertices[v].row);
         std::unordered_map<Id, Id> cache;
         stored_reference = false;
-        Id kinematics = kinematic(v, model_detail::expand_leg_orbit(a, row.expression), cache);
+        Id kinematics;
+        if (row.legs.size() > 3 && a.node(row.expression).head == "ModelLegOrbit") {
+            kinematics = model_detail::expand_leg_orbit(a, row.expression,
+                [&](Id local) { return kinematic(v, local, cache); });
+        } else {
+            const Id local = model_detail::expand_leg_orbit(a, row.expression);
+            const auto emission = resolved_emission(v, local, cache);
+            kinematics = emission ? *emission : kinematic(v, local, cache);
+        }
         if (chiral_vertex && *chiral_vertex == v)
-            kinematics = a.call("NullChannelBranch", {group(light), chiral_kind == 1 ? angle : square, kinematics});
+            kinematics = a.call("NullChannelBranch", {group(chiral_legs), chiral_kind == 1 ? angle : square, kinematics});
         Id expr = a.mul({kinematic(v, row.factor, cache), kinematics, vertex_color(a, mdl, tree, v, process)});
         return cyclic && stored_reference ? replace_stored_references(expr) : expr;
     }
@@ -443,8 +499,8 @@ class sewing {
 
   public:
     sewing(Algebra& arena, const model& m, const std::vector<std::string>& p, const term& t, bool ch,
-           bool refs, bool phys)
-        : a(arena), mdl(m), process(p), tree(t), channel(ch), cyclic(refs || phys), physical(phys),
+           bool refs, bool phys, bool emission)
+        : a(arena), mdl(m), process(p), tree(t), channel(ch), cyclic(refs || phys), physical(phys), resolve_emission(emission),
           zero(a.integer(0)), one(a.integer(1)), angle(a.atom("\"Angle\"")), square(a.atom("\"Square\"")),
           spin(a.atom("\"Spin\"")), helicity(a.atom("\"Helicity\"")), xi(a.atom("\"Xi\"")),
           upper(a.atom("\"Upper\"")), lower(a.atom("\"Lower\"")) {
@@ -496,16 +552,27 @@ class sewing {
         return kinds == 3 ? 0 : kinds;
     }
     std::pair<int, int> branch() {
-        if (process.size() != 4 || tree.vertices.size() != 2 || edges.size() != 1 || edges.front().massive)
+        // A chiral three-point amplitude has support on only one of the two
+        // complex branches of its null pole. Tag its own two external legs,
+        // independently of how many null spectators the other amplitude has.
+        if (process.size() != 4 && !channel) return {};
+        if (tree.vertices.size() != 2 || edges.size() != 1 || edges.front().massive)
             return {};
         auto left = chirality(0), right = chirality(1);
-        if (light.size() == 4) return {left, right};
-        if (channel && light.size() == 2 && (left || right)) {
+        if (light.size() == 4 && process.size() == 4) return {left, right};
+        // With only massless external states the ordinary helicity sewing
+        // eliminates the exchanged spinors with external reference brackets.
+        // Keep that rational continuation available on every other cut.
+        if (channel && light.size() < process.size() && (process.size() > 4 || light.size() == 2) &&
+            (left || right)) {
             // On the massless three-particle side only the corresponding
             // chiral branch contributes. The cubic vertex on the massive
             // side has generic spinor references on both branches.
             chiral_vertex = left ? 0 : 1;
             chiral_kind = left ? left : right;
+            for (int leg : tree.vertices[*chiral_vertex].slots)
+                if (leg > 0) chiral_legs.push_back(leg);
+            std::sort(chiral_legs.begin(), chiral_legs.end());
         }
         return {};
     }
@@ -539,7 +606,7 @@ class sewing {
 };
 } // namespace
 Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
-       bool cyclic, bool phys) {
+       bool cyclic, bool phys, bool emission) {
     for (const auto& tree : row.terms)
         for (const auto& vertex : tree.vertices)
             if (m.vertices().at(vertex.row).pending_constructive_derivation)
@@ -548,7 +615,7 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
     std::vector<std::pair<int, int>> branches;
     for (size_t i = 0; i < row.terms.size(); ++i) {
         const auto& term = row.terms[i];
-        sewing work(a, m, p, term, channel, cyclic, phys);
+        sewing work(a, m, p, term, channel, cyclic, phys, emission);
         auto [left, right] = work.branch();
         if (left && left == right) continue;
         auto paired = work.currents();
@@ -582,7 +649,7 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
                         }))
                         matching = false;
                 }
-                if (sewing(a, m, p, alternative, channel, cyclic, phys).currents() != paired)
+                if (sewing(a, m, p, alternative, channel, cyclic, phys, emission).currents() != paired)
                     matching = false;
             }
             if (matching) return work.run(paired);

@@ -1,4 +1,9 @@
 {
-  "SchemaVersion": 1,
-  "Receipts": {}
+  "Receipts": {
+    "1b970726a98303b901fea0fa5db54f8ba7e08d265271f920a823d280ad1ccb47": {
+      "Path": "tests/results/SM-5-point/source-transitions/C12-C13-20261116/retention-draft-review/receipt-reviewed.json",
+      "SHA256": "2f229bfb865cd6ba2772af15bbd77fdf5c8dfc4ed54921eee3934b33b4d32bc0"
+    }
+  },
+  "SchemaVersion": 1
 }

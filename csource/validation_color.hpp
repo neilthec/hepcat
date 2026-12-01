@@ -242,7 +242,28 @@ class fundamental_color_projections {
   public:
     fundamental_color_projections(Algebra& tree, const std::vector<int>& representations)
         : a(tree), reps(representations) {}
-    projected_colors components(const std::vector<Id>& roots) const {
+  private:
+    // Select actual external color assignments whose rows span the weights
+    // of every tensor in both the candidate and all its model targets. Row
+    // operations act only on rational SU(3) constants, never amplitudes.
+    static bool independent_row(std::map<size_t, std::vector<color_number>>& pivots,
+                                std::vector<color_number> row) {
+        const color_number zero{};
+        for (const auto& [column, pivot] : pivots) {
+            const auto factor = row[column];
+            if (factor == zero) continue;
+            for (size_t j = column; j < row.size(); ++j) row[j] -= factor * pivot[j];
+        }
+        const auto first = std::find_if(row.begin(), row.end(), [&](const auto& x) { return x != zero; });
+        if (first == row.end()) return false;
+        const auto column = size_t(first - row.begin());
+        const auto divisor = *first;
+        for (auto it = first; it != row.end(); ++it) *it /= divisor;
+        pivots.emplace(column, std::move(row));
+        return true;
+    }
+
+    projected_colors evaluate(const std::vector<Id>& roots, bool select_independent) const {
         color_polynomial pieces(a);
         if (std::none_of(roots.begin(), roots.end(), [&](Id x) { return pieces.contains_color(x); }))
             return {{roots}, {0}, {1}};
@@ -270,6 +291,7 @@ class fundamental_color_projections {
             }
         }
         projected_colors out;
+        std::map<size_t, std::vector<color_number>> pivots;
         std::map<std::vector<Id>, size_t> profiles, component_index;
         for (size_t k = 0; k < count; ++k) {
             std::vector<int> colors(reps.size());
@@ -279,13 +301,19 @@ class fundamental_color_projections {
                 int d = std::abs(reps[i]);
                 colors[i] = code % d;
                 code /= d;
-                if (d == 8)
+                if (!select_independent && d == 8)
                     metric /= color_basis::metric(colors[i]);
             }
             std::vector<Id> weights;
-            for (const auto& network : networks)
-                weights.push_back(color_scalar(a, network(colors)));
+            std::vector<color_number> exact_weights;
+            for (const auto& network : networks) {
+                const auto weight = network(colors);
+                weights.push_back(color_scalar(a, weight));
+                if (select_independent) exact_weights.push_back(weight);
+            }
             auto [p, new_profile] = profiles.emplace(weights, 0);
+            if (select_independent && (!new_profile || !independent_row(pivots, std::move(exact_weights))))
+                continue;
             if (new_profile) {
                 std::vector<Id> component;
                 for (const auto& grouped : terms) {
@@ -301,10 +329,23 @@ class fundamental_color_projections {
                 }
                 p->second = c->second;
             }
+            if (select_independent) {
+                if (pivots.size() == networks.size()) break;
+                continue;
+            }
             out.assignment_component.push_back(p->second);
             out.summed_metric[p->second] += metric;
         }
+        if (select_independent && out.components.empty())
+            out.components.emplace_back(roots.size(), a.integer(0));
         return out;
+    }
+
+  public:
+    projected_colors components(const std::vector<Id>& roots) const { return evaluate(roots, false); }
+
+    std::vector<std::vector<Id>> independent_components(const std::vector<Id>& roots) const {
+        return evaluate(roots, true).components;
     }
     std::vector<std::vector<Id>> project(const std::vector<Id>& roots) const {
         return components(roots).components;

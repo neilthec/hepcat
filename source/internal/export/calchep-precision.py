@@ -12,6 +12,7 @@ Requires a Unix Makefiles export build, GCC with libquadmath, and CalcHEP source
 from __future__ import annotations
 import argparse
 import csv
+from contextlib import ExitStack
 import datetime as dt
 import hashlib
 import json
@@ -85,7 +86,9 @@ def normalize_points(source, target, count):
 
 
 def run(command, directory, log, deadline, environment=None):
-    remaining = deadline - time.monotonic()
+    # With no explicit total budget, each compiler and numerical comparison
+    # gets its own time allowance, including the final binary128 build.
+    remaining = 1800.0 if deadline is None else deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError('The total precision-replay deadline expired.')
     with log.open('w') as output:
@@ -121,10 +124,19 @@ CAPTURE = r"""
 #include "process.hpp"
 #include "calchep-runtime.hpp"
 #include "spinas-validation.hpp"
+#if __has_include("n_proc.h")
+extern "C" {
+#include "n_proc.h"
+}
+#endif
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 int main(){try{
+#if __has_include("n_proc.h")
+ // The serial CalcHEP compiler retains its generated C for the precision replay.
+ nPROCSS=1;
+#endif
  using Process=hepcat_generated::@CLASS@;
  Process process;process.set_widths_enabled(false);
  auto values=process.get_parameters(); @WIDTHS@ process.set_parameters(values);
@@ -168,7 +180,7 @@ PROBE = r"""
 int main(int argc,char**argv){
  if(argc!=7)return 1;
  void*handle=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);if(!handle){fprintf(stderr,"%s\n",dlerror());return 2;}
- CalcHEP_interface**exported=dlsym(handle,"PtrInterface_hepcat_precision");if(!exported||!*exported)return 3;
+ CalcHEP_interface**exported=dlsym(handle,"PtrInterface_@LIBRARY_SUFFIX@");if(!exported||!*exported)return 3;
  CalcHEP_interface*interface=*exported;const int legs=atoi(argv[6]);
  if(interface->nin!=2||interface->nout+2!=legs||interface->nprc!=1)return 4;
  FILE*parameters=fopen(argv[3],"r");if(!parameters)return 5;char line[16384];fgets(line,sizeof line,parameters);
@@ -226,7 +238,29 @@ def render(template, substitutions):
     return template
 
 
+def capture_symbolic_sources(workspace, native):
+    """Reuse the exact matrix library and C program from this capture, when retained by CalcHEP."""
+    sources = workspace / 'aux/results'
+    library = workspace / 'aux/so_generated/hepcat_validation_u.so'
+    if not library.is_file() or not all((sources / name).is_file() for name in ('sqme.c', 'num_out.h', 'nType.h', 'sqme.inc')):
+        return False
+    # Some versions of make-j discard each translation unit after compiling it.
+    if any(not obj.with_suffix('.c').is_file() for obj in sources.glob('*.o')):
+        return False
+    for path in sources.iterdir():
+        if path.suffix in ('.c', '.h', '.inc') and path.is_file():
+            shutil.copy2(path, native / 'results' / path.name)
+    shutil.copy2(library, native / 'so_generated/hepcat_precision.so')
+    return True
+
+
 def main():
+    # A native matrix library can depend on a helper inside the capture workspace.
+    with ExitStack() as cleanup:
+        return replay(cleanup)
+
+
+def replay(cleanup):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('export_directory', type=Path)
     parser.add_argument('--output', type=Path, help='New directory for all evidence and private builds.')
@@ -237,9 +271,9 @@ def main():
     parser.add_argument('--calchep', type=Path, help='Override the CalcHEP installation from the manifest.')
     parser.add_argument('--gcc', default=shutil.which('gcc-16') or shutil.which('gcc-15'), help='GCC with libquadmath.')
     parser.add_argument('--relative-tolerance', type=float, default=1e-7)
-    parser.add_argument('--timeout', type=float, default=1800)
+    parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. Defaults to 30 minutes per command.')
     args = parser.parse_args()
-    if (not args.gcc or not math.isfinite(args.timeout) or args.timeout <= 0
+    if (not args.gcc or (args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0))
             or not math.isfinite(args.relative_tolerance) or args.relative_tolerance < 0
             or args.points is not None and args.points <= 0
             or args.seed is not None and not 0 <= args.seed < 2**64):
@@ -257,7 +291,7 @@ def main():
     for name in export_sources:
         shutil.copy2(export / name, snapshot / name)
     shutil.copy2(Path(__file__), output / 'replay-tool.py')
-    deadline = time.monotonic() + args.timeout
+    deadline = time.monotonic() + args.timeout if args.timeout is not None else None
     seed = args.seed if args.seed is not None else secrets.randbelow(2**64)
     points = args.points or int(config.get('Points', 1000))
     if args.points_csv:
@@ -336,18 +370,20 @@ def main():
     if not compiler.is_file():
         compiler = calchep / 'sbin/newProcess'
     env = dict(os.environ, nParProc='1')
-    try:
+    if (not retained.is_symlink() and retained.resolve().parent == Path('/tmp').resolve()
+            and re.fullmatch(r'hepcat-calchep-[A-Za-z0-9]{6}', retained.name)):
+        cleanup.callback(shutil.rmtree, retained)
+    captured_sources = capture_symbolic_sources(retained, native)
+    if captured_sources:
+        (output / 'generate-reference.log').write_text('Using the CalcHEP C sources and native library from this capture.\n')
+    else:
         run([str(compiler), 'hepcat_precision', str(native / 'so_generated'), '', 'U', process, exclusions, ''],
             native, output / 'generate-reference.log', deadline, env)
-    finally:
-        if (not retained.is_symlink() and retained.resolve().parent == Path('/tmp').resolve()
-                and re.fullmatch(r'hepcat-calchep-[A-Za-z0-9]{6}', retained.name)):
-            shutil.rmtree(retained)
     sources = native / 'results'
     symbolic_hashes = {path.name: sha256(path) for path in sorted(sources.glob('*.c'))}
     if not symbolic_hashes:
         raise RuntimeError('CalcHEP did not leave symbolic C sources for the audit.')
-    probe = render(PROBE, {'PDGS_C': ','.join(str(value) for value in config['PhysicalPDGs']), 'GG': repr(gg)})
+    probe = render(PROBE, {'LIBRARY_SUFFIX': 'hepcat_validation_u' if captured_sources else 'hepcat_precision', 'PDGS_C': ','.join(str(value) for value in config['PhysicalPDGs']), 'GG': repr(gg)})
     (output / 'replay.c').write_text(probe)
     commands = []
     results = {}
@@ -395,7 +431,7 @@ def main():
         'ExportSourcesSHA256': export_sources, 'LinkedLibrariesSHA256': linked_hashes,
         'ManifestSHA256': sha256(replay_manifest(export)),
         'PointsSHA256': sha256(output / 'points.csv'), 'ParametersSHA256': sha256(output / 'parameters.csv'),
-        'SymbolicCFiles': symbolic_hashes, 'ToolSHA256': sha256(Path(__file__)),
+        'SymbolicSourceOrigin': 'Capture' if captured_sources else 'Regenerated', 'SymbolicCFiles': symbolic_hashes, 'ToolSHA256': sha256(Path(__file__)),
         'Kinematics': 'Common binary64 momenta are reused exactly; no projection or correction.',
         'WidthPolicy': 'Private reference widths and width flags zero; SPINAS propagator widths disabled.'}
     if (not complete and count >= 4 and native_reproduced and args.require_captured_values

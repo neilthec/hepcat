@@ -100,6 +100,11 @@ class Receipts(unittest.TestCase):
             replay = dict(RelativeTolerance=1e-7, PointsSHA256="raw", SameChartReplay=chart,
                           Results={"GCC128": dict(Status="FAIL", Mismatches=2, MaximumRelativeError=0.1)})
             self.assertEqual(audit.calchep_chart(folder, replay, original, 15)["calchep_chart_points"], 2)
+            chart["SPINASChartMasses"] = ["0"] * 4
+            self.assertEqual(audit.calchep_chart(folder, replay, original, 15)["calchep_chart_points"], 2)
+            for invalid in (["0"] * 3, ["0", "0", "0", "1e-20"]):
+                with self.assertRaisesRegex(ValueError, "masses"):
+                    audit.calchep_chart(folder, dict(replay, SameChartReplay=dict(chart, SPINASChartMasses=invalid)), original, 15)
             for change in (dict(SPINASInputSHA256="raw"), dict(Rows=rows[:-1]), dict(Seed=16), dict(Masses=[0,1,0,0]),
                            dict(Rows=[dict(rows[0], ComponentChangeOverECM=0.5), rows[1]]),
                            dict(Rows=[dict(rows[0], CalcHEP="0.9"), rows[1]]),

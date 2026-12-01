@@ -22,7 +22,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / 'tests/SM-5-point'
-BUILDER = HERE / 'build-notebook.wl'
+BUILDER = HERE / 'build-recorded-notebook.wl'
 KERNEL = Path(os.environ.get('HEPCAT_TEST_KERNEL', shutil.which('WolframKernel') or
                            '/Applications/Wolfram.app/Contents/MacOS/WolframKernel'))
 spec = importlib.util.spec_from_file_location('adoption_display_wire', HERE / 'prime-notebook-display-cache.py')

@@ -1,4 +1,5 @@
-// Construct the nine-point spinor amplitudes from the checked lower amplitudes.
+// Construct external-spinor numerators from checked on-shell lower amplitudes.
+// Without --external, also check the original nine-point printed sign convention.
 // See constructive-reconstruction.md for compilation and use.
 #include "generation_plan.hpp"
 #include "generation_sew.hpp"
@@ -69,9 +70,9 @@ int printed_parity(const model &m, const generation::term &tree) {
 int main(int argc, char **argv) try {
   const bool external = argc > 1 && std::string(argv[1]) == "--external";
   if (external) { --argc; ++argv; }
-  if ((!external && argc != 12) || argc < 7 || argc > 12)
-    throw std::invalid_argument(
-        "Use CHARGED_BLOCKS NEW_OUTPUT e E e E e E PHOTON PHOTON PHOTON");
+  if ((!external && argc != 12) || argc < 7 || argc > 23)
+    throw std::invalid_argument("Use --external BLOCKS NEW_OUTPUT LEG... (4 to 20 legs), "
+                                "or BLOCKS NEW_OUTPUT e E e E e E PHOTON PHOTON PHOTON");
   std::vector<std::string> legs(argv + 3, argv + argc);
   for (size_t i = 0; !external && i < 6; ++i)
     if (legs[i] != (i % 2 ? "E" : "e"))
@@ -80,8 +81,6 @@ int main(int argc, char **argv) try {
     if (legs[i] != "A.+" && legs[i] != "A.-")
       throw std::invalid_argument("Expected three photon helicities");
   auto n = legs.size();
-  if (n > 20)
-    return 1;
   unsigned all = (1 << n) - 1;
   model m(argv[1], 3, "qed-reconstruction");
   auto plans = generation::charged_block_plans(m, legs);
@@ -176,8 +175,11 @@ int main(int argc, char **argv) try {
     for (auto v : k) {
       info << "(";
       for (size_t j = 0; j < n; ++j)
-        if (v & (1 << j))
+        if (v & (1 << j)) {
+          if (j + 1 >= 10) info << '{';
           info << j + 1;
+          if (j + 1 >= 10) info << '}';
+        }
       info << ")";
     }
     info << "\n";

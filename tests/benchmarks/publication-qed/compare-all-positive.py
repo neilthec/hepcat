@@ -15,7 +15,7 @@ def parse_args():
     parser.add_argument("--publication-archive", required=True, type=Path,
                         help="Publication branch tests/benchmarks/benchmarks.zip")
     parser.add_argument("--validator", required=True, type=Path, help="Built qed-all-positive")
-    parser.add_argument("--hepcat-qed", required=True, type=Path, help="Built native hepcat-qed")
+    parser.add_argument("--hepcat-qed", required=True, type=Path, help="Built hepcat-qed-formulas precision replay executable")
     parser.add_argument("--root", required=True, type=Path, help="HEPCAT checkout containing models/")
     parser.add_argument("--general-library", help="MadGraph library path template containing {n}")
     parser.add_argument("--model-library", help="MadGraph library path template containing {n}")

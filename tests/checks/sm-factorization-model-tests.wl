@@ -1,4 +1,4 @@
-(* Complete SM four-point coverage, exact flavor certificates and export readback. *)
+(* SM factorization catalog coverage and signed formula readback. *)
 
 (*
 HEPCAT - High Energy Physics Constructive Amplitude Tool
@@ -34,6 +34,7 @@ provenance = Import[FileNameJoin[{root,"tests","checks","fixtures","sm-factoriza
 parts[row_] := DeleteCases[Drop[row,-2],""];
 cubics = Select[elementary[[2]],Length[parts[#]]===3&];
 fours = Select[full[[2]],Length[parts[#]]===4&];
+fives = Select[full[[2]],Length[parts[#]]===5&];
 check["model 2 retains the elementary particles, parameters and functions",
  full[[{1,3,4}]] === elementary[[{1,3,4}]]];
 check["every elementary cubic is retained exactly once",
@@ -41,8 +42,9 @@ check["every elementary cubic is retained exactly once",
 check["model 1 retains its original elementary quartics",
  Sort[Sort[parts[#]]&/@Select[elementary[[2]],Length[parts[#]]===4&]] ===
  Sort[Sort/@{{"h","h","h","h"},{"W+","W-","h","h"},{"Z","Z","h","h"}}]];
-check["model 2 contains only cubics and complete four-point amplitudes",
- Length[full[[2]]]===Length[cubics]+Length[fours] && Length[fours]===357];
+check["model 2 contains the complete three-, four- and five-point tables",
+ Length[full[[2]]]===Length[cubics]+Length[fours]+Length[fives] &&
+ Length[fours]===357 && Length[fives]===1418];
 check["all four-point multisets are unique",
  Length[DeleteDuplicates[Sort[parts[#]]&/@fours]]===Length[fours]];
 anti = Association[Flatten[({#[[2]]->#[[3]],#[[3]]->#[[2]]}&/@elementary[[1]]),1]];
@@ -64,6 +66,26 @@ check["complete rows contain no leftover reference spinors or x factors",
 check["all parameters belong to the returned model",
  Complement[DeleteDuplicates[Cases[fours,_ModelParameter,Infinity]],
  DeleteDuplicates[First/@Join[full[[3]],full[[4]]]]] === {}];
+fiveInventory=Import[FileNameJoin[{root,"tests","SM-5-point","inventory.json"}],"RawJSON"];
+fiveParticles=Lookup[fiveInventory["Cases"],"Particles"];
+fiveZeros=Select[fiveParticles,
+ AllTrue[#,MemberQ[{"G.+","G.-"},#]&] && MemberQ[{0,1,4,5},Count[#,"G.-"]]&];
+check["every nonzero five-point helicity and flavor multiset is present once",
+ Length[fiveParticles]===1422 && Length[fiveZeros]===4 &&
+ Sort[Sort/@(parts/@fives)]===Sort[Complement[Sort/@fiveParticles,Sort/@fiveZeros]]];
+check["all four vanishing five-gluon helicity cases retrieve zero",
+ AllTrue[fiveZeros,RetreiveAmplitude[#,full]===0&]];
+(* This digest was computed independently from all 1,422 signed formulas in
+   the validated C++ archive, before reading the model. Keep each expression
+   paired with its ordered particles. Only the local model scope is renamed. *)
+modelScope=ConstructiveDiagrams`Private`modelParameterScope[FileNameJoin[{root,"models"}],2];
+fiveDigests=Join[
+ Function[r,{parts[r],Hash[(r[[-2]] r[[-1]]) /.
+   ModelParameter[name_,modelScope,type_] :> ModelParameter[name,"SM",type],"SHA256"]}]/@fives,
+ {#,Hash[0,"SHA256"]}&/@fiveZeros];
+check["all signed five-point formulas match the independently validated archive",
+ Hash[SortBy[fiveDigests,First],"SHA256","HexString"]===
+ "fc0ec00f4e25de8eae731950b5e26b48b51a5cb3e36681dbb874984015dd8c64"];
 (* Certify each generation transformation on the complete elementary model,
    including all equality/distinct-flavor patterns. Widths are disabled in
    these bare-tree validations, so no width substitution is claimed here. *)

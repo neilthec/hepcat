@@ -70,6 +70,18 @@ int main(int argc, char** argv) {
         require(h.diagrams().size() == 4 && h.factorization_products().size() == 3 && !before.empty() &&
                     h.last_high_energy().route == "Unchanged",
                 "generation to exact model-aware Higgs completion");
+        amplitude six_higgs(std::vector<std::string>(6, "h"), sm, sf);
+        six_higgs.generate_factorization_products(1);
+        std::size_t pair_cuts = 0, triplet_cuts = 0;
+        for (const auto& product : six_higgs.factorization_products()) {
+            require(product.shells.size() == 1 && product.expression.str() != "0",
+                    "six-Higgs factorization requires a nonzero single-cut product");
+            const auto n = product.shells.front().legs.size();
+            if (n == 2 || n == 4) ++pair_cuts;
+            if (n == 3) ++triplet_cuts;
+        }
+        require(six_higgs.factorization_products().size() == 25 && pair_cuts == 15 && triplet_cuts == 10,
+                "six-Higgs factorization needs 15 cubic-by-five and 10 four-by-four channels");
         amplitude only(three, qed);
         only.generate();
         rejects([&] { only.generate_factorization_products(); }, "missing lower-point model accepted");

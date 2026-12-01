@@ -47,6 +47,14 @@ int main() {
         check(composite.last_factorization().channels == 1 &&
                   composite.last_factorization().route == "Unchanged",
               "equivalent model-mass products created duplicate poles");
+        // A stored numerator can have a preserved component. A moving contour
+        // must lift the complete state sum, even if all of it is in the remainder.
+        amplitude direct(masses), retained(masses);
+        direct.add_prepared_factorization_product(times("-1",T),t);
+        retained.add_prepared_factorization_product("0",t,times("-1",T));
+        auto pair = std::make_pair(3,4);
+        check(direct.channel_sum_candidate(pair).str() == retained.channel_sum_candidate(pair).str(),
+              "shifted sum lost a retained pole residue");
         amplitude correction(masses);
         correction.add_prepared_diagram(T, {}, combined);
         correction.add_prepared_factorization_product(times("-1", plus(T, combined)), t);
@@ -57,6 +65,21 @@ int main() {
         check(parallel.complete_factorization(2).str() == repaired &&
                   parallel.last_factorization().workers == 2,
               "parallel changes the solution");
+        // A disagreement confined to the last batch must still be repaired.
+        amplitude many(std::vector<std::string>(9, "1"));
+        for (int i = 1; i < 9; ++i)
+            for (int j = i + 1; j <= 9; ++j) {
+                const auto pole = inverse(prop(i, j, "1"));
+                many.add_prepared_diagram(pole);
+                const bool last = i == 8 && j == 9;
+                many.add_prepared_factorization_product(times(last ? "-2" : "-1", pole), {{i,j}, "1"});
+            }
+        auto several = many;
+        const auto repaired_many = many.complete_factorization(1).str();
+        check(many.last_factorization().channels == 36 && many.last_factorization().route != "Unchanged",
+              "missed a conflicting residue at the end of a batch");
+        check(many.last_factorization().validation_samples >= 36 * 4 &&
+              several.complete_factorization(3).str() == repaired_many, "incomplete or unordered cut batches");
         amplitude missing(masses);
         missing.add_prepared_diagram(plus(T, U));
         missing.add_prepared_factorization_product(times("-1", T), t);

@@ -46,6 +46,30 @@ void check_color_tensors() {
     if (norm != mpq_class(16, 3) || interference != -mpq_class(2, 3))
         throw std::runtime_error("Incorrect external SU(3) normalization or interference");
 }
+// Two quark color flows interfere for equal colors. The generator must emit
+// their two kinematic coefficients just once, even though there are four
+// distinct color profiles (neither flow, either one, and both).
+void check_color_export(const fs::path& directory, const model& sm, spinas_export_options options) {
+    options.name = "color_flows";
+    const std::vector<std::string> legs{"u", "U", "c", "C"};
+    std::vector<std::string> masses;
+    for (const auto& leg : legs) masses.push_back(sm.particle(leg).mass);
+    const std::string direct = "Times[ColorDelta[ColorIndex[1],ColorIndex[2]],ColorDelta[ColorIndex[3],ColorIndex[4]]]";
+    const std::string crossed = "Times[ColorDelta[ColorIndex[1],ColorIndex[4]],ColorDelta[ColorIndex[3],ColorIndex[2]]]";
+    auto pair = [](int left, int right, const std::string& chirality) {
+        auto spin = [&](int i) { return "Spinor[\"Spin\",\"" + chirality + "\"," + std::to_string(i) + "]"; };
+        return "SpinorChain[" + spin(left) + "," + spin(right) + "]";
+    };
+    const auto expression = "Times[" + pair(1, 2, "Angle") + "," + pair(3, 4, "Square") +
+        ",Plus[" + direct + ",Times[2," + crossed + "]]]";
+    write_spinas_process(directory, sm, {{legs, amp_expression(expression, masses)}}, options);
+    std::ifstream generated(directory / "process.cpp");
+    const std::string code{std::istreambuf_iterator<char>(generated), {}};
+    if (code.find("const auto basis1 =") == std::string::npos ||
+        code.find("const auto basis2 =") != std::string::npos ||
+        code.find("std::norm(basis0 + basis1)") == std::string::npos)
+        throw std::runtime_error("Expected two kinematic coefficients and their coherent color sum");
+}
 void check_open_currents() {
     Algebra tree;
     for (bool probe_on_left : {false, true}) {
@@ -114,6 +138,7 @@ int main(int argc, char** argv) {
             project.normalization != 0.125 || project.symmetry_factor != 0.5 ||
             project.pdgs != std::vector<int>{11, -11, 22, 22} || project.mass_parameter_pdgs.at("Me") != 11)
             throw std::runtime_error("incorrect eeAA process metadata");
+        check_color_export(directory / "color-flows", model(argv[1], 1), opts);
         auto subset = family;
         subset.pop_back();
         try {

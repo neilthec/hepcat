@@ -27,9 +27,19 @@ add_executable(hepcat-reduce-amplitude batch_reduce.cpp)
 target_include_directories(hepcat-reduce-amplitude SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 target_link_libraries(hepcat-reduce-amplitude PRIVATE hepcat_reduce)
 
+# Optional QED reference machinery. The general constructor and SM executables
+# depend only on hepcat_reduce.
+add_library(hepcat_qed_sewing qed_sewing.cpp qed_sewing_numeric.cpp)
+target_link_libraries(hepcat_qed_sewing PUBLIC hepcat_reduce)
+target_include_directories(hepcat_qed_sewing SYSTEM PUBLIC ${GMP_INCLUDE_DIR})
 add_executable(hepcat-qed ../tests/QED-6-point-construction.cpp)
 target_include_directories(hepcat-qed SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 target_link_libraries(hepcat-qed PRIVATE hepcat_reduce)
+
+# Standalone research study for the all-positive conjecture and archived precision replays.
+add_executable(hepcat-qed-formulas EXCLUDE_FROM_ALL ../tests/benchmarks/all-positive/formula-study.cpp)
+target_include_directories(hepcat-qed-formulas SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+target_link_libraries(hepcat-qed-formulas PRIVATE hepcat_reduce)
 
 add_executable(hepcat-qed-helicity-partners EXCLUDE_FROM_ALL ../tests/benchmarks/qed-helicity-partners.cpp)
 target_include_directories(hepcat-qed-helicity-partners SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
@@ -39,17 +49,9 @@ add_executable(hepcat-sm-four-point ../tests/SM-4-point-construction.cpp)
 target_link_libraries(hepcat-sm-four-point PRIVATE hepcat_reduce)
 
 find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
-    set(sm5_dir "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-5-point")
-    set(sm5_inventory "${CMAKE_CURRENT_BINARY_DIR}/sm-five-point-inventory.inc")
-    add_custom_command(OUTPUT "${sm5_inventory}"
-        COMMAND "${Python3_EXECUTABLE}" "${sm5_dir}/native-inventory.py"
-                "${sm5_dir}/inventory.json" "${sm5_inventory}"
-        DEPENDS "${sm5_dir}/native-inventory.py" "${sm5_dir}/inventory.json" VERBATIM)
-    add_executable(hepcat-sm-five-point ../tests/SM-5-point-construction.cpp "${sm5_inventory}")
-    target_link_libraries(hepcat-sm-five-point PRIVATE hepcat_reduce)
-    target_include_directories(hepcat-sm-five-point PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-endif()
+add_executable(hepcat-sm-five-point ../tests/SM-5-point-construction.cpp)
+target_link_libraries(hepcat-sm-five-point PRIVATE hepcat_reduce)
+target_include_directories(hepcat-sm-five-point SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 
 add_executable(hepcat-derive-example ../tests/Spinor-identity-derivation.cpp)
 target_include_directories(hepcat-derive-example SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
@@ -76,6 +78,14 @@ if(BUILD_TESTING)
     add_executable(test_generation generation_tests.cpp)
     target_link_libraries(test_generation PRIVATE hepcat_reduce)
     add_test(NAME generation COMMAND test_generation "${HEPCAT_TEST_MODELS}")
+    add_executable(test_general_diagram_preparation ../tests/checks/general-diagram-preparation.cpp)
+    target_include_directories(test_general_diagram_preparation SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_general_diagram_preparation PRIVATE hepcat_reduce)
+    add_test(NAME general_diagram_preparation COMMAND test_general_diagram_preparation "${HEPCAT_TEST_MODELS}")
+    add_executable(test_packed_channel_expression ../tests/checks/packed-channel-expression.cpp)
+    target_include_directories(test_packed_channel_expression SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_packed_channel_expression PRIVATE hepcat_reduce)
+    add_test(NAME packed_channel_expression COMMAND test_packed_channel_expression)
     add_executable(test_model model_tests.cpp)
     target_include_directories(test_model SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_model PRIVATE hepcat_reduce)
@@ -96,10 +106,25 @@ if(BUILD_TESTING)
              --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/qed-five-point")
     set_tests_properties(qed_five_point_fermion_radiation PROPERTIES LABELS integration)
     add_test(NAME qed_inventory COMMAND hepcat-qed --list)
+    add_executable(test_qed_sewing_reference ../tests/checks/qed-sewing-reference.cpp)
+    target_link_libraries(test_qed_sewing_reference PRIVATE hepcat_qed_sewing)
+    add_test(NAME qed_sewing_reference COMMAND test_qed_sewing_reference "${HEPCAT_MODEL_ROOT}")
+    if(UNIX)
+        add_executable(check_qed_sewing_madgraph EXCLUDE_FROM_ALL
+            ../tests/benchmarks/publication-qed/check-sewing-madgraph.cpp)
+        target_link_libraries(check_qed_sewing_madgraph PRIVATE hepcat_qed_sewing ${CMAKE_DL_LIBS})
+    endif()
     add_executable(hepcat-check-qed-catalog ../tests/checks/qed-factorization-catalog.cpp)
     target_include_directories(hepcat-check-qed-catalog SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(hepcat-check-qed-catalog PRIVATE hepcat_reduce)
     add_test(NAME qed_factorization_catalog COMMAND hepcat-check-qed-catalog "${HEPCAT_MODEL_ROOT}")
+    add_test(NAME qed_factorization_catalog_through_six
+             COMMAND hepcat-check-qed-catalog "${HEPCAT_MODEL_ROOT}" --through-six)
+    add_executable(test_sm_five_point_partners ../tests/checks/native-sm-five-point-partners.cpp)
+    target_link_libraries(test_sm_five_point_partners PRIVATE hepcat_reduce)
+    target_include_directories(test_sm_five_point_partners SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    add_test(NAME sm_five_point_partners COMMAND test_sm_five_point_partners
+             "${HEPCAT_MODEL_ROOT}/models" "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point-partners")
     add_executable(test_sm_five_point_parameters ../tests/checks/native-sm-five-point-parameters.cpp)
     target_link_libraries(test_sm_five_point_parameters PRIVATE hepcat_reduce)
     add_test(NAME sm_five_point_parameters COMMAND test_sm_five_point_parameters "${HEPCAT_MODEL_ROOT}")
@@ -116,6 +141,58 @@ if(BUILD_TESTING)
         add_test(NAME sm_five_point_fermion_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family eebarnenebarh --native-only --points 10000 --seed 76817)
+        add_test(NAME sm_five_point_two_fermion_poles COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --family udbarWmhh --native-only --workers 1 --points 10000 --seed 64712)
+        set_tests_properties(sm_five_point_two_fermion_poles PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_polarization_numerators COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_05c47f93b22d --native-only --workers 1 --points 10000 --seed 64712)
+        set_tests_properties(sm_five_point_polarization_numerators PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_massive_shift COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_1dc44024d35d --native-only --points 10000 --workers 1 --seed 76206)
+        add_test(NAME sm_five_point_null_cubic COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_f02b5442ea48 --native-only --points 10000 --workers 1 --seed 76174)
+        add_test(NAME sm_five_point_opposite_gauge_shift COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_2e93c70883b8 --native-only --points 10000 --workers 1 --seed 76639)
+        set_tests_properties(sm_five_point_opposite_gauge_shift PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_charged_gauge_radiation COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_37f14debda02 --native-only --workers 1 --points 10000 --seed 76230)
+        set_tests_properties(sm_five_point_charged_gauge_radiation PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_vector_shift_partner COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_0168be6918f3 --native-only --workers 1 --points 10000 --seed 77373)
+        set_tests_properties(sm_five_point_vector_shift_partner PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_radiative_vector COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_0e835f43525c --native-only --points 10000 --workers 1 --seed 76964)
+        set_tests_properties(sm_five_point_radiative_vector PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_colored_contour COMMAND hepcat-sm-five-point
+            --case sm5_7f2c0fb5c004 --native-only --workers 1 --points 10000 --seed 76319
+            --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point")
+        add_test(NAME sm_five_point_disjoint_exchange COMMAND hepcat-sm-five-point
+            --case sm5_4336d01a0e1e --native-only --workers 1 --points 10000 --seed 76641
+            --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point")
+        set_tests_properties(sm_five_point_disjoint_exchange PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_massive_vector_polarizations COMMAND hepcat-sm-five-point
+            --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+            --case sm5_69feb538ecb0 --native-only --points 10000 --workers 1 --seed 77345)
+        set_tests_properties(sm_five_point_massive_vector_polarizations PROPERTIES LABELS integration)
+        add_test(NAME sm_five_point_chiral_vector_poles COMMAND hepcat-sm-five-point
+            --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+            --family nenebarWpWmZ --native-only --points 10000 --workers 1 --seed 77367)
+        set_tests_properties(sm_five_point_chiral_vector_poles PROPERTIES LABELS integration
+            FAIL_REGULAR_EXPRESSION "Spurious poles +PASS +[1-9][0-9]* checks?")
+        add_test(NAME sm_five_point_mixed_yukawa_residues COMMAND hepcat-sm-five-point
+            --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+            --family udbarWmZh --native-only --workers 1 --points 10000 --seed 76712)
+        set_tests_properties(sm_five_point_mixed_yukawa_residues PROPERTIES LABELS integration)
+        set_tests_properties(sm_five_point_colored_contour PROPERTIES LABELS integration)
+        set_tests_properties(sm_five_point_massive_shift sm_five_point_null_cubic PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_compatible_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family uubarenebarWp --native-only --points 10000 --seed 76817)

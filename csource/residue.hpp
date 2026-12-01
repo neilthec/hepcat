@@ -25,6 +25,11 @@ std::vector<mpq_class> residue_sample(const Algebra& algebra, const numerator_sh
                                       const std::vector<Id>& expressions, std::size_t sample,
                                       const std::map<Id, mpq_class>& parameters);
 
+// Same projected row reduced modulo the proposal prime, for fitting local tensors.
+std::vector<std::uint32_t> modular_residue_sample(const Algebra &, const numerator_shell &,
+                                                  const std::vector<Id> &, std::size_t,
+                                                  const std::map<Id, mpq_class> &);
+
 // Independent verification compares all coefficients in Q(sqrt(2),i).
 std::vector<std::array<mpq_class, 4>> residue_components(const Algebra&, const numerator_shell&,
                                                          const std::vector<Id>& expressions,

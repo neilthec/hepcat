@@ -597,9 +597,10 @@ MadGraphValidationReport validate_madgraph(
     const auto masses = process.masses();
     const bool massless_many_body = Process::leg_count > 4 &&
         std::all_of(masses.begin(), masses.end(), [](ldouble m) { return m == 0; });
-    // For independent fixed-helicity rows and the exhaustive MG sum, promote only
-    // native outliers. Repeat every accepted comparison with the native library.
-    const bool selective = massless_many_body && config.replay_binary128 &&
+    // Each fixed helicity and the exhaustive MG sum have independent targets.
+    // Their native outliers can be replayed individually for any external masses.
+    // A sum assembled from selected helicities needs all contributions together.
+    const bool selective = config.replay_binary128 &&
         (!config.check_polarization_sum || config.complete_polarization_sum);
     std::vector<std::vector<std::size_t>> native_outliers(config.helicities.size() + 1);
     madgraph_detail::Reference native(library);
@@ -625,7 +626,8 @@ MadGraphValidationReport validate_madgraph(
         row.helicities = helicities;
         row.expected_exact_zero = std::find(config.exact_zero_helicities.begin(),
           config.exact_zero_helicities.end(), helicities) != config.exact_zero_helicities.end();
-        if (chart_replay && !massless_many_body && !row.expected_exact_zero) {
+        if ((selective && !collecting && previous_rows.at(result.rows.size()).report.passed) ||
+            (chart_replay && !massless_many_body && !row.expected_exact_zero)) {
           result.rows.push_back(previous_rows.at(result.rows.size()));
           continue;
         }
@@ -681,7 +683,9 @@ MadGraphValidationReport validate_madgraph(
       }
       const bool all_zero = std::all_of(result.rows.begin(), result.rows.end(),
           [](const MadGraphHelicityReport& row) { return row.expected_exact_zero; });
-      if (config.check_polarization_sum && chart_replay && !massless_many_body && !all_zero) {
+      if (config.check_polarization_sum &&
+          ((selective && !collecting && previous_rows.back().report.passed) ||
+           (chart_replay && !massless_many_body && !all_zero))) {
         result.rows.push_back(previous_rows.back());
       } else if (config.check_polarization_sum) {
         MadGraphHelicityReport summed;

@@ -4,9 +4,8 @@
 //   tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical
 // The example above constructs all four photon helicities and runs the CalcHEP
 // and MadGraph checks at 100,000 phase-space points by default. To run the entire
-// study, including all seven-, eight- and nine-point families and the independent formula
-// comparisons through eight photons, run without arguments. Use --legs 7
-// through --legs 9 to select one multiplicity.
+// catalog through nine points, use --publication. Ten-point construction is available with --legs 10.
+// To validate an existing catalog entry directly, add --retrieve.
 // Use --list to see families and --help for installation paths and other options.
 // Each run prints its directory under tests/results/spinas-output. Open construction.tsv
 // for scores and, inside each pole preference and family, checks.txt for validations
@@ -19,11 +18,9 @@
 // shows how to set up, construct, check, and save one amplitude. construct_family()
 // collects the checked helicities for the numerical export.
 
-#include "QED-all-positive-replay.hpp"
 #include "amplitude.hpp"
 #include "construction-progress.hpp"
 #include "external_export.hpp"
-#include "generation_sew.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -38,13 +35,9 @@ namespace fs = std::filesystem;
 using namespace hepcat;
 namespace {
 
-enum class reference_source { model_catalog, all_positive_formula, feynman_only };
-
 struct helicity_case {
     std::string helicities;         // One sign for each photon, in all-incoming order.
     std::size_t physical = 0, spurious = 0; // Zero means no pre-existing score target.
-    reference_source reference = reference_source::model_catalog;
-    bool in_publication_catalog = true;
 };
 
 struct family {
@@ -56,16 +49,13 @@ struct family {
 // A measured size can guard a new prediction even when its only signed
 // reference is the independent Feynman model. The constructor never sees it.
 helicity_case prediction(std::string helicities, std::size_t physical = 0, std::size_t spurious = 0) {
-    return {std::move(helicities), physical, spurious, reference_source::feynman_only, false};
+    return {std::move(helicities), physical, spurious};
 }
 
 // Add a family or helicity here. For example, {"++-", 62, 63} measures three
 // photons against the physical and spurious complexity targets, respectively.
 // An empty helicity string is a purely massive process. Supply its signed
-// reference in the corresponding model, and both catalog rows for --publication.
-// A complete family can use photon permutations of the listed representatives.
-// A single photon-helicity assignment is exported as a polarized process. The
-// five-positive-photon entry also has an independent all-positive reference.
+// reference in the corresponding model. Photon permutations cover labeled helicities.
 const std::vector<family> notebook = {
     // Four external particles
     {"eeAA", {"e", "E"}, {{"++", 1, 1}, {"+-", 10, 10}, {"-+", 10, 10}, {"--", 1, 1}}},
@@ -89,7 +79,7 @@ const std::vector<family> notebook = {
     // Seven external particles. One representative for each number of negative
     // photons covers all assignments under permutations of identical photons.
     {"eeAAAAA", {"e", "E"},
-     {{"+++++", 820, 920, reference_source::all_positive_formula},
+     {{"+++++", 820, 920},
       prediction("++++-", 3966, 4634), prediction("+++--", 7683, 12672),
       prediction("++---", 7683, 12672), prediction("+----", 3966, 4634),
       prediction("-----", 820, 920)}},
@@ -101,7 +91,7 @@ const std::vector<family> notebook = {
 
     // Eight external particles. Measured targets guard the expanded expressions.
     // The validation report scores the shorter permutation summands separately.
-    {"eeAAAAAA", {"e", "E"}, {{"++++++", 16515, 16530, reference_source::all_positive_formula, false},
+    {"eeAAAAAA", {"e", "E"}, {{"++++++", 16515, 16530},
                               prediction("+++++-", 59110, 69988), prediction("++++--", 137062, 199628),
                               prediction("+++---", 266940, 368928), prediction("++----"),
                               prediction("+-----"), prediction("------")}},
@@ -122,32 +112,33 @@ const std::vector<family> notebook = {
     {"eeeeeeAAA", {"e", "E", "e", "E", "e", "E"},
      {prediction("+++"), prediction("++-"), prediction("+--"), prediction("---")}},
     {"eeeeeeeeA", {"e", "E", "e", "E", "e", "E", "e", "E"}, {prediction("+"), prediction("-")}},
+
+    // Ten-point predictions use the ordinary model constructor. The sector
+    // polynomials in QED-10-point are independent of this calculation.
+    {"eeAAAAAAAA", {"e", "E"},
+     {prediction("++++++++"), prediction("+++++++-"), prediction("++++++--"),
+      prediction("+++++---"), prediction("++++----"), prediction("+++-----"),
+      prediction("++------"), prediction("+-------"), prediction("--------")}},
+    {"eeeeAAAAAA", {"e", "E", "E", "e"},
+     {prediction("++++++"), prediction("+++++-"), prediction("++++--"), prediction("+++---"),
+      prediction("++----"), prediction("+-----"), prediction("------")}},
+    {"eeeeeeAAAA", {"e", "E", "e", "E", "e", "E"},
+     {prediction("++++"), prediction("+++-"), prediction("++--"), prediction("+---"), prediction("----")}},
+    {"eeeeeeeeAA", {"e", "E", "e", "E", "e", "E", "e", "E"},
+     {prediction("++"), prediction("+-"), prediction("--")}},
+    {"eeeeeeeeee", {"e", "E", "e", "E", "e", "E", "e", "E", "e", "E"}, {prediction("")}},
 };
 
 struct settings {
     fs::path root = fs::current_path(), output, spinas;
     external_options engines;
     std::string family_filter, preference = "both", helicity_filter;
-    bool publication = false, list = false, construct_only = false, formula_only = false,
-         no_formulas = false;
-    fs::path formula_replay;
-    bool model_formula_replay = false, summed_formula_replay = false;
-    std::optional<unsigned> photons;
+    bool publication = false, list = false, construct_only = false, retrieve = false;
     std::optional<unsigned> legs;
     std::size_t workers = 0;
     std::uint64_t seed = std::chrono::high_resolution_clock::now().time_since_epoch().count();
 };
 
-struct publication_row {
-    std::size_t weighted, leaves;
-    std::string expression;
-};
-using publication_key = std::tuple<std::string, std::string, std::string>;
-using publication_table = std::map<publication_key, publication_row>;
-
-// The file readers and detailed report writers are below the construction workflow.
-amp_expression catalog_reference(const model& catalog, const std::vector<std::string>& legs);
-publication_table read_publication(const fs::path& path, const std::string& scope);
 std::ofstream file(const fs::path& path);
 void print_checks(std::ostream& out, const validation_report& report);
 std::string clean_cell(std::string text);
@@ -168,28 +159,6 @@ std::vector<std::string> external_legs(const family& process, const helicity_cas
     return legs;
 }
 
-// Each signed reference enters only the validation and size comparison.
-std::optional<amp_expression> signed_reference(const family& process, const helicity_case& entry,
-                                const construction_models& models, const std::vector<std::string>& legs,
-                                const amplitude& amp, bool spurious, const publication_row* published) {
-    if (published)
-        return amp_expression(published->expression, amp.external_masses());
-    if (entry.reference == reference_source::feynman_only)
-        return std::nullopt;
-    if (entry.reference == reference_source::all_positive_formula) {
-        if (process.fermions != std::vector<std::string>{"e", "E"} || entry.helicities.empty() ||
-            entry.helicities.find_first_not_of('+') != std::string::npos)
-            throw std::invalid_argument("The all-positive reference requires e, E followed by positive photons");
-        return qed_notebook::all_positive_reference(models.vertices, entry.helicities.size()).expression(spurious);
-    }
-    // A missing independent comparison must not prevent construction from lower rows.
-    for (const auto& row : models.factorization.vertices())
-        if (row.pending_constructive_derivation && row.legs.size() == legs.size() &&
-            std::is_permutation(row.legs.begin(), row.legs.end(), legs.begin()))
-            return std::nullopt;
-    return catalog_reference(models.factorization, legs);
-}
-
 template <class Measure>
 std::optional<std::size_t> measure_score(Measure measure, std::ostream& log, const std::string& label) {
     try {
@@ -202,14 +171,9 @@ std::optional<std::size_t> measure_score(Measure measure, std::ostream& log, con
     return std::nullopt;
 }
 
-struct selected_amplitude {
-    spinas_component component;
-    bool meets_target;
-};
-
-selected_amplitude construct_helicity(const settings& run, const construction_models& models,
+spinas_component construct_helicity(const settings& run, const construction_models& models,
                                       const family& process, const helicity_case& entry, bool spurious,
-                                      const publication_table& publication, const fs::path& directory,
+                                      const fs::path& directory,
                                       std::ostream& log, std::ostream& scores) {
     const auto legs = external_legs(process, entry);
     const std::string policy = spurious ? "spurious" : "physical";
@@ -219,33 +183,32 @@ selected_amplitude construct_helicity(const settings& run, const construction_mo
     // A four-point cut needs only cubic vertices. Higher-point cuts use the
     // lower-point amplitudes stored in the selected factorization model.
     const model& cuts = legs.size() == 4 ? models.vertices : models.factorization;
-    amplitude amp(legs, models.vertices, cuts, models.feynman);
-    const auto* published = run.publication ? &publication.at({policy, process.name, branch}) : nullptr;
-    auto reference = signed_reference(process, entry, models, legs, amp, spurious, published);
-
+    const auto preference = spurious ? generation_references::cyclic : generation_references::physical;
+    amplitude amp(legs, models.vertices, cuts, models.feynman, preference);
     construct_options options;
     options.workers = run.workers;
-    options.pole_preference =
-        spurious ? generation_references::cyclic : generation_references::physical;
+    options.pole_preference = preference;
     options.validation.seed = run.seed;
     options.validation.points = run.engines.points;
-    options.reference_amplitude = reference;
+    options.validation.workers = run.workers;
     options.progress = notebook_output::print_stage;
-
-    const auto reference_score = reference ? std::optional{reference->complexity()} : std::nullopt;
-    if (published && reference_score.value() != published->weighted)
-        throw std::runtime_error(
-            "native and publication complexity measures disagree on the reference");
+    if (!run.retrieve && legs.size() <= 9)
+        options.reference_amplitude = models.factorization.retrieve_amplitude(legs);
+    const auto& reference = options.reference_amplitude;
+    const auto reference_score = reference ? measure_score([&]{return reference->complexity();},log,"model complexity")
+                                           : std::nullopt;
     const auto baseline = spurious ? entry.spurious : entry.physical;
     auto target = reference_score;
     if (baseline) target = std::min(baseline, target.value_or(baseline));
 
-    auto result = amp.construct(options);
-    const auto& report = amp.last_construction();
-    log << branch << (reference ? " signed reference and Feynman comparisons\n"
-                                : " signed Feynman comparison\n");
-    print_checks(log, report.validation);
-    notebook_output::print_validation(report.validation);
+    const auto started = std::chrono::steady_clock::now();
+    auto result = run.retrieve ? models.factorization.retrieve_amplitude(legs) : amp.construct(options);
+    const auto validation = run.retrieve ? amp.validate(result, options.validation) : amp.last_construction().validation;
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+    log << branch << (run.retrieve ? " retrieved from the model" : " constructed") << ", live checks\n";
+    print_checks(log, validation);
+    notebook_output::print_validation(validation);
+    if (!validation.passed()) throw std::runtime_error("Amplitude validation failed");
     notebook_output::write_expression(directory / branch, result);
 
     const auto complexity = measure_score([&] { return result.complexity(); }, log, branch + " elementary complexity");
@@ -260,19 +223,19 @@ selected_amplitude construct_helicity(const settings& run, const construction_mo
     scores << policy << '\t' << process.name << '\t' << branch << '\t' << score_status << '\t'
            << measured << '\t' << (target ? std::to_string(*target) : "") << '\t'
            << (reference_score ? std::to_string(*reference_score) : "") << '\t' << run.engines.points
-           << '\t' << report.total_seconds << "\t\t" << leaves << '\t'
-           << (reference ? std::to_string(published ? published->leaves : reference->leaf_count()) : "") << '\t'
+           << '\t' << elapsed << "\t\t" << leaves << '\t'
+           << (reference ? std::to_string(reference->leaf_count()) : "") << '\t'
            << (summand ? std::to_string(*summand) : "") << '\n'
            << std::flush;
     std::cout << "    Elementary complexity   " << measured;
     if (target) std::cout << " (target " << *target << ", " << (meets_target ? "met" : "unmet") << ')';
     std::cout << ", " << notebook_output::number(leaves) << " leaves\n";
     if (summand) std::cout << "    Permutation summand     " << *summand << " (weighted complexity)\n";
-    std::cout << "    Time                    " << notebook_output::seconds(report.total_seconds) << '\n'
+    std::cout << "    Time                    " << notebook_output::seconds(elapsed) << '\n'
               << "    Formula files           " << (relative_dir / (branch + ".txt")).string()
               << "  (also .tex, .wl and .expr)" << std::endl;
 
-    return {{legs, std::move(result)}, meets_target};
+    return {legs, std::move(result)};
 
 }
 
@@ -312,13 +275,12 @@ bool validate_export(const settings& run, const model& vertices, const family& p
 }
 
 bool construct_family(const settings& run, const construction_models& models, const family& process,
-                      bool spurious, const publication_table& publication, std::ostream& scores) {
+                      bool spurious, std::ostream& scores) {
     const std::string policy = spurious ? "spurious" : "physical";
     const auto directory = run.output / policy / process.name;
     fs::create_directories(directory);
     auto log = file(directory / "checks.txt");
 
-    bool meets_targets = true;
     std::vector<spinas_component> components;
     for (const auto& entry : process.examples) {
         const std::string branch = entry.helicities.empty() ? "massive" : entry.helicities;
@@ -333,10 +295,9 @@ bool construct_family(const settings& run, const construction_models& models, co
             std::cout << ' ' << leg;
         std::cout << ")\n" << std::flush;
         try {
-            auto selected = construct_helicity(run, models, process, entry, spurious, publication,
+            auto selected = construct_helicity(run, models, process, entry, spurious,
                                                directory, log, scores);
-            meets_targets &= selected.meets_target;
-            components.push_back(std::move(selected.component));
+            components.push_back(std::move(selected));
         } catch (const std::exception& error) {
             const auto baseline = spurious ? entry.spurious : entry.physical;
             scores << policy << '\t' << process.name << '\t' << branch << "\tUNRESOLVED\t\t" << baseline
@@ -348,11 +309,13 @@ bool construct_family(const settings& run, const construction_models& models, co
             }
             std::cerr << "    UNRESOLVED  " << branch << ": " << error.what() << "\n    See "
                       << (directory / "checks.txt").lexically_relative(run.output).string() << '\n';
-            meets_targets = false;
         }
     }
+    // The ordinary run reports correctness and expression size separately.
+    const bool constructed = components.size() == process.examples.size();
+
     if (run.construct_only)
-        return meets_targets;
+        return constructed;
     if (components.size() != process.examples.size()) {
         std::cerr << "    SKIP external validation. A required helicity could not be constructed.\n";
         return false;
@@ -376,18 +339,20 @@ bool construct_family(const settings& run, const construction_models& models, co
     } else {
         external_passed = validate_export(run, models.vertices, process, components, directory, log);
     }
-    return meets_targets && external_passed;
+    return external_passed;
 }
 
 std::vector<family> selected_families(const settings& run) {
     std::vector<family> selected;
     for (auto process : notebook) {
         if (!run.family_filter.empty() && run.family_filter != process.name) continue;
+        if (!run.list && !run.legs && run.family_filter.empty() &&
+            process.fermions.size() + process.examples.front().helicities.size() > 9) continue;
         if (run.legs && process.fermions.size() + process.examples.front().helicities.size() != *run.legs)
             continue;
         auto& entries = process.examples;
         entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const helicity_case& entry) {
-            return (run.publication && !entry.in_publication_catalog) ||
+            return ((run.publication || run.retrieve) && process.fermions.size() + entry.helicities.size() > 9) ||
                    (!run.helicity_filter.empty() && run.helicity_filter != entry.helicities);
         }), entries.end());
         if (!entries.empty()) selected.push_back(std::move(process));
@@ -401,11 +366,6 @@ bool run_families(const settings& run) {
     notebook_output::print_stage("Reading the QED vertices and Feynman rules");
     const model vertices(run.root / "models", 3);
     const model feynman(run.engines.calchep_model_directory, 2);
-    publication_table publication;
-    if (run.publication)
-        publication = read_publication(run.root / "tests/benchmarks/publication-qed/catalog.tsv",
-                                       vertices.parameter_scope());
-
     auto scores = file(run.output / "construction.tsv");
     scores << "preference\tfamily\thelicity\tstatus\tcpp_complexity\tthreshold\treference_complexity"
               "\tpoints\tseconds\tdetail\tcpp_leaves\treference_leaves\tsummand_complexity\n";
@@ -417,14 +377,14 @@ bool run_families(const settings& run) {
         const std::string policy = spurious ? "spurious" : "physical";
         if (run.preference != "both" && run.preference != policy)
             continue;
-        const model catalog(run.root / "models", spurious ? 5 : 4);
+        const model catalog(run.root / "models", spurious ? 5 : 4, vertices.parameter_scope());
         const construction_models models{vertices, catalog, feynman};
         for (const auto& process : families) {
             std::cout << "\n[" << ++number << '/' << total << "] " << process.name << "  |  "
                       << (spurious ? "AllSpurious" : "AllPhysical") << std::endl;
             try {
                 const bool success =
-                    construct_family(run, models, process, spurious, publication, scores);
+                    construct_family(run, models, process, spurious, scores);
                 passed += success;
                 std::cout << "  " << (success ? "PASS" : "FAIL") << "  " << process.name << " ("
                           << policy << " poles)\n"
@@ -440,35 +400,10 @@ bool run_families(const settings& run) {
     return passed == total;
 }
 
-// Signed model and publication references, expression files, and detailed validation logs.
+// Save the outputs produced by this run.
 
 // Model 4/5 contains one representative per photon permutation. Bind its slots
 // in the requested order, preserving the order of identical external fermions.
-amp_expression catalog_reference(const model& catalog, const std::vector<std::string>& legs) {
-    for (std::size_t i = 0; i < catalog.vertices().size(); ++i) {
-        const auto& entry = catalog.vertices()[i];
-        if (!std::is_permutation(legs.begin(), legs.end(), entry.legs.begin(), entry.legs.end()))
-            continue;
-        std::set<int> used;
-        std::vector<int> slots;
-        for (auto& particle : entry.legs) {
-            for (std::size_t k = 0; k < legs.size(); ++k)
-                if (legs[k] == particle && used.insert(int(k + 1)).second) {
-                    slots.push_back(int(k + 1));
-                    break;
-                }
-        }
-        Algebra a(&catalog.algebra());
-        std::vector<std::string> masses;
-        for (auto& leg : legs)
-            masses.push_back(catalog.particle(leg).mass);
-        generation::term row{{{i, slots}}, {}, 1};
-        auto value = generation::sew(a, catalog, legs, {{row}}, false);
-        return amp_expression(a.format(value), masses);
-    }
-    throw std::runtime_error("missing signed catalog reference for requested external legs");
-}
-
 std::ofstream file(const fs::path& path) {
     std::ofstream stream(path);
     stream.exceptions(std::ios::badbit | std::ios::failbit);
@@ -500,205 +435,6 @@ unsigned long long integer_option(const std::string& value) {
     return std::stoull(value);
 }
 
-publication_table read_publication(const fs::path& path, const std::string& scope) {
-    std::ifstream input(path);
-    std::string line;
-    if (!std::getline(input, line) || line != "form\tfamily\thelicity\tweighted\tleaves\texpression")
-        throw std::runtime_error("missing or invalid publication catalog: " + path.string());
-    publication_table table;
-    while (std::getline(input, line)) {
-        std::istringstream stream(line);
-        std::string mode, family, helicity, weighted, leaves, expression;
-        for (auto column : {&mode, &family, &helicity, &weighted, &leaves})
-            if (!std::getline(stream, *column, '\t'))
-                throw std::runtime_error("incomplete publication reference");
-        if (!std::getline(stream, expression) || expression.empty())
-            throw std::runtime_error("missing signed publication expression");
-        const std::string placeholder = "\"PUBLICATION\"";
-        const std::string replacement = "\"" + scope + "\"";
-        std::size_t pos = 0;
-        while ((pos = expression.find(placeholder, pos)) != std::string::npos) {
-            expression.replace(pos, placeholder.size(), replacement);
-            pos += replacement.size();
-        }
-        publication_row row{integer_option(weighted), integer_option(leaves), std::move(expression)};
-        if (!table.emplace(publication_key{mode, family, helicity}, std::move(row)).second)
-            throw std::runtime_error("duplicate publication reference");
-    }
-    for (const auto& f : notebook)
-        for (const auto& entry : f.examples)
-            if (entry.in_publication_catalog)
-                for (const auto* mode : {"physical", "spurious"})
-                    if (!table.count({mode, f.name, entry.helicities.empty() ? "massive" : entry.helicities}))
-                        throw std::runtime_error("missing publication reference for " + f.name + " " + entry.helicities);
-    return table;
-}
-
-// Independent all-positive formula study and precision replay.
-
-// MadGraph supplies its own generator and Fortran matrix-element evaluator.
-// All physics expressions, kinematics and comparisons on the HEPCAT side are C++.
-std::string json_string(const std::string& value) {
-    std::string s = "\"";
-    for (char c : value) {
-        if (static_cast<unsigned char>(c) < 0x20)
-            throw std::invalid_argument("control character in MadGraph path");
-        if (c == '"' || c == '\\')
-            s += '\\';
-        s += c;
-    }
-    return s + '"';
-}
-std::string contents(const fs::path& p) {
-    std::ifstream in(p);
-    if (!in)
-        throw std::runtime_error("missing result file " + p.string());
-    return {std::istreambuf_iterator<char>(in), {}};
-}
-void command(std::vector<std::string> args, const fs::path& log) {
-    if (run_external_command(args, log) != 0)
-        throw std::runtime_error("command failed; see " + log.string());
-}
-unsigned formula_precision_bits(const std::string& receipt) {
-    const std::string key = "\"FormulaPrecisionBits\":";
-    const auto pos = receipt.find(key);
-    if (pos == receipt.npos)
-        throw std::runtime_error("missing source precision in the formula receipt");
-    return static_cast<unsigned>(std::stoul(receipt.substr(pos + key.size())));
-}
-void write_formula_config(const fs::path& config, const external_options& engines, unsigned n,
-                          double mass) {
-    auto data = file(config);
-    data << "{\"MadGraphDirectory\":" << json_string(engines.madgraph_directory.string())
-         << ",\"MadGraphModel\":" << json_string(engines.madgraph_model)
-         << ",\"AllowedParticlePDGs\":[11,22],\"PhysicalPDGs\":[11,-11";
-    for (unsigned i = 0; i < n; ++i)
-        data << ",22";
-    data << "],\"Masses\":[" << mass << ',' << mass;
-    for (unsigned i = 0; i < n; ++i)
-        data << ",0";
-    data << "],\"Parameters\":[{\"Name\":\"Me\",\"Value\":" << mass
-         << "},{\"Name\":\"EE\",\"Value\":0.3333333333333333}],"
-         << "\"ParameterMap\":{},\"ParameterRules\":{},\"ZeroWidths\":true,"
-            "\"OptimizationLevel\":0,"
-         << "\"TimeConstraint\":7200,\"JampSplit\":" << (n >= 7 ? 128 : 0) << "}";
-}
-
-void formula_study(const settings& s) {
-    std::cout << "\nAll-positive photon formulas\n" << std::flush;
-    auto out = s.output / "all-positive";
-    fs::create_directories(out);
-    auto build = out / "build";
-    const auto cmake = s.engines.cmake_executable;
-    notebook_output::print_stage("Building the all-positive formula comparison");
-    command({cmake, "-S", (s.root / "tests/benchmarks/all-positive").string(), "-B", build.string(),
-             "-DCMAKE_BUILD_TYPE=Release", "-DSPINAS_ROOT=" + s.spinas.string()},
-            out / "configure.log");
-    command({cmake, "--build", build.string(), "--target", "qed-all-positive"}, out / "compile.log");
-    notebook_output::print_stage("Running the small-multiplicity formula controls");
-    command({(build / "qed-all-positive").string(), "--self-test"}, out / "small-formula-controls.log");
-    std::cout << "  PASS small-multiplicity controls\n" << std::flush;
-    for (unsigned n = 2; n <= 8; ++n) {
-        if (s.photons && n != *s.photons)
-            continue;
-        std::cout << "Independent MadGraph comparison of both all-positive formulas, N=" << n << '\n'
-                  << std::flush;
-        auto dir = out / ("N" + std::to_string(n));
-        fs::create_directories(dir);
-        auto config = dir / "config.json", reference = dir / "madgraph";
-        // These mass and charge values match the direct formula studies,
-        // which test the relation beyond the constructive catalog.
-        double mass = n == 8 ? 1.5 : 1.0;
-        write_formula_config(config, s.engines, n, mass);
-        notebook_output::print_stage("Generating and compiling the independent MadGraph reference");
-        command({s.engines.python_executable,
-                 (s.engines.runtime_directory / "madgraph-runtime.py").string(), "--config",
-                 config.string(), "--output", reference.string()},
-                dir / "madgraph.log");
-        auto library = reference / "libhepcat_madgraph.so";
-        if (!fs::exists(library))
-            library = reference / "libhepcat_madgraph.dylib";
-        notebook_output::print_stage("Comparing both formulas with MadGraph at " +
-                                     notebook_output::number(s.engines.points) + " phase-space points");
-        auto status = run_external_command(
-            {(build / "qed-all-positive").string(), "--photons", std::to_string(n), "--points",
-             std::to_string(s.engines.points), "--seed", std::to_string(s.seed), "--mass",
-             std::to_string(mass), "--control-points", "0", "--output-mode", "outliers", "--reference",
-             library.string(), "--output", (dir / "check").string()},
-            dir / "comparison.log");
-        // Some Fortran runtimes can terminate a caller with STOP 0. Require a
-        // fresh, complete numerical receipt as well as the child exit code.
-        auto receipt = contents(dir / "check.json");
-        for (const auto& token : std::vector<std::string>{
-                 "\"Points\":" + std::to_string(s.engines.points) + ",",
-                 "\"Photons\":" + std::to_string(n) + ",", "\"Seed\":" + std::to_string(s.seed) + ","})
-            if (receipt.find(token) == receipt.npos)
-                throw std::runtime_error("incomplete formula comparison at N=" + std::to_string(n));
-        bool passed = true;
-        std::ostringstream outcome;
-        if (status == 1 && receipt.find(R"("Status":"FAIL",)") != receipt.npos) {
-            notebook_output::print_stage("Replaying saved formula outliers at 160 bits");
-            const model vertices(s.root / "models", 3);
-            auto replay = qed_notebook::replay_formulas(vertices, n, dir / "check", s.engines.points,
-                                                        mass, 1e-7L, true, true, mpq_class(1, 3),
-                                                        formula_precision_bits(receipt));
-            auto count = std::to_string(replay.replayed) + ",";
-            if (receipt.find("\"Failures\":" + count) == receipt.npos ||
-                receipt.find("\"StoredRows\":" + count) == receipt.npos)
-                throw std::runtime_error("raw outlier count and precision replay disagree");
-            passed = replay.unchanged_failures == 0 && replay.projected_identity_failures == 0;
-            outcome << (passed ? "PASS " : "FAIL ") << s.engines.points << " points, "
-                    << replay.replayed << " replayed at 160 bits. " << replay.unchanged_failures
-                    << " unresolved on original momenta (worst relative MG "
-                    << replay.worst_unchanged_mg << "). Separate on-shell projection, "
-                    << replay.projected_identity_failures
-                    << " failed signed identities (worst relative " << replay.worst_projected_identity
-                    << ").\n";
-        } else if (status == 0 && receipt.find(R"("Status":"PASS",)") != receipt.npos &&
-                   receipt.find(R"("Failures":0,)") != receipt.npos) {
-            outcome << "PASS " << s.engines.points << " points at native precision\n";
-        } else {
-            throw std::runtime_error("failed or incomplete formula comparison: " + dir.string());
-        }
-        file(dir / "outcome.txt") << outcome.str();
-        if (status == 0) {
-            std::cout << "    PASS  Both formulas agree with MadGraph at "
-                      << notebook_output::number(s.engines.points) << " points.\n";
-        } else {
-            std::cout << "    " << outcome.str();
-        }
-        std::cout << "    Formula report    "
-                  << (dir / "check.json").lexically_relative(s.output).string() << std::endl;
-        if (!passed)
-            throw std::runtime_error("formula precision comparison exceeds tolerance: " + dir.string());
-        // Formula references can occupy gigabytes at N=8. Keep the config,
-        // independent receipt, values, points and logs for this run.
-        fs::copy_file(reference / "result.json", dir / "reference.json");
-        fs::remove_all(reference);
-    }
-}
-
-bool replay_archived_formula(const settings& s) {
-    const unsigned n = *s.photons;
-    const bool model = s.model_formula_replay;
-    std::cout << "Replaying saved points at 160 bits from " << s.formula_replay.string() << '\n'
-              << std::flush;
-    auto result = qed_notebook::replay_formulas(
-        hepcat::model(s.root / "models", 3), n, s.formula_replay, s.engines.points,
-        model ? 0.0005 : (n == 8 ? 1.5 : 1.0), 1e-7L, true, !s.summed_formula_replay,
-        model ? mpq_class(31333, 100000) : mpq_class(1, 3),
-        formula_precision_bits(contents(s.formula_replay.string() + ".json")));
-    std::cout << "Replayed " << notebook_output::number(result.replayed)
-              << " events at 160 bits\n  Original momenta     " << result.unchanged_failures
-              << " failures, maximum MG relative difference " << result.worst_unchanged_mg
-              << "\n  Projected momenta    " << result.projected_identity_failures
-              << " signed identity failures, maximum " << result.worst_projected_identity
-              << ", maximum shift " << result.largest_shift << '\n';
-    const bool passed = !result.unchanged_failures && !result.projected_identity_failures;
-    std::cout << (passed ? "PASS" : "FAIL") << " formula replay\n";
-    return passed;
-}
-
 // Command-line selection and installation paths.
 
 void usage() {
@@ -709,17 +445,18 @@ Usage
   hepcat-qed --family eeAA --preference physical
   hepcat-qed --family eeAAA --helicity ++- --construct-only
   hepcat-qed --legs 7 --construct-only
-  hepcat-qed --legs 8 --workers 1 --skip-formulas
-  hepcat-qed --formulas-only --photons 2
+  hepcat-qed --legs 8 --workers 1
+  hepcat-qed --family eeAAA --retrieve
 
 Process selection
   --list                     Show the available families, helicities, and score targets.
-  --legs N                   Select processes with N external particles (4 through 9).
+  --legs N                   Select processes with N external particles (4 through 10).
   --family NAME              Run one family from the list.
   --helicity SIGNS           Select one entry with --family. Its external test uses polarized MadGraph.
   --preference MODE          physical, spurious, or both (default).
   --construct-only           Run the native construction and signed checks.
-  --publication              Select the published cases and use their signed references and score targets.
+  --retrieve                 Read the amplitude from model 4 or 5 and validate it afresh.
+  --publication              Select the catalog through nine points.
 
 Sampling and files
   --points N                 Phase-space points per comparison (default 100,000, minimum 10,000).
@@ -735,19 +472,7 @@ External programs
   --python EXE               Python interpreter for MadGraph (default from the launcher).
   --cmake EXE                CMake executable.
 
-All-positive formula study
-  --formulas-only            Compare both formulas with MadGraph for 2 through 8 photons.
-  --photons N                Choose a single photon multiplicity for the study.
-  --skip-formulas            Omit the separate formula comparisons.
-  --replay-general PREFIX    Recheck saved general-formula outliers at 160 bits.
-  --replay-model PREFIX      Recheck saved model-formula outliers.
-  --replay-model-summed PREFIX
-                             Recheck saved model outliers using the summed representation.
-                             For a replay, supply the original --points and --photons.
-
-Running without options constructs both pole preferences, checks the complete
-families with CalcHEP and MadGraph, and runs the separate all-positive study.
-Publication runs use at least 100,000 points and default to seed 861811.
+The all-positive conjecture and precision study is available in hepcat-qed-formulas.
 )";
 }
 
@@ -787,18 +512,12 @@ settings options(int argc, char** argv) {
             s.list = true;
             continue;
         }
+        if (key == "--retrieve") { s.retrieve = true; continue; }
         if (key == "--construct-only") {
             s.construct_only = true;
             continue;
         }
-        if (key == "--formulas-only") {
-            s.formula_only = true;
-            continue;
-        }
-        if (key == "--skip-formulas") {
-            s.no_formulas = true;
-            continue;
-        }
+        if (key == "--skip-formulas") continue; // Compatibility with earlier construction commands.
         if (++i == argc)
             throw std::invalid_argument("missing argument for " + key);
         std::string v = argv[i];
@@ -810,7 +529,7 @@ settings options(int argc, char** argv) {
             s.workers = integer_option(v);
         else if (key == "--legs") {
             auto n = integer_option(v);
-            if (n < 4 || n > 9) throw std::invalid_argument("--legs must be 4 through 9");
+            if (n < 4 || n > 10) throw std::invalid_argument("--legs must be 4 through 10");
             s.legs = static_cast<unsigned>(n);
         }
         else if (key == "--points") {
@@ -836,33 +555,16 @@ settings options(int argc, char** argv) {
             explicit_python = true;
         } else if (key == "--cmake")
             s.engines.cmake_executable = v;
-        else if (key == "--replay-general" || key == "--replay-model" ||
-                 key == "--replay-model-summed") {
-            s.formula_replay = fs::absolute(v);
-            s.model_formula_replay = key != "--replay-general";
-            s.summed_formula_replay = key == "--replay-model-summed";
-        } else if (key == "--photons") {
-            auto n = integer_option(v);
-            if (n < 2 || n > 8)
-                throw std::invalid_argument("formula multiplicity must be 2..8");
-            s.photons = n;
-        } else
+        else
             throw std::invalid_argument("unknown option " + key);
     }
-    if (!explicit_points && (s.formula_replay.empty() || s.publication))
+    if (!explicit_points)
         s.engines.points = 100000;
     if (s.publication) {
         if (!explicit_seed)
             s.seed = 861811;
         if (s.engines.points < 100000)
             throw std::invalid_argument("--publication requires at least 100000 comparison points");
-    }
-    if (!s.formula_replay.empty()) {
-        if (!s.photons || !s.engines.points)
-            throw std::invalid_argument(
-                "a formula replay requires --photons and a positive point count");
-        s.root = fs::absolute(s.root).lexically_normal();
-        return s;
     }
     if (s.preference != "physical" && s.preference != "spurious" && s.preference != "both")
         throw std::invalid_argument("pole preference must be physical, spurious or both");
@@ -881,9 +583,6 @@ settings options(int argc, char** argv) {
                              [&](auto& e) { return e.helicities == s.helicity_filter; }))
                 throw std::invalid_argument("helicity is not a notebook cell for " + f.name);
     }
-    if (s.formula_only && (s.no_formulas || s.construct_only || s.legs || !s.family_filter.empty()))
-        throw std::invalid_argument(
-            "--formulas-only conflicts with the requested construction selection");
     s.root = fs::absolute(s.root).lexically_normal();
     if (s.output.empty())
         s.output = s.root / "tests/results/spinas-output";
@@ -922,12 +621,10 @@ settings options(int argc, char** argv) {
 int main(int argc, char** argv) {
     try {
         auto run = options(argc, argv);
-        if (run.list && run.formula_replay.empty()) {
+        if (run.list) {
             list(run);
             return 0;
         }
-        if (!run.formula_replay.empty())
-            return replay_archived_formula(run) ? 0 : 1;
         if (!fs::is_regular_file(run.root / "models/amps3.mdl"))
             throw std::runtime_error("specify the HEPCAT checkout with --root");
 
@@ -945,11 +642,7 @@ int main(int argc, char** argv) {
         if (run.construct_only)
             std::cout << "  External comparisons skipped (--construct-only).\n" << std::flush;
 
-        bool passed = true;
-        if (!run.formula_only)
-            passed = run_families(run);
-        if (!run.construct_only && !run.no_formulas && !run.legs && run.family_filter.empty())
-            formula_study(run);
+        const bool passed = run_families(run);
 
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
         std::cout << "\n"

@@ -1,4 +1,5 @@
 // Independent spinor, momentum and singularity checks on conserved cut charts.
+#include "modular_fit.hpp"
 #include "residue.hpp"
 
 #include <iostream>
@@ -22,6 +23,15 @@ void require(bool ok, const char* message) {
 }
 } // namespace
 int main() {
+    // Two tensor coefficients share three independent kinematic weights.
+    // An inconsistent dependent row can fail in just the second output.
+    fit_detail::modular_system shared(3, 2);
+    require(shared.add_row({1, 1, 0, 3, 1}) && shared.add_row({0, 1, 0, 2, 3}) &&
+            shared.add_row({1, 0, 1, 0, 2}), "shared parameter matrix");
+    require(shared.solution(0) == std::vector<mpq_class>({1, 2, -1}) &&
+            shared.solution(1) == std::vector<mpq_class>({-2, 3, 4}), "independent fitted coefficients");
+    require(!shared.add_row({0, 1, 0, 2, 4}), "inconsistent second tensor accepted");
+
     Algebra a;
     Id m = a.atom("m"), zero = a.integer(0);
     auto spin = [&](int i, bool angle, bool massive) {
@@ -59,6 +69,35 @@ int main() {
         require(row[6] == row[7], "massive Dirac sign");
         require(row[8] == -2 && row[9] == 4, "exact algebraic coefficients");
     }
+    size_t compared = 0;
+    for (size_t sample = 0; compared < 12 && sample < 256; ++sample) {
+        try {
+            const auto k = chain({l, mom(3), r});
+            std::vector<Id> columns{a.mul({pi, im, k, a.pow(d, -1)}), a.mul({k, m, pi, a.pow(d, -1)}),
+                                    a.pow(q, -1), a.mul({im, k, k, a.pow(q, -1)})};
+            // Regular terms do not change a simple residue. Equal-order
+            // terms must add coherently, including cancellation across
+            // complementary descriptions of the same propagator.
+            columns.push_back(a.add({k,columns[0],columns[1]}));
+            columns.push_back(a.add({k,pole(im,d),pole(a.mul({a.integer(-1),im}),q)}));
+            columns.push_back(a.mul({a.add({k,im}), columns.back()}));
+            auto p12 = a.call("Mom", {a.call("Multiparticle", {a.integer(1), a.integer(2)})});
+            for (bool chirality : {false, true}) {
+                auto left = spin(1, chirality, true), right = spin(2, chirality, true);
+                auto other = spin(2, !chirality, true);
+                columns.push_back(pole(chain({left, p12, mom(4), right}), d));
+                columns.push_back(pole(chain({left, mom(4), p12, mom(3), other}), d));
+            }
+            auto exact = residue_sample(a, {{1, 3}, "m"}, columns, sample, {});
+            auto modular = modular_residue_sample(a, {{1, 3}, "m"}, columns, sample, {});
+            for (size_t i = 0; i < columns.size(); ++i)
+                require(fit_detail::modular_system::field(exact[i]) == modular[i],
+                        "modular tensor row differs from exact residue");
+            ++compared;
+        } catch (const residue_singular &) {
+        }
+    }
+    require(compared == 12, "insufficient modular validation charts");
     // The same inverse propagator is written in two different ways. Its
     // vanishing constant term removes one pole and its derivative is one.
     auto hidden_d = a.add({a.parse("Mandelstahm[1,3]"), a.mul({a.integer(-1), a.pow(m,2)})});
@@ -83,6 +122,20 @@ int main() {
     Id angle = chain({spin(1, true, false), spin(2, true, false)});
     Id square = chain({spin(1, false, false), spin(2, false, false)});
     auto massless = den(1, 2, zero);
+    unsigned collinear_samples = 0;
+    for (unsigned i = 0; i < 64 && collinear_samples < 8; ++i) {
+        try {
+            std::vector<Id> columns{a.pow(angle, -1), a.pow(square, -1),
+                                    pole(angle, massless), pole(square, massless)};
+            auto exact = residue_sample(a, {{1, 2}, "0"}, columns, i, {});
+            auto modular = modular_residue_sample(a, {{1, 2}, "0"}, columns, i, {});
+            for (std::size_t j = 0; j < columns.size(); ++j)
+                require(modular[j] == fit_detail::modular_system::field(exact[j]),
+                        "modular collinear bracket lost its order or sign");
+            ++collinear_samples;
+        } catch (const residue_singular&) {}
+    }
+    require(collinear_samples == 8, "insufficient modular collinear samples");
     bool sawAngle = false, sawSquare = false;
     for (unsigned i = 0; i < 12; ++i) {
         auto row = regular(a, {{1, 2}, "0"},
@@ -97,14 +150,77 @@ int main() {
     }
     require(sawAngle && sawSquare, "both collinear branches");
     a.setKinematics({m, m, m, m}, {});
+    // All four external legs are massive. At the {1,2} massless cut
+    // D = (p1+p2)^2 = 2*m^2+2*p1.p2. Writing D/D^2 forces the
+    // derivative to maintain every external shell and the spin basis.
+    Id pair_dot = a.call("MomProd", {a.integer(1), a.integer(2)});
+    Id invariant = a.mul({a.integer(2), a.add({a.pow(m, 2), pair_dot})});
+    Id external_bracket = chain({spin(1, true, true), spin(3, true, true)});
+    for (unsigned i = 0; i < 8; ++i) {
+        auto row = regular(
+            a, {{1, 2}, "0"},
+            {a.mul({invariant, a.pow(massless, -2), external_bracket}), pole(external_bracket, massless)}, i);
+        require(row[0] == row[1], "all-massive transverse residue");
+        // The pole is entirely implicit in the spinor-independent dot product.
+        auto hidden = regular(a, {{1, 2}, "0"},
+                              {pole(external_bracket, invariant), pole(external_bracket, massless)}, i);
+        require(hidden[0] == hidden[1], "Laurent residue of implicit physical denominator");
+    }
+    // Both spellings of the external massive-vector spin slot use the
+    // same coherent state as an unindexed external spinor.
+    Id explicit_slot = a.parse("Spinor[\"Spin\",\"Upper\",\"Angle\",1,VectorSpinIndex[1,2]]");
+    auto slots = regular(a, {{1,2},"0"}, {pole(chain({explicit_slot,spin(3,true,true)}),massless),
+                                          pole(external_bracket,massless)}, 2);
+    require(slots[0] == slots[1], "native external vector spin slot");
+    a.setKinematics({m,m,m,m,m},{});
+    Id gauge = a.parse("SpinorChain[Spinor[\"Xi\",\"Square\",922000033],"
+                       "Mom[Multiparticle[1,2]],Spinor[\"Xi\",\"Angle\",\"CutPhoton\"]]");
+    Id reference_pole = pole(a.pow(gauge,-1),massless);
+    bool indeterminate = false;
+    try { residue_components(a, {{1,2},"0"}, {reference_pole}, 44222, {{m,1}}); }
+    catch (const residue_singular&) { indeterminate = true; }
+    require(indeterminate, "degenerate photon reference must retry");
+    const auto regular_reference = residue_components(a, {{1,2},"0"}, {reference_pole}, 44223, {{m,1}});
+    require(regular_reference[0][0] != 0, "nondegenerate photon reference must retain its residue");
+    // An inverse bracket with the exchanged spinor is also a gauge
+    // denominator. Charts 0 and 256 sample the same collinear branch.
+    a.setKinematics({m, m, zero, zero}, {});
+    const Id exchange = a.parse("Spinor[\"Helicity\",\"Square\",Multiparticle[1,2]]");
+    const Id xi = a.parse("Spinor[\"Xi\",\"Square\",\"CutPhoton\"]");
+    for (Id gauge_bracket : {chain({xi, exchange}), chain({exchange, xi})}) {
+        const Id ratio = pole(chain({spin(1, false, true), exchange}), gauge_bracket);
+        const Id target = pole(ratio, massless);
+        bool singular_gauge = false;
+        try { residue_components(a, {{1, 2}, "0"}, {target}, 256, {{m, 1}}); }
+        catch (const residue_singular&) { singular_gauge = true; }
+        require(singular_gauge, "aligned internal spinor and reference must retry on the same branch");
+        const auto regular = residue_components(a, {{1, 2}, "0"}, {target}, 0, {{m, 1}});
+        require(regular[0][0] != 0, "regular reference bracket must keep the signed residue");
+    }
+    a.setKinematics({m,m,m,m},{});
     Id pair = a.call("xFactor", {a.integer(1), a.integer(2)});
     Id tilde = a.call("xTildeFactor", {a.integer(1), a.integer(2)});
     for (unsigned i = 0; i < 8; ++i) {
         auto row = regular(a, {{1, 2}, "0"}, {pole(a.mul({pair, tilde}), massless)}, i);
         require(row[0] == 1, "selected-cut x times x-tilde");
     }
-    for (Id bad :
-         {a.pow(massless, -2), pole(a.call("UnknownTensor", {a.integer(1)}), massless), pole(pair, massless)}) {
+    // The DAG (1+D)^(2^22) has unit value on D=0 but a very large
+    // expanded tree. The last summand is essential to both assertions.
+    Id large = a.add({a.integer(1),massless});
+    for (int i=0;i<22;++i) large=a.raw("Times",{large,large},true);
+    std::vector<Id> wide;
+    for (int k=1;k<=8;++k) wide.push_back(a.raw("Times",{a.integer(k),large,a.pow(massless,-1)},true));
+    const Id sum=a.raw("Plus",wide,true);
+    const auto expected=pole(a.integer(36),massless);
+    auto wide_row=residue_components(a,{{1,2},"0"},{sum,expected},7,{{m,1}});
+    require(wide_row[0]==wide_row[1] && wide_row[0][0]==36, "streamed residue lost a summand");
+    wide.back()=a.pow(massless,-2);
+    bool higher=false;
+    try { residue_components(a,{{1,2},"0"},{a.raw("Plus",wide,true)},7,{{m,1}}); }
+    catch (const residue_unsupported&) { higher=true; }
+    require(higher,"streamed residue accepted a double pole in its final summand");
+    for (Id bad : {a.pow(massless, -2), a.pow(invariant, -2),
+                   pole(a.call("UnknownTensor", {a.integer(1)}), massless), pole(pair, massless)}) {
         bool rejected = false;
         try {
             regular(a, {{1, 2}, "0"}, {bad}, 7);

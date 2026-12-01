@@ -36,15 +36,16 @@ sm5ntRead[path_] := DeleteCases[
   Quiet[Check[ToExpression[Import[path, "Text"], InputForm, HoldComplete], $Failed]], Null, {1}];
 sm5ntPath = FileNameJoin[{sm5ntRoot, "tests", "SM-5-point-construction.nb"}];
 sm5ntMainNotebook = sm5ntRead[sm5ntPath];
-sm5ntSectorFiles = Flatten[Cases[sm5ntMainNotebook,
-  HoldPattern["SectorNotebooks" -> files_List] :> files, Infinity], 1];
+sm5ntSectorFiles = Cases[sm5ntMainNotebook,
+  HoldPattern[ButtonData -> {file_String, None}] :> file, Infinity];
 sm5ntSectorPaths = FileNameJoin[{DirectoryName[sm5ntPath], #}] & /@ sm5ntSectorFiles;
 sm5ntSectorNotebooks = sm5ntRead /@ sm5ntSectorPaths;
 sm5ntNotebook = If[sm5ntSectorFiles === {}, sm5ntMainNotebook,
   With[{cells = Flatten[Replace[#, HoldComplete[Notebook[c_List, ___]] :> c] & /@
       Prepend[sm5ntSectorNotebooks, sm5ntMainNotebook], 1]}, HoldComplete[Notebook[cells]]]];
 sm5ntCheck["sector links stay beside the main notebook and all linked files parse",
-  AllTrue[sm5ntSectorFiles, StringQ[#] && FileNameTake[#] === # && FileExtension[#] === "nb" &] &&
+  Length[sm5ntSectorFiles] === 11 &&
+    AllTrue[sm5ntSectorFiles, StringQ[#] && FileNameTake[#] === # && FileExtension[#] === "nb" &] &&
     DuplicateFreeQ[sm5ntSectorFiles] && AllTrue[sm5ntSectorNotebooks, MatchQ[#, HoldComplete[_Notebook]] &]];
 sm5ntInventory = Import[FileNameJoin[{sm5ntRoot, "tests", "SM-5-point", "inventory.json"}], "RawJSON"];
 sm5ntInputs = Cases[sm5ntNotebook, Cell[text_String, "Input", ___] :> text, Infinity];
@@ -68,7 +69,7 @@ sm5ntCheck["all cell groups contain cells", FreeQ[sm5ntNotebook,
 sm5ntCheck["all input cells parse without evaluating them", FreeQ[sm5ntParsed, $Failed | _Syntax]];
 sm5ntCheck["Setup and sector overview precede process cells",
   Take[Cases[sm5ntNotebook, Cell[text_String, "Section", ___] :> text, Infinity], 2] ===
-    {"Setup", "Sector overview"}];
+    {"Setup", "Sector notebooks"}];
 sm5ntCheck["elementary and complete lower-point SM model roles are separate",
   !FreeQ[sm5ntParsed, HoldPattern[Set[sm, ReadModel[FileNameJoin[{hepcatDirectory, "models"}], 1]]]] &&
   !FreeQ[sm5ntParsed, HoldPattern[Set[smFactorization,
@@ -88,8 +89,8 @@ sm5ntCheck["the case and export tags map to the complete inventory",
   ContainsAll[Lookup[sm5ntInventory["Families"], "ID"],
     StringDrop[#, StringLength["sm5-family-"]] & /@ sm5ntFamilyTags] &&
   DuplicateFreeQ[sm5ntConstructionTags] && DuplicateFreeQ[sm5ntFamilyTags]];
-sm5ntCheck["both numerical comparisons request 1000 points from the shared setting",
-  !FreeQ[sm5ntParsed, HoldPattern[Set[validationPoints, 1000]]] &&
+sm5ntCheck["both numerical comparisons request 100000 points from the shared setting",
+  !FreeQ[sm5ntParsed, HoldPattern[Set[validationPoints, 100000]]] &&
   !FreeQ[sm5ntParsed, HoldPattern["CalcHEPPoints" -> validationPoints]] &&
   !FreeQ[sm5ntParsed, HoldPattern["MadGraphPoints" -> validationPoints]] &&
   !FreeQ[sm5ntParsed, HoldPattern["RunCalcHEPValidation" -> True]] &&
@@ -100,8 +101,10 @@ sm5ntCheck["full SM reference content and diagonal flavor mixing are retained",
 sm5ntCheck["the output stays below tests/results/spinas-output",
   !FreeQ[sm5ntParsed, HoldPattern[Set[spinasOutputDirectory,
     FileNameJoin[{hepcatDirectory, "tests", "results", "spinas-output", "SM-5-point"}]]]]];
-sm5ntCheck["the notebook exposes normal constructors without formatting or stage wrappers",
-  FreeQ[sm5ntOrdinaryParsed, _nice | _CreateDiagrams | _PrepareAmplitudes | _CheckAmplitudes] &&
+sm5ntCheck["the notebook uses the public constructor and checks each retrieved formula",
+  FreeQ[sm5ntOrdinaryParsed, _nice | _PrepareAmplitudes] &&
+    Count[sm5ntOrdinaryParsed, _RetreiveAmplitude, Infinity] === Length[sm5ntConstructionTags] &&
+    Count[sm5ntOrdinaryParsed, _CheckAmplitudes, Infinity] === Length[sm5ntConstructionTags] &&
     !AnyTrue[sm5ntInputs, StringContainsQ[#, "// nice" | "//nice"] &]];
 sm5ntCheck["user-facing symbols are readable particle names rather than inventory hashes",
   AnyTrue[sm5ntInputs, StringContainsQ[#, "sm5hhhhhAmplitude"] &] &&
@@ -109,16 +112,14 @@ sm5ntCheck["user-facing symbols are readable particle names rather than inventor
       StringContainsQ[#, RegularExpression["sm5[0-9a-f]{12}(Particles|Amplitude|Export)"]] &]];
 sm5ntCheck["export filenames remain distinct on case-insensitive filesystems",
   DuplicateFreeQ[ToLowerCase /@ Lookup[sm5ntInventory["Families"], "ExportName"]]];
-sm5ntCheck["the remaining work is stated without a synthetic validation table",
-  !FreeQ[sm5ntNotebook, text_String /; StringContainsQ[text, "tests/SM-5-point/inventory.json"]] &&
-    FreeQ[sm5ntParsed, _Grid] &&
-    Count[sm5ntParsed, _Dataset, Infinity] === Count[sm5ntTags, tag_String /;
-      StringStartsQ[tag, "sm5-precision-replay-"]]];
+sm5ntCheck["validation tables come from evaluating an example",
+  FreeQ[sm5ntParsed, _Grid | _Dataset | _Import] &&
+    FreeQ[sm5ntNotebook, Cell[_, "Output" | "Print", ___]]];
 
 (* Test replay with small synthetic payloads, never substituting them for a
    physics result. The builder only renders cells and never calls constructors. *)
 sm5ntTemporary = CreateDirectory[];
-sm5ntBuilder = FileNameJoin[{sm5ntRoot, "tests", "SM-5-point", "build-notebook.wl"}];
+sm5ntBuilder = FileNameJoin[{sm5ntRoot, "tests", "SM-5-point", "build-recorded-notebook.wl"}];
 sm5ntSampleFamily = SelectFirst[sm5ntInventory["Families"], Sort[#["Particles"]] === ConstantArray["h", 5] &];
 sm5ntSampleCases = Select[sm5ntInventory["Cases"], MemberQ[sm5ntSampleFamily["CaseIDs"], #["ID"]] &];
 sm5ntSampleID = First[sm5ntSampleCases]["ID"];

@@ -21,6 +21,28 @@ python3 write-contracted-models.py ../../../models ../../results/contracted ../.
 For each denominator the exact replay expands the printed permutations and the chirality partner, and compares each signed rational coefficient with the original contracted numerator. The numerical catalog check uses signed coherent massive spins. The model check retrieves every helicity row in the selected family and compares it with the external-spinor polynomial on three further evaluations. For the external rate check, compile `check-contracted-external.cpp` with HEPCAT and SPINAS, and give `replay-contracted-rates.py` the resulting executable, the spinor table directory, a JSON mapping of each family name to its MadGraph library under `mg`, and an output directory. The script evaluates each photon helicity, sums the massive spins, and compares with the archived CalcHEP rates where they exist.
 
 
+### Reproducing the eight- and nine-point signed checks in Table 1
+
+The signed comparison evaluates each massive-spin amplitude in both pole forms at the same on-shell kinematics as the independent Feynman calculation. A row uses the number of negative-helicity photons to label its photon-helicity multiset. The sample is shared across rows of a family. For $n$ external legs and $k$ electron-positron pairs, the first seed is `3140000000 + 1000000*n + 100000*k`. The next point increments it by one. Use 100,000 consecutive seeds per family. The existing `hepcat-check-contracted-catalog TABLE 100000 FIRST_SEED` runs the original interpreter. `contracted-validation.json` records the point count, raw maximum and corresponding seed for each row and pole form.
+
+For a faster replay on a Clang or GCC machine, compile the numerator of each fraction once and evaluate four phase-space points together in binary64. Use the same native HEPCAT library and GMP include/link flags as for the scalar check. From the repository root, for the nine-point, three-pair family:
+
+```sh
+build=tests/results/contracted-build
+bench=tests/benchmarks/publication-qed
+table=tests/results/constructive-reconstruction/contracted/9-3.spinors
+c++ -std=c++17 -O2 -ffp-contract=off -Icsource $CPPFLAGS \
+    "$bench/check-contracted-batch.cpp" -o "$build/prepare-numerator"
+"$build/prepare-numerator" "$table" > "$build/numerator-9-3.hpp"
+c++ -std=c++17 -O2 -ffp-contract=off -Icsource -I"$build" $CPPFLAGS \
+    '-DHEPCAT_SIGNED_KERNEL="numerator-9-3.hpp"' "$bench/check-contracted-batch.cpp" \
+    "$build/libhepcat_reduce.a" $LDFLAGS -lgmpxx -lgmp -o "$build/check-signed-9-3"
+"$build/check-signed-9-3" "$table" 12 3388810100 --check-scalar
+"$build/check-signed-9-3" "$table" 100000 3149300000
+```
+
+The optional scalar check evaluates the original contracted polynomial as well on the same draws. The compiled numerator checks its input table's signature. The usual relative-error threshold is `1e-7`. Flagged comparisons print the helicity, pole choice, seed and raw residual to standard error. Table 2 uses its own complete spin-sum timer.
+
 ### Six-point helicities printed in the main text
 
 The six-point section gives both pole forms for four photons with one or two negative helicities, and for two charged pairs with two equal or opposite photon helicities. The physical one-negative expression is a cyclic sum over the three positive photons. Verify the literal LaTeX against the constructive model and the regenerated spinor polynomials from this directory with `python3 check-six-point-manuscript.py /path/to/six-point-photon-helicities.tex ../../results/contracted ../../../models`. The check uses SymPy for exact scalar arithmetic. It reads the printed brackets, pole products, charge and photon exchanges, external spinor projections and prefactors.

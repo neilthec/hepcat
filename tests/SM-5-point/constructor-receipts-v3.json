@@ -1,4 +1,10 @@
 {
-  "SchemaVersion": 3,
-  "Receipts": {}
+  "Receipts": {
+    "a39a49e799ef6a0191610889d70d085cf1dab449641ffda3daf817ba016eb8e9": {
+      "Path": "tests/results/SM-5-point/source-transitions/C14-one-null-v3-20261117/receipt-candidate.json",
+      "PolicyCanonicalSHA256": "747223064764d2346953989e9add6c0d0d6b81b87fc13cd67a8fa2fc59263d2a",
+      "SHA256": "7517ff67ed448eb0454ab57f32af940ecb015ef4be9eeb5c626fdec672bd5415"
+    }
+  },
+  "SchemaVersion": 3
 }

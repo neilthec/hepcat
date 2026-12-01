@@ -1,0 +1,158 @@
+Notebook[{Cell["Gluons", "Title"],
+  Cell[CellGroupData[{Cell["Setup", "Section"], Cell["hepcatDirectory = \
+ParentDirectory[NotebookDirectory[]];\nGet[FileNameJoin[{hepcatDirectory, \
+\"source\", \"HEPCAT.wl\"}]]", "Input", CellTags -> "sm5-setup-load"],
+     Cell["sm = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], \
+1];\nsmFactorization = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], \
+2];\nsmFeynman = ReadModel[FileNameJoin[{hepcatDirectory, \"tests\", \
+\"reference-models\", \"calchep\"}], 1];", "Input",
+      CellTags -> "sm5-setup-models"], Cell["useStoredAmplitudes = False;",
+      "Input", CellTags -> "sm5-setup-source"], Cell["Set useStoredAmplitudes \
+to True to test the amplitudes in model 2. Each selected formula is checked \
+against its factorization channels and the independent Feynman amplitude. The \
+family export runs CalcHEP and MadGraph in either mode.", "Text"],
+     Cell["Model 1 supplies elementary SM interactions for the diagrams. \
+Model 2 supplies complete four-point amplitudes for the five-point \
+factorization channels. The Feynman calculation uses the separate SM \
+Feynman-rule model. Change the paths below to match your installation. \
+Independent numerical comparisons match the parameters and turn off widths in \
+their private benchmark copies.", "Text"], Cell["spinasDirectory = \
+FileNameJoin[{ParentDirectory[hepcatDirectory], \
+\"spinas\"}];\nspinasOutputDirectory = FileNameJoin[{hepcatDirectory, \
+\"tests\", \"results\", \"spinas-output\", \
+\"SM-5-point\"}];\ncalcHEPDirectory = \
+FileNameJoin[{ParentDirectory[hepcatDirectory], \"CalcHEP\", \
+\"calchep_3.9.2\"}];\ncalcHEPModel = {FileNameJoin[{hepcatDirectory, \
+\"tests\", \"reference-models\", \"calchep\"}], 1};\nmadGraphDirectory = \
+FileNameJoin[{ParentDirectory[hepcatDirectory], \
+\"MadGraph\"}];\nmadGraphModel = FileNameJoin[{hepcatDirectory, \"tests\", \
+\"reference-models\", \"madgraph\", \"sm\"}];\nmadGraphParameterRules = \
+{\"lamWS\" -> 0};\nvalidationPoints = 100000;\nvalidationOptions = {\n  \
+\"SPINASDirectory\" -> spinasDirectory,\n  \"Build\" -> True, \"RunExamples\" \
+-> True, \"Overwrite\" -> True,\n  \"CalcHEPDirectory\" -> calcHEPDirectory, \
+\"CalcHEPModel\" -> calcHEPModel,\n  \"CalcHEPPoints\" -> validationPoints, \
+\"RunCalcHEPValidation\" -> True,\n  \"MadGraphDirectory\" -> \
+madGraphDirectory, \"MadGraphModel\" -> madGraphModel,\n  \
+\"MadGraphParameterRules\" -> madGraphParameterRules,\n  \"MadGraphPoints\" \
+-> validationPoints, \"RunMadGraphValidation\" -> True,\n  \"ReturnDetails\" \
+-> True};", "Input", CellTags -> "sm5-setup-validation"],
+     Cell["Both reference programs retain the full SM. The lamWS setting \
+selects diagonal quark flavor mixing to match the constructive model. The \
+massive-quark reference models include their Higgs couplings. No \
+electron/photon-only restriction is applied.", "Text"]}, Open]],
+  Cell[CellGroupData[{Cell["Processes", "Section"],
+     Cell[CellGroupData[{Cell["G, G, G, G, G", "Subsection",
+         CellTags -> "sm5-family-sm5f_3ca11bcd7f40"], Cell["Physical export: \
+G, G -> G, G, G. Evaluate the amplitudes before the family export.", "Text"],
+        Cell["G.+, G.+, G.+, G.+, G.+", "Subsubsection"],
+        Cell["sm5GplusGplusGplusGplusGplusParticles = {\"G.+\", \"G.+\", \
+\"G.+\", \"G.+\", \"G.+\"};\nsm5GplusGplusGplusGplusGplusAmplitude = \
+If[useStoredAmplitudes,\n  \
+RetreiveAmplitude[sm5GplusGplusGplusGplusGplusParticles, smFactorization],\n  \
+ConstructAmplitude[sm5GplusGplusGplusGplusGplusParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5GplusGplusGplusGplusGplusAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5GplusGplusGplusGplusGplusParticles, \
+smFactorization], smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5GplusGplusGplusGplusGplusParticles, \
+smFeynman]],\n    \"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5GplusGplusGplusGplusGplusAmplitude", "Input",
+         CellTags -> "sm5-construction-sm5_c4885d0a4a7e"],
+        Cell["G.+, G.+, G.+, G.+, G.-", "Subsubsection"],
+        Cell["sm5GplusGplusGplusGplusGminusParticles = {\"G.+\", \"G.+\", \
+\"G.+\", \"G.+\", \"G.-\"};\nsm5GplusGplusGplusGplusGminusAmplitude = \
+If[useStoredAmplitudes,\n  \
+RetreiveAmplitude[sm5GplusGplusGplusGplusGminusParticles, smFactorization],\n \
+ ConstructAmplitude[sm5GplusGplusGplusGplusGminusParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5GplusGplusGplusGplusGminusAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5GplusGplusGplusGplusGminusParticles, \
+smFactorization], smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5GplusGplusGplusGplusGminusParticles, \
+smFeynman]],\n    \"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5GplusGplusGplusGplusGminusAmplitude", "Input",
+         CellTags -> "sm5-construction-sm5_1ecaa96b9e0a"],
+        Cell["G.+, G.+, G.+, G.-, G.-", "Subsubsection"],
+        Cell["sm5GplusGplusGplusGminusGminusParticles = {\"G.+\", \"G.+\", \
+\"G.+\", \"G.-\", \"G.-\"};\nsm5GplusGplusGplusGminusGminusAmplitude = \
+If[useStoredAmplitudes,\n  \
+RetreiveAmplitude[sm5GplusGplusGplusGminusGminusParticles, \
+smFactorization],\n  \
+ConstructAmplitude[sm5GplusGplusGplusGminusGminusParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5GplusGplusGplusGminusGminusAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5GplusGplusGplusGminusGminusParticles, \
+smFactorization], smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5GplusGplusGplusGminusGminusParticles, \
+smFeynman]],\n    \"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5GplusGplusGplusGminusGminusAmplitude", "Input",
+         CellTags -> "sm5-construction-sm5_7b4f5da14469"],
+        Cell["G.+, G.+, G.-, G.-, G.-", "Subsubsection"],
+        Cell["sm5GplusGplusGminusGminusGminusParticles = {\"G.+\", \"G.+\", \
+\"G.-\", \"G.-\", \"G.-\"};\nsm5GplusGplusGminusGminusGminusAmplitude = \
+If[useStoredAmplitudes,\n  \
+RetreiveAmplitude[sm5GplusGplusGminusGminusGminusParticles, \
+smFactorization],\n  \
+ConstructAmplitude[sm5GplusGplusGminusGminusGminusParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5GplusGplusGminusGminusGminusAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5GplusGplusGminusGminusGminusParticles, \
+smFactorization], smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5GplusGplusGminusGminusGminusParticles, \
+smFeynman]],\n    \"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5GplusGplusGminusGminusGminusAmplitude", "Input",
+         CellTags -> "sm5-construction-sm5_7e2e9f69dd9c"],
+        Cell["G.+, G.-, G.-, G.-, G.-", "Subsubsection"],
+        Cell["sm5GplusGminusGminusGminusGminusParticles = {\"G.+\", \"G.-\", \
+\"G.-\", \"G.-\", \"G.-\"};\nsm5GplusGminusGminusGminusGminusAmplitude = \
+If[useStoredAmplitudes,\n  \
+RetreiveAmplitude[sm5GplusGminusGminusGminusGminusParticles, \
+smFactorization],\n  \
+ConstructAmplitude[sm5GplusGminusGminusGminusGminusParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5GplusGminusGminusGminusGminusAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5GplusGminusGminusGminusGminusParticles, \
+smFactorization], smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5GplusGminusGminusGminusGminusParticles, \
+smFeynman]],\n    \"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5GplusGminusGminusGminusGminusAmplitude", "Input",
+         CellTags -> "sm5-construction-sm5_00d6634687d5"],
+        Cell["G.-, G.-, G.-, G.-, G.-", "Subsubsection"],
+        Cell["sm5GminusGminusGminusGminusGminusParticles = {\"G.-\", \"G.-\", \
+\"G.-\", \"G.-\", \"G.-\"};\nsm5GminusGminusGminusGminusGminusAmplitude = \
+If[useStoredAmplitudes,\n  \
+RetreiveAmplitude[sm5GminusGminusGminusGminusGminusParticles, \
+smFactorization],\n  \
+ConstructAmplitude[sm5GminusGminusGminusGminusGminusParticles, sm, \
+smFactorization, \"FeynmanModel\" -> \
+smFeynman]\n];\nIf[useStoredAmplitudes,\n  \
+Print[CheckAmplitudes[sm5GminusGminusGminusGminusGminusAmplitude,\n    \
+FactorizationAmplitudeChannels[sm5GminusGminusGminusGminusGminusParticles, \
+smFactorization], smFactorization,\n    \"FeynmanAmplitudes\" -> \
+DiagramAmplitudes[CreateDiagrams[sm5GminusGminusGminusGminusGminusParticles, \
+smFeynman]],\n    \"FeynmanModel\" -> smFeynman, \"Output\" -> \
+\"Summary\"]]];\nsm5GminusGminusGminusGminusGminusAmplitude", "Input",
+         CellTags -> "sm5-construction-sm5_83fbb268bbf3"],
+        Cell["sm5GGGGGExport = WriteSPINASProcess[\n  \
+FileNameJoin[{spinasOutputDirectory, \"GGGGG\"}],\n  {\"G\", \"G\"} -> \
+{\"G\", \"G\", \"G\"},\n  {\n    {sm5GplusGplusGplusGplusGplusParticles, \
+sm5GplusGplusGplusGplusGplusAmplitude},\n    \
+{sm5GplusGplusGplusGplusGminusParticles, \
+sm5GplusGplusGplusGplusGminusAmplitude},\n    \
+{sm5GplusGplusGplusGminusGminusParticles, \
+sm5GplusGplusGplusGminusGminusAmplitude},\n    \
+{sm5GplusGplusGminusGminusGminusParticles, \
+sm5GplusGplusGminusGminusGminusAmplitude},\n    \
+{sm5GplusGminusGminusGminusGminusParticles, \
+sm5GplusGminusGminusGminusGminusAmplitude},\n    \
+{sm5GminusGminusGminusGminusGminusParticles, \
+sm5GminusGminusGminusGminusGminusAmplitude}\n  }, sm, \"ProcessName\" -> \
+\"sm5GGGGG\", Sequence @@ validationOptions]", "Input",
+         CellTags -> "sm5-export-sm5f_3ca11bcd7f40"]}, Open]]}, Open]]},
+ WindowTitle -> "SM Five-Point Construction and Validation",
+ StyleDefinitions -> "Default.nb"]

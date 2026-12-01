@@ -36,11 +36,12 @@ The local `papers/` directory holds development references. It is excluded by
 Git. Experimental models 5 and 6 are retained in
 `tests/checks/fixtures/models/` for development and regression tests.
 
-For SM five-point construction, use model 1 for diagrams and model 2 for
-factorization. Model 2 contains the complete nonzero four-point amplitudes,
-including the contributions of the elementary quartics. The quartic rows
-remain in model 1 and are replaced by the complete amplitudes in model 2.
-Vanishing amplitudes remain absent and use the normal zero lookup behavior.
+For five- and six-point SM construction, use model 1 for diagrams and model 2
+for factorization. Model 2 contains 71 cubic rows, 357 complete nonzero
+four-point amplitudes and 1,418 complete nonzero five-point amplitudes.
+Six-point cuts can sew either a cubic and a five-point amplitude or two
+four-point amplitudes. The complete four-point amplitudes include the elementary
+quartic contributions. A missing amplitude returns zero.
 The coverage and validation provenance is described in the
 [SM catalog checks](tests/checks/README.md#sm-factorization-catalog).
 

@@ -429,7 +429,7 @@ def main():
     parser.add_argument('--spinas', type=Path, default=ROOT.parent / 'spinas')
     parser.add_argument('--calchep', type=Path, default=ROOT.parent / 'CalcHEP/calchep_3.9.2')
     parser.add_argument('--madgraph', type=Path, default=ROOT.parent / 'MadGraph')
-    parser.add_argument('--notebook', action='store_true', help='Refresh the worked notebook at the end.')
+    parser.add_argument('--notebook', action='store_true', help='Write a notebook of the recorded campaign results under tests/results.')
     parser.add_argument('--refresh-only', action='store_true')
     parser.add_argument('--keep-generated', action='store_true',
                         help='Keep successful generated numerical projects instead of cleaning them.')
@@ -531,7 +531,7 @@ def run_locked_batch(args, inventory, lock):
         state['NextFamily'] = pending[0] if pending else None
         atomic_json(PROGRESS, state)
         if args.notebook:
-            subprocess.run([args.kernel, '-script', str(HERE / 'build-notebook.wl')],
+            subprocess.run([args.kernel, '-script', str(HERE / 'build-recorded-notebook.wl')],
                            cwd=ROOT, check=True)
     print(json.dumps(state['Counts'], indent=2), flush=True)
     print(f'Checkpoint: {PROGRESS}', flush=True)

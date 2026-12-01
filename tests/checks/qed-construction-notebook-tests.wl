@@ -48,17 +48,15 @@ inputForms = Join[
 check["the QED notebook uses 100000 external validation points",
   !FreeQ[inputForms, HoldPattern[Set[validationPoints, 100000]]] &&
   FreeQ[inputForms, HoldPattern[Rule["CalcHEPPoints" | "MadGraphPoints", n_Integer /; n < 100000]]]];
-sevenSpuriousFormulaBindings = Cases[inputForms,
-  HoldPattern[Set[target_Symbol, Part[qedAllPositiveSpuriousFormula[model_, 5], 2]]] :>
-    HoldComplete[target, model], Infinity];
-sevenSpuriousValidatedBindings = Cases[inputForms,
-  HoldPattern[ValidateMadGraph[
-    {"e", "E", "A.+", "A.+", "A.+", "A.+", "A.+"}, amplitude_Symbol, model_, ___]] :>
-      HoldComplete[amplitude, model], Infinity];
-check["the seven-point AllSpurious formula and its explicit MadGraph validation are retained",
-  AnyTrue[sevenSpuriousValidatedBindings, MemberQ[sevenSpuriousFormulaBindings, #] &]];
-check["the independent eight-point prediction test is retained",
-  !FreeQ[held, "All-Positive Photons: A General AllSpurious Formula"]];
+Do[
+  labels = Join[{"e", "E"}, ConstantArray["A.+", count]];
+  bindings = Cases[inputForms, HoldPattern[Set[target_Symbol, RetreiveAmplitude[proc_List, model_Symbol]]] /;
+    proc === labels :> HoldComplete[target, model], Infinity];
+  tested = Cases[inputForms, HoldPattern[ValidateMadGraph[proc_List, target_Symbol, model_Symbol, ___]] /;
+    proc === labels :> HoldComplete[target, model], Infinity];
+  check[ToString[count] <> " photons: both model lookups enter matching live MadGraph comparisons",
+    Length[DeleteDuplicates[bindings]] === 2 && AllTrue[bindings, MemberQ[tested, #] &]],
+  {count, 5, 7}];
 balancedAssignments = Cases[inputForms,
   HoldPattern[Set[qed6PPMM, rhs_]] :> HoldComplete[rhs], Infinity];
 balancedPreferences = Cases[balancedAssignments,

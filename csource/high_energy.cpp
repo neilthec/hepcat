@@ -270,6 +270,61 @@ const amp_expression& amplitude::complete_high_energy(std::size_t workers) {
     options.workers = workers;
     return complete_high_energy(options);
 }
+// At four points each physical pole has two cubic sides. Refitting their signed
+// products can eliminate slash momenta which ordinary collection leaves behind.
+void amplitude::compact_four_point_fermion_poles(const high_energy_options& options) {
+    if (particles_.size() != 4 || !vertices_model_ || !channels_model_ ||
+        !options.correction_basis.empty() || !options.parameter_points.empty() ||
+        (references_ != generation_references::physical && references_ != generation_references::automatic))
+        return;
+    int fermions = 0, massive_vectors = 0;
+    identity_check_options check;
+    for (const auto& leg : particles_) {
+        const auto& p = vertices_model_->particle(leg);
+        fermions += p.spin2 == 1;
+        massive_vectors += p.spin2 == 2 && p.mass != "0";
+        check.color_representations.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
+    }
+    if (fermions != 4 && !(fermions == 2 && massive_vectors == 2)) return;
+    Algebra a;
+    a.setKinematics(high_energy_result_->import_masses(a), {});
+    const Id initial = high_energy_result_->import_into(a);
+    bool has_insertions = false;
+    for (Id id = 0; id < a.size(); ++id)
+        if (a.node(id).head == "Mom") { has_insertions = true; break; }
+    if (!has_insertions) return;
+    auto fitted = report_;
+    auto local = massive_local_poles(a, *this, *vertices_model_, fitted);
+    if (!local) return;
+    auto alternative = *this;
+    alternative.completed_.emplace(a, *local, masses_);
+    const auto& reduced = alternative.complete_high_energy(*alternative.completed_, options);
+    const Id result = contract_model_couplings(a, reduced.import_into(a), *vertices_model_);
+    amp_expression compact(a, result, masses_);
+    if (compact.leaf_count() > high_energy_result_->leaf_count() ||
+        compact.complexity() >= high_energy_result_->complexity()) return;
+    high_energy_options controls;
+    bind_model_parameters(a, a.call("List", {initial, result}), controls, true, 1327);
+    if (controls.parameter_points.empty()) return;
+    check.samples = 4;
+    for (std::size_t i = 0; i < controls.parameter_points.size(); ++i) {
+        check.seed = 132713 + 400 * i;
+        check.parameters.clear();
+        for (const auto& [key, literal] : controls.parameter_points[i]) {
+            mpq_class q;
+            if (!a.number(a.parse(literal), q)) return;
+            check.parameters.emplace(key, q.get_str());
+        }
+        if (!high_energy_result_->check_identity(compact, check).passed()) return;
+    }
+    // Keep the original completed expression for the public signed check of
+    // this final simplification. The factorization report still describes it.
+    before_final_reduction_ = *high_energy_result_;
+    high_energy_result_ = std::move(compact);
+    high_energy_report_.nodes_before_final_reduction = before_final_reduction_->leaf_count();
+    high_energy_report_.nodes_after_final_reduction = high_energy_result_->leaf_count();
+}
+
 const amp_expression& amplitude::complete_high_energy(const high_energy_options& options) {
     if (!completed_) {
         // A failed downstream stage must not partially publish preparation or
@@ -281,7 +336,7 @@ const amp_expression& amplitude::complete_high_energy(const high_energy_options&
         return *high_energy_result_;
     }
     try {
-        return complete_high_energy(*completed_, options);
+        complete_high_energy(*completed_, options);
     } catch (const exhausted_contact_basis &) {
         // An automatic four-point seed can have correct residues and a regular
         // remainder outside the contact basis. Reconstruct the simple poles
@@ -307,6 +362,16 @@ const amp_expression& amplitude::complete_high_energy(const high_energy_options&
         *this = std::move(staged);
         return *high_energy_result_;
     }
+    try {
+        compact_four_point_fermion_poles(options);
+    } catch (const std::runtime_error&) {
+        // An optional fit can be singular or exhaust its basis.
+    } catch (const std::invalid_argument&) {
+        // A model can lack exact parameter assignments for the equivalence test.
+    } catch (const std::length_error&) {
+        // The original expression already satisfies the high-energy bound.
+    }
+    return *high_energy_result_;
 }
 
 const amp_expression& amplitude::complete_high_energy(const amp_expression& expression,
@@ -355,8 +420,8 @@ const amp_expression& amplitude::complete_energy_components(const amp_expression
             const Id compact = compact_vector_amplitude(a, reduced);
             if (compact != reduced) result.set_from(a, compact);
         }
-        work.report.nodes_before_final_reduction = original.arena_->cost(original.root_);
-        work.report.nodes_after_final_reduction = result.arena_->cost(result.root_);
+        work.report.nodes_before_final_reduction = original.leaf_count();
+        work.report.nodes_after_final_reduction = result.leaf_count();
         before_final_reduction_ = std::move(original);
         if (unchanged) work.report.route = unchanged;
         construction_.reset();

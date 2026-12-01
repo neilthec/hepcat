@@ -40,7 +40,7 @@ import unittest
 REFERENCE_SOURCE = r'''
 #include <cmath>
 extern "C" int hepcat_mg_initialize() { return INIT_STATUS; }
-extern "C" void hepcat_mg_evaluate(const double*, const int* h, double* answer) {
+extern "C" void hepcat_mg_evaluate(const double* p, const int* h, double* answer) {
   // MG receives ordinary helicities: a doubled massive-vector label would
   // be invalid here. This also tests the runtime's spin-label conversion.
   for (int leg = 0; leg < 4; ++leg) {
@@ -63,10 +63,11 @@ import sys
 parser = argparse.ArgumentParser()
 parser.add_argument("--config", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
+parser.add_argument("--precision-replay", action="store_true")
 args = parser.parse_args()
 config = json.loads(args.config.read_text())
 output = args.output
-output.mkdir()
+output.mkdir(exist_ok=args.precision_replay)
 mode = os.environ.get("HEPCAT_MG_RUNTIME_TEST_MODE", "pass")
 
 try:
@@ -95,6 +96,15 @@ try:
                "bad_init" if mode == "bad_init" else
                "updated" if coupling == 3 else "good")
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    if mode in ("mixed_replay", "mixed_replay_failure"):
+        library = "sparse_native"
+        if args.precision_replay:
+            library = "sparse_wide" if mode == "mixed_replay" else "sparse_unresolved"
+            (output / "precision").mkdir()
+            shutil.copyfile(Path(__file__).parent / (library + suffix),
+                            output / "precision" / ("libhepcat_madgraph" + suffix))
+            (output / "precision-result.json").write_text(json.dumps({"Status": "READY"}))
+            sys.exit(0)
     shutil.copyfile(Path(__file__).parent / (library + suffix),
                     output / ("libhepcat_madgraph" + suffix))
     result = {"Status": "READY", "MatchedCoupling": coupling,
@@ -263,6 +273,11 @@ int main(int argc, char** argv) {
       process.probability_sum = 0.5L;
     }
   }
+  if (mode == "mixed_replay" || mode == "mixed_replay_failure") {
+    config.check_polarization_sum = true;
+    config.complete_polarization_sum = true;
+    config.replay_binary128 = true;
+  }
   if (mode == "global_phase") process.phase_mode = 1;
   if (mode == "helicity_phases") process.phase_mode = 2;
   if (mode == "helicity_sensitive") process.phase_mode = 3;
@@ -319,7 +334,10 @@ class MadGraphRuntimeTests(unittest.TestCase):
         cls.directory = Path(cls.temporary.name)
         cls.suffix = ".dylib" if sys.platform == "darwin" else ".so"
         shared_flags = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
-        for name, value, init in (("good", 1, 0), ("wrong", 2, 0),
+        bad_point = "h[2] > 0 && h[3] < 0 && p[11] > 0"
+        for name, value, init in (("sparse_native", f"({bad_point} ? 2 : 1)", 0),
+                                  ("sparse_wide", f"({bad_point} ? 1 : NAN)", 0),
+                                  ("sparse_unresolved", f"({bad_point} ? 1.25 : NAN)", 0),("good", 1, 0), ("wrong", 2, 0),
                                   ("polarized", "(h[2] > 0 ? 9 : 1)", 0),
                                   ("updated", 9, 0), ("bad_init", 1, 1), ("legacy", 1, 0)):
             source = cls.directory / (name + ".cpp")
@@ -327,7 +345,8 @@ class MadGraphRuntimeTests(unittest.TestCase):
                               .replace("INIT_STATUS", str(init))
                               .replace("@SUM_INTERFACE@", "" if name == "legacy" else
                                        'extern "C" void hepcat_mg_evaluate_sum(const double*, double* answer) '
-                                       '{ *answer = ' + ("80" if name == "polarized" else
+                                       '{ *answer = ' + ("16" if name == "sparse_native" else "NAN" if name.startswith("sparse_") else
+                                         "80" if name == "polarized" else
                                          '16 * ' + str(value)) + '; }'))
             cls.compile([compiler, "-std=c++11"] + shared_flags +
                         [str(source), "-o", str(cls.directory / (name + cls.suffix))])
@@ -403,6 +422,23 @@ class MadGraphRuntimeTests(unittest.TestCase):
         self.assertEqual(summed["Mismatches"], 7)
         self.assertEqual(summed["FirstFailure"]["HEPCATValue"], 3)
         self.assertEqual(summed["FirstFailure"]["MadGraphValue"], 2)
+
+    def test_mixed_masses_replay_only_measured_native_outliers(self):
+        for mode, expected in (("mixed_replay", True), ("mixed_replay_failure", False)):
+            with self.subTest(mode=mode):
+                report = self.run_case(mode)
+                self.assertEqual(report['Passed'], expected)
+                raw = report['NativePrecisionComparison']['Rows']
+                self.assertEqual(len(raw), 5)
+                failed, = [r for r in raw if r['Mismatches']]
+                self.assertTrue(0 < failed['Mismatches'] < 7)
+                self.assertEqual([r['ComparedPoints'] for r in report['Rows']], [7] * 5)
+                self.assertTrue(all(r['EvaluationErrors'] == 0 for r in report['Rows']))
+                for before, after in zip(raw, report['Rows']):
+                    if before['Passed']:
+                        self.assertEqual(after, before)
+                    else:
+                        self.assertEqual(after['Mismatches'], 0 if expected else failed['Mismatches'])
 
     def test_partial_family_compares_the_requested_helicity_sum(self):
         report = self.run_case("selected_summed")

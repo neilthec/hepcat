@@ -67,6 +67,10 @@ int main() {
     auto shifted_endpoint = shifted_channel_continuations(a, {{own, a.mul({endpoint, inv(prop)})}}, 3, 4);
     require(shifted_endpoint == std::vector<Id>{a.mul({inv(prop), a.add({endpoint, a.mul({z, added})})})},
             "incorrect off-cut null shift sign or slope");
+    auto nested = a.mul({m, a.add({a.mul({endpoint, inv(prop)}), h3})});
+    auto nested_pieces = shifted_channel_continuations(a, {{own, nested}}, 3, 4);
+    require(nested_pieces == std::vector<Id>{a.mul({m, shifted_endpoint.front()})},
+            "selected pole inside a factored sum with regular terms");
     auto repeated = shifted_channel_continuations(a, {{own, full}, {own, full}}, 3, 4);
     require(repeated.size() == 2 && repeated[0] == repeated[1],
             "a direct shifted sum must count equal state contributions independently");

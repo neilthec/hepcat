@@ -38,12 +38,14 @@ root.mkdir(parents=True, exist_ok=True)
 entries=[]
 for model, preference in [(4, "AllPhysical"), (5, "AllSpurious")]:
  p=args.models/f'amps{model}.mdl'
- for line in p.read_text().splitlines():
-  f=[v.strip() for v in line.split('|')]
-  if len(f)<6 or f[0]!='e':continue
-  particles=[v for v in f[:-2] if v]
-  if not 4<=len(particles)<=6:continue
-  entries.append(dict(model=model - 1 if args.paper_model_labels else model,preference=preference,particles=particles,factor=f[-2],expression=f[-1],file_sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
+ model_hash=hashlib.sha256(p.read_bytes()).hexdigest()
+ with p.open() as model_file:
+  for line in model_file:
+   f=[v.strip() for v in line.split('|')]
+   if len(f)<6 or f[0]!='e':continue
+   particles=[v for v in f[:-2] if v]
+   if not 4<=len(particles)<=6:continue
+   entries.append(dict(model=model - 1 if args.paper_model_labels else model,preference=preference,particles=particles,factor=f[-2],expression=f[-1],file_sha256=model_hash))
 (root/'catalog-expressions.json').write_text(json.dumps(entries,indent=2)+'\n')
 
 # A typography-only parser. Every symbolic token is retained, with no spinor identities.
@@ -51,8 +53,23 @@ def parse(txt, fermions=()):
  tokens={}
  def token(tex):
   key='token'+str(len(tokens));tokens[key]=tex;return key
- # Rare unexpanded linear insertion from the saved model.
- txt=re.sub(r'SpinorChain\[Spinor\["Helicity","Square",(\d+)\],\((.*?)\),Spinor\["Helicity","Angle",(\d+)\]\]',lambda m:token('['+m[1]+'|'+re.sub(r'Mom\[(\d+)\]',r'p_{\1}',m[2])+'|'+m[3]+r'\rangle'),txt)
+ # Read typed chains before short brackets so Mom[1] stays a momentum.
+ endpoint=r'Spinor\["(?:Helicity|Spin)","(Square|Angle)",(\d+)\]'
+ momentum=r'Mom\[(?:\d+|Multiparticle\[\d+(?:,\d+)*\])\]'
+ insertion=rf'(?:{momentum}|\({momentum}(?:[+-]{momentum})+\))'
+ def typed_chain(m):
+  def label(i):
+   return r'\mathbf{'+i+'}' if int(i) in fermions else i
+  def momentum_tex(q):
+   terms=re.findall(r'\d+',q[0])
+   text='+'.join('p_{'+i+'}' for i in terms)
+   return '('+text+')' if len(terms)>1 else text
+  words=[re.sub(momentum,momentum_tex,x[0]) for x in re.finditer(insertion,m[3])]
+  return token((r'\langle' if m[1]=='Angle' else '[')+label(m[2])+'|'
+               +r'\,'.join(words)+'|'+label(m[5])+(r'\rangle' if m[4]=='Angle' else ']'))
+ txt=re.sub(rf'SpinorChain\[{endpoint},({insertion}(?:,{insertion})*),{endpoint}\]',typed_chain,txt)
+ if 'SpinorChain[' in txt:
+  raise ValueError('Unsupported typed spinor chain in catalog expression')
  txt=re.sub(r'PropDen\[Mom\[Multiparticle\[([\d,]+)\]\],(Me|0)\]',lambda m:token(('s_{' if m[2]=='0' else r'\tau_{')+m[1].replace(',','')+'}'),txt)
  txt=re.sub(r'\(s(\d+)-Me\^2\)',lambda m:token(r'\tau_{'+m[1]+'}'),txt)
  txt=re.sub(r'MomProd\[(\d+),(\d+)\]',lambda m:token(r'(p_{'+m[1]+r'}\!\cdot p_{'+m[2]+'})'),txt)
@@ -61,7 +78,7 @@ def parse(txt, fermions=()):
   for pos in [0,len(labels)-1]:
    if int(labels[pos]) in fermions:labels[pos]=r'\mathbf{'+labels[pos]+'}'
   return token((r'\langle' if m[1]=='<' else '[')+''.join(labels)+(r'\rangle' if m[3]=='>' else ']'))
- txt=re.sub(r'(<|\[)(\d+)(>|\])',chain,txt)
+ txt=re.sub(r'(<|\[)(\d{2,})(>|\])',chain,txt)
  txt=re.sub(r'\bs(\d+)\b',lambda m:token('s_{'+m[1]+'}'),txt)
  txt=txt.replace('Sqrt[2]',token(r'\sqrt{2}')).replace('Me','m').replace('EE','e').replace('^','**')
  txt=re.sub(r'(token\d+)(?=token)',r'\1*',txt)

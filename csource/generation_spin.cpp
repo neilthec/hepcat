@@ -143,10 +143,64 @@ struct spin_sum {
         factors.push_back(a.integer(sign));
         return a.mul(std::move(factors));
     }
+    // The contraction is a linear map on a polynomial with one open spinor.
+    // Push a single chain through its partner's sum, retaining shared sums and
+    // scalar factors. Higher spin and spin traces use the full contraction.
+    std::optional<Id> contract_linear_product(Id expr) {
+        if (spin != 1 || a.node(expr).head != "Times") return {};
+        word active, scalar;
+        for (Id f : a.node(expr).args)
+            (depends(f) ? active : scalar).push_back(f);
+        if (active.size() != 2) return {};
+        if (a.node(active[0]).head != "SpinorChain") std::swap(active[0], active[1]);
+        const auto& fixed = a.node(active[0]);
+        if (fixed.head != "SpinorChain" || fixed.args.size() < 2 ||
+            endpoint(fixed.args.front()) == endpoint(fixed.args.back()) ||
+            a.node(active[1]).head != "Plus") return {};
+
+        const Id fixed_port = endpoint(fixed.args.front()) ? fixed.args.front() : fixed.args.back();
+        std::unordered_map<Id, Id> memo;
+        auto apply = [&](auto& self, Id id) -> std::optional<Id> {
+            if (auto it = memo.find(id); it != memo.end()) return it->second;
+            const auto& n = a.node(id);
+            Id result;
+            if (n.head == "SpinorChain" && n.args.size() >= 2 &&
+                endpoint(n.args.front()) != endpoint(n.args.back())) {
+                const Id port = endpoint(n.args.front()) ? n.args.front() : n.args.back();
+                if (a.node(port).args[1] == a.node(fixed_port).args[1]) return {};
+                result = contract({fixed.args, n.args}, {}, {0});
+            } else if (n.head == "Plus") {
+                word summands;
+                summands.reserve(n.args.size());
+                for (Id term : n.args) {
+                    auto image = self(self, term);
+                    if (!image) return {};
+                    summands.push_back(*image);
+                }
+                result = a.add(std::move(summands));
+            } else if (n.head == "Times") {
+                word factors = n.args;
+                auto term = std::find_if(factors.begin(), factors.end(), [&](Id f) { return depends(f); });
+                if (term == factors.end() ||
+                    std::any_of(term + 1, factors.end(), [&](Id f) { return depends(f); })) return {};
+                auto image = self(self, *term);
+                if (!image) return {};
+                *term = *image;
+                result = a.mul(std::move(factors));
+            } else return {};
+            memo.emplace(id, result);
+            return result;
+        };
+        auto contracted = apply(apply, active[1]);
+        if (!contracted) return {};
+        scalar.push_back(*contracted);
+        return a.mul(std::move(scalar));
+    }
     Id apply(Id expr) {
         if (expr == a.integer(0)) return expr;
         if (spin < 1 || spin > 4)
             throw std::invalid_argument("constructive massive sewing supports twice-spin one through four");
+        if (auto result = contract_linear_product(expr)) return *result;
         std::vector<int> perm(spin);
         std::iota(perm.begin(), perm.end(), 0);
         word result;

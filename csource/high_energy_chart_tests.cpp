@@ -73,6 +73,15 @@ int main() {
     check(high_energy_validate_chart(a, tuned, 0, 0, params, 1).passes, "fixed-spin control");
     check(!high_energy_validate_chart(a, tuned, 0, 0, params, 128).passes,
           "missed failure in another spin state");
+    // A cancellation tuned on leg 2 survives the first change of leg 1.
+    // The third grid point resets leg 1 and increments leg 2.
+    Id fixedSecond = a.parse("Spinor[\"Spin\",\"Upper\",\"Square\",2,Rational[1,2]]");
+    Id fixedSecondColumn = c({spin(1, "\"Square\""), fixedSecond});
+    auto secondRow = high_energy_chart_rows(a, {spinColumn, fixedSecondColumn}, 0, 0, params);
+    check(secondRow.size() == 1 && secondRow[0][1] != 0, "nondegenerate second spin");
+    auto secondTuned = a.add({spinColumn, a.mul({a.exact(-secondRow[0][0] / secondRow[0][1]), fixedSecondColumn})});
+    auto carry = high_energy_validate_chart(a, secondTuned, 0, 0, params, 128);
+    check(!carry.passes && carry.spin_states == 3, "spin cache across a two-leg grid carry");
     // The scalar coefficient can vary with energy but has no spin
     // dependence. An exact reciprocal degree certifies every spin at once.
     auto many = [&](Id term) { return a.raw("Plus",std::vector<Id>(3000,term),true); };

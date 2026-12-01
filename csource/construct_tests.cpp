@@ -36,6 +36,18 @@ int main(int argc, char **argv) {
           "final reduction");
   require(process.last_construction().validation.passed() && stages.size() == 4,
           "stages or validation");
+  amplitude partner({"e","E","A.+","A.-"},vertices,channels);
+  construct_options transported;
+  transported.workers=1;
+  transported.validation.seed=81931;
+  transported.validation.points=10000;
+  transported.symmetry_candidates.emplace_back("0",process.external_masses());
+  transported.symmetry_candidates.emplace_back("Times[Rational[-3,2],"+physical.str()+"]",process.external_masses());
+  transported.reference_amplitude=physical;
+  partner.construct(transported);
+  require(partner.last_factorization().route=="ConstructiveSymmetry" &&
+          partner.last_construction().validation.passed() && partner.diagrams().empty(),"target residues must reject zero and determine the signed rational normalization");
+
   auto diagram_count = process.diagrams().size();
   auto channel_count = process.factorization_products().size();
   options.reference_amplitude.emplace("0", process.external_masses());

@@ -16,16 +16,16 @@ Build the two native drivers from the HEPCAT checkout. Set `SPINAS` to the SPINA
 
 ```sh
 cmake -S csource -B build/native -DCMAKE_BUILD_TYPE=Release
-cmake --build build/native --target hepcat-qed
+cmake --build build/native --target hepcat-qed-formulas
 cmake -S tests/benchmarks/all-positive -B build/formulas -DSPINAS_ROOT="$SPINAS" -DCMAKE_BUILD_TYPE=Release
 cmake --build build/formulas --target qed-all-positive
 ```
 
-The ordinary end-to-end run `build/native/hepcat-qed --formulas-only --photons 8 --points 100000 --madgraph "$MG" --spinas "$SPINAS"` generates its own MadGraph reference. It saves raw outlier rates, coordinates and a precision report. The full-run benchmark below accepts existing MadGraph standalone libraries initialized at the two parameter settings and uses the seeds and counts in the publication archive. The symbol `{n}` in each library path is replaced with the number of photons.
+The ordinary end-to-end run `build/native/hepcat-qed-formulas --photons 8 --points 100000 --madgraph "$MG" --spinas "$SPINAS"` generates its own MadGraph reference. It saves raw outlier rates, coordinates and a precision report. The full-run benchmark below accepts existing MadGraph standalone libraries initialized at the two parameter settings and uses the seeds and counts in the publication archive. The symbol `{n}` in each library path is replaced with the number of photons.
 
 ```sh
 python3 tests/benchmarks/publication-qed/compare-all-positive.py \
-  --root . --validator build/formulas/qed-all-positive --hepcat-qed build/native/hepcat-qed \
+  --root . --validator build/formulas/qed-all-positive --hepcat-qed build/native/hepcat-qed-formulas \
   --publication-archive "$PUB/tests/benchmarks/benchmarks.zip" \
   --general-library "$REFS/general-N{n}/ref.dylib" \
   --model-library "$REFS/model-N{n}/ref.dylib" --output tests/results/publication-formula-rerun

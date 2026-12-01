@@ -20,7 +20,7 @@ import tempfile
 import zlib
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_BUILDER = HERE / 'build-notebook.wl'
+DEFAULT_BUILDER = HERE / 'build-recorded-notebook.wl'
 PROJECTION_SHA256 = '18797cea3252329779b98f981a9229d474110d712a80f8d6498636ff2aa0a3a9'
 FIELDS = ('ID', 'Status', 'Seconds', 'Expression', 'Prints', 'NotebookCells',
           'RecordKind', 'ValidationAdoptionDisplay', 'AdoptionValidationTables',
