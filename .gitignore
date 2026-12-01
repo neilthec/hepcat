@@ -5,6 +5,7 @@
 /tests/reference-models/madgraph/**/*.pkl
 
 /tests/results/
+/examples/results/
 spinas-output/
 __pycache__/
 *.py[cod]

@@ -13,12 +13,12 @@ it on request.
 ## Run an example
 
 In Mathematica, open the notebook, evaluate **Setup**, and work down the
-notebook. For C++, run the following from the HEPCAT root.
+notebook. For C++, open a terminal in this `examples/` directory and run the following commands.
 
 ```sh
-cmake -S csource -B tests/results/build -DCMAKE_BUILD_TYPE=Release
-cmake --build tests/results/build --target hepcat-qed-example
-tests/results/build/hepcat-qed-example
+cmake -S ../csource -B results/build -DCMAKE_BUILD_TYPE=Release
+cmake --build results/build --target hepcat-qed-example
+results/build/hepcat-qed-example
 ```
 
 Set `retrieve = true` in C++ to look up and recheck the three-photon amplitudes.
@@ -45,7 +45,7 @@ can follow the generated helicity formulas. Select `optimized` or
 the full polarization sum. MadGraph compares individual helicity assignments
 and the complete sum.
 
-Each example prints its project path under `tests/results/qed-example/`.
+Each example prints its project path under `examples/results/qed-example/`.
 Open `process.cpp` there to see the amplitudes and `calchep-spinas.cpp` or
 `madevent-spinas.cpp` to see the enabled numerical adapters. To build all of the
 generated programs, run these commands from the generated project directory.

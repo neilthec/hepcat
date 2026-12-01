@@ -29,7 +29,8 @@ reference pages and examples. `PacletInfo.wl` describes the Help package.
 | `tests/checks/` | Automated function and integration tests, with known expressions and model variants under `fixtures/`. |
 | `tests/benchmarks/` | Timing studies, general-formula tests and comparisons with published expressions. |
 | `tests/reference-models/` | Matched CalcHEP and MadGraph Feynman-rule models used for independent validation. |
-| `tests/results/` | Local generated numerical projects and build output. |
+| `examples/results/` | Local builds and numerical exports for the worked examples. |
+| `tests/results/` | Local output from regression tests and catalog runs. |
 | `tests/history/` | Earlier notebooks and manual calculations retained for development. |
 | `tests/development/` | Detailed development notes, migration records and preserved earlier inputs. |
 

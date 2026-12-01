@@ -1,7 +1,7 @@
-// From the HEPCAT repository root:
-//   cmake -S csource -B tests/results/build -DCMAKE_BUILD_TYPE=Release
-//   cmake --build tests/results/build --target hepcat-qed-example
-//   tests/results/build/hepcat-qed-example
+// Run these commands from this file's directory.
+//   cmake -S ../csource -B results/build -DCMAKE_BUILD_TYPE=Release
+//   cmake --build results/build --target hepcat-qed-example
+//   results/build/hepcat-qed-example
 //
 // Edit the settings in main() for your installation. See examples/README.md
 // for what the generated project contains and how to run it later.
@@ -33,16 +33,21 @@ void show_checks(const validation_report& report) {
 }
 
 int main() try {
-    // Run from the HEPCAT root. The default paths assume sibling installations.
-    // Replace any path with your own. Use {} for calc_hep or madgraph to skip it.
-    const fs::path root = fs::current_path();
+    // Run from this file's directory. Running from the HEPCAT root also works.
+    const fs::path working_directory = fs::current_path();
+    const fs::path example_directory =
+        fs::is_directory(working_directory / "models") ? working_directory / "examples" : working_directory;
+    const fs::path root = example_directory.parent_path();
+
+    // The default paths assume sibling installations. Replace them as needed.
+    // Use {} for calc_hep or madgraph to skip that backend.
     const fs::path installation_dir = root.parent_path();
     const fs::path spinas = installation_dir / "spinas";
     const fs::path calc_hep = installation_dir / "CalcHEP/calchep_3.9.2";
     const fs::path madgraph = installation_dir / "MadGraph";
     const std::string madgraph_python = "python3"; // Use MadGraph's Python if different.
     const fs::path reference_models = root / "tests/reference-models";
-    const fs::path output = root / "tests/results/qed-example/cpp";
+    const fs::path output = example_directory / "results/qed-example/cpp";
 
     // Set true to read the three-photon amplitudes from the catalog and check
     // them afresh. Set false to construct them from vertices and lower amplitudes.
