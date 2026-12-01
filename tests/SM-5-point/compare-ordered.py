@@ -15,7 +15,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FIELDS = ("case", "sector", "family", "particles", "method", "status", "points", "seed",
-          "complexity", "leaves", "construction_s", "validation_s", "total_s", "peak_MB", "workers", "detail")
+          "complexity", "leaves", "construction_s", "validation_s", "total_s", "peak_MB", "workers", "construction_cpu_s", "validation_cpu_s", "detail")
 
 
 def fingerprint(binary, root):
@@ -82,6 +82,9 @@ def run_case(row, args, signature):
                     raise ValueError("unexpected construction route")
                 with (check.parent / (case + ".expr")).open("rb") as src, gzip.open(directory / "amplitude.expr.gz", "wb") as dst:
                     shutil.copyfileobj(src, dst)
+                cpu = re.search(r"CPU seconds \(construction, validation\)\s+([\d.]+), ([\d.]+)", lines)
+                if cpu:
+                    row.update(construction_cpu_s=float(cpu[1]), validation_cpu_s=float(cpu[2]))
                 peak = re.search(r"Process peak memory\s+([\d.]+) MB", lines)
                 row.update(status="PASS", complexity=int(counts[1]), leaves=int(counts[2]), total_s=float(counts[3]),
                            validation_s=float(stages.pop("Validate")), peak_MB=float(peak[1]) if peak else "",

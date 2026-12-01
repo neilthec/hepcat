@@ -68,7 +68,10 @@ python3 tests/SM-5-point/compare-ordered.py \
 These two cases exercise gluon radiation from a quark and five external gluons.
 Omit both `--case` arguments to run the whole inventory. Each successful row records
 the signed Feynman comparison at 100,000 points, complexity, leaf count, construction
-time and validation time in seconds. `--timeout N` records a time limit per case and
+and validation times in seconds. The driver reports both elapsed time and CPU time.
+On a busy machine, single-worker construction CPU seconds help isolate the cost of
+the algorithm. With multiple workers, CPU time sums their work. `--workers N`
+applies the same worker count to both methods. `--timeout N` records a time limit per case and
 method. A timeout or exhausted numerator search yields no validated amplitude.
 Rerun the same command to reuse completed cases from the same executable, model,
 seed and sample count. Use a separate output directory for a different selection.

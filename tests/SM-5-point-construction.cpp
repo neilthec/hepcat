@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -303,11 +304,19 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             opt.workers=s.workers;
             opt.validation.points=s.external.points;
             opt.validation.seed=s.external.seed;
-            opt.progress=notebook_output::print_stage;
+            // Elapsed time includes other work on the user's computer. CPU time
+            // gives a second measure when comparing the two constructors.
+            std::clock_t validation_start = -1;
+            opt.progress=[&](const std::string& stage) {
+                if (stage=="Validate") validation_start=std::clock();
+                notebook_output::print_stage(stage);
+            };
             opt.validation.workers=s.workers;
+            const auto cpu_start=std::clock();
             const auto start=std::chrono::steady_clock::now();
             auto amp=s.retrieve ? cuts.retrieve_amplitude(p) : process.construct(opt);
             auto checks=s.retrieve ? process.validate(amp,opt.validation) : process.last_construction().validation;
+            const auto cpu_end=std::clock();
             const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
             if (!checks.passed()) throw construction_validation_error(std::move(checks));
             save_checks(stem.string()+".checks.tsv",checks);
@@ -322,6 +331,11 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             if (!s.retrieve) {
                 for (const auto &[stage, elapsed] : process.last_construction().seconds)
                     std::cout << "      " << stage << "  " << notebook_output::seconds(elapsed) << '\n';
+                if (cpu_start!=std::clock_t(-1) && validation_start!=std::clock_t(-1) &&
+                    cpu_end!=std::clock_t(-1) && validation_start>=cpu_start && cpu_end>=validation_start)
+                    std::cout << "      CPU seconds (construction, validation)  "
+                              << double(validation_start-cpu_start)/CLOCKS_PER_SEC << ", "
+                              << double(cpu_end-validation_start)/CLOCKS_PER_SEC << '\n';
                 if (s.ordered)
                     std::cout << "      Retained updates  " << process.last_factorization().retained_updates
                               << "   Orders tried  " << process.last_factorization().channel_orders << '\n';
