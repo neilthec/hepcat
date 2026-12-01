@@ -122,8 +122,11 @@ tests/results/native-reduce-build/hepcat-derive-example models
 
 Start with the [worked QED examples](../examples/README.md) for construction, catalog lookup,
 validation and SPINAS export. The native exporter defaults to `spinas_code_style::optimized`.
-Set `spinas_export_options::code_style` to `spinas_code_style::readable` for annotated
-helicity formulas and straightforward spin loops.
+Set `spinas_export_options::code_style` to `spinas_code_style::readable` to emit
+named SPINAS products such as `a12a.v(ds1, ds2)`, named propagator denominators,
+one formula per helicity, and straightforward spin loops. Chains with compound
+momentum insertions use explicit chiral matrices. Both styles use the same
+polarized and spin-summed API.
 
 From the repository root, build the native executable and list the QED examples.
 

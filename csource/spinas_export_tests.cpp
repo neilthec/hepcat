@@ -147,6 +147,12 @@ int main(int argc, char** argv) {
         if (readable.helicities != project.helicities || readable.normalization != project.normalization ||
             readable_code.find("// Twice the external spin/helicity labels:") == std::string::npos)
             throw std::runtime_error("readable export must preserve the process and label its helicities");
+        if (readable_code.find("spinas::sproduct(ANGLE, &p1, &p2)") == std::string::npos ||
+            readable_code.find("a12a.v(ds1, ds2)") == std::string::npos ||
+            readable_code.find("::amp_plus_minus(") == std::string::npos ||
+            readable_code.find("pDen_p1_minus_p3") == std::string::npos ||
+            std::regex_search(readable_code, std::regex(R"(chains\[|invariants\[|\bv[0-9]+\b)")))
+            throw std::runtime_error("readable eeAA must use named SPINAS products and direct formulas");
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
         auto subset = family;
         subset.pop_back();
