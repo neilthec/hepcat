@@ -252,6 +252,19 @@ void repository_tests(const fs::path& repo) {
             mass_ratios.insert(x / y);
         }
     check(mass_ratios.size() > 3, "independent masses confined to three ratios");
+    const auto mass_probes = sm.parameter_probes(masses, 5381);
+    check(mass_probes.size() == 3, "missing single-mass probe");
+    std::set<std::size_t> varied;
+    for (std::size_t i = 1; i < mass_probes.size(); ++i) {
+        std::size_t changes = 0;
+        for (std::size_t j = 0; j < masses.size(); ++j)
+            if (mass_probes[i][j] != mass_probes[0][j]) {
+                ++changes;
+                varied.insert(j);
+            }
+        check(changes == 1, "probe must change exactly one independent mass");
+    }
+    check(varied.size() == masses.size(), "each independent mass must be probed");
     auto ch = repo / "tests" / "reference-models" / "calchep";
     model ew(ch, 1);
     model qed(ch, 2);
