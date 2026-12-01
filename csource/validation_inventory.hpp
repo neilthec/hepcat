@@ -18,7 +18,7 @@ struct cut_inventory {
 std::optional<mpq_class> residue_normalization(Algebra&, const amplitude&, const amp_expression&,
     const validation_parameter_points&, const std::vector<int>& color_representations);
 bool has_nonpropagator_denominator(Algebra&, Id);
-cut_inventory validation_inventory(Algebra&, const amplitude&, const amp_expression&);
+cut_inventory validation_inventory(Algebra&, const amplitude&, const amp_expression&, bool include_diagrams = true);
 // Test cancellation of additional kinematic denominators on conserved charts.
 check_outcome locality_status(Algebra&, const cut_inventory&, const validation_parameter_points&,
                               std::size_t sample_offset);

@@ -1,4 +1,6 @@
 #include "model.hpp"
+#include "amplitude.hpp"
+#include "residue.hpp"
 #include "reduce.hpp"
 #include <chrono>
 #include <cstdlib>
@@ -37,6 +39,44 @@ struct fixture {
         if (!(f << body)) throw std::runtime_error("could not write fixture");
     }
 };
+// Six arbitrary scalar species, one allowed partition and no reference model.
+void ordered_scalar_exchange() {
+    fixture test;
+    test.write("vars1.mdl", "Name | Value | Comment\nm | 2 | mass\ng | 0.3 | coupling\n======\n");
+    test.write("func1.mdl", "Name | Expression\n======\n");
+    std::string particles;
+    int pdg = 100;
+    for (std::string name : {"a", "b", "c", "d", "e", "x"}) {
+        particles += name + "|" + name + "|" + name + "|" + std::to_string(++pdg) + "|0|m|0|1||" + name + "|" +
+                     name + "\n";
+    }
+    test.write("prtcls1.mdl", particles + "======\n");
+    const std::string vertices = "a|b|x||g*m|1\nx|c|d|e|g|1\n";
+    test.write("amps1.mdl", vertices + "======\n");
+    model lower(test.dir, 1, "ScalarTest");
+    const std::vector<std::string> legs{"a", "b", "c", "d", "e"};
+    amplitude process(legs, lower, lower);
+    construct_options options;
+    options.workers = 1;
+    options.ordered_transverse_reconstruction = true;
+    options.validation.seed = 87653;
+    auto exchange = process.construct(options);
+    check(exchange.str() != "0" && process.diagrams().empty() &&
+              process.last_construction().validation.passed() &&
+              process.last_factorization().retained_updates == 1 && process.last_high_energy().bound == -1,
+          "model-driven scalar exchange from a single sewn residue");
+
+    test.write("amps1.mdl", vertices + "a|b|c|d|e|1|1\n======\n");
+    model with_contact(test.dir, 1, "ScalarTest");
+    amplitude contact(legs, with_contact, lower);
+    try {
+        contact.construct(options);
+    } catch (const residue_unsupported &e) {
+        check(std::string(e.what()).find("contact") != std::string::npos, "wrong boundary diagnostic");
+        return;
+    }
+    throw std::runtime_error("a five-scalar elementary contact cannot be inferred from residues");
+}
 void fixture_tests() {
     fixture test;
     test.write("vars1.mdl",
@@ -221,6 +261,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         fixture_tests();
+        ordered_scalar_exchange();
         auto env = std::getenv("HEPCAT_ROOT");
         repository_tests(env ? fs::path(env) : fs::path(__FILE__).parent_path().parent_path());
         std::cout << "Native model tests passed.\n";

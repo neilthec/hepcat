@@ -115,8 +115,21 @@ failed or unresolved check prevents an overall pass."}], "TechNoteText"],
 formula (.txt), a LaTeX math fragment (.tex), and a Wolfram expression with \
 its mass rules (.wl). Load HEPCAT before reading the .wl file with Get. The \
 .expr file is the exact native form. For comparing to a model read separately \
-in Mathematica, the native README explains how to share its parameter scope. The optional C++ function generate_qed_amitude builds a separate QED reference from two on-shell blocks. Run the QED example with --check-qed-sewing to compare this reference against the returned amplitude at signed phase-space points. Link hepcat_qed_sewing when using the reference in your own C++ program."}\
-], "TechNoteText"], Cell[TextData[{"The standalone C++ example in \
+in Mathematica, the native README explains how to share its parameter scope. \
+The optional C++ function generate_qed_amitude builds a separate QED \
+reference from two on-shell blocks. Run the QED example with \
+--check-qed-sewing to compare this reference against the returned amplitude \
+at signed phase-space points. Link hepcat_qed_sewing when using the reference \
+in your own C++ program."}], "TechNoteText"],
+  Cell[TextData[{"The standalone C++ five-point driver also accepts \
+--ordered-residues. For the four-W and Higgs example use --family WpWmWpWmh. \
+This builds the amplitude one physical residue at a time from lower-point \
+amplitudes. Each correction preserves all earlier residues. Use this mode for \
+massive color-singlet processes whose amplitude vanishes at large complex \
+momentum under the all-line transverse shift. The native README describes the \
+supported spin structures and the checks. An attached Feynman model is used \
+for validation after construction."}], "TechNoteText"],
+  Cell[TextData[{"The standalone C++ example in \
 tests/QED-9-point-construction.cpp runs the QED notebook families with both \
 pole preferences. Use write_spinas_process to combine labeled helicities into \
 a numerical process. Use write_external_project to generate the CalcHEP and \

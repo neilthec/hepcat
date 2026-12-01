@@ -1,6 +1,8 @@
 #include "high_energy_chart.hpp"
 #include "chart_scalar.hpp"
 #include "regularity_field.hpp"
+#include "amp_expression.hpp"
+#include "native_fit.hpp"
 #include <algorithm>
 #include <limits>
 #include <functional>
@@ -610,6 +612,93 @@ std::optional<int> termwise_ceiling(const Algebra& a, Id root, Evaluation& chart
     return visit(visit, root);
 }
 } // namespace
+
+// At u=1 the chart has P=l r^T+b h^T. For a coherent spin coordinate t,
+// u_i=l+t m b/<l b>, v_i=-m h/[r h]+t r. The dyad u_i v_i^T is null
+// and transverse to P_i. Adding it to P_i preserves the two coherent
+// wavefunctions. The same null direction is available on a scalar leg.
+bool transverse_quadratic_channels(Algebra &a, const std::vector<numerator_shell> &cuts,
+                                   const std::map<Id, Q> &fixed) {
+    if (a.masses().size() < 5)
+        return false;
+    Parameters parameters(a, 0, fixed);
+    std::vector<Q> masses;
+    for (Id mass : a.masses())
+        masses.push_back(parameters.rational(mass));
+    const auto det = [](const Matrix &m) -> Q { return m.a * m.d - m.b * m.c; };
+    const auto scaled = [](const Matrix &m, const Q &v) -> Matrix {
+        return {v * m.a, v * m.b, v * m.c, v * m.d};
+    };
+    for (unsigned sample = 221; sample < 253; ++sample)
+        try {
+            const auto frames = make_chart(masses, sample);
+            const auto n = frames.size();
+            std::vector<Matrix> p, q;
+            std::vector<Q> weights(n);
+            Generator draw{std::mt19937_64(mix(sample))};
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto &f = frames[i];
+                p.push_back(outer(f.l, f.r) + outer(f.b, f.h));
+                const auto u = add(f.l, scale(f.b, f.spin * f.mass / wedge(f.l, f.b)));
+                const auto v = add(scale(f.h, -f.mass / wedge(f.r, f.h)), scale(f.r, f.spin));
+                q.push_back(outer(u, v));
+                if (i >= 4)
+                    weights[i] = draw.integer();
+            }
+            fit_detail::sparse_system conservation(4);
+            for (auto component : {&Matrix::a, &Matrix::b, &Matrix::c, &Matrix::d}) {
+                std::vector<Q> row;
+                Q rhs = 0;
+                for (std::size_t i = 0; i < n; ++i) {
+                    if (i < 4)
+                        row.push_back(q[i].*component);
+                    else
+                        rhs -= weights[i] * (q[i].*component);
+                }
+                if (!conservation.add(row, 0, rhs))
+                    throw residue_singular("dependent transverse directions");
+            }
+            if (conservation.rank() != 4)
+                continue;
+            const auto leading = conservation.solution();
+            std::copy(leading.begin(), leading.end(), weights.begin());
+            if (std::find(weights.begin(), weights.end(), 0) != weights.end())
+                continue;
+            Matrix sum{};
+            for (std::size_t i = 0; i < n; ++i) {
+                q[i] = scaled(q[i], weights[i]);
+                sum = sum + q[i];
+                if (det(p[i] + q[i]) != det(p[i]) || det(q[i]) != 0)
+                    throw std::logic_error("invalid transverse spinor direction");
+            }
+            if (sum.a || sum.b || sum.c || sum.d)
+                throw std::logic_error("nonconserving transverse shift");
+            // Nonzero leading coefficients, discriminants and resultants at one
+            // rational point witness generic simple, distinct, quadratic poles.
+            // No channel's deformation roots are evaluated.
+            std::vector<std::array<Q, 3>> poles;
+            for (const auto &cut : cuts) {
+                Matrix base{}, slope{};
+                for (int leg : cut.legs) {
+                    base = base + p.at(leg - 1);
+                    slope = slope + q.at(leg - 1);
+                }
+                const Q m = parameters.rational(a.parse(cut.mass));
+                const Q c = det(base) - m * m, h = det(slope), b = det(base + slope) - det(base) - h;
+                if (!h || !c || b * b == 4 * h * c)
+                    throw residue_singular("degenerate quadratic channel");
+                for (const auto &old : poles) {
+                    const Q r = old[2] * b - h * old[1], s = old[2] * c - h * old[0];
+                    if ((!r && !s) || (r && h * s * s - b * s * r + c * r * r == 0))
+                        throw residue_singular("coincident transverse poles");
+                }
+                poles.push_back({c, b, h});
+            }
+            return true;
+        } catch (const residue_singular &) {
+        }
+    return false;
+}
 
 bool equal_at_external_point(const Algebra& a, const std::vector<std::vector<Id>>& pairs,
                              std::uint64_t sample, const std::map<Id, mpq_class>& fixed) {

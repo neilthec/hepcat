@@ -1,4 +1,5 @@
 #include "massive_pole_numerators.hpp"
+#include "pole_fit.hpp"
 #include "chart_scalar.hpp"
 #include "color_basis.hpp"
 #include "modular_fit.hpp"
@@ -14,16 +15,8 @@
 #include <tuple>
 
 namespace hepcat {
-namespace {
-using ids = std::vector<Id>;
-using bindings = std::map<Id, mpq_class>;
+namespace pole_fit {
 using system = fit_detail::modular_system;
-using cut = validation_detail::channel_obligation;
-
-struct tensor {
-    Id expression;
-    int insertions;
-};
 struct edge {
     int first, last, insertions;
     Id chain;
@@ -34,8 +27,8 @@ struct edge {
 // eliminates the last slash momentum. Endpoint Dirac equations eliminate an
 // adjacent slash on the same leg. Scalars have no spinor endpoints.
 std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int budget,
-                                 const std::vector<int> &chirality, const std::vector<int> &order, int spectator = 0,
-                                 bool mixed_vector_indices = false) {
+                                 const std::vector<int> &chirality, const std::vector<int> &order, int spectator,
+                                 bool mixed_vector_indices, std::size_t max_terms) {
     const int count = static_cast<int>(spins.size());
     auto endpoint = [&](int i, int ch) {
         return a.call("Spinor",
@@ -132,8 +125,11 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
     std::vector<tensor> result;
     std::set<Id> seen;
     auto append = [&](Id x, int degree) {
-        if (seen.insert(x).second)
+        if (seen.insert(x).second) {
+            if (max_terms && result.size() >= max_terms)
+                throw residue_unsupported("ordered spinor numerator budget exhausted");
             result.push_back({x, degree - static_cast<int>(normalizers.size())});
+        }
     };
     auto left = spins;
     ids factors = normalizers;
@@ -277,26 +273,6 @@ struct tensor_solution {
     ids columns;
     std::vector<system::word> weights;
 };
-using samples = std::vector<bindings>;
-
-// Each model assignment gives one equation for the scalar coefficients of
-// every independent spin tensor. Generate more assignments only when a
-// candidate needs them and share the same assignments between the cuts.
-class parameter_grid {
-    std::function<samples(unsigned)> generate;
-    samples cache;
-  public:
-    explicit parameter_grid(std::function<samples(unsigned)> sampler) : generate(std::move(sampler)) {}
-    const bindings& operator[](std::size_t i) {
-        while (cache.size() <= i) {
-            auto next = generate(static_cast<unsigned>(cache.size() + 1));
-            if (next.empty()) throw residue_unsupported("no exact model parameter assignments");
-            cache.insert(cache.end(), std::make_move_iterator(next.begin()), std::make_move_iterator(next.end()));
-        }
-        return cache[i];
-    }
-};
-
 bool agrees(Algebra &a, const cut &channel, Id candidate, const samples &points, unsigned start,
             factorization_report &report) {
     for (std::size_t i = 0; i < points.size(); ++i)
@@ -852,7 +828,9 @@ std::optional<Id> attempt_cover(Algebra &a, const amplitude &process, const mode
         return {};
     }
 }
-} // namespace
+} // namespace pole_fit
+
+using namespace pole_fit;
 
 std::optional<Id> massive_local_poles(Algebra &a, const amplitude &process, const model &vertices,
                                       factorization_report &report) {

@@ -210,6 +210,33 @@ For four massive vectors, the final reduction proposes shorter spinor tensors on
 
 ### Run the five-point Standard Model example in C++
 
+For a tree amplitude known to vanish at large complex momentum under an all-line transverse shift, set
+`construct_options::ordered_transverse_reconstruction` to `true` and pass the options to
+`amplitude::construct`. In the five-point driver, use `--ordered-residues`.
+This implements ordered reconstruction from lower-point amplitudes following Chen, Liu and Mahbub.
+It starts with zero. On each physical cut it fits the signed difference between the sewn
+lower-point product and the current residue. The correction can use the current propagator
+and compatible later propagators. It is therefore regular on every previously matched cut.
+The fit uses finite-field kinematics and rational model assignments, then checks the lifted
+coefficients at fresh exact points. Three orderings based on the sewn products and the
+channel inventory compete on final expression complexity. Equivalent orders run only once.
+
+The spinors at the ends of the chains are fixed under the chosen shift. The code checks
+at an exact rational point that momentum is conserved and that the physical denominators
+have distinct simple deformation roots and grow quadratically. A term with `k`
+denominators can therefore contain up to `2k - 1` powers of shifted momentum in its
+numerator and still vanish at infinity. This bound excludes a polynomial contact term.
+Vanishing of the **target** at infinity is a physical input. The separate fixed-angle
+energy check tests a different limit. No deformation roots or Feynman amplitudes
+are used to determine coefficients. A supplied Feynman model enters after final reduction.
+
+The current basis accepts five or more massive, color-singlet external legs of spin
+zero, one-half or one. Its vector contractions and scalar coefficients form a finite
+ansatz. An unsupported residue, an independent elementary contact of the same
+multiplicity, or exhaustion of the basis budget raises an error. Use the ordinary
+constructor for other sectors. The residue checks establish agreement at the sampled kinematics.
+The target's large-shift behavior requires an independent theoretical argument.
+
 When a five-point residue fit stalls for massive vectors and scalars with at least
 three vector legs, the constructor can solve for the missing numerator at each pole.
 It chooses a common external leg, preferring a scalar, and sews the complete three-

@@ -856,7 +856,7 @@ bool validation_detail::has_nonpropagator_denominator(Algebra& a, Id root) {
 }
 
 validation_detail::cut_inventory validation_detail::validation_inventory(Algebra& a, const amplitude& process,
-                                                                         const amp_expression& candidate) {
+                                                                         const amp_expression& candidate, bool include_diagrams) {
     expressions trees(a);
     auto zero = a.integer(0);
     auto input = [&](const amp_expression& e, bool remainder = false) {
@@ -865,11 +865,13 @@ validation_detail::cut_inventory validation_detail::validation_inventory(Algebra
     auto root = input(candidate);
     std::map<Cut, Id> targets;
     std::set<Cut> supplied;
-    for (const auto& item : process.diagrams()) {
-        for (const auto& shell : item.shells)
-            targets.emplace(key(a, shell.legs, trees.canonical(a.parse(shell.mass))), zero);
-        add_poles(a, input(item.expression), targets, zero);
-        add_poles(a, input(item.expression, true), targets, zero);
+    if (include_diagrams) {
+        for (const auto& item : process.diagrams()) {
+            for (const auto& shell : item.shells)
+                targets.emplace(key(a, shell.legs, trees.canonical(a.parse(shell.mass))), zero);
+            add_poles(a, input(item.expression), targets, zero);
+            add_poles(a, input(item.expression, true), targets, zero);
+        }
     }
     for (const auto& row : process.factorization_products()) {
         const auto& shell = row.shells.at(0);

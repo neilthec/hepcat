@@ -1,4 +1,5 @@
 #include "high_energy_chart.hpp"
+#include "amp_expression.hpp"
 #include "residue.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -92,6 +93,17 @@ int main() {
           "power counting cannot assume cancellation tuned to one spin");
     check(!high_energy_validate_chart(a,many(a.pow(b,-1)),1,0,params,128).exhaustive_spin,
           "a spin-dependent reciprocal needs its Laurent grid");
+    Algebra transverse;
+    const auto mass = transverse.integer(2);
+    transverse.setKinematics(std::vector<Id>(5, mass), {});
+    const numerator_shell pair12{{1, 2}, "2"}, pair34{{3, 4}, "2"}, complement{{3, 4, 5}, "2"};
+    check(transverse_quadratic_channels(transverse, {pair12, pair34, {{1, 2}, "0"}}, {}),
+          "distinct physical masses on one transverse split");
+    check(!transverse_quadratic_channels(transverse, {pair12, complement}, {}),
+          "complementary splits must share deformation roots");
+    check(!transverse_quadratic_channels(transverse, {{{1}, "2"}}, {}),
+          "an external mass shell cannot produce a moving pole");
+
     bool rejected = false;
     try {
         high_energy_chart_rows(a, {a.call("UnknownTensor", {one})}, 0, 0, params);

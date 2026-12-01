@@ -3,6 +3,7 @@
 #include "reduce.hpp"
 #include "validation_inventory.hpp"
 #include "residue.hpp"
+#include "ordered_residues.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -74,6 +75,53 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   auto factor = options.factorization;
   if (!factor.workers)
     factor.workers = options.workers;
+
+  auto validate_and_publish = [&]() -> const amp_expression& {
+    auto validation = options.validation;
+    if (!validation.workers)
+      validation.workers = options.workers;
+    run("Validate", [&] {
+      if (staged.feynman_model_) staged.generate_feynman_diagrams(options.workers);
+      report.validation =
+          options.reference_amplitude
+              ? staged.validate_against(*options.reference_amplitude, validation)
+              : staged.validate(validation);
+      if (!report.validation.passed())
+        throw construction_validation_error(std::move(report.validation));
+    });
+    report.total_seconds =
+        std::chrono::duration<double>(clock::now() - start).count();
+    staged.construction_ = std::move(report);
+    *this = std::move(staged);
+    return final_amplitude();
+  };
+
+  if (options.ordered_transverse_reconstruction) {
+    if (!staged.vertices_model_ || !staged.channels_model_ || policy != generation_references::physical)
+      throw std::invalid_argument("Ordered transverse reconstruction requires constructive models and physical poles");
+    if (!factor.correction_basis.empty() || !options.high_energy.correction_basis.empty() ||
+        !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty())
+      throw std::invalid_argument("Ordered reconstruction uses only the model's lower-point amplitudes and parameters");
+    run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
+    run("Reconstruct and simplify ordered residues", [&] {
+      Algebra a;
+      std::vector<Id> masses;
+      for (const auto &mass : masses_) masses.push_back(a.parse(mass));
+      a.setKinematics(masses,{});
+      staged.report_ = {};
+      auto result = ordered_residue_reconstruction(a,staged,*staged.vertices_model_,staged.report_);
+      staged.completed_.emplace(a,result.retained_sum,masses_);
+      staged.before_final_reduction_ = staged.completed_;
+      staged.high_energy_result_.emplace(a,result.reduced,masses_);
+      staged.report_.route = "OrderedTransverseResidues";
+      staged.high_energy_report_ = {};
+      staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
+      staged.high_energy_report_.route = "OrderedTransverseBoundary";
+      staged.high_energy_report_.nodes_before_final_reduction = staged.completed_->leaf_count();
+      staged.high_energy_report_.nodes_after_final_reduction = staged.high_energy_result_->leaf_count();
+    });
+    return validate_and_publish();
+  }
 
   bool symmetry_completed = false;
   if (!options.symmetry_candidates.empty() && staged.vertices_model_ && staged.channels_model_) {
@@ -168,22 +216,6 @@ const amp_expression &amplitude::construct(const construct_options &options) {
           staged.complete_high_energy(energy);
         }
       });
-  auto validation = options.validation;
-  if (!validation.workers)
-    validation.workers = options.workers;
-  run("Validate", [&] {
-    if (staged.feynman_model_) staged.generate_feynman_diagrams(options.workers);
-    report.validation =
-        options.reference_amplitude
-            ? staged.validate_against(*options.reference_amplitude, validation)
-            : staged.validate(validation);
-    if (!report.validation.passed())
-      throw construction_validation_error(std::move(report.validation));
-  });
-  report.total_seconds =
-      std::chrono::duration<double>(clock::now() - start).count();
-  staged.construction_ = std::move(report);
-  *this = std::move(staged);
-  return final_amplitude();
+  return validate_and_publish();
 }
 } // namespace hepcat

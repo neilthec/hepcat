@@ -23,6 +23,7 @@ struct factorization_report {
     std::size_t channels = 0, candidates = 0, rank = 0, workers = 0;
     std::size_t training_samples = 0, validation_samples = 0;
     std::string route;
+    std::size_t retained_updates = 0, channel_orders = 0;
 };
 
 struct high_energy_options {
@@ -65,6 +66,10 @@ struct construct_options {
     // Optional images of completed constructive amplitudes under particle symmetries.
     // Each must satisfy this process's signed cuts, reference, locality and energy tests.
     std::vector<amp_expression> symmetry_candidates;
+    // Opt in when the target vanishes under a generic all-line transverse shift.
+    // Construct from lower-point amplitudes only. An unsupported ansatz or
+    // unresolved cut raises an error without invoking another constructor.
+    bool ordered_transverse_reconstruction = false;
 };
 
 struct construction_report {

@@ -8,6 +8,7 @@
 // writes a fresh run under tests/results/spinas-output/SM-5-point. A case is saved
 // only after its native amplitude checks pass. The separate family result includes
 // CalcHEP and MadGraph. --native-only runs the signed native checks alone.
+// --ordered-residues constructs from lower-point residues under an all-line transverse shift.
 // --retrieve reads a complete five-point amplitude from SM model 2 and runs fresh checks.
 // The default is one worker and 100,000 phase-space points per numerical comparison.
 // For a cancellation-sensitive colorless export, the driver also constructs the
@@ -15,6 +16,7 @@
 
 #include "amplitude.hpp"
 #include "construction-progress.hpp"
+#include "process_memory.hpp"
 #include "external_export.hpp"
 
 #include <algorithm>
@@ -69,6 +71,7 @@ struct settings {
     std::string family, sector, start, case_id;
     bool list = false, list_cases = false, native_only = false, retrieve = false, independent_helicities = false;
     std::size_t workers = 1;
+    bool ordered = false;
     external_options external;
 };
 std::size_t number(const std::string &text) {
@@ -85,13 +88,14 @@ settings options(int argc, char **argv) {
         std::string arg=argv[i];
         if (arg=="--help") {
             std::cout << "hepcat-sm-five-point [--list | --list-cases] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
-                         "  [--start-at NAME|ID] [--native-only] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
+                         "  [--start-at NAME|ID] [--native-only] [--ordered-residues] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
                          "  [--root DIR] [--output DIR] [--retrieve] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
                          "  [--python EXE] [--cmake EXE]\n";
             std::exit(0);
         }
         if (arg=="--list") { s.list=true; continue; }
         if (arg=="--list-cases") { s.list_cases=true; continue; }
+        if (arg=="--ordered-residues") { s.ordered=true; continue; }
         if (arg=="--retrieve") { s.retrieve=true; continue; }
         if (arg=="--native-only") { s.native_only=true; continue; }
         if (arg=="--independent-helicities") { s.independent_helicities=true; continue; }
@@ -113,6 +117,7 @@ settings options(int argc, char **argv) {
         else if (arg=="--cmake") s.external.cmake_executable=value;
         else throw std::invalid_argument("Unknown option "+arg);
     }
+    if (s.retrieve && s.ordered) throw std::invalid_argument("--ordered-residues constructs from lower points; choose construction or --retrieve");
     if (s.retrieve && s.independent_helicities)
         throw std::invalid_argument("Independent helicity constructions require construction mode.");
     if (!s.case_id.empty() && !s.native_only && !s.list && !s.list_cases)
@@ -295,6 +300,7 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             amplitude process(p,sm,cuts);
             process.set_feynman_model(reference); // construct() consults this only in its final validation stage.
             construct_options opt;
+            opt.ordered_transverse_reconstruction=s.ordered;
             opt.workers=s.workers;
             opt.validation.points=s.external.points;
             opt.validation.seed=s.external.seed;
@@ -314,6 +320,15 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             std::cout<<"    Complexity "<<amp.complexity()<<", "<<amp.leaf_count()<<" leaves, "
                      <<notebook_output::seconds(seconds)<<" total. Factorization: "
                      <<(s.retrieve ? "model retrieval" : process.last_factorization().route)<<std::endl;
+            if (!s.retrieve) {
+                for (const auto &[stage, elapsed] : process.last_construction().seconds)
+                    std::cout << "      " << stage << "  " << notebook_output::seconds(elapsed) << '\n';
+                if (s.ordered)
+                    std::cout << "      Retained updates  " << process.last_factorization().retained_updates
+                              << "   Orders tried  " << process.last_factorization().channel_orders << '\n';
+                const auto peak = highWaterRSS();
+                if (peak > 0) std::cout << "      Process peak memory  " << peak / 1000000.0 << " MB\n";
+            }
             if (const auto weight=amp.permutation_summand_complexity())
                 std::cout<<"    Complexity of the displayed permutation summand: "<<*weight<<std::endl;
             if (target.independent_order) {

@@ -73,6 +73,19 @@ missing pole numerators before testing the high-energy bound. For a colored
 example with two fermion pairs, use `--family uubarenebarWp`. The signed
 Feynman comparison starts after the constructor has produced its candidate.
 
+To construct the same four-W and Higgs amplitude directly from its lower-point
+residues, run the following from the repository root.
+
+```sh
+tests/results/native-reduce-build/hepcat-sm-five-point --family WpWmWpWmh --ordered-residues --workers 1 --seed 85891 --points 100000
+```
+
+Run it again without `--ordered-residues` to compare the ordinary construction
+at the same phase-space points. Each run writes its own expression and check
+report. Add `--native-only` to run just the built-in and signed Feynman checks.
+The [native documentation](../../csource/README.md#run-the-five-point-standard-model-example-in-c)
+describes the shift and its range of applicability.
+
 Use `--sector TwoFermionHiggs` for a sector, or omit the selection to work through
 the entire list. Each family uses one worker by default. The program constructs and
 reduces every helicity multiset independently, checks the physical residues,
