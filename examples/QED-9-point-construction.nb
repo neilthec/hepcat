@@ -31,13 +31,13 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 Notebook[{
 Cell["Constructing, Retrieving, and Exporting QED Amplitudes", "Title"],
 
-Cell["Work through the cells from top to bottom. The examples use electron-positron scattering and annihilation to three photons. The last section looks up a nine-point amplitude from the QED catalog.", "Text"],
+Cell["Work through the cells from top to bottom. The examples use electron-positron scattering and annihilation to two and three photons. The last section looks up a nine-point amplitude from the QED catalog.", "Text"],
 
 Cell["Setup", "Section"],
 
 Cell["hepcatDirectory = ParentDirectory[NotebookDirectory[]];\nGet[FileNameJoin[{hepcatDirectory, \"source\", \"HEPCAT.wl\"}]];", "Input"],
 
-Cell["(* Edit these paths for your installation. Set either optional backend to None. *)\ninstallDirectory = ParentDirectory[hepcatDirectory];\nspinasDirectory = FileNameJoin[{installDirectory, \"spinas\"}];\ncalcHEPDirectory = FileNameJoin[{installDirectory, \"CalcHEP\", \"calchep_3.9.2\"}];\nmadGraphDirectory = FileNameJoin[{installDirectory, \"MadGraph\"}];\nIf[!DirectoryQ[calcHEPDirectory], calcHEPDirectory = None];\nIf[!DirectoryQ[madGraphDirectory], madGraphDirectory = None];\n\noutputDirectory = FileNameJoin[{hepcatDirectory, \"tests\", \"results\", \"qed-example\", \"wolfram\"}];\nvalidationPoints = 100000;\ncodeStyle = \"Readable\"; (* Use \"Optimized\" to share more numerical work. *)\nuseStoredAmplitudes = False; (* True retrieves and checks the mixed-helicity amplitude. *)\ncatalogNumber = 4; (* Model 4 has physical poles. Model 5 favors spurious poles. *)", "Input"],
+Cell["(* Edit these paths for your installation. Set either optional backend to None. *)\ninstallDirectory = ParentDirectory[hepcatDirectory];\nspinasDirectory = FileNameJoin[{installDirectory, \"spinas\"}];\ncalcHEPDirectory = FileNameJoin[{installDirectory, \"CalcHEP\", \"calchep_3.9.2\"}];\nmadGraphDirectory = FileNameJoin[{installDirectory, \"MadGraph\"}];\nIf[!DirectoryQ[calcHEPDirectory], calcHEPDirectory = None];\nIf[!DirectoryQ[madGraphDirectory], madGraphDirectory = None];\n\noutputDirectory = FileNameJoin[{hepcatDirectory, \"tests\", \"results\", \"qed-example\", \"wolfram\"}];\nvalidationPoints = 100000;\ncodeStyle = \"Readable\"; (* Use \"Optimized\" to share more numerical work. *)\nuseStoredAmplitudes = True; (* Use False to construct the five-point amplitude. *)\ncatalogNumber = 4; (* Model 4 has physical poles. Model 5 favors spurious poles. *)", "Input"],
 
 Cell["modelDirectory = FileNameJoin[{hepcatDirectory, \"models\"}];\nreferenceDirectory = FileNameJoin[{hepcatDirectory, \"models\", \"reference\", \"calchep\"}];\nvertices = ReadModel[modelDirectory, 3];\ncatalog = ReadModel[modelDirectory, catalogNumber];\nfeynman = ReadModel[referenceDirectory, 2];\npolePreference = If[catalogNumber == 4, \"AllPhysical\", \"AllSpurious\"];", "Input"],
 
@@ -47,9 +47,13 @@ Cell["HEPCAT orders all particles as incoming. For scattering, legs 3 and 4 cros
 
 Cell["scattering = {\"e\", \"E\", \"E\", \"e\"};\nscatteringAmplitude = ConstructAmplitude[scattering, vertices, vertices,\n  \"FeynmanModel\" -> feynman, \"PolePreference\" -> polePreference]", "Input"],
 
+Cell["Construct the Two-Photon Mixed-Helicity Amplitude", "Section"],
+
+Cell["twoPhotons = {\"e\", \"E\", \"A.+\", \"A.-\"};\ntwoPhotonAmplitude = ConstructAmplitude[twoPhotons, vertices, vertices,\n  \"FeynmanModel\" -> feynman, \"PolePreference\" -> polePreference]", "Input"],
+
 Cell["Three Photons With Both Helicity Signs", "Section"],
 
-Cell["Construct the mixed-helicity amplitude with two positive photons and one negative photon. The export uses the catalog for the other helicity counts. SPINAS obtains the other placements by relabeling identical photons, so the external checks cover all eight assignments.", "Text"],
+Cell["Retrieve and check the mixed-helicity amplitude with two positive photons and one negative photon. Set useStoredAmplitudes = False in Setup to construct that amplitude, which can take several minutes. The export reads the other helicity counts from the catalog. SPINAS obtains the other placements by relabeling identical photons, so the external checks cover all eight assignments.", "Text"],
 
 Cell["helicityProcesses = {\n  {\"e\", \"E\", \"A.+\", \"A.+\", \"A.+\"},\n  {\"e\", \"E\", \"A.+\", \"A.+\", \"A.-\"},\n  {\"e\", \"E\", \"A.+\", \"A.-\", \"A.-\"},\n  {\"e\", \"E\", \"A.-\", \"A.-\", \"A.-\"}\n};\n\n(* Set useStoredAmplitudes = True in Setup to look up the mixed-helicity\n   amplitude. Otherwise construct it from vertices and lower amplitudes. *)\nmixedProcess = helicityProcesses[[2]];\nmixedAmplitude = If[useStoredAmplitudes,\n  RetreiveAmplitude[mixedProcess, catalog],\n  ConstructAmplitude[mixedProcess, vertices, catalog, \"PolePreference\" -> polePreference]\n];\n\nIf[useStoredAmplitudes,\n  channels = FactorizationAmplitudeChannels[mixedProcess, catalog];\n  checks = CheckAmplitudes[mixedAmplitude, channels, catalog, \"Output\" -> \"Details\"];\n  Print[checks[\"Summary\"]];\n  If[Keys[checks[\"Summary\"]] =!= {\"PASS\"}, mixedAmplitude = $Failed]\n];\n\nentries = {#, RetreiveAmplitude[#, catalog]} & /@ helicityProcesses;\nentries[[2, 2]] = mixedAmplitude;", "Input"],
 
@@ -67,9 +71,9 @@ Cell["(* Set calcHEPDirectory or madGraphDirectory to None in Setup to omit it.\
 
 Cell["Retrieve a Nine-Point Amplitude", "Section"],
 
-Cell["This is the seven-positive-helicity-photon expression in the selected model. Lookup returns the stored expression, or zero if no row is present. The optional cell below checks the nine-point factorization channels and can take substantially longer.", "Text"],
+Cell["The lookup below loads the seven-positive-helicity-photon expression when you evaluate ninePoint. Lookup returns zero if no row is present. Expanding the formula or checking its factorization channels can take substantially longer.", "Text"],
 
-Cell["ninePointProcess = {\"e\", \"E\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\"};\nninePoint = RetreiveAmplitude[ninePointProcess, catalog];\n(* Evaluate ninePoint to display it, or TeX[ninePoint] to copy it into LaTeX. *)\nIf[ninePoint === 0, \"No stored nine-point expression found.\",\n  \"Retrieved the seven-positive-photon expression from the catalog.\"]", "Input"],
+Cell["ninePointProcess = {\"e\", \"E\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\"};\nClear[ninePoint];\nninePoint := (ninePoint = RetreiveAmplitude[ninePointProcess, catalog]);\n(* Evaluate ninePoint to load and display the stored amplitude.\n   TeX[ninePoint] gives a LaTeX fragment. The full expression is large. *)", "Input"],
 
 Cell["validateNinePoint = False;\nIf[validateNinePoint,\n  CheckAmplitudes[ninePoint, FactorizationAmplitudeChannels[ninePointProcess, catalog], catalog]\n]", "Input"]
 },
