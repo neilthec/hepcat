@@ -230,6 +230,67 @@ int charge(int pdg, const external_options &o) {
   }
   return pdg < 0 ? -c : c;
 }
+std::string calchep_session(const model &m, const spinas_project &p,
+                            const std::vector<std::size_t> &order,
+                            const std::optional<photon_integration_cuts> &photon_cuts) {
+  std::ostringstream session;
+  if (photon_cuts) {
+    const auto beam_momentum = [&](std::size_t beam) {
+      const auto mass = p.mass_defaults[order[beam]];
+      const auto energy = photon_cuts->beam_energy;
+      return number(std::sqrt((energy - mass) * (energy + mass)));
+    };
+    session << "#Initial_state\n inP1=" << beam_momentum(0) << " inP2=" << beam_momentum(1)
+            << " inPD=0\n Polarizations= { 0  0 }\n StrFun1=\"OFF\"\n StrFun2=\"OFF\"\n";
+  }
+
+  // Use the model's CalcHEP particle names, with the same particle groups as
+  // MadEvent's default LO cuts (maxjetflavor=4). CalcHEP reads aliases first.
+  std::map<char, std::set<std::string>> aliases;
+  for (const auto &particle : m.particles()) {
+    const int pdg = std::abs(particle.pdg);
+    char alias;
+    if (pdg == 22)
+      alias = 'a';
+    else if (pdg == 21 || (pdg >= 1 && pdg <= 4))
+      alias = 'j';
+    else if (pdg == 11 || pdg == 13 || pdg == 15)
+      alias = 'l';
+    else
+      continue;
+    aliases[alias].insert(bare(particle.name));
+    aliases[alias].insert(bare(particle.antiname));
+  }
+  if (!aliases.empty()) {
+    session << "#Composites\n*** Table ***\n Composites\n"
+               "  Name  |> Comma separated list of particles                           <|\n";
+    for (const auto &[alias, names] : aliases)
+      session << ' ' << alias << "      | "
+              << join(names, [](const auto &name) { return name; }, "", "") << " |\n";
+    session << std::string(72, '=') << '\n';
+  }
+  if (!photon_cuts) {
+    session << "#END\n";
+    return session.str();
+  }
+
+  // A bound applies to each matching final leg or distinct final pair.
+  const auto &cuts = *photon_cuts;
+  const auto eta = number(cuts.max_abs_eta);
+  session << "#Cuts\n*** Table ***\n Cuts\n"
+          << std::left << "!| " << std::setw(14) << "Parameter" << "|> "
+          << std::setw(23) << "Min bound" << "<|> " << std::setw(23) << "Max bound" << "<|\n";
+  const auto row = [&](const char *observable, const std::string &min, const std::string &max) {
+    session << " | " << std::setw(14) << observable << "| " << std::setw(25) << min
+            << "| " << std::setw(25) << max << "|\n";
+  };
+  row("T(a)", number(cuts.min_pt), "");
+  row("N(a)", "-" + eta, eta);
+  row("J(a,a)", number(cuts.min_delta_r), "");
+  session << std::string(72, '=') << "\n#Vegas_calls 20000x3 150000x4\n#END\n";
+  return session.str();
+}
+
 void numerical_ch(const spinas_project &p, const model &m,
                   const external_options &o,
                   const std::vector<std::size_t> &external_order,
@@ -393,6 +454,20 @@ void check(const spinas_project &p, const external_options &o) {
                   [](int i) { return i <= 0; }))
     throw std::invalid_argument(
         "Restrictions require positive absolute PDG codes");
+  if (o.photon_cuts) {
+    const auto &cuts = *o.photon_cuts;
+    if (!std::isfinite(cuts.beam_energy) || !std::isfinite(cuts.min_pt) ||
+        !std::isfinite(cuts.max_abs_eta) || !std::isfinite(cuts.min_delta_r) ||
+        cuts.beam_energy <= 0 || cuts.min_pt <= 0 || cuts.max_abs_eta <= 0 ||
+        cuts.min_delta_r < 0)
+      throw std::invalid_argument("Invalid shared photon cuts or beam energy");
+    const auto legs = order(p);
+    if (cuts.beam_energy <= std::max(p.mass_defaults[legs[0]], p.mass_defaults[legs[1]]))
+      throw std::invalid_argument("The beam energy must exceed both incoming masses");
+    for (auto leg = legs.begin() + 2; leg != legs.end(); ++leg)
+      if (p.pdgs[*leg] != 22 || p.mass_defaults[*leg] != 0)
+        throw std::invalid_argument("Shared photon cuts require an all-photon final state");
+  }
   if (!o.allowed_pdgs.empty())
     for (int id : p.pdgs)
       if (std::find(o.allowed_pdgs.begin(), o.allowed_pdgs.end(),
@@ -560,9 +635,18 @@ void write_external_project(const spinas_project &p, const model &m,
               return quote(pair.first) + ": [" +
                      std::to_string(std::abs(pair.second)) + "]";
             },
-            "{", "}")
-     << "\n}\n";
+            "{", "}");
+  if (o.photon_cuts) {
+    const auto &cuts = *o.photon_cuts;
+    js << ",\n  \"PhotonIntegrationCuts\": "
+       << object(std::map<std::string, double>{{"BeamEnergy", cuts.beam_energy},
+                                               {"MinPt", cuts.min_pt},
+                                               {"MaxAbsEta", cuts.max_abs_eta},
+                                               {"MinDeltaR", cuts.min_delta_r}});
+  }
+  js << "\n}\n";
   if (!o.calchep_directory.empty()) {
+    write(p.directory / "calchep-session-defaults.dat", calchep_session(m, p, ord, o.photon_cuts));
     std::ostringstream replay;
     replay << "{\n  \"Class\": " << quote(p.name)
            << ",\n  \"Masses\": " << list(p.mass_defaults, true) << ",\n  \"IncomingLegs\": ["

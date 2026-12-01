@@ -254,6 +254,20 @@ class MadEventBuilderTests(unittest.TestCase):
             self.assertIn("200 = ebeam2", text)
             self.assertIn("5 = ptj", text)
 
+    def test_photon_acceptance_is_written_to_both_run_cards(self):
+        process = self.directory / "photon-session"
+        (process / "Cards").mkdir(parents=True)
+        for name in ("run_card.dat", "run_card_default.dat"):
+            (process / "Cards" / name).write_text(" 5 = pta\n 100 = ebeam1\n 9 = nevents\n")
+        cuts = {"BeamEnergy": 120.0, "MinPt": 12.0, "MaxAbsEta": 2.5, "MinDeltaR": 0.25}
+        builder.initialize_run_cards(process, {"PhotonIntegrationCuts": cuts})
+        for name in ("run_card.dat", "run_card_default.dat"):
+            card = (process / "Cards" / name).read_text()
+            for value in ("120.0 = ebeam1", "120.0 = ebeam2", "12.0 = pta",
+                          "2.5 = etaa", "0.25 = draa", "9 = nevents"):
+                self.assertIn(value, card)
+            self.assertEqual(card.count("= pta"), 1)
+
     def test_native_run_card_api_and_matrix_integrity_are_guarded(self):
         process = self.directory / "madevent"
         (process / "bin" / "internal").mkdir(parents=True)
