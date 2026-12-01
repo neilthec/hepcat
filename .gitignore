@@ -12,9 +12,9 @@ __pycache__/
 # Local working manuscripts
 /drafts/
 
-# Only the four runnable examples are distributed here.
+# Keep the catalog runners and SM programs here. Reader examples are under examples/.
 /tests/*
-!/tests/QED-9-point-construction.cpp
+!/tests/QED-catalog-runner.cpp
 !/tests/QED-6-point-construction.nb
 !/tests/SM-4-point-construction.cpp
 !/tests/SM-4-point-construction.nb

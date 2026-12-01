@@ -112,11 +112,13 @@ struct plan {
     std::vector<std::string> dispatch, color_sums, color_amps;
     strings spin_declarations, spin_sums;
     bool has_spin_schedule = false;
+    bool optimized;
     bool colored = false;
     std::vector<ints> exchangeable;
     std::set<size_t> conditioned_components;
     plan(const model& model, const spinas_export_options& opt, const strings& names)
-        : m(model), values(validation::model_parameters(m)) {
+        : m(model), values(validation::model_parameters(m)),
+          optimized(opt.code_style == spinas_code_style::optimized) {
         auto& p = project;
         p.name = opt.name;
         p.incoming = opt.incoming;
@@ -325,7 +327,7 @@ struct compiler {
     std::string temporary(const std::string& s) {
         // Brackets with only helicity endpoints and all kinematic coefficients
         // have one value for every massive spin assignment at this point.
-        if (!point_scope && !track && dependency == independent) {
+        if (p.optimized && !point_scope && !track && dependency == independent) {
             auto [it, fresh] = p.coefficients.emplace(s, p.coefficients.size());
             auto name = "coefficients[" + std::to_string(it->second) + "]";
             if (fresh) p.coefficient_lines.push_back("    " + name + " = " + s + ";");
@@ -335,7 +337,7 @@ struct compiler {
         // shared across the spin sum over all the other legs. Bound the cache
         // so a large generated process can still be used for polarized calls.
         constexpr size_t max_two_value_contractions = 4096;
-        if (!point_scope && !track && dependency.first >= 0 && p.spinning_massive_legs >= 3 &&
+        if (p.optimized && !point_scope && !track && dependency.first >= 0 && p.spinning_massive_legs >= 3 &&
             p.partials.entries.size() < max_two_value_contractions) {
             const auto index = spin_index(dependency);
             auto expr = s;
@@ -941,7 +943,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 // Discover before scalar lowering so unused closed contractions
                 // never enter the phase-space-point cache. Related helicities
                 // can use the same analytic current with different leg mappings.
-                if (!track && !p.colored && !p.has_higher_spin && p.binary_spin_legs.size() >= 3 &&
+                if (p.optimized && !track && !p.colored && !p.has_higher_spin && p.binary_spin_legs.size() >= 3 &&
                     tree.size() >= spin_schedule_minimum) {
                     auto [it, fresh] = open_sums.try_emplace(root);
                     if (fresh)
@@ -958,11 +960,13 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 if (track)
                     p.conditioned_components.insert(number);
                 const auto signed_value = (sign < 0 ? "-(" : "(") + value + ")";
-                if (emit_spin_schedule(p, gen.expressions, signed_value, member, target, track)) {
+                if (p.optimized && emit_spin_schedule(p, gen.expressions, signed_value, member, target, track)) {
                     p.spin_sums.push_back("    result += " + member + "_sum();");
                 } else {
                     strings body{std::string(track ? "template<class Scalar> Scalar " : "cdouble ") +
                                  p.project.name + "::" + member + "(const Indices& indices) const {"};
+                    if (!p.optimized)
+                        body.insert(body.begin(), "// Twice the external spin/helicity labels: " + integer_list(target));
                     for (size_t j = 0; j < gen.expressions.size(); ++j)
                         body.push_back(std::string("    const ") + (track ? "Scalar" : "cdouble") + " v" +
                                        std::to_string(j) + " = " + gen.expressions[j] + ";");

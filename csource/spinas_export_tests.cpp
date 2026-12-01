@@ -138,6 +138,15 @@ int main(int argc, char** argv) {
             project.normalization != 0.125 || project.symmetry_factor != 0.5 ||
             project.pdgs != std::vector<int>{11, -11, 22, 22} || project.mass_parameter_pdgs.at("Me") != 11)
             throw std::runtime_error("incorrect eeAA process metadata");
+        auto readable_options = opts;
+        readable_options.code_style = spinas_code_style::readable;
+        const auto readable_directory = directory / "readable";
+        const auto readable = write_spinas_process(readable_directory, m, family, readable_options);
+        std::ifstream readable_source(readable_directory / "process.cpp");
+        const std::string readable_code{std::istreambuf_iterator<char>(readable_source), {}};
+        if (readable.helicities != project.helicities || readable.normalization != project.normalization ||
+            readable_code.find("// Twice the external spin/helicity labels:") == std::string::npos)
+            throw std::runtime_error("readable export must preserve the process and label its helicities");
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
         auto subset = family;
         subset.pop_back();

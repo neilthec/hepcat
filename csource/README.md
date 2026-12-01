@@ -107,6 +107,11 @@ produce an unresolved result. For the final process, run the full validations.
 
 ## Construct an amplitude in C++
 
+Start with the [worked QED examples](../examples/README.md) for construction, catalog lookup,
+validation and SPINAS export. The native exporter defaults to `spinas_code_style::optimized`.
+Set `spinas_export_options::code_style` to `spinas_code_style::readable` for annotated
+helicity formulas and straightforward spin loops.
+
 From the repository root, build the native executable and list the QED examples.
 
 ```sh

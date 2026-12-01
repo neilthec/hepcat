@@ -13,6 +13,8 @@ struct spinas_component {
     amp_expression expression;
 };
 
+enum class spinas_code_style { optimized, readable };
+
 struct spinas_export_options {
     std::string name;
     // Both selections use zero-based positions in the analytic process.
@@ -20,6 +22,7 @@ struct spinas_export_options {
     std::filesystem::path runtime_directory, spinas_directory;
     std::map<std::size_t, int> fixed_helicities;
     bool overwrite = false;
+    spinas_code_style code_style = spinas_code_style::optimized;
 };
 
 // PDGs and external names are physical, after crossing. All per-leg arrays

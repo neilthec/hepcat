@@ -11,13 +11,12 @@ Feynman diagrams provide an independent check of the completed amplitude.
 
 | Calculation | Mathematica | C++ |
 | --- | --- | --- |
-| Single-flavor massive QED | [QED notebook](tests/QED-6-point-construction.nb) | [QED program](tests/QED-9-point-construction.cpp) |
+| Single-flavor massive QED | [QED notebook](examples/QED-9-point-construction.nb) | [QED program](examples/QED-9-point-construction.cpp) |
 | Four-point Standard Model | [SM notebook](tests/SM-4-point-construction.nb) | [SM program](tests/SM-4-point-construction.cpp) |
 
 In Mathematica, open a notebook, evaluate **Setup**, then evaluate the process
-and validation cells you want. The QED notebook works through the lower
-multiplicities and shows how to retrieve higher-point amplitudes. The QED
-C++ program can select every catalog family through nine points.
+and validation cells you want. Both QED examples show scattering, three-photon construction and export,
+and nine-point catalog lookup. [QED example instructions](examples/README.md)
 
 To read the exact formula stored in the QED catalog, set the Wolfram working
 directory to the repository root and load the package in its own cell.
@@ -56,17 +55,17 @@ cmake --build tests/results/build --parallel 2
 cmake -E chdir tests/results/build ctest -LE integration --output-on-failure
 ```
 
-To construct one QED family with the native checks, then one SM family including
-the external comparisons, run
+To run the worked QED example and the four-point SM example, run
 
 ```sh
-tests/results/build/hepcat-qed --family eeAA --preference physical --construct-only
+tests/results/build/hepcat-qed-example
 tests/results/build/hepcat-sm-four-point --family sm01_uUCc
 ```
 
 The SM program also compares the constructed expression with SM model 2.
-To validate the *stored* QED formulas against independent calculations, start
-with a single family or select the entire published catalog.
+Use the full [C++ catalog runner](tests/QED-catalog-runner.cpp) to validate a stored
+QED family or the entire published catalog. The full Mathematica calculation
+series is in the [QED regression notebook](tests/QED-6-point-construction.nb).
 
 ```sh
 tests/results/build/hepcat-qed --family eeAAA --preference spurious --retrieve
@@ -75,7 +74,7 @@ tests/results/build/hepcat-qed --publication --retrieve
 
 Omit `--retrieve` to run the constructor. Use `--list` to see the available
 families. The full catalog run is substantially more expensive than a single
-family. Both programs take `--spinas DIR`, `--calchep DIR` and `--madgraph DIR`
+family. The catalog runner and SM program take `--spinas DIR`, `--calchep DIR` and `--madgraph DIR`
 for local installations. The external comparisons also need Python and a Fortran
 compiler. The matched [CalcHEP model](models/reference/calchep/README.md)
 and [MadGraph models](models/reference/madgraph/README.md) are included.
@@ -84,8 +83,8 @@ The notebooks and C++ programs request 100,000 phase-space points for the extern
 CalcHEP checks the polarization sum. MadGraph checks the exported helicities
 and their sum. For a QED run restricted to a single helicity, the external
 comparison uses polarized MadGraph. Specify `--seed N` to repeat a run.
-The programs print the result directory and write formulas and validation
-reports under `tests/results/spinas-output/`.
+The runners print their result directory under `tests/results/spinas-output/`.
+The worked QED examples write under `tests/results/qed-example/`.
 
 The notebooks expose the installation paths and the sample count in **Setup**.
 
