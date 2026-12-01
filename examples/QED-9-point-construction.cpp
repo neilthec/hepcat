@@ -32,6 +32,20 @@ void show_checks(const validation_report& report) {
     if (!report.passed()) throw std::runtime_error("Amplitude validation failed");
 }
 
+bool prepare_numerical_program(const external_options& options, const fs::path& build,
+                               const std::string& target, const fs::path& launcher) {
+    const auto log = build / (target + "-build.log");
+    std::cout << "  Preparing " << target << std::endl;
+    const auto status = run_external_command(
+        {options.cmake_executable, "--build", build.string(), "--target", target}, log);
+    if (status != 0 || !fs::is_regular_file(launcher)) {
+        std::cerr << "  Could not prepare " << launcher << ". See " << log << '\n';
+        return false;
+    }
+    std::cout << "  Ready to run " << launcher << '\n';
+    return true;
+}
+
 int main() try {
     // Run from this file's directory. Running from the HEPCAT root also works.
     const fs::path working_directory = fs::current_path();
@@ -136,6 +150,19 @@ int main() try {
         write_external_project(project, vertices, backends);
         const auto report = validate_external_project(project, backends);
         if (!report.passed()) throw std::runtime_error("External validation failed. See the project build logs.");
+
+        // Prepare the numerical programs after the independent checks pass.
+        const auto build = project.directory / "build";
+        bool calchep_ready = true;
+        bool madevent_ready = true;
+        if (backends.run_calchep)
+            calchep_ready = prepare_numerical_program(backends, build, "n_calchep",
+                                                     build / "results/n_calchep");
+        if (backends.run_madgraph)
+            madevent_ready = prepare_numerical_program(backends, build, project.name + "_madevent_process",
+                                                       build / ("PROC_" + project.name) / "bin/madevent");
+        if (!calchep_ready || !madevent_ready)
+            throw std::runtime_error("Could not prepare all enabled numerical programs");
     } else {
         std::cout << "CalcHEP and MadGraph skipped. See the project CMakeLists.txt to build SPINAS.\n";
     }
