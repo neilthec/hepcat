@@ -2,6 +2,7 @@
 """Compare native five-point constructors with signed, independently sampled amplitudes."""
 import argparse
 import csv
+from collections import Counter, defaultdict
 import fcntl
 import gzip
 import hashlib
@@ -53,6 +54,32 @@ def save_table(path, rows, fields):
     pending.replace(path)
 
 
+def save_summary(path, rows):
+    sectors = defaultdict(dict)
+    for row in rows:
+        for sector in ("All sectors", row["sector"]):
+            sectors[sector].setdefault(row["case"], {})[row["method"]] = row
+    summary = []
+    for sector, cases in sectors.items():
+        counts = Counter(c["ordered"]["status"] for c in cases.values())
+        pairs = [(c["ordered"], c["standard"]) for c in cases.values()
+                 if "standard" in c and c["standard"]["status"] == c["ordered"]["status"] == "PASS"]
+        timed = [(o, s) for o, s in pairs if o.get("construction_cpu_s", "") != ""
+                 and s.get("construction_cpu_s", "") != ""]
+        summary.append(dict(sector=sector, cases=len(cases), ordered_pass=counts["PASS"],
+                            ordered_fail=counts["FAIL"], ordered_unresolved=counts["UNRESOLVED"],
+                            ordered_timeout=counts["TIMEOUT"], ordered_error=counts["ERROR"],
+                            ordered_pending=counts["PENDING"], passed_pairs=len(pairs),
+                            ordered_simpler=sum(o["complexity"] < s["complexity"] for o, s in pairs),
+                            equal_complexity=sum(o["complexity"] == s["complexity"] for o, s in pairs),
+                            ordered_larger=sum(o["complexity"] > s["complexity"] for o, s in pairs),
+                            timed_pairs=len(timed),
+                            ordered_construction_cpu_s=round(sum(o["construction_cpu_s"] for o, _ in timed), 3),
+                            standard_construction_cpu_s=round(sum(s["construction_cpu_s"] for _, s in timed), 3)))
+    if summary:
+        save_table(path, summary, summary[0].keys())
+
+
 def run_case(row, args, signature, verify_inputs):
     verify_inputs()
     case, method = row["case"], row["method"]
@@ -84,7 +111,15 @@ def run_case(row, args, signature, verify_inputs):
                 shutil.copyfile(check, directory / "checks.tsv")
             if child.returncode:
                 messages = [s.strip() for s in lines.splitlines() if "Unresolved:" in s]
-                row.update(status="UNRESOLVED", detail=messages[-1] if messages else f"driver exit {child.returncode}")
+                failed_checks = []
+                if check:
+                    for fields in csv.reader(check.read_text().splitlines(), delimiter="\t"):
+                        if "FAIL" in fields[1:3]:
+                            failed_checks.append(fields[0])
+                if failed_checks:
+                    row.update(status="FAIL", detail="Failed checks: " + ", ".join(failed_checks))
+                else:
+                    row.update(status="UNRESOLVED", detail=messages[-1] if messages else f"driver exit {child.returncode}")
             else:
                 counts = re.search(r"Complexity (\d+), (\d+) leaves, ([\d.]+) s total", lines)
                 stages = dict(re.findall(r"^      (.+?)  +([\d.]+) s$", lines, re.M))
@@ -130,14 +165,17 @@ def inventory(args):
         group.sort(key=lambda c: not c["IsRepresentative"])
     methods = ("ordered", "standard") if args.method == "both" else (args.method,)
     rows = []
-    for block in itertools.zip_longest(*groups.values()):
-        for c in filter(None, block):
-            for method in methods:
-                row = dict.fromkeys(FIELDS, "")
-                row.update(case=c["ID"], sector=c["Sector"], family=families[c["FamilyID"]],
-                           particles=",".join(c["Particles"]), method=method, status="PENDING",
-                           points=args.points, seed=args.seed, workers=args.workers)
-                rows.append(row)
+    cases = [c for block in itertools.zip_longest(*groups.values()) for c in block if c]
+    if args.case_file:
+        order = {case: i for i, case in enumerate(args.case)}
+        cases.sort(key=lambda c: order[c["ID"]])
+    for c in cases:
+        for method in methods:
+            row = dict.fromkeys(FIELDS, "")
+            row.update(case=c["ID"], sector=c["Sector"], family=families[c["FamilyID"]],
+                       particles=",".join(c["Particles"]), method=method, status="PENDING",
+                       points=args.points, seed=args.seed, workers=args.workers)
+            rows.append(row)
     return rows
 
 
@@ -151,10 +189,16 @@ def main():
     parser.add_argument("--workers", type=int, default=1, help="Workers per constructor and validation, one case at a time")
     parser.add_argument("--timeout", type=int, help="Time limit in seconds per case and method")
     parser.add_argument("--method", choices=("ordered", "standard", "both"), default="both")
-    parser.add_argument("--case", action="append", default=[])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", action="append", default=[])
+    selection.add_argument("--case-file", type=Path, help="Run case IDs in the listed order, one per line")
     parser.add_argument("--representatives", action="store_true")
     parser.add_argument("--resume-failures", action="store_true", help="Reuse non-passes at the same time limit")
     args = parser.parse_args()
+    if args.case_file:
+        args.case = args.case_file.read_text().split()
+        if not args.case or len(set(args.case)) != len(args.case):
+            parser.error("the case file must contain a nonempty list of distinct case IDs")
     args.root, args.binary, args.output = (path.resolve() for path in (args.root, args.binary, args.output))
     if args.workers < 1 or args.points < 10000 or args.seed <= 0 or (args.timeout is not None and args.timeout <= 0):
         parser.error("use at least 10,000 points, a positive seed and positive worker and time limits")
@@ -184,6 +228,8 @@ def main():
         for i, row in enumerate(rows, 1):
             rows[i-1] = run_case(row, args, signature, verify_inputs)
             save_table(table, rows, FIELDS)
+            if args.method != "standard":
+                save_summary(args.output / "summary.tsv", rows)
             result = rows[i-1]
             print(f'{i}/{len(rows)} {result["family"]} {result["case"]} {result["method"]} '
                   f'{result["status"]} {result["total_s"]}', flush=True)

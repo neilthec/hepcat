@@ -73,6 +73,9 @@ On a busy machine, single-worker construction CPU seconds help isolate the cost 
 the algorithm. With multiple workers, CPU time sums their work. `--workers N`
 applies the same worker count to both methods. `--timeout N` records a time limit per case and
 method. A timeout or exhausted numerator search yields no validated amplitude.
+For a long calculation, `--case-file PATH` runs one inventory ID per line in the
+order given. `summary.tsv` counts outcomes by sector. Its complexity counts and
+construction CPU totals compare the cases that both methods completed.
 Rerun the same command to reuse completed cases from the same executable, model,
 seed and sample count. Use a separate output directory for a different selection.
 To run the independent CalcHEP and MadGraph checks for all helicities of a family,

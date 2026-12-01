@@ -5,6 +5,7 @@
 #include "high_energy_chart.hpp"
 #include <algorithm>
 #include <numeric>
+#include <tuple>
 
 namespace hepcat {
 using namespace pole_fit;
@@ -210,12 +211,12 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     }
     return charts;
 }
-using tensor_cache = std::map<std::pair<int, int>, std::vector<tensor>>;
+using tensor_cache = std::map<std::tuple<int, int, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
                const std::vector<int> &vectors, const std::vector<int> &helicities, const std::set<Id> &masses,
                Id unit, parameter_grid &points, const samples &controls, const samples &audit,
-               tensor_cache &tensors, factorization_report &report) {
+               tensor_cache &tensors, factorization_report &report, bool polarized_vectors) {
     const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
     const int spinor_pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
     std::vector<int> leg_order(n);
@@ -262,11 +263,12 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 const int budget = std::min(2 * k - 1 - refs, degree_limit);
                 if (budget < 0)
                     return;
-                const auto key = std::make_pair(ref.spectator, budget);
+                const bool mixed = !gauge || (polarized_vectors && ref.spectator);
+                const auto key = std::make_tuple(ref.spectator, budget, mixed);
                 if (!tensors.count(key)) {
                     auto numerators = fermions || !helicities.empty()
                                           ? spin_tensors(a, spins, budget, helicities, leg_order, ref.spectator,
-                                                         !gauge, column_limit)
+                                                         mixed, column_limit)
                                           : polarization_numerators(a, vectors, budget);
                     if (ref.spectator) {
                         const Id clear = a.mul(ref.sandwiches);
@@ -512,15 +514,24 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         std::reverse(sorted.begin(), sorted.end());
         orders.push_back(std::move(sorted));
         factorization_report selected;
-        std::set<ids> tried;
+        std::set<std::pair<bool, ids>> tried;
         std::optional<ordered_result> best;
         std::pair<std::size_t, std::size_t> best_score{};
         std::string reason;
-        for (const auto &order : orders) {
+        const bool mixed_vectors = has_null_vector && std::any_of(vectors.begin(), vectors.end(), [&](int leg) {
+            return a.masses()[leg - 1] != a.integer(0);
+        });
+        // Try one angle and one square spinor for each massive vector.
+        // Keep the unrestricted tensor search available when no order closes.
+        const auto attempts = (mixed_vectors ? 2 : 1) * orders.size();
+        for (std::size_t index = 0; index < attempts; ++index) {
+            const bool polarized_vectors = index < orders.size();
+            if (index == orders.size() && best) break;
+            const auto &order = orders[index % orders.size()];
             ids keys;
             for (const auto &c : order)
                 keys.push_back(c.propagator);
-            if (!tried.insert(keys).second)
+            if (!tried.emplace(polarized_vectors, keys).second)
                 continue;
             auto consider = [&](Id raw, const factorization_report &attempt) {
                 amp_expression reduced(a, raw, process.external_masses());
@@ -546,18 +557,18 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 factorization_report attempt;
                 try {
                     const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
-                                                       points, controls, audit, tensors, attempt);
+                                                       points, controls, audit, tensors, attempt, polarized_vectors);
                     consider(candidate, attempt);
                     return true;
                 } catch (const residue_unsupported &e) {
                     reason = e.what();
-                    return false;
                 }
+                return false;
             };
             if (single_chirality && fit_tensors())
                 continue;
             bool found = false;
-            if (has_null || colored) {
+            if (polarized_vectors && (has_null || colored)) {
                 for (bool expanded : {false, true}) {
                     factorization_report attempt;
                     try {

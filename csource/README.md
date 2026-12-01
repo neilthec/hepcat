@@ -236,7 +236,7 @@ The fit uses finite-field kinematics and rational model assignments, then checks
 coefficients at fresh exact points. Three orderings based on the sewn products and the
 channel inventory compete on final expression complexity. Equivalent orders run only once.
 
-The shift holds both coherent massive spinors fixed. On a massless leg, it holds the angle or square spinor carrying the helicity weight fixed and shifts its partner. The code checks
+The shift holds both coherent massive spinors fixed. On a massless leg, it holds the angle or square spinor carrying the helicity weight fixed and shifts its partner. A massless vector can use an external spectator momentum when its normalization is a physical propagator. With massive vectors present, the first tensor search assigns one angle and one square spinor to each massive polarization before applying the spectator momentum to the massless spinor. If that search cannot complete any channel order, the unrestricted tensor basis remains available. The code checks
 at an exact rational point that momentum is conserved and that the physical denominators
 have distinct simple deformation roots and grow quadratically. A term with `k`
 denominators can therefore contain up to `2k - 1` powers of shifted momentum in its

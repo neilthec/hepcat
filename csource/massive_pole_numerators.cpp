@@ -84,42 +84,41 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
     std::vector<Id> normalizers;
     std::vector<bool> is_polarization(count, false);
     std::vector<int> reference_count(count);
-    if (spectator) {
-        const Id slash = a.call("Mom", {a.integer(spectator)});
-        for (int leg = 0; leg < count; ++leg) {
-            is_polarization[leg] = spins[leg] == 2 && a.masses()[order[leg]] == a.integer(0);
-            if (is_polarization[leg])
-                normalizers.push_back(a.pow(a.call("SpinorChain", {endpoint(leg, 1), slash, endpoint(leg, 0)}), -1));
+    for (int i = 0; i < count; ++i) {
+        if (spins[i] != 2) continue;
+        const bool null = a.masses()[order[i]] == a.integer(0);
+        is_polarization[i] = null ? spectator != 0 : mixed_vector_indices;
+        if (null && spectator) {
+            Id slash = a.call("Mom", {a.integer(spectator)});
+            normalizers.push_back(a.pow(a.call("SpinorChain", {endpoint(i, 1), slash, endpoint(i, 0)}), -1));
         }
+    }
+    if (spectator || mixed_vector_indices) {
+        // Count the two slots on the original spinor word. Projecting a
+        // right endpoint can wrap the whole chain in a minus sign.
+        auto mark = [&](int leg, Id spinor, bool &project) {
+            if (!is_polarization[leg]) return false;
+            if (a.masses()[order[leg]] != a.integer(0)) return spinor == endpoint(leg, 0);
+            project = spinor != endpoint(leg, chirality[leg] > 0 ? 0 : 1);
+            return project;
+        };
         for (auto &e : edges) {
             auto word = a.node(e.chain).args;
-            auto physical = [&](int leg) { return endpoint(leg, chirality[leg] > 0 ? 0 : 1); };
-            e.first_reference = is_polarization[e.first] && word.front() != physical(e.first);
-            e.last_reference = is_polarization[e.last] && word.back() != physical(e.last);
-            if (e.first_reference) {
-                word.front() = physical(e.first);
+            bool left = false, right = false;
+            e.first_reference = mark(e.first, word.front(), left);
+            e.last_reference = mark(e.last, word.back(), right);
+            if (!left && !right) continue;
+            const Id slash = a.call("Mom", {a.integer(spectator)});
+            if (left) {
+                word.front() = endpoint(e.first, chirality[e.first] > 0 ? 0 : 1);
                 word.insert(word.begin() + 1, slash);
             }
-            if (e.last_reference) {
-                word.back() = physical(e.last);
+            if (right) {
+                word.back() = endpoint(e.last, chirality[e.last] > 0 ? 0 : 1);
                 word.insert(word.end() - 1, slash);
             }
             e.chain = a.call("SpinorChain", std::move(word));
-            if (e.last_reference) e.chain = a.mul({a.integer(-1), e.chain});
-        }
-    }
-    // A massive vector polarization has one angle and one square endpoint,
-    // symmetrized in its two massive spin indices. Keep momenta in the chains
-    // when they are required by the lower residues.
-    if (mixed_vector_indices) {
-        for (int i = 0; i < count; ++i) {
-            if (spins[i] != 2 || a.masses()[order[i]] == a.integer(0)) continue;
-            is_polarization[i] = true;
-            for (auto &e : edges) {
-                const auto &word = a.node(e.chain).args;
-                if (e.first == i) e.first_reference = word.front() == endpoint(i, 0);
-                if (e.last == i) e.last_reference = word.back() == endpoint(i, 0);
-            }
+            if (right) e.chain = a.mul({a.integer(-1), e.chain});
         }
     }
     std::vector<tensor> result;
