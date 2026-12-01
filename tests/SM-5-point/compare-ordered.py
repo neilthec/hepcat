@@ -15,7 +15,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FIELDS = ("case", "sector", "family", "particles", "method", "status", "points", "seed",
-          "complexity", "leaves", "construction_s", "validation_s", "total_s", "peak_MB", "detail")
+          "complexity", "leaves", "construction_s", "validation_s", "total_s", "peak_MB", "workers", "detail")
 
 
 def fingerprint(binary, root):
@@ -60,7 +60,7 @@ def run_case(row, args, signature):
     try:
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             cmd = [str(args.binary), "--root", str(args.root), "--case", case, "--native-only",
-                   "--workers", "1", "--points", str(args.points), "--seed", str(args.seed), "--output", tmp]
+                   "--workers", str(args.workers), "--points", str(args.points), "--seed", str(args.seed), "--output", tmp]
             if method == "ordered":
                 cmd.append("--ordered-residues")
             with log.open("w") as stream:
@@ -119,7 +119,7 @@ def inventory(args):
                 row = dict.fromkeys(FIELDS, "")
                 row.update(case=c["ID"], sector=c["Sector"], family=families[c["FamilyID"]],
                            particles=",".join(c["Particles"]), method=method, status="PENDING",
-                           points=args.points, seed=args.seed)
+                           points=args.points, seed=args.seed, workers=args.workers)
                 rows.append(row)
     return rows
 
@@ -131,6 +131,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--points", type=int, default=100000)
     parser.add_argument("--seed", type=int, default=85891)
+    parser.add_argument("--workers", type=int, default=1, help="Workers per constructor and validation, one case at a time")
     parser.add_argument("--timeout", type=int, help="Time limit in seconds per case and method")
     parser.add_argument("--method", choices=("ordered", "standard", "both"), default="both")
     parser.add_argument("--case", action="append", default=[])
@@ -138,15 +139,15 @@ def main():
     parser.add_argument("--resume-failures", action="store_true", help="Reuse non-passes at the same time limit")
     args = parser.parse_args()
     args.root, args.binary, args.output = (path.resolve() for path in (args.root, args.binary, args.output))
-    if args.points < 10000 or args.seed <= 0 or (args.timeout is not None and args.timeout <= 0):
-        parser.error("use at least 10,000 points, a positive seed and a positive time limit")
+    if args.workers < 1 or args.points < 10000 or args.seed <= 0 or (args.timeout is not None and args.timeout <= 0):
+        parser.error("use at least 10,000 points, a positive seed and positive worker and time limits")
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / ".lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.error("another comparison is writing this directory")
-        signature = [fingerprint(args.binary, args.root), args.points, args.seed]
+        signature = [fingerprint(args.binary, args.root), args.points, args.seed, args.workers]
         rows = inventory(args)
         manifest = args.output / "selection.json"
         selection = [[r["case"], r["method"]] for r in rows]
