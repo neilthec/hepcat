@@ -39,11 +39,16 @@ to skip that backend. The amplitude checks still use an independent Feynman
 model bundled with HEPCAT. If MadGraph uses a different Python from your
 shell, set `madgraph_python` in C++ to the interpreter used by `bin/mg5_aMC`.
 
-The examples select `readable` in C++ and `"Readable"` in Mathematica so you
-can follow the generated helicity formulas. Select `optimized` or
-`"Optimized"` to share more computations across the spin sum. CalcHEP compares
-the full polarization sum. MadGraph compares individual helicity assignments
-and the complete sum.
+The examples select `readable` in C++ and `"Readable"` in Mathematica.
+In the Mathematica export, open `results/qed-example/wolfram/eeAAA/process.cpp`
+and find `eeAAA::amp`. The eight photon helicity assignments have direct
+formulas using native SPINAS products such as `a12a.v(ds1, ds2)` and named
+propagator denominators such as `t13`. The C++ export under
+`results/qed-example/cpp/eeAAA/` follows the same conventions.
+
+Select `optimized` or `"Optimized"` to share more computations across the spin
+sum. CalcHEP compares the full polarization sum. MadGraph compares individual
+helicity assignments and the complete sum.
 
 Each example prints its project path under `examples/results/qed-example/`.
 Open `process.cpp` there to see the amplitudes and `calchep-spinas.cpp` or
