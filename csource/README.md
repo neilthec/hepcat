@@ -294,6 +294,10 @@ spurious poles. Within the same pole class they minimize complexity, then
 leaf count. Both forms must satisfy the same amplitude checks. The ordinary
 constructor can try ordered residues when its first result displays a spurious
 denominator. If that attempt is unresolved, it validates the ordinary result.
+In an ordered reconstruction with both helicities of massless vectors, the
+vectors can supply one another's reference spinors. If the usual bases leave
+a residue unresolved, the constructor tries this choice and checks cancellation
+on independent charts before accepting the result.
 For a strict calculation, set `construct_options::require_physical_poles` or
 use a model headed `Amplitudes [PhysicalPolesOnly]`. To inspect a stored or proposed expression, call
 `model::nonphysical_denominators(legs, expression)` on the lower-amplitude

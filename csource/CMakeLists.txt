@@ -189,6 +189,10 @@ if(BUILD_TESTING)
                      --case ${case} --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
             set_tests_properties(sm_five_point_ordered_factored_tensors_${case} PROPERTIES LABELS integration)
         endforeach()
+        add_test(NAME sm_five_point_ordered_opposite_references COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_0e835f43525c --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
+        set_tests_properties(sm_five_point_ordered_opposite_references PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_ordered_external_order COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --case sm5_04cc0d8b75c5 --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)

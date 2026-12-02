@@ -42,7 +42,7 @@ class parameter_grid {
 std::vector<tensor> spin_tensors(Algebra &, const std::vector<int> &spins, int degree,
                                  const std::vector<int> &chirality, const std::vector<int> &order,
                                  int spectator = 0, bool mixed_vector_indices = false,
-                                 std::size_t max_terms = 0);
+                                 std::size_t max_terms = 0, bool opposite_null_references = false);
 samples model_points(Algebra &, const model &, const ids &, const std::vector<unsigned> &,
                      bool probe_each_input = false);
 bool agrees(Algebra &, const cut &, Id candidate, const samples &, unsigned first_chart,

@@ -28,7 +28,7 @@ struct edge {
 // adjacent slash on the same leg. Scalars have no spinor endpoints.
 std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int budget,
                                  const std::vector<int> &chirality, const std::vector<int> &order, int spectator,
-                                 bool mixed_vector_indices, std::size_t max_terms) {
+                                 bool mixed_vector_indices, std::size_t max_terms, bool opposite_null_references) {
     const int count = static_cast<int>(spins.size());
     auto endpoint = [&](int i, int ch) {
         return a.call("Spinor",
@@ -67,9 +67,10 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
                                                 {i, j, 2,
                                                  a.call("SpinorChain", {endpoint(i, ch), momentum(k),
                                                                         momentum(l), endpoint(j, ch)})});
+    const bool project_null = spectator != 0 || opposite_null_references;
     if (!chirality.empty()) {
         auto wrong_helicity = [&](int leg, Id endpoint) {
-            if (spectator && spins[leg] == 2) return false;
+            if (project_null && spins[leg] == 2) return false;
             return a.masses()[order[leg]] == a.integer(0) &&
                    (chirality[leg] > 0) != (a.node(endpoint).args[1] == a.atom("\"Angle\""));
         };
@@ -83,17 +84,37 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
     // Their normalization is [k|p_s|k>. No reference spinor survives.
     std::vector<Id> normalizers;
     std::vector<bool> is_polarization(count, false);
-    std::vector<int> reference_count(count);
+    std::vector<int> reference_count(count), partner(count, -1);
+    // With opposite helicities the other leg supplies a fixed ALT endpoint.
+    // The bracket denominator removes its little-group weight, leaving the
+    // required weight on the radiating leg. All labels here are tensor slots.
+    if (opposite_null_references) {
+        if (chirality.size() != spins.size()) return {};
+        for (int k = 0; k < count; ++k) {
+            if (spins[k] != 2 || a.masses()[order[k]] != a.integer(0)) continue;
+            for (int offset = 1; offset < count; ++offset) {
+                const int q = (k + offset) % count;
+                if (spins[q] == 2 && a.masses()[order[q]] == a.integer(0) && chirality[q] == -chirality[k]) {
+                    partner[k] = q;
+                    break;
+                }
+            }
+            if (partner[k] < 0) return {};
+        }
+    }
     for (int i = 0; i < count; ++i) {
         if (spins[i] != 2) continue;
         const bool null = a.masses()[order[i]] == a.integer(0);
-        is_polarization[i] = null ? spectator != 0 : mixed_vector_indices;
-        if (null && spectator) {
+        is_polarization[i] = null ? project_null : mixed_vector_indices;
+        if (partner[i] >= 0) {
+            const int ch = chirality[i] > 0 ? 1 : 0;
+            normalizers.push_back(a.pow(a.call("SpinorChain", {endpoint(i, ch), endpoint(partner[i], ch)}), -1));
+        } else if (null && spectator) {
             Id slash = a.call("Mom", {a.integer(spectator)});
             normalizers.push_back(a.pow(a.call("SpinorChain", {endpoint(i, 1), slash, endpoint(i, 0)}), -1));
         }
     }
-    if (spectator || mixed_vector_indices) {
+    if (project_null || mixed_vector_indices) {
         // Count the two slots on the original spinor word. Projecting a
         // right endpoint can wrap the whole chain in a minus sign.
         auto mark = [&](int leg, Id spinor, bool &project) {
@@ -108,6 +129,13 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
             e.first_reference = mark(e.first, word.front(), left);
             e.last_reference = mark(e.last, word.back(), right);
             if (!left && !right) continue;
+            if (opposite_null_references) {
+                auto reference = [&](int k) { return endpoint(partner[k], chirality[k] > 0 ? 1 : 0); };
+                if (left) word.front() = reference(e.first);
+                if (right) word.back() = reference(e.last);
+                e.chain = a.call("SpinorChain", std::move(word));
+                continue;
+            }
             const Id slash = a.call("Mom", {a.integer(spectator)});
             if (left) {
                 word.front() = endpoint(e.first, chirality[e.first] > 0 ? 0 : 1);
@@ -134,7 +162,7 @@ std::vector<tensor> spin_tensors(Algebra &a, const std::vector<int> &spins, int 
     ids factors = normalizers;
     auto build = [&](auto self, std::size_t first, int remaining) -> void {
         if (std::all_of(left.begin(), left.end(), [](int k) { return k == 0; })) {
-            if (spectator || mixed_vector_indices)
+            if (project_null || mixed_vector_indices)
                 for (int leg = 0; leg < count; ++leg)
                     if (is_polarization[leg] && reference_count[leg] != 1) return;
             Id product = a.mul(factors);

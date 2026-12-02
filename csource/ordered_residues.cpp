@@ -211,7 +211,7 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     }
     return charts;
 }
-enum class vector_basis { unrestricted, mixed_with_reference, mixed, polarized_pairs };
+enum class vector_basis { unrestricted, mixed_with_reference, mixed, polarized_pairs, opposite_null_references };
 using tensor_cache = std::map<std::tuple<int, int, bool, int, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
@@ -237,6 +237,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
         if (!weights.empty())
             std::rotate(weights.begin(), weights.begin() + first_slot, weights.end());
     }
+    const bool opposite_refs = mode == vector_basis::opposite_null_references;
     const bool paired = mode == vector_basis::polarized_pairs;
     const auto max_columns = paired ? 4 * column_limit : column_limit;
     // On a massive-only chart this also orders the tensors by slash count
@@ -288,7 +289,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 const int budget = std::min(2 * k - 1 - refs, degree_limit);
                 if (budget < 0)
                     return;
-                const bool mixed = paired || mode == vector_basis::mixed ||
+                const bool mixed = opposite_refs || paired || mode == vector_basis::mixed ||
                                    (mode == vector_basis::mixed_with_reference && (!gauge || ref.spectator));
                 // Reuse the same low-degree polarized tensors on every compatible pair.
                 const int generator_degree = paired ? 2 : budget;
@@ -296,7 +297,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 if (!tensors.count(key)) {
                     auto numerators = paired || spin_factor || fermions || !helicities.empty()
                                           ? spin_tensors(a, degrees, generator_degree, weights, leg_order, ref.spectator,
-                                                         mixed, max_columns)
+                                                         mixed, max_columns, opposite_refs)
                                           : polarization_numerators(a, vectors, budget);
                     if (ref.spectator) {
                         const Id clear = a.mul(ref.sandwiches);
@@ -355,6 +356,17 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
         if (paired) {
             for (int degree = 0; degree <= 2 && !correction; ++degree)
                 correction = fit(2, degree, false);
+        } else if (!correction && opposite_refs) {
+            // Each photon polarization already includes its bracket denominator.
+            // Use tree-compatible propagators for the remaining poles.
+            for (int k = 1; k <= n - 3 && !correction; ++k)
+                for (int degree = 0; degree <= 2*k - 1 && !correction; ++degree) {
+                    try {
+                        correction = fit(k, degree, false);
+                    } catch (const residue_unsupported&) {
+                        break;
+                    }
+                }
         } else if (!correction && gauge) {
             // A common physical reference gives low-degree polarization tensors.
             // Its poles also obey the protection of all previously matched cuts.
@@ -871,6 +883,35 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 if (!seen.insert(keys).second) continue;
                 ++fallback_orders;
                 if (fit_tensors(order, vector_basis::polarized_pairs)) break;
+            }
+        }
+        if (!best && prefer_physical_poles && !require_physical_poles && has_null_vector) {
+            std::set<int> null_weights;
+            for (int leg : vectors)
+                if (a.masses()[leg-1] == a.integer(0)) null_weights.insert(helicities[leg-1]);
+            if (null_weights.size() == 2) {
+                // Keep these tensors separate from the massive-reference basis.
+                tensor_cache paired_spinors;
+                validation_parameter_points assignments;
+                for (const auto& pt : audit) {
+                    assignments.emplace_back();
+                    for (const auto& [parameter, value] : pt)
+                        assignments.back().emplace_back(a.format(parameter), a.format(a.exact(value)));
+                }
+                for (const auto& order : orders) {
+                    ++fallback_orders;
+                    factorization_report attempt;
+                    try {
+                        Id raw = match_order(a, order, n, spins, vectors, helicities, masses, unit,
+                            points, controls, audit, paired_spinors, attempt, vector_basis::opposite_null_references, 0);
+                        amp_expression image(a, raw, process.external_masses());
+                        const auto inv = validation_detail::validation_inventory(a, process, image, false);
+                        if (validation_detail::locality_status(a, inv, assignments, 61141) == check_outcome::pass &&
+                            consider(raw, attempt)) break;
+                    } catch (const residue_unsupported& e) {
+                        reason = e.what();
+                    }
+                }
             }
         }
         if (!best)
