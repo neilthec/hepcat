@@ -2,7 +2,8 @@
 """Compare signed five-point construction runs and test a selector on held-out families.
 
 Run with a current-comparison.tsv file and an output directory. Pass --plot
-to also draw the distributions (requires Matplotlib).
+to write a histogram preview and a PDF with histograms and cumulative
+distributions. The dashed vertical lines mark the medians (requires Matplotlib).
 """
 import argparse
 import csv
@@ -149,6 +150,94 @@ def outcome(ordered, standard, key):
     return (s > o) - (s < o)
 
 
+def plot_distributions(curves, output, physical_only):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator, StrMethodFormatter
+
+    bar, ink, accent, equal = '#32778a', '#17313c', '#ae3d24', '#526169'
+    subtitle = ('Physical poles in both expressions' if physical_only else
+                'All expressions passing both signed comparisons')
+    stem = output / 'ordered-vs-ordinary'
+    with PdfPages(stem.with_suffix('.pdf')) as pdf:
+        for cumulative in (False, True):
+            fig, axes = plt.subplots(2, 2, figsize=(12, 7.8))
+            fig.subplots_adjust(left=.08, right=.975, top=.81, bottom=.12,
+                                wspace=.24, hspace=.52)
+            fig.text(.08, .947, 'Ordered vs. ordinary construction', fontsize=22,
+                     weight='bold', color=ink)
+            fig.text(.08, .905, 'Five-point SM amplitudes  |  ' + subtitle, fontsize=12, color=ink)
+            handles = [Line2D([], [], color=accent, ls='--', lw=2, label='Median'),
+                       Line2D([], [], color=equal, lw=1, label='Equal (1×)')]
+            fig.legend(handles=handles, loc='upper right', bbox_to_anchor=(.98, .976),
+                       frameon=False, ncol=2)
+            for ax, (key, label) in zip(axes.flat, METRICS.items()):
+                values = np.sort(curves.get(key, []))
+                ax.set_title(label, fontsize=13, weight='bold', loc='left', color=ink, pad=24)
+                if not len(values):
+                    ax.set_axis_off()
+                    ax.text(.5, .5, 'No paired ratios', ha='center', transform=ax.transAxes)
+                    continue
+                positive = np.log2(values[values > 0])
+                zeros = len(values) - len(positive)
+                mid = median(values)
+                # Work in octaves so a factor of two occupies the same width on either side of 1.
+                lo = min(0, math.floor(positive[0])) if len(positive) else 0
+                hi = max(0, math.ceil(positive[-1])) if len(positive) else 0
+                if lo == hi:
+                    lo, hi = lo - 1, hi + 1
+                span = hi - lo
+                bins = min(120, max(28, 6 * span))
+                edges = np.linspace(lo, hi, bins + 1)
+                # Reserve a separate position for measured zeros, which have no logarithm.
+                zero_gap = max(.5, span * .10)
+                zero_at = lo - zero_gap
+                left = zero_at - .35 * zero_gap if zeros else lo
+                right = hi + .025 * span
+                if cumulative:
+                    points = np.r_[np.full(zeros, zero_at), positive]
+                    ax.step(np.r_[left, points, right], np.r_[0, np.arange(1, len(values)+1), len(values)]
+                            * 100 / len(values), where='post', color=bar, lw=2)
+                    ax.set_ylim(0, 104)
+                else:
+                    counts, _ = np.histogram(positive, edges)
+                    ax.bar(edges[:-1], 100*counts/len(values), width=.94*np.diff(edges),
+                           align='edge', color=bar)
+                    if zeros:
+                        ax.bar(zero_at, 100*zeros/len(values), width=.94*(edges[1]-edges[0]), color=bar)
+                        ax.annotate(f'{zeros} at 0', (zero_at, 100*zeros/len(values)),
+                                    xytext=(0, 5), textcoords='offset points', ha='center', fontsize=8)
+                stride = max(1, math.ceil((span + 1) / 7))
+                ticks = [k for k in range(lo, hi + 1) if k % stride == 0]
+                labels = [str(2**k) if k >= 0 else f'1/{2**(-k)}' for k in ticks]
+                ax.set_xticks(([zero_at] if zeros else []) + ticks,
+                              (['0'] if zeros else []) + labels)
+                ax.set_xlim(left - span*.014, right)
+                ax.axvline(0, color=equal, lw=1)
+                ax.axvline(math.log2(mid) if mid > 0 else zero_at, color=accent,
+                           ls='--', lw=2, dash_capstyle='butt')
+                ax.text(0, 1.035, f'Median {mid:.3g}×   ·   n = {len(values):,}',
+                        transform=ax.transAxes, color=accent, fontsize=10)
+                ax.set_ylabel('Cumulative share' if cumulative else 'Share of cases', fontsize=10)
+                ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
+                ax.yaxis.set_major_formatter(StrMethodFormatter('{x:g}%'))
+                ax.set_axisbelow(True)
+                ax.grid(axis='y', color='#dbe3e5', lw=.7)
+                ax.spines[['top', 'right']].set_visible(False)
+                ax.spines[['bottom', 'left']].set_color('#a9b7bb')
+                ax.tick_params(length=3, color='#a9b7bb', labelsize=9)
+            fig.text(.51, .034, 'Ordered / ordinary   ·   Ratios below 1 favor ordered',
+                     ha='center', fontsize=12, color=ink)
+            pdf.savefig(fig)
+            if not cumulative:
+                fig.savefig(stem.with_suffix('.png'), dpi=155)
+            plt.close(fig)
+
+
 def compare(table, inventory, models, output, plot, pole_audit=None):
     with table.open() as f:
         rows = list(csv.DictReader(f, delimiter='\t'))
@@ -261,31 +350,7 @@ def compare(table, inventory, models, output, plot, pole_audit=None):
     write_table(output/'sectors.tsv', sectors)
     write_table(output/'held-out-selection.tsv', decisions)
     if plot:
-        import matplotlib
-        matplotlib.use('Agg')
-        import matplotlib.pyplot as plt
-        keys = ['complexity', 'construction_s', 'peak_MB']
-        fig, axes = plt.subplots(3, 1, figsize=(8.2, 7.5), layout='constrained')
-        for ax, key, color in zip(axes, keys, ['#245d82', '#9c4a27', '#356541']):
-            values = curves[key]
-            positive = [v for v in values if v > 0]
-            below = len(values)-len(positive)
-            ax.step(positive, [(below+i+1)/len(values) for i in range(len(positive))],
-                    where='post', color=color, linewidth=2)
-            ax.set_xscale('log', base=2)
-            ax.axvline(1, color='0.35', linestyle='--', linewidth=1)
-            ax.axhline(.5, color='0.7', linestyle=':', linewidth=1)
-            ax.set_ylabel('Fraction of cases')
-            ax.set_title(METRICS[key] + '   ·   median %.2f×' % median(values), loc='left', fontsize=11)
-            ax.grid(axis='x', alpha=.15)
-            ax.set_ylim(0,1.02)
-        axes[-1].set_xlabel('Ordered / ordinary   (1 = equal)')
-        title = 'Five-point Standard Model amplitudes'
-        if pole_audit:
-            title += ' with physical poles in both forms'
-        fig.suptitle(title, fontweight='bold')
-        fig.savefig(output/'ordered-vs-ordinary.pdf')
-        plt.close(fig)
+        plot_distributions(curves, output, pole_audit is not None)
 
 
 if __name__ == '__main__':
