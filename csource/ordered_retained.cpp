@@ -220,16 +220,24 @@ class local_terms {
     }
     // Expand only a bounded set of additive alternatives. A declined
     // direction leaves the original target intact for all residue checks.
-    ids terms(Id id) {
+    ids terms(Id id, bool open_powers, bool &expanded_power) {
         const auto &n = a.node(id);
-        if (n.head != "Plus" && n.head != "Times")
-            return {id};
+        const bool sum = n.head == "Plus";
+        ids repeated;
+        if (!sum && n.head != "Times") {
+            mpq_class exponent;
+            if (!open_powers || n.head != "Power" || n.args.size() != 2 ||
+                a.node(n.args.front()).head != "Plus" || !a.number(n.args.back(), exponent) ||
+                exponent.get_den() != 1 || exponent <= 1 || exponent > 4)
+                return {id};
+            repeated.assign(exponent.get_num().get_ui(), n.args.front());
+            expanded_power = true;
+        }
         ids result;
-        if (n.head == "Times")
-            result.push_back(a.integer(1));
-        for (Id child : n.args) {
-            auto part = terms(child);
-            if (n.head == "Plus") {
+        if (!sum) result.push_back(a.integer(1));
+        for (Id child : repeated.empty() ? n.args : repeated) {
+            auto part = terms(child, open_powers, expanded_power);
+            if (sum) {
                 if (part.empty() || part.size() + result.size() > limit)
                     return {};
                 result.insert(result.end(), part.begin(), part.end());
@@ -288,7 +296,19 @@ class local_terms {
             return allowed.emplace(x, finite).first->second;
         };
         const std::size_t extra_limit = (regular || basis == retained_basis::quadratic_remainders) ? 4096 : 2048;
-        const bool compact = basis == retained_basis::compact_expanded;
+        const bool open_powers = basis == retained_basis::polynomial_remainders;
+        const bool compact = basis == retained_basis::compact_expanded || open_powers;
+        // Skip a second tensor search when bounded expansion adds no directions.
+        std::vector<ids> by_cut;
+        if (open_powers) {
+            bool any = false;
+            for (const auto &c : cuts) {
+                bool expanded = false;
+                by_cut.push_back(terms(c.target, true, expanded));
+                any |= expanded && !by_cut.back().empty();
+            }
+            if (!any) return {};
+        }
         // Match the final column order when the full span exceeds its budget.
         // The node ID breaks size ties, so trimming in batches keeps the same subset.
         auto trim = [&] {
@@ -301,7 +321,8 @@ class local_terms {
             extra.clear();
             extra.insert(sorted.begin(), sorted.begin() + extra_limit);
         };
-        for (const auto &c : cuts) {
+        for (std::size_t i = 0; i < cuts.size(); ++i) {
+            const auto &c = cuts[i];
             std::map<std::set<Id>, ids> groups;
             auto collect = [&](Id x, bool group) {
                 auto value = classify(x);
@@ -312,7 +333,9 @@ class local_terms {
                 }
             };
             collect(c.target, false);
-            for (Id t : terms(c.target)) {
+            bool expanded = false;
+            const auto cut_terms = open_powers ? std::move(by_cut[i]) : terms(c.target, false, expanded);
+            for (Id t : cut_terms) {
                 collect(t, true);
                 if (basis == retained_basis::sewn)
                     continue;

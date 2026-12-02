@@ -580,9 +580,9 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             return true;
         };
-        std::size_t shared_orders = 0;
+        std::size_t fallback_orders = 0;
         auto fit_shared_brackets = [&] {
-            ++shared_orders;
+            ++fallback_orders;
             factorization_report attempt;
             try {
                 if (auto result = fit_ordered_retained(a, original, helicities, spins,
@@ -761,12 +761,31 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 }
             }
         }
-        if (!best && !shared_orders && fit_shared_brackets()) {
+        if (!best && !fallback_orders && fit_shared_brackets()) {
             shared_brackets_recovered_component = true;
+        }
+        // Powers of spinor sums hide terms that carry different regular remainders.
+        // Expose those terms only after the existing residue bases have failed.
+        if (!best) {
+            std::set<ids> polynomial_orders;
+            for (const auto &order : orders) {
+                ids keys;
+                for (const auto &c : order) keys.push_back(c.propagator);
+                if (!polynomial_orders.insert(keys).second) continue;
+                ++fallback_orders;
+                factorization_report attempt;
+                try {
+                    if (auto result = fit_ordered_retained(a, order, helicities, spins,
+                            retained_basis::polynomial_remainders, points, controls, audit, attempt))
+                        if (consider(*result, attempt)) break;
+                } catch (const residue_unsupported &e) {
+                    reason = e.what();
+                }
+            }
         }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
-        save_component(tried.size() + reversed_orders.size() + cyclic_orders + shared_orders);
+        save_component(tried.size() + reversed_orders.size() + cyclic_orders + fallback_orders);
     }
     return {a.add(retained_components), a.add(reduced_components)};
 }

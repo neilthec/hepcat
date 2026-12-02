@@ -2,7 +2,7 @@
 #include "pole_fit.hpp"
 
 namespace hepcat {
-enum class retained_basis { sewn, expanded, linear_remainders, mass_regular, quadratic_remainders, compact_expanded, shared_brackets };
+enum class retained_basis { sewn, expanded, linear_remainders, mass_regular, quadratic_remainders, compact_expanded, shared_brackets, polynomial_remainders };
 
 bool has_inverse_mass(const Algebra &, Id expression, Id mass);
 
