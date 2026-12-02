@@ -237,8 +237,15 @@ void repository_tests(const fs::path& repo) {
         check(!m.is_feynman() && !m.vertices().empty(), "constructive model load");
     const auto& sm = models.front();
     const auto& lower = models[1];
-    check(lower.requires_physical_poles() && !models[4].requires_physical_poles(),
+    check(!lower.requires_physical_poles() && lower.prefers_physical_poles() &&
+          !models[4].prefers_physical_poles() && !models[4].requires_physical_poles(),
           "SM and QED catalog pole policies");
+    const amplitude_form_size mixed{100, 50, false};
+    check(amplitude_form_size{200, 300, true}.preferred_to(mixed), "physical form at the complexity limit");
+    check(mixed.preferred_to({201, 50, true}), "compact alternative above the complexity limit");
+    check(amplitude_form_size{99, 70, false}.preferred_to(mixed) &&
+          amplitude_form_size{100, 49, false}.preferred_to(mixed) &&
+          !mixed.preferred_to(mixed), "equal pole content uses complexity then leaves");
     const std::vector<std::string> radiative{"u","D","A.+","A.-","W-"};
     std::vector<std::string> radiative_masses;
     for (const auto& name : radiative) radiative_masses.push_back(lower.particle(name).mass);

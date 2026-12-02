@@ -304,7 +304,6 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             process.set_feynman_model(reference); // construct() consults this only in its final validation stage.
             construct_options opt;
             opt.ordered_transverse_reconstruction=s.ordered;
-            opt.require_physical_poles=true;
             opt.workers=s.workers;
             opt.validation.points=s.external.points;
             opt.validation.seed=s.external.seed;
@@ -321,7 +320,12 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             auto amp=s.retrieve ? cuts.retrieve_amplitude(p) : process.construct(opt);
             if (s.retrieve) {
                 const auto poles=cuts.nonphysical_denominators(p,amp);
-                if (!poles.empty()) throw std::runtime_error("Stored amplitude has a displayed nonphysical denominator: "+poles.front());
+                if (!poles.empty()) {
+                    if (cuts.requires_physical_poles())
+                        throw std::runtime_error("Stored amplitude has a displayed nonphysical denominator: "+poles.front());
+                    std::cout << "    Stored representation has " << poles.size()
+                              << " distinct nonphysical denominator factors." << std::endl;
+                }
             }
             auto checks=s.retrieve ? process.validate(amp,opt.validation) : process.last_construction().validation;
             const auto cpu_end=std::clock();

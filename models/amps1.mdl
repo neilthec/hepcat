@@ -1,5 +1,5 @@
 SM
- Amplitudes [PhysicalPolesOnly]
+ Amplitudes [PreferPhysicalPoles]
 P1   |P2   |P3   |P4   |>   Factor                   <|> Amplitude/Factor
 W+   |W-   |A.+  |     |Sqrt[2]*EE/MW                 |x12*<12>^2
 W+   |W-   |A.-  |     |Sqrt[2]*EE/MW                 |xt12*[12]^2

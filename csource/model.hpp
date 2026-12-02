@@ -8,6 +8,23 @@
 #include <vector>
 
 namespace hepcat {
+// Order equivalent validated representations. A physical form may have up to
+// twice the complexity. Equal pole content is ordered by complexity, then leaves.
+struct amplitude_form_size {
+    std::size_t complexity;
+    std::size_t leaves;
+    bool physical;
+
+    bool preferred_to(const amplitude_form_size& other) const {
+        if (physical == other.physical)
+            return std::make_pair(complexity, leaves) < std::make_pair(other.complexity, other.leaves);
+        const auto physical_score = physical ? complexity : other.complexity;
+        const auto mixed_score = physical ? other.complexity : complexity;
+        const bool choose_physical = physical_score / 2 + physical_score % 2 <= mixed_score;
+        return physical == choose_physical;
+    }
+};
+
 class Algebra;
 class model;
 struct model_particle {
@@ -50,6 +67,7 @@ class model {
     const Algebra& algebra() const;
     const std::string& parameter_scope() const;
     bool requires_physical_poles() const;
+    bool prefers_physical_poles() const;
     bool is_feynman() const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
     // scope belongs to another model and is omitted from the returned points.

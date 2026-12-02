@@ -55,9 +55,10 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
     before_final_reduction_ = completed_;
     high_energy_result_.emplace(a, result.reduced, masses_);
   };
+  const bool prefer_physical = vertices_model_->prefers_physical_poles() || channels_model_->prefers_physical_poles();
   report_ = {};
   try {
-    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, false, physical_only));
+    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, false, physical_only, prefer_physical));
     return;
   } catch (const ordered_basis_exhausted& original) {
     // Explicitly supplied products may carry extra assumptions. Only regenerate
@@ -91,7 +92,7 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
         trial.setKinematics(trial_masses, {});
         factorization_report attempt;
         try {
-          const auto fit = ordered_residue_reconstruction(trial, alternate, *vertices_model_, attempt, true, physical_only);
+          const auto fit = ordered_residue_reconstruction(trial, alternate, *vertices_model_, attempt, true, physical_only, prefer_physical);
           auto restore = [&](Id id) {
             amp_expression image(trial, id, alternate.masses_);
             return model_detail::relabel_external(a, image.import_into(a), labels);
@@ -160,13 +161,16 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   const bool physical_only = options.require_physical_poles ||
       (staged.channels_model_ && staged.channels_model_->requires_physical_poles()) ||
       (staged.vertices_model_ && staged.vertices_model_->requires_physical_poles());
+  const bool prefer_physical = policy == generation_references::physical &&
+      ((staged.channels_model_ && staged.channels_model_->prefers_physical_poles()) ||
+       (staged.vertices_model_ && staged.vertices_model_->prefers_physical_poles()));
   select_references(policy);
   auto factor = options.factorization;
   if (!factor.workers)
     factor.workers = options.workers;
 
   auto check_poles = [&]() -> std::string {
-    if (!physical_only || staged.masses_.size() < 4) return {};
+    if ((!physical_only && !prefer_physical) || staged.masses_.size() < 4) return {};
     const auto& final = staged.final_amplitude();
     Algebra a;
     a.setKinematics(final.import_masses(a), {});
@@ -196,10 +200,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     return final_amplitude();
   };
 
-  auto reconstruct_from_cuts = [&] {
+  auto reconstruct_from_cuts = [&](bool strict) {
     run("Reconstruct and simplify ordered residues", [&] {
       const auto bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
-      staged.reconstruct_ordered(options, bound, physical_only);
+      staged.reconstruct_ordered(options, bound, strict);
       staged.report_.route = "OrderedTransverseResidues";
       staged.high_energy_report_ = {};
       staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
@@ -215,9 +219,9 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty())
       throw std::invalid_argument("Ordered reconstruction uses only the model's lower-point amplitudes and parameters");
     run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
-    reconstruct_from_cuts();
+    reconstruct_from_cuts(physical_only);
     const auto bad = check_poles();
-    if (!bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
+    if (physical_only && !bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
     return validate_and_publish();
   }
 
@@ -328,11 +332,36 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         options.high_energy.parameter_points.empty() &&
         std::all_of(staged.products_.begin(), staged.products_.end(), [](const auto& row) { return row.generated_; }) &&
         std::all_of(staged.diagrams_.begin(), staged.diagrams_.end(), [](const auto& row) { return row.generated_; });
-    if (!model_only)
-      throw residue_unsupported("final expression has a displayed nonphysical denominator: " + bad);
-    reconstruct_from_cuts();
-    bad = check_poles();
-    if (!bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
+    if (!model_only) {
+      if (physical_only)
+        throw residue_unsupported("final expression has a displayed nonphysical denominator: " + bad);
+      return validate_and_publish();
+    }
+    if (physical_only) {
+      reconstruct_from_cuts(true);
+      bad = check_poles();
+      if (!bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
+    } else {
+      amplitude ordinary = staged;
+      try {
+        reconstruct_from_cuts(true);
+        if (!check_poles().empty()) throw residue_unsupported("ordered candidate retained a nonphysical denominator");
+      } catch (const residue_unsupported&) {
+        staged = std::move(ordinary);
+        return validate_and_publish();
+      }
+      const auto& physical = staged.final_amplitude();
+      const auto& mixed = ordinary.final_amplitude();
+      const amplitude_form_size physical_size{physical.complexity(), physical.leaf_count(), true};
+      if (!physical_size.preferred_to({mixed.complexity(), mixed.leaf_count(), false}))
+        std::swap(staged, ordinary);
+      try {
+        return validate_and_publish();
+      } catch (const construction_validation_error&) {
+        staged = std::move(ordinary);
+        return validate_and_publish();
+      }
+    }
   }
   return validate_and_publish();
 }

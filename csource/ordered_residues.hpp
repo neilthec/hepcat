@@ -13,5 +13,6 @@ struct ordered_result {
     Id retained_sum, reduced;
 };
 ordered_result ordered_residue_reconstruction(Algebra &, const amplitude &, const model &,
-                                              factorization_report &, bool primary_only = false, bool require_physical_poles = false);
+                                              factorization_report &, bool primary_only = false, bool require_physical_poles = false,
+                                              bool prefer_physical_poles = false);
 } // namespace hepcat

@@ -394,7 +394,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
 } // namespace
 
 ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &process, const model &vertices,
-                                              factorization_report &report, bool primary_only, bool require_physical_poles) {
+                                              factorization_report &report, bool primary_only, bool require_physical_poles, bool prefer_physical_poles) {
     const int n = a.masses().size();
     if (process.particles().size() != a.masses().size())
         throw std::invalid_argument("missing external particle information");
@@ -570,7 +570,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         factorization_report selected;
         std::set<std::pair<vector_basis, ids>> tried;
         std::optional<ordered_result> best;
-        std::pair<std::size_t, std::size_t> best_score{};
+        amplitude_form_size best_score{};
         std::string reason;
         const bool mixed_vectors = has_null_vector && std::any_of(vectors.begin(), vectors.end(), [&](int leg) {
             return a.masses()[leg - 1] != a.integer(0);
@@ -584,27 +584,41 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             compact = collect_simple_fractions(a, compact);
             compact = collect_parameter_monomials(a, compact);
             auto score = [&](Id id) {
-                return std::make_pair(reported_expression_complexity(a, id), a.cost(id));
+                const bool physical = (require_physical_poles || prefer_physical_poles) &&
+                    validation_detail::nonphysical_factors(a, id, supplied_shells).empty();
+                return amplitude_form_size{reported_expression_complexity(a, id), a.cost(id), physical};
             };
-            if (require_physical_poles) {
-                std::optional<Id> physical;
-                for (Id form : {compact, reduced_root, raw}) {
-                    if ((!physical || score(form) < score(*physical)) &&
-                        (!regular_only || !inverse_fermion_mass(form)) &&
-                        validation_detail::nonphysical_factors(a, form, supplied_shells).empty())
-                        physical = form;
+            std::optional<amplitude_form_size> selected_size;
+            const Id forms[] = {compact, reduced_root, raw};
+            if (!require_physical_poles && !prefer_physical_poles) {
+                // Preserve the original ordering for models without a pole policy.
+                auto size = score(compact);
+                const auto reduced_size = score(reduced_root);
+                if (reduced_size.preferred_to(size)) {
+                    compact = reduced_root;
+                    size = reduced_size;
                 }
-                if (!physical) {
-                    reason = "candidate has a displayed denominator outside the physical channels";
-                    return false;
-                }
-                compact = *physical;
-            } else {
-                if (score(reduced_root) < score(compact)) compact = reduced_root;
                 if (regular_only && inverse_fermion_mass(compact)) return false;
+                selected_size = size;
+            } else {
+                for (int index = 0; index < 3; ++index) {
+                    const Id form = forms[index];
+                    if (std::find(forms, forms + index, form) != forms + index) continue;
+                    if (regular_only && inverse_fermion_mass(form)) continue;
+                    const auto size = score(form);
+                    if (require_physical_poles && !size.physical) continue;
+                    if (!selected_size || size.preferred_to(*selected_size)) {
+                        compact = form;
+                        selected_size = size;
+                    }
+                }
             }
-            const auto size = score(compact);
-            if (!best || size < best_score) {
+            if (!selected_size) {
+                reason = "no eligible numerator representation on the supplied channels";
+                return false;
+            }
+            const auto size = *selected_size;
+            if (!best || size.preferred_to(best_score)) {
                 // The fit may interpolate correlated mass ratios. Test the
                 // simplified result while changing one model input at a time.
                 for (const auto &c : original)

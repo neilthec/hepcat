@@ -25,14 +25,14 @@ for all 1,418 stored entries. The five-gluon multisets with zero, one, four
 or five negative helicities retrieve zero. Use model 1 for elementary
 diagrams and model 2 for the complete lower-point amplitudes.
 
-Model 2 requires physical poles in the displayed expression. Passing a numerical
-check can establish cancellation at a spurious pole while leaving it visible
-in individual terms. Run `hepcat-sm-five-point --root . --audit-poles` from
-the repository root to list stored entries that still require replacement.
-The audit checks each kinematic denominator against the model's allowed
-factorization channels. The native constructor enforces this condition on
-new results. Once two candidates meet it, the model selection favors lower
-complexity, with leaf count breaking ties.
+Model 2 prefers expressions whose displayed denominators are physical. Among
+validated alternatives it selects the physical form when its complexity is
+at most twice that of the simplest form with apparent spurious poles.
+Within either class it selects lower complexity, then fewer leaves. The
+numerical checks still require cancellation at every apparent spurious pole.
+Run `hepcat-sm-five-point --root . --audit-poles` to list those denominators
+and their processes. This optional strict audit exits with a nonzero status
+when it finds any, including in an intentionally retained compact form.
 Each replacement has a signed 100,000-point Feynman comparison. We also
 compare it directly with the previous row at two sets of model parameters
 and check that the C++ and Wolfram model readers recover the selected formula.
@@ -70,7 +70,7 @@ $$
 
 Both spectator propagators must occur in the lower-point channel inventory.
 The choice of spectator matters numerically. Using external leg 5, the $W$,
-gave $d=14$. The stored expression passed all nine signed residues, the
+gave $d=14$. The physical expression passed all nine signed residues, the
 fixed-angle check, and 100,000 points each for signed Feynman amplitudes,
 the CalcHEP sum, and MadGraph helicities and their sum. At external validation
 seed 85893, one CalcHEP point required a higher-precision replay. The original
@@ -84,8 +84,8 @@ the signed expression after relabeling the masses and external spins, then
 repeated the residue, high-energy, signed Feynman, CalcHEP and MadGraph
 comparisons with the target particles. Each external comparison used 100,000
 points. Both model readers recovered all six formulas. Each physical form
-has complexity 15,510,482 and 118,969 leaves. A shorter physical expression
-for this family would improve the catalog.
+has complexity 15,510,482 and 118,969 leaves. Model 2 retains the much
+smaller validated alternatives for this family.
 
 The model uses diagonal generation mixing, massless neutrinos, and the masses
 and elementary vertices declared in `models/`. There are 1,420 multisets with

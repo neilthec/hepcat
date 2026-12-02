@@ -55,7 +55,12 @@ external color slots and gives saved internal sums a fresh namespace for each \
 lookup. Sewing joins the cut color index to the other lower-point amplitude. \
 Cubic rows with implicit color continue to obtain their tensor from the model \
 particle declarations."}], "Notes"],
-  Cell[TextData[{"Models headed Amplitudes [PhysicalPolesOnly], including the SM factorization model, accept only denominators supported by the lower amplitudes on both sides of a channel. A massless spinor bracket can represent a physical collinear pole. A rejected entry reports the offending denominators and leaves the file intact."}], "Notes"],
+  Cell[TextData[{"The SM factorization model is headed Amplitudes \
+[PreferPhysicalPoles] and allows validated compact alternatives. A model \
+headed Amplitudes [PhysicalPolesOnly] accepts only denominators supported by \
+the lower amplitudes on both sides of a channel. A massless spinor bracket \
+can represent a physical collinear pole. A rejected entry reports the \
+offending denominators and leaves the file intact."}], "Notes"],
   Cell[TextData[{"The result reports the destination file and the numbers of \
 added and skipped entries. An identical existing entry is skipped. A \
 conflicting expression for the same particle multiset rejects the batch \

@@ -119,6 +119,7 @@ struct model::data {
     std::vector<model_parameter> variables, functions;
     bool feynman;
     bool physical_poles_only = false;
+    bool prefer_physical_poles = false;
     const model_particle& find(const std::string& name) const {
         auto it = by_label.find(name);
         if (it != by_label.end()) return particles[it->second];
@@ -191,6 +192,7 @@ struct model::data {
             std::ifstream amplitudes(file("amps"));
             for (std::string line; std::getline(amplitudes, line) && line.find('|') == line.npos;) {
                 if (trim(line) == "Amplitudes [PhysicalPolesOnly]") physical_poles_only = true;
+                if (trim(line) == "Amplitudes [PreferPhysicalPoles]") prefer_physical_poles = true;
             }
         }
         scope = supplied_scope.empty() ? native_scope(file("vars"), file("func"))
@@ -373,6 +375,7 @@ amp_expression model::retrieve_amplitude(const std::vector<std::string>& process
 }
 const Algebra& model::algebra() const { return data_->arena; }
 const std::string& model::parameter_scope() const { return data_->scope; }
+bool model::prefers_physical_poles() const { return data_->prefer_physical_poles; }
 bool model::requires_physical_poles() const { return data_->physical_poles_only; }
 bool model::is_feynman() const { return data_->feynman; }
 } // namespace hepcat

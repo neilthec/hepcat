@@ -287,17 +287,15 @@ external-leg order. It restores the original spin and color labels and checks
 the signed residues and the high-energy bound in that order. User-supplied
 residue products keep their stated assumptions.
 
-The SM model files declare `Amplitudes [PhysicalPolesOnly]` in their header.
-The native constructor reads this policy from either constructive input model.
-For any other model a caller can set `construct_options::require_physical_poles`.
-When an ordinary model-derived construction finishes with a removable spurious
-denominator, the native constructor tries the ordered lower-point residues before
-returning the result. Explicit correction bases retain their stated assumptions.
-Each kinematic denominator in a returned expression must correspond to an allowed lower-point
-factorization channel, including the appropriate internal mass. A chiral
-bracket qualifies when it is a factor of a physical massless collinear
-invariant. Cancellation between terms does not qualify a displayed pole for
-the SM catalog. To inspect a stored or proposed expression, call
+The SM model files declare `Amplitudes [PreferPhysicalPoles]`. When equivalent
+candidates are available, the native constructor and SM catalog prefer a
+physical form up to twice the complexity of the simpler form with apparent
+spurious poles. Within the same pole class they minimize complexity, then
+leaf count. Both forms must satisfy the same amplitude checks. The ordinary
+constructor can try ordered residues when its first result displays a spurious
+denominator. If that attempt is unresolved, it validates the ordinary result.
+For a strict calculation, set `construct_options::require_physical_poles` or
+use a model headed `Amplitudes [PhysicalPolesOnly]`. To inspect a stored or proposed expression, call
 `model::nonphysical_denominators(legs, expression)` on the lower-amplitude
 model. The returned list is empty when all displayed pole locations pass.
 Run `hepcat-sm-five-point --audit-poles` to check the four- and five-point
