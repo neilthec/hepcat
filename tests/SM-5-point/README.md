@@ -75,9 +75,17 @@ fixed-angle check, and 100,000 points each for signed Feynman amplitudes,
 the CalcHEP sum, and MadGraph helicities and their sum. At external validation
 seed 85893, one CalcHEP point required a higher-precision replay. The original
 relative difference was $1.31\times 10^{-7}$ and the replay gave
-$1.93\times 10^{-11}$. Using the light up quark as spectator gave a
-pole-free expression with much worse numerical conditioning. This derivation
-explains the larger model entry and leaves room for a more compact physical form.
+$1.93\times 10^{-11}$. Using the light up quark as spectator also removed
+the spurious poles, but gave much worse numerical conditioning.
+
+The same identity supplies the mixed-photon result for all three quark
+doublets and their charge conjugates. For each of the six entries we checked
+the signed expression after relabeling the masses and external spins, then
+repeated the residue, high-energy, signed Feynman, CalcHEP and MadGraph
+comparisons with the target particles. Each external comparison used 100,000
+points. Both model readers recovered all six formulas. Each physical form
+has complexity 15,510,482 and 118,969 leaves. A shorter physical expression
+for this family would improve the catalog.
 
 The model uses diagonal generation mixing, massless neutrinos, and the masses
 and elementary vertices declared in `models/`. There are 1,420 multisets with
