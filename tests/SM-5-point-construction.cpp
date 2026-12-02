@@ -404,9 +404,15 @@ int main(int argc,char **argv) try {
     const auto s=options(argc,argv);
     if (s.audit_poles) {
         const model catalog(s.root/"models", 2, "SM");
-        std::size_t checked = 0, failed = 0;
+        std::size_t checked = 0, failed = 0, pending = 0;
         for (const auto& entry : catalog.vertices()) {
             if (entry.legs.size() < 4 || entry.legs.size() > 5) continue;
+            if (entry.pending_constructive_derivation) {
+                ++pending;
+                for (const auto& leg : entry.legs) std::cout << leg << ' ';
+                std::cout << "  pending a constructive expression\n";
+                continue;
+            }
             ++checked;
             const auto poles = catalog.nonphysical_denominators(entry.legs, catalog.retrieve_amplitude(entry.legs));
             if (poles.empty()) continue;
@@ -416,7 +422,8 @@ int main(int argc,char **argv) try {
             for (const auto& pole : poles) std::cout << "    " << pole << '\n';
         }
         std::cout << checked - failed << '/' << checked << " stored amplitudes have only physical pole locations.\n";
-        return failed ? 1 : 0;
+        if (pending) std::cout << pending << " additional catalog entries are pending.\n";
+        return failed || pending ? 1 : 0;
     }
     const model sm(s.root/"models",1,"SM");
     const auto all=audit_inventory(sm);
