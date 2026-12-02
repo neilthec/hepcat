@@ -121,15 +121,15 @@ reference from two on-shell blocks. Run the QED example with \
 --check-qed-sewing to compare this reference against the returned amplitude \
 at signed phase-space points. Link hepcat_qed_sewing when using the reference \
 in your own C++ program."}], "TechNoteText"],
-  Cell[TextData[{"The standalone C++ five-point driver also accepts \
---ordered-residues. For the four-W and Higgs example use --family WpWmWpWmh. \
-This builds the amplitude one physical residue at a time from lower-point \
-amplitudes. Each correction preserves all earlier residues. Use this mode \
-when the target vanishes at large complex momentum under an all-line \
-transverse shift. It also searches massless helicity amplitudes and matches \
-the independent color coefficients for quarks and gluons. The native README \
-describes the supported spin structures and the checks. An attached Feynman \
-model is used for validation after construction."}], "TechNoteText"],
+  Cell[TextData[{"The native C++ constructor chooses between ordinary completion and ordered \
+residues using the external particle content. For example, the SM five-point \
+driver starts with ordered residues for --family WpWmWpWmh and ordinary \
+completion for --family hhhhh. Use --method ordinary or --method ordered to \
+force one method. The report gives the choice and its reason. Ordered \
+reconstruction builds one physical residue at a time from lower-point \
+amplitudes and requires a vanishing boundary under an all-line transverse \
+shift. The native README explains how a model declares this assumption. Both \
+routes use an attached Feynman model only for the final independent check."}], "TechNoteText"],
   Cell[TextData[{"The standalone C++ example in \
 examples/QED-9-point-construction.cpp constructs a small QED family, checks \
 it, and retrieves a formula from the full QED catalog. Use write_spinas_process to combine labeled helicities into \

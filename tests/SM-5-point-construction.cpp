@@ -8,7 +8,7 @@
 // writes a fresh run under tests/results/spinas-output/SM-5-point. A case is saved
 // only after its native amplitude checks pass. The separate family result includes
 // CalcHEP and MadGraph. --native-only runs the signed native checks alone.
-// --ordered-residues constructs from lower-point residues under an all-line transverse shift.
+// --method auto (default), ordinary or ordered selects the reconstruction method.
 // --retrieve reads a complete five-point amplitude from SM model 2 and runs fresh checks.
 // --audit-poles lists any stored four- or five-point expressions with a nonphysical denominator.
 // The default is one worker and 100,000 phase-space points per numerical comparison.
@@ -73,7 +73,7 @@ struct settings {
     bool list = false, list_cases = false, native_only = false, retrieve = false, independent_helicities = false;
     bool audit_poles = false;
     std::size_t workers = 1;
-    bool ordered = false;
+    reconstruction_method method = reconstruction_method::automatic;
     external_options external;
 };
 std::size_t number(const std::string &text) {
@@ -86,11 +86,17 @@ std::size_t number(const std::string &text) {
 settings options(int argc, char **argv) {
     settings s;
     s.external.points = 100000;
+    bool method_given = false;
+    auto set_method = [&](reconstruction_method value) {
+        if (method_given && s.method != value) throw std::invalid_argument("Conflicting reconstruction methods");
+        method_given = true;
+        s.method = value;
+    };
     for (int i=1; i<argc; ++i) {
         std::string arg=argv[i];
         if (arg=="--help") {
             std::cout << "hepcat-sm-five-point [--list | --list-cases | --audit-poles] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
-                         "  [--start-at NAME|ID] [--native-only] [--ordered-residues] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
+                         "  [--start-at NAME|ID] [--native-only] [--method auto|ordinary|ordered] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
                          "  [--root DIR] [--output DIR] [--retrieve] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
                          "  [--python EXE] [--cmake EXE]\n";
             std::exit(0);
@@ -98,13 +104,19 @@ settings options(int argc, char **argv) {
         if (arg=="--list") { s.list=true; continue; }
         if (arg=="--audit-poles") { s.audit_poles=true; continue; }
         if (arg=="--list-cases") { s.list_cases=true; continue; }
-        if (arg=="--ordered-residues") { s.ordered=true; continue; }
+        if (arg=="--ordered-residues") { set_method(reconstruction_method::ordered); continue; }
         if (arg=="--retrieve") { s.retrieve=true; continue; }
         if (arg=="--native-only") { s.native_only=true; continue; }
         if (arg=="--independent-helicities") { s.independent_helicities=true; continue; }
         if (++i==argc) throw std::invalid_argument("Missing value for "+arg);
         std::string value=argv[i];
-        if (arg=="--root") s.root=value;
+        if (arg=="--method") {
+            if (value=="auto") set_method(reconstruction_method::automatic);
+            else if (value=="ordinary") set_method(reconstruction_method::ordinary);
+            else if (value=="ordered") set_method(reconstruction_method::ordered);
+            else throw std::invalid_argument("Use --method auto, ordinary or ordered.");
+        }
+        else if (arg=="--root") s.root=value;
         else if (arg=="--output") s.output=value;
         else if (arg=="--case") s.case_id=value;
         else if (arg=="--sector") s.sector=value;
@@ -120,7 +132,7 @@ settings options(int argc, char **argv) {
         else if (arg=="--cmake") s.external.cmake_executable=value;
         else throw std::invalid_argument("Unknown option "+arg);
     }
-    if (s.retrieve && s.ordered) throw std::invalid_argument("--ordered-residues constructs from lower points; choose construction or --retrieve");
+    if (s.retrieve && method_given) throw std::invalid_argument("Choose a construction method or --retrieve.");
     if (s.retrieve && s.independent_helicities)
         throw std::invalid_argument("Independent helicity constructions require construction mode.");
     if (!s.case_id.empty() && !s.native_only && !s.list && !s.list_cases)
@@ -303,7 +315,7 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             amplitude process(p,sm,cuts);
             process.set_feynman_model(reference); // construct() consults this only in its final validation stage.
             construct_options opt;
-            opt.ordered_transverse_reconstruction=s.ordered;
+            opt.method=s.method;
             opt.workers=s.workers;
             opt.validation.points=s.external.points;
             opt.validation.seed=s.external.seed;
@@ -341,14 +353,20 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
                      <<notebook_output::seconds(seconds)<<" total. Factorization: "
                      <<(s.retrieve ? "model retrieval" : process.last_factorization().route)<<std::endl;
             if (!s.retrieve) {
-                for (const auto &[stage, elapsed] : process.last_construction().seconds)
+                const auto& report=process.last_construction();
+                auto name=[](reconstruction_method m) { return m==reconstruction_method::ordered ? "ordered" : "ordinary"; };
+                std::cout << "      First method  " << name(report.first_method) << " (" << report.selection_reason << ")\n";
+                if (!report.second_attempt_reason.empty())
+                    std::cout << "      Tried both methods  " << report.second_attempt_reason << '\n';
+                std::cout << "      Final method  " << name(report.final_method) << '\n';
+                for (const auto &[stage, elapsed] : report.seconds)
                     std::cout << "      " << stage << "  " << notebook_output::seconds(elapsed) << '\n';
                 if (cpu_start!=std::clock_t(-1) && validation_start!=std::clock_t(-1) &&
                     cpu_end!=std::clock_t(-1) && validation_start>=cpu_start && cpu_end>=validation_start)
                     std::cout << "      CPU seconds (construction, validation)  "
                               << double(validation_start-cpu_start)/CLOCKS_PER_SEC << ", "
                               << double(cpu_end-validation_start)/CLOCKS_PER_SEC << '\n';
-                if (s.ordered)
+                if (report.final_method==reconstruction_method::ordered)
                     std::cout << "      Retained updates  " << process.last_factorization().retained_updates
                               << "   Orders tried  " << process.last_factorization().channel_orders << '\n';
                 const auto peak = highWaterRSS();

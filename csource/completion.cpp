@@ -1546,7 +1546,7 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
     }
     if (auto answer=channel_shift()) return publish(*answer);
     if (auto answer = massive_shift()) return publish(*answer);
-    throw std::runtime_error("factorization unresolved: no combination of available corrections passed all " +
+    throw reconstruction_unresolved("factorization unresolved: no combination of available corrections passed all " +
                              std::to_string(work.cuts.size()) + " physical channels");
 }
 } // namespace hepcat

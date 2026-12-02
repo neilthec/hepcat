@@ -176,9 +176,12 @@ residues, run the following from the repository root.
 tests/results/native-reduce-build/hepcat-sm-five-point --family WpWmWpWmh --ordered-residues --workers 1 --seed 85891 --points 100000
 ```
 
-Run it again without `--ordered-residues` to compare the ordinary construction
+Run it again with `--method ordinary` to compare the ordinary construction
 at the same phase-space points. Each run writes its own expression and check
-report. Add `--native-only` to run just the built-in and signed Feynman checks.
+report. The default, `--method auto`, chooses from the external particle content.
+The output gives the first method, the reason and the final method. Use
+`--method ordered` to force the ordered method. Add `--native-only` to run
+just the built-in and signed Feynman checks.
 The [native documentation](../../csource/README.md#run-the-five-point-standard-model-example-in-c)
 describes the shift and its range of applicability.
 

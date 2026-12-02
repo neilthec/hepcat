@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <sstream>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -120,6 +121,7 @@ struct model::data {
     bool feynman;
     bool physical_poles_only = false;
     bool prefer_physical_poles = false;
+    std::set<std::size_t> transverse_boundary_zero;
     const model_particle& find(const std::string& name) const {
         auto it = by_label.find(name);
         if (it != by_label.end()) return particles[it->second];
@@ -191,6 +193,14 @@ struct model::data {
         if (!feynman) {
             std::ifstream amplitudes(file("amps"));
             for (std::string line; std::getline(amplitudes, line) && line.find('|') == line.npos;) {
+                std::istringstream directive(line);
+                std::string key, extra;
+                if (directive >> key && key == "VanishingTransverseBoundary") {
+                    int legs;
+                    if (!(directive >> legs) || legs < 5 || directive >> extra)
+                        throw std::invalid_argument("Expected VanishingTransverseBoundary followed by a multiplicity >= 5");
+                    transverse_boundary_zero.insert(static_cast<std::size_t>(legs));
+                }
                 if (trim(line) == "Amplitudes [PhysicalPolesOnly]") physical_poles_only = true;
                 if (trim(line) == "Amplitudes [PreferPhysicalPoles]") prefer_physical_poles = true;
             }
@@ -377,5 +387,8 @@ const Algebra& model::algebra() const { return data_->arena; }
 const std::string& model::parameter_scope() const { return data_->scope; }
 bool model::prefers_physical_poles() const { return data_->prefer_physical_poles; }
 bool model::requires_physical_poles() const { return data_->physical_poles_only; }
+bool model::has_vanishing_transverse_boundary(std::size_t legs) const {
+    return data_->transverse_boundary_zero.count(legs) != 0;
+}
 bool model::is_feynman() const { return data_->feynman; }
 } // namespace hepcat

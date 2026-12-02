@@ -12,8 +12,11 @@ namespace hepcat {
 struct residue_singular : std::runtime_error {
     using runtime_error::runtime_error;
 };
-struct residue_unsupported : std::runtime_error {
-    using runtime_error::runtime_error;
+struct reconstruction_unresolved : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+struct residue_unsupported : reconstruction_unresolved {
+    using reconstruction_unresolved::reconstruction_unresolved;
 };
 
 // Return one exact linear constraint across all expressions. External masses

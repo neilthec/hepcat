@@ -72,6 +72,54 @@ int main(int argc, char **argv) {
   // Five massless vectors with a single opposite helicity have cubic
   // diagrams, including unphysical individual poles, but no nonzero cuts.
   const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
+  using method = reconstruction_method;
+  require(sm.has_vanishing_transverse_boundary(5) && !sm.has_vanishing_transverse_boundary(6) &&
+          !vertices.has_vanishing_transverse_boundary(5), "model boundary declaration at the wrong multiplicity");
+  construct_options selection;
+  selection.workers = 1;
+  selection.validation.points = 10000;
+  selection.validation.seed = 85891;
+  amplitude radiation({"A.+", "A.+", "A.+", "W+", "W-"}, sm, sm_cuts);
+  amplitude vectors({"W+", "W-", "h", "h", "h"}, sm, sm_cuts);
+  vectors.construct(selection);
+  require(vectors.last_construction().first_method == method::ordered &&
+          vectors.last_construction().final_method == method::ordered &&
+          vectors.diagrams().empty(), "automatic ordered-first construction used the ordinary path");
+  selection.method = method::ordinary;
+  auto ordinary_form = radiation.construct(selection);
+  require(radiation.last_construction().final_method == method::ordinary &&
+          radiation.last_construction().second_attempt_reason.empty() &&
+          !sm_cuts.nonphysical_denominators(radiation.particles(), ordinary_form).empty(),
+          "forced ordinary switched to ordered to remove an apparent pole");
+  selection.reference_amplitude = ordinary_form;
+  selection.method = method::ordered;
+  auto ordered_form = radiation.construct(selection);
+  require(radiation.last_construction().final_method == method::ordered &&
+          radiation.last_construction().second_attempt_reason.empty() &&
+          sm_cuts.nonphysical_denominators(radiation.particles(), ordered_form).empty(),
+          "forced ordered did not return the physical alternative");
+  selection.method = method::automatic;
+  radiation.construct(selection);
+  require(radiation.last_construction().first_method == method::ordinary &&
+          radiation.last_construction().final_method == method::ordered &&
+          !radiation.last_construction().second_attempt_reason.empty() &&
+          radiation.final_amplitude().str() == ordered_form.str(),
+          "automatic pole comparison did not keep the physical alternative");
+  selection.method = method::ordinary;
+  selection.require_physical_poles = true;
+  try {
+    radiation.construct(selection);
+    throw std::logic_error("forced ordinary silently switched under a strict pole requirement");
+  } catch (const std::runtime_error& error) {
+    require(std::string(error.what()).find("nonphysical denominator") != std::string::npos, "wrong strict pole error");
+  }
+  require(radiation.final_amplitude().str() == ordered_form.str(), "failed forced run replaced the prior result");
+  selection.ordered_transverse_reconstruction = true;
+  try {
+    radiation.construct(selection);
+    throw std::logic_error("conflicting method overrides were accepted");
+  } catch (const std::invalid_argument&) {}
+
   for (const std::string isolated : {"G.+", "G.-"}) {
     const auto other = sm.antiparticle(isolated);
     amplitude gluons({other, other, other, other, isolated}, sm, sm_cuts);

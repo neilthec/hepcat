@@ -234,10 +234,39 @@ For four massive vectors, the final reduction proposes shorter spinor tensors on
 
 ### Run the five-point Standard Model example in C++
 
-For a tree amplitude known to vanish at large complex momentum under an all-line transverse shift, set
-`construct_options::ordered_transverse_reconstruction` to `true` and pass the options to
-`amplitude::construct`. In the five-point driver, use `--ordered-residues`.
-This implements ordered reconstruction from lower-point amplitudes following Chen, Liu and Mahbub.
+Call `amp.construct()` to let HEPCAT choose. For example, it starts with ordered
+residues for four massive vectors and a scalar, and with ordinary completion
+for five scalars. The choice uses the external spins, masses, repeated fermion
+species and pole preference. It requires no construction or timing trial.
+In the five-point SM driver the corresponding option is `--method auto`.
+
+To force one method, pass `--method ordinary` or `--method ordered`. In C++:
+
+```cpp
+hepcat::construct_options options;
+options.method = hepcat::reconstruction_method::ordered; // or ordinary
+amp.construct(options);
+const auto& report = amp.last_construction();
+```
+
+The report records the first and final methods, the reason for the initial
+choice and, if both were tried, the reason for the second attempt. A forced
+method reports its own failure. In automatic mode an unresolved constructive
+fit can try the other eligible method. Independent validations take place
+after selecting the candidate. The older `--ordered-residues` flag and
+`ordered_transverse_reconstruction = true` still force ordered reconstruction.
+
+The ordered method requires a vanishing boundary at large complex momentum
+under an all-line transverse shift. A vertex model can declare this physical
+input for a given multiplicity by writing, for example, `VanishingTransverseBoundary 5`
+above the first column header in its amplitudes file. The SM vertex model
+supplies this declaration for five legs. A forced ordered call supplies the
+assumption for that process directly. Automatic mode uses ordinary construction
+for undeclared multiplicities, independent elementary contacts, explicit
+correction inputs and custom reference policies. It also starts with ordinary
+outside the measured five-point regime.
+
+The ordered construction from lower-point amplitudes follows Chen, Liu and Mahbub.
 It starts with zero. On each physical cut it fits the signed difference between the sewn
 lower-point product and the current residue. The correction can use the current propagator
 and later propagators. In a spinor representation, radiation from different legs can
@@ -291,9 +320,9 @@ The SM model files declare `Amplitudes [PreferPhysicalPoles]`. When equivalent
 candidates are available, the native constructor and SM catalog prefer a
 physical form up to twice the complexity of the simpler form with apparent
 spurious poles. Within the same pole class they minimize complexity, then
-leaf count. Both forms must satisfy the same amplitude checks. The ordinary
-constructor can try ordered residues when its first result displays a spurious
-denominator. If that attempt is unresolved, it validates the ordinary result.
+leaf count. In automatic mode, a displayed spurious denominator can trigger a second
+construction when both methods apply. The preferred candidate goes through
+the same validation as a forced result.
 In an ordered reconstruction with both helicities of massless vectors, the
 vectors can supply one another's reference spinors. If the usual bases leave
 a residue unresolved, the constructor tries this choice and checks cancellation

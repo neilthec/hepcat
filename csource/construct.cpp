@@ -14,6 +14,46 @@
 
 namespace hepcat {
 namespace {
+using method = reconstruction_method;
+
+struct routing_decision {
+  method first;
+  const char* reason;
+};
+
+// Spin content is cheap to inspect before generating any diagrams or cuts.
+// Use only the multiplicity where we have paired timing and complexity data.
+routing_decision first_method(const model& vertices, const std::vector<std::string>& legs,
+                              bool prefer_physical) {
+  if (legs.size() != 5)
+    return {method::ordinary, "no paired performance study at this multiplicity"};
+  unsigned fermions = 0, chiral = 0, massive_vectors = 0, null_vectors = 0;
+  std::set<std::string> fermion_species;
+  for (const auto& leg : legs) {
+    const auto& p = vertices.particle(leg);
+    if (p.spin2 == 1) {
+      ++fermions;
+      fermion_species.insert(std::min(p.name, p.antiname));
+      if (p.mass == "0") ++chiral;
+    } else if (p.spin2 == 2) {
+      if (p.mass == "0") ++null_vectors;
+      else ++massive_vectors;
+    }
+  }
+  if (!null_vectors && massive_vectors >= 3)
+    return {method::ordered, "three or more massive vector polarizations"};
+  if (massive_vectors && chiral && chiral < fermions)
+    return {method::ordered, "massive vector with chiral and massive fermions"};
+  // For two distinct fermion species ordinary completion usually handles
+  // the repeated pair structures cheaply. Check its pole content afterwards.
+  if (fermions == 4 && chiral < fermions && fermion_species.size() != 2 &&
+      (massive_vectors || (prefer_physical && null_vectors)))
+    return {method::ordered, "two fermion pairs coupled to a vector"};
+  if (!fermions && massive_vectors >= 2 && massive_vectors + null_vectors < legs.size() && null_vectors <= 1)
+    return {method::ordered, "massive vectors and scalars with at most one massless vector"};
+  return {method::ordinary, "ordinary completion favored for this external spin content"};
+}
+
 std::string validation_failure(const validation_report &report) {
   std::ostringstream reason;
   reason << "construction validation failed (seed " << report.seed << ")";
@@ -138,7 +178,12 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     if (options.progress)
       options.progress(name);
     auto before = clock::now();
-    action();
+    try {
+      action();
+    } catch (const reconstruction_unresolved&) {
+      report.seconds.emplace_back(name, std::chrono::duration<double>(clock::now() - before).count());
+      throw;
+    }
     report.seconds.emplace_back(
         name, std::chrono::duration<double>(clock::now() - before).count());
   };
@@ -212,155 +257,191 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.high_energy_report_.nodes_after_final_reduction = staged.high_energy_result_->leaf_count();
     });
   };
+  const bool model_inputs = staged.vertices_model_ && staged.channels_model_ &&
+      policy == generation_references::physical;
+  const bool custom_inputs = !factor.correction_basis.empty() || !options.high_energy.correction_basis.empty() ||
+      !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty();
+  auto requested = options.method;
   if (options.ordered_transverse_reconstruction) {
-    if (!staged.vertices_model_ || !staged.channels_model_ || policy != generation_references::physical)
-      throw std::invalid_argument("Ordered transverse reconstruction requires constructive models and physical poles");
-    if (!factor.correction_basis.empty() || !options.high_energy.correction_basis.empty() ||
-        !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty())
-      throw std::invalid_argument("Ordered reconstruction uses only the model's lower-point amplitudes and parameters");
-    run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
-    reconstruct_from_cuts(physical_only);
-    const auto bad = check_poles();
-    if (physical_only && !bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
-    return validate_and_publish();
+    if (requested == method::ordinary)
+      throw std::invalid_argument("Conflicting ordinary and ordered reconstruction options");
+    requested = method::ordered;
   }
+  if (requested == method::ordered && (!model_inputs || custom_inputs))
+    throw std::invalid_argument("Ordered reconstruction requires constructive models, physical references "
+                                "and no external correction bases, parameter points or symmetry candidates");
+  auto supplied = [](const auto& rows) {
+    return std::any_of(rows.begin(), rows.end(), [](const auto& row) { return !row.generated_; });
+  };
+  // Ordered reconstruction does not consume hand-entered diagrams. Explicit
+  // residue products, however, are valid input to a forced ordered run.
+  if (requested == method::ordered && supplied(staged.diagrams_))
+    throw std::invalid_argument("Ordered reconstruction cannot use manually supplied diagrams");
+  const bool can_switch = requested == method::automatic && model_inputs && !custom_inputs &&
+      staged.vertices_model_->has_vanishing_transverse_boundary(particles_.size()) &&
+      !options.high_energy.energy_bound.has_value() && !supplied(staged.diagrams_) && !supplied(staged.products_) &&
+      std::all_of(particles_.begin(), particles_.end(), [&](const auto& leg) {
+        const int spin = staged.vertices_model_->particle(leg).spin2;
+        return spin >= 0 && spin <= 2;
+      }) && std::none_of(staged.vertices_model_->vertices().begin(), staged.vertices_model_->vertices().end(),
+        [&](const auto& v) {
+          return v.legs.size() == particles_.size() &&
+                 std::is_permutation(v.legs.begin(), v.legs.end(), particles_.begin());
+        });
+  const auto decision = requested != method::automatic ? routing_decision{requested, "forced by caller"} :
+      can_switch ? first_method(*staged.vertices_model_, particles_, physical_only || prefer_physical) :
+                   routing_decision{method::ordinary, "ordinary construction for the supplied model, multiplicity or inputs"};
+  report.first_method = decision.first;
+  report.selection_reason = decision.reason;
 
-  bool symmetry_completed = false;
-  if (!options.symmetry_candidates.empty() && staged.vertices_model_ && staged.channels_model_) {
-    run("Check constructive symmetry partners", [&] {
-      staged.generate_factorization_products(options.workers);
-      std::vector<int> colors;
-      for (const auto& leg : staged.particles_) {
-        const auto& particle = staged.vertices_model_->particle(leg);
-        colors.push_back(particle.color == 3 && leg == particle.antiname ? -3 : particle.color);
-      }
-      Algebra tree;
-      std::vector<Id> expected;
-      for (const auto& mass : staged.masses_) expected.push_back(tree.parse(mass));
-      tree.setKinematics(expected, {});
-      const auto bound = options.high_energy.energy_bound.value_or(4 - int(expected.size()));
-      std::vector<numerator_shell> allowed;
-      if (physical_only)
-        for (const auto& product : staged.products_)
-          allowed.insert(allowed.end(), product.shells.begin(), product.shells.end());
-      for (const auto& candidate : options.symmetry_candidates) {
-        if (candidate.import_masses(tree) != expected) continue;
-        const auto root = candidate.import_into(tree);
-        if (physical_only && !validation_detail::nonphysical_factors(tree, root, allowed).empty()) continue;
-        auto settings = options.high_energy;
-        if (settings.parameter_points.empty())
-          staged.bind_model_parameters(tree, root, settings, true, 71);
-        // Fix any overall charge or crossing normalization on a target-model
-        // cut, then test the result on independently sampled signed residues.
-        std::optional<mpq_class> scale;
-        try {
-          scale = validation_detail::residue_normalization(tree, staged, candidate,
-                      settings.parameter_points, colors);
-        } catch (const residue_unsupported&) {
-          continue;
+  auto ordinary = [&] {
+    bool symmetry_completed = false;
+    if (!options.symmetry_candidates.empty() && staged.vertices_model_ && staged.channels_model_) {
+      run("Check constructive symmetry partners", [&] {
+        staged.generate_factorization_products(options.workers);
+        std::vector<int> colors;
+        for (const auto& leg : staged.particles_) {
+          const auto& particle = staged.vertices_model_->particle(leg);
+          colors.push_back(particle.color == 3 && leg == particle.antiname ? -3 : particle.color);
         }
-        if (!scale) continue;
-        amp_expression image(tree, tree.mul({tree.exact(*scale), root}), staged.masses_);
-        const auto checks = native_builtin_checks(staged, image, bound,
-            settings.parameter_points, 4, 1, 76121, colors, factor.workers);
-        if (checks.empty() || !std::all_of(checks.begin(), checks.end(),
-              [](const auto& row) { return row.status == check_outcome::pass; })) continue;
-        staged.completed_ = std::move(image);
-        staged.report_ = {};
-        staged.report_.route = "ConstructiveSymmetry";
-        staged.report_.channels = std::count_if(checks.begin(), checks.end(),
-            [](const auto& row) { return row.kind == "Physical"; });
-        symmetry_completed = true;
-        return;
-      }
-    });
-  }
-  if (!symmetry_completed) run("Generate and reduce", [&] {
-    if (staged.vertices_model_) {
-      staged.generate_diagrams(options.workers);
-      if (staged.channels_model_) staged.generate_factorization_products(options.workers);
-    }
-    staged.reduce(options.workers);
-  });
-  if (!symmetry_completed) run("Complete factorization", [&] {
-    // With only massless external states, a local polynomial in their spinors
-    // has nonnegative fixed-angle energy degree. If every lower-point product
-    // vanishes, locality and a negative growth bound therefore force zero.
-    // A user-supplied row, a contact vertex, or a different bound retains the
-    // ordinary completion path. The final validation still checks every cut.
-    const auto bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));
-    if (vertices_model_ && channels_model_ && staged.channels_generated_ &&
-        staged.products_.empty() && masses_.size() > 4 && bound < 0 &&
-        std::all_of(masses_.begin(), masses_.end(), [](const auto &m) { return m == "0"; }) &&
-        std::all_of(staged.diagrams_.begin(), staged.diagrams_.end(),
-                    [](const auto &d) { return d.generated_ && !d.shells.empty(); }) &&
-        factor.correction_basis.empty() && options.high_energy.correction_basis.empty()) {
-      staged.completed_.emplace("0", masses_);
-      staged.report_ = {};
-      staged.report_.route = "VanishingResiduesAndLocality";
-    } else {
-      staged.complete_factorization(factor);
-    }
-  });
-  auto energy = options.high_energy;
-  if (!energy.workers)
-    energy.workers = options.workers;
-  run("Complete high energy and reduce",
-      [&] {
-        try {
-          staged.complete_high_energy(energy);
-        } catch (const std::runtime_error&) {
-          if (!staged.vertices_model_ || !staged.channels_model_ ||
-              policy != generation_references::cyclic)
-            throw;
-          // Try a different constructive continuation only after the intrinsic
-          // energy test fails. The comparison model is read in the next stage.
-          select_references(generation_references::physical);
-          staged.generate_diagrams(options.workers);
-          staged.generate_factorization_products(options.workers);
-          staged.reduce(options.workers);
-          staged.complete_factorization(factor);
-          staged.complete_high_energy(energy);
+        Algebra tree;
+        std::vector<Id> expected;
+        for (const auto& mass : staged.masses_) expected.push_back(tree.parse(mass));
+        tree.setKinematics(expected, {});
+        const auto bound = options.high_energy.energy_bound.value_or(4 - int(expected.size()));
+        std::vector<numerator_shell> allowed;
+        if (physical_only)
+          for (const auto& product : staged.products_)
+            allowed.insert(allowed.end(), product.shells.begin(), product.shells.end());
+        for (const auto& candidate : options.symmetry_candidates) {
+          if (candidate.import_masses(tree) != expected) continue;
+          const auto root = candidate.import_into(tree);
+          if (physical_only && !validation_detail::nonphysical_factors(tree, root, allowed).empty()) continue;
+          auto settings = options.high_energy;
+          if (settings.parameter_points.empty())
+            staged.bind_model_parameters(tree, root, settings, true, 71);
+          // Fix any overall charge or crossing normalization on a target-model
+          // cut, then test the result on independently sampled signed residues.
+          std::optional<mpq_class> scale;
+          try {
+            scale = validation_detail::residue_normalization(tree, staged, candidate,
+                        settings.parameter_points, colors);
+          } catch (const residue_unsupported&) {
+            continue;
+          }
+          if (!scale) continue;
+          amp_expression image(tree, tree.mul({tree.exact(*scale), root}), staged.masses_);
+          const auto checks = native_builtin_checks(staged, image, bound,
+              settings.parameter_points, 4, 1, 76121, colors, factor.workers);
+          if (checks.empty() || !std::all_of(checks.begin(), checks.end(),
+                [](const auto& row) { return row.status == check_outcome::pass; })) continue;
+          staged.completed_ = std::move(image);
+          staged.report_ = {};
+          staged.report_.route = "ConstructiveSymmetry";
+          staged.report_.channels = std::count_if(checks.begin(), checks.end(),
+              [](const auto& row) { return row.kind == "Physical"; });
+          symmetry_completed = true;
+          return;
         }
       });
-  if (auto bad = check_poles(); !bad.empty()) {
-    // A cancelled reference pole can pass every residue check. Try a fresh
-    // representation solely from the already generated lower-point products.
-    const bool model_only = staged.vertices_model_ && staged.channels_model_ &&
-        policy == generation_references::physical && staged.masses_.size() >= 5 &&
-        factor.correction_basis.empty() && options.high_energy.correction_basis.empty() &&
-        options.high_energy.parameter_points.empty() &&
-        std::all_of(staged.products_.begin(), staged.products_.end(), [](const auto& row) { return row.generated_; }) &&
-        std::all_of(staged.diagrams_.begin(), staged.diagrams_.end(), [](const auto& row) { return row.generated_; });
-    if (!model_only) {
-      if (physical_only)
-        throw residue_unsupported("final expression has a displayed nonphysical denominator: " + bad);
-      return validate_and_publish();
     }
-    if (physical_only) {
-      reconstruct_from_cuts(true);
-      bad = check_poles();
-      if (!bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
+    if (!symmetry_completed) run("Generate and reduce", [&] {
+      if (staged.vertices_model_) {
+        staged.generate_diagrams(options.workers);
+        if (staged.channels_model_) staged.generate_factorization_products(options.workers);
+      }
+      staged.reduce(options.workers);
+    });
+    if (!symmetry_completed) run("Complete factorization", [&] {
+      // With only massless external states, a local polynomial in their spinors
+      // has nonnegative fixed-angle energy degree. If every lower-point product
+      // vanishes, locality and a negative growth bound therefore force zero.
+      // A user-supplied row, a contact vertex, or a different bound retains the
+      // ordinary completion path. The final validation still checks every cut.
+      const auto bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));
+      if (vertices_model_ && channels_model_ && staged.channels_generated_ &&
+          staged.products_.empty() && masses_.size() > 4 && bound < 0 &&
+          std::all_of(masses_.begin(), masses_.end(), [](const auto &m) { return m == "0"; }) &&
+          std::all_of(staged.diagrams_.begin(), staged.diagrams_.end(),
+                      [](const auto &d) { return d.generated_ && !d.shells.empty(); }) &&
+          factor.correction_basis.empty() && options.high_energy.correction_basis.empty()) {
+        staged.completed_.emplace("0", masses_);
+        staged.report_ = {};
+        staged.report_.route = "VanishingResiduesAndLocality";
+      } else {
+        staged.complete_factorization(factor);
+      }
+    });
+    auto energy = options.high_energy;
+    if (!energy.workers)
+      energy.workers = options.workers;
+    run("Complete high energy and reduce",
+        [&] {
+          try {
+            staged.complete_high_energy(energy);
+          } catch (const std::runtime_error&) {
+            if (!staged.vertices_model_ || !staged.channels_model_ ||
+                policy != generation_references::cyclic)
+              throw;
+            // Try a different constructive continuation only after the intrinsic
+            // energy test fails. The comparison model is read in the next stage.
+            select_references(generation_references::physical);
+            staged.generate_diagrams(options.workers);
+            staged.generate_factorization_products(options.workers);
+            staged.reduce(options.workers);
+            staged.complete_factorization(factor);
+            staged.complete_high_energy(energy);
+          }
+        });
+  };
+  auto attempt = [&](method choice, bool strict) {
+    report.final_method = choice;
+    if (choice == method::ordered) {
+      run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
+      reconstruct_from_cuts(strict);
     } else {
-      amplitude ordinary = staged;
-      try {
-        reconstruct_from_cuts(true);
-        if (!check_poles().empty()) throw residue_unsupported("ordered candidate retained a nonphysical denominator");
-      } catch (const residue_unsupported&) {
-        staged = std::move(ordinary);
-        return validate_and_publish();
-      }
-      const auto& physical = staged.final_amplitude();
-      const auto& mixed = ordinary.final_amplitude();
-      const amplitude_form_size physical_size{physical.complexity(), physical.leaf_count(), true};
-      if (!physical_size.preferred_to({mixed.complexity(), mixed.leaf_count(), false}))
-        std::swap(staged, ordinary);
-      try {
-        return validate_and_publish();
-      } catch (const construction_validation_error&) {
-        staged = std::move(ordinary);
-        return validate_and_publish();
-      }
+      ordinary();
+    }
+    auto bad = check_poles();
+    if (strict && !bad.empty())
+      throw residue_unsupported("final expression has a displayed nonphysical denominator: " + bad);
+    return bad;
+  };
+
+  const method other = decision.first == method::ordered ? method::ordinary : method::ordered;
+  std::string bad;
+  try {
+    bad = attempt(decision.first, physical_only);
+  } catch (const reconstruction_unresolved& first) {
+    if (!can_switch) throw;
+    report.second_attempt_reason = first.what();
+    staged = *this;
+    select_references(policy);
+    try {
+      attempt(other, physical_only);
+    } catch (const reconstruction_unresolved& second) {
+      throw reconstruction_unresolved(report.second_attempt_reason + "; alternate reconstruction: " + second.what());
+    }
+    return validate_and_publish();
+  }
+  if (can_switch && !bad.empty()) {
+    // Keep the first candidate while looking for a physical alternative. Pole
+    // content and symbolic complexity determine which one goes to validation.
+    report.second_attempt_reason = "displayed nonphysical denominator: " + bad;
+    amplitude original = staged;
+    bool keep_other = false;
+    try {
+      const auto other_bad = attempt(other, other == method::ordered);
+      const auto& a = staged.final_amplitude();
+      const auto& b = original.final_amplitude();
+      keep_other = amplitude_form_size{a.complexity(), a.leaf_count(), other_bad.empty()}
+                      .preferred_to({b.complexity(), b.leaf_count(), false});
+    } catch (const reconstruction_unresolved& error) {
+      report.second_attempt_reason += "; alternate reconstruction: " + std::string(error.what());
+    }
+    if (!keep_other) {
+      staged = std::move(original);
+      report.final_method = decision.first;
     }
   }
   return validate_and_publish();

@@ -101,7 +101,9 @@ def run_case(row, args, signature, verify_inputs):
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             cmd = [str(args.binary), "--root", str(args.root), "--case", case, "--native-only",
                    "--workers", str(args.workers), "--points", str(args.points), "--seed", str(args.seed), "--output", tmp]
-            if method == "ordered":
+            if args.force_method:
+                cmd.extend(["--method", "ordered" if method == "ordered" else "ordinary"])
+            elif method == "ordered":
                 cmd.append("--ordered-residues")
             with log.open("w") as stream:
                 child = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT, timeout=args.timeout)
@@ -128,6 +130,11 @@ def run_case(row, args, signature, verify_inputs):
                     raise ValueError("missing signed Feynman pass or incorrect point count")
                 if method == "ordered" and "Factorization: OrderedTransverseResidues" not in lines:
                     raise ValueError("unexpected construction route")
+                if args.force_method:
+                    expected = "ordinary" if method == "standard" else "ordered"
+                    if (f"First method  {expected} (forced by caller)" not in lines or
+                            f"Final method  {expected}\n" not in lines or "Tried both methods" in lines):
+                        raise ValueError("benchmark did not use the requested method exclusively")
                 with (check.parent / (case + ".expr")).open("rb") as src, gzip.open(directory / "amplitude.expr.gz", "wb") as dst:
                     shutil.copyfileobj(src, dst)
                 cpu = re.search(r"CPU seconds \(construction, validation\)\s+([\d.]+), ([\d.]+)", lines)
@@ -217,6 +224,9 @@ def main():
 
         signature = [fingerprint(files), args.points, args.seed, args.workers]
         verify_inputs()
+        # Older laptop sweeps use pinned executables from before automatic routing.
+        help_text = subprocess.check_output([str(args.binary), "--help"], text=True)
+        args.force_method = "--method auto|ordinary|ordered" in help_text
         rows = inventory(args)
         manifest = args.output / "selection.json"
         selection = [[r["case"], r["method"]] for r in rows]

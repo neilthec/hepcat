@@ -68,6 +68,8 @@ class model {
     const std::string& parameter_scope() const;
     bool requires_physical_poles() const;
     bool prefers_physical_poles() const;
+    // Multiplicities declared constructible under the all-line transverse shift.
+    bool has_vanishing_transverse_boundary(std::size_t legs) const;
     bool is_feynman() const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
     // scope belongs to another model and is omitted from the returned points.

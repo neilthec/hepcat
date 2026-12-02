@@ -19,8 +19,8 @@ namespace {
 using Q = mpq_class;
 using point = std::map<Id, Q>;
 
-struct exhausted_contact_basis : std::runtime_error {
-    exhausted_contact_basis() : std::runtime_error(
+struct exhausted_contact_basis : reconstruction_unresolved {
+    exhausted_contact_basis() : reconstruction_unresolved(
         "high-energy completion unresolved: no local correction in the available basis passed the growth bound") {}
 };
 

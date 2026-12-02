@@ -52,6 +52,8 @@ struct high_energy_report {
 };
 
 
+enum class reconstruction_method { automatic, ordinary, ordered };
+
 struct construct_options {
     std::size_t workers = 0;
     // With no override, construct honors an explicit constructor policy.
@@ -72,12 +74,18 @@ struct construct_options {
     bool ordered_transverse_reconstruction = false;
     // Require every displayed kinematic denominator to lie on a physical cut.
     bool require_physical_poles = false;
+    // A forced method never switches constructors. Explicit ordered mode
+    // asserts that the target vanishes under the all-line transverse shift.
+    reconstruction_method method = reconstruction_method::automatic;
 };
 
 struct construction_report {
     std::vector<std::pair<std::string, double>> seconds;
     double total_seconds = 0;
     validation_report validation;
+    reconstruction_method first_method = reconstruction_method::ordinary;
+    reconstruction_method final_method = reconstruction_method::ordinary;
+    std::string selection_reason, second_attempt_reason;
 };
 
 class construction_validation_error : public std::runtime_error {
