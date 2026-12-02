@@ -211,12 +211,13 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     }
     return charts;
 }
+enum class vector_basis { unrestricted, mixed_with_reference, mixed };
 using tensor_cache = std::map<std::tuple<int, int, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
                const std::vector<int> &vectors, const std::vector<int> &helicities, const std::set<Id> &masses,
                Id unit, parameter_grid &points, const samples &controls, const samples &audit,
-               tensor_cache &tensors, factorization_report &report, bool polarized_vectors) {
+               tensor_cache &tensors, factorization_report &report, vector_basis mode) {
     const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
     const int spinor_pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
     std::vector<int> leg_order(n);
@@ -263,7 +264,8 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 const int budget = std::min(2 * k - 1 - refs, degree_limit);
                 if (budget < 0)
                     return;
-                const bool mixed = polarized_vectors && (!gauge || ref.spectator);
+                const bool mixed = mode == vector_basis::mixed ||
+                                   (mode == vector_basis::mixed_with_reference && (!gauge || ref.spectator));
                 const auto key = std::make_tuple(ref.spectator, budget, mixed);
                 if (!tensors.count(key)) {
                     auto numerators = fermions || !helicities.empty()
@@ -505,6 +507,9 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     tensor_cache tensors;
     report.channels = channels.size();
     report.workers = 1;
+    // If a color coefficient needs a different cut order, compare those
+    // orders for the remaining coefficients of the same amplitude as well.
+    bool used_reference_order = false;
     for (std::size_t component = 0; component < color.tensors.size(); ++component) {
         auto original = channels;
         for (std::size_t i = 0; i < original.size(); ++i)
@@ -516,7 +521,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         std::reverse(sorted.begin(), sorted.end());
         orders.push_back(std::move(sorted));
         factorization_report selected;
-        std::set<std::pair<bool, ids>> tried;
+        std::set<std::pair<vector_basis, ids>> tried;
         std::optional<ordered_result> best;
         std::pair<std::size_t, std::size_t> best_score{};
         std::string reason;
@@ -551,11 +556,11 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             return true;
         };
-        auto fit_tensors = [&](const std::vector<cut> &order, bool polarized_vectors) {
+        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode) {
             factorization_report attempt;
             try {
                 const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
-                                                   points, controls, audit, tensors, attempt, polarized_vectors);
+                                                   points, controls, audit, tensors, attempt, mode);
                 return consider(candidate, attempt);
             } catch (const residue_unsupported &e) {
                 reason = e.what();
@@ -566,14 +571,15 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         const auto attempts = (mixed_vectors ? 2 : 1) * orders.size();
         for (std::size_t index = 0; index < attempts; ++index) {
             const bool polarized_vectors = index < orders.size();
-            if (index == orders.size() && best) break;
+            if (index == orders.size() && best && !used_reference_order) break;
             const auto &order = orders[index % orders.size()];
             ids keys;
             for (const auto &c : order)
                 keys.push_back(c.propagator);
-            if (!tried.emplace(polarized_vectors, keys).second)
+            const auto mode = polarized_vectors ? vector_basis::mixed_with_reference : vector_basis::unrestricted;
+            if (!tried.emplace(mode, keys).second)
                 continue;
-            if (single_chirality && fit_tensors(order, polarized_vectors))
+            if (single_chirality && fit_tensors(order, mode))
                 continue;
             bool found = false;
             if (polarized_vectors && (has_null || colored)) {
@@ -591,7 +597,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 }
             }
             if (!single_chirality && (!found || compare_tensors))
-                fit_tensors(order, polarized_vectors);
+                fit_tensors(order, mode);
         }
         const bool single_mass_scale = unit != a.integer(1) &&
             std::all_of(masses.begin(), masses.end(), [&](Id m) { return m == unit || m == a.integer(0); });
@@ -629,8 +635,29 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             for (const auto &order : orders) {
                 ids keys;
                 for (const auto &c : order) keys.push_back(c.propagator);
-                if (tried.emplace(false, keys).second)
-                    fit_tensors(order, false);
+                if (tried.emplace(vector_basis::unrestricted, keys).second)
+                    fit_tensors(order, vector_basis::unrestricted);
+            }
+        }
+        // Matching a reference pole early prevents its use in subsequent
+        // corrections. Place each reference's physical poles last, preserving
+        // the relative order of the other cuts.
+        if ((!best || used_reference_order) && has_null_vector) {
+            // With a massive vector, its angle-square basis can remain small
+            // even for terms carrying no explicit reference momentum.
+            const auto mode = mixed_vectors ? vector_basis::mixed : vector_basis::mixed_with_reference;
+            for (const auto &ref : physical_references(a, original, vectors)) {
+                std::set<Id> reference_poles;
+                for (auto i : ref.poles)
+                    reference_poles.insert(original[i].propagator);
+                auto order = orders.front();
+                std::stable_partition(order.begin(), order.end(), [&](const cut &c) {
+                    return !reference_poles.count(c.propagator);
+                });
+                ids keys;
+                for (const auto &c : order) keys.push_back(c.propagator);
+                if (tried.emplace(mode, keys).second && fit_tensors(order, mode))
+                    used_reference_order = true;
             }
         }
         if (!best)
