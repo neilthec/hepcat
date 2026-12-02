@@ -290,8 +290,10 @@ residue products keep their stated assumptions.
 The SM model files declare `Amplitudes [PhysicalPolesOnly]` in their header.
 The native constructor reads this policy from either constructive input model.
 For any other model a caller can set `construct_options::require_physical_poles`.
-Each kinematic
-denominator in a returned expression must correspond to an allowed lower-point
+When an ordinary model-derived construction finishes with a removable spurious
+denominator, the native constructor tries the ordered lower-point residues before
+returning the result. Explicit correction bases retain their stated assumptions.
+Each kinematic denominator in a returned expression must correspond to an allowed lower-point
 factorization channel, including the appropriate internal mass. A chiral
 bracket qualifies when it is a factor of a physical massless collinear
 invariant. Cancellation between terms does not qualify a displayed pole for

@@ -136,6 +136,12 @@ if(BUILD_TESTING)
     add_test(NAME sm_four_point_inventory COMMAND hepcat-sm-four-point --root "${HEPCAT_MODEL_ROOT}" --list)
     if(Python3_Interpreter_FOUND)
         add_test(NAME sm_five_point_inventory COMMAND hepcat-sm-five-point --root "${HEPCAT_MODEL_ROOT}" --list)
+        # The ordinary reconstruction of this amplitude contains cancelled reference poles.
+        # A strict model requests a physical representation at the normal construct() entry point.
+        add_test(NAME sm_five_point_physical_fallback COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_43f5c0ace4ab --native-only --workers 1 --points 10000 --seed 85891)
+        set_tests_properties(sm_five_point_physical_fallback PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_ordered_mass_dependence COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --case sm5_50a9d461bcbd --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)

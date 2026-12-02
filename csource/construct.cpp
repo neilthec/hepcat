@@ -165,17 +165,18 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   if (!factor.workers)
     factor.workers = options.workers;
 
+  auto check_poles = [&]() -> std::string {
+    if (!physical_only || staged.masses_.size() < 4) return {};
+    const auto& final = staged.final_amplitude();
+    Algebra a;
+    a.setKinematics(final.import_masses(a), {});
+    std::vector<numerator_shell> allowed;
+    for (const auto& product : staged.products_)
+      allowed.insert(allowed.end(), product.shells.begin(), product.shells.end());
+    const auto bad = validation_detail::nonphysical_factors(a, final.import_into(a), allowed);
+    return bad.empty() ? std::string() : a.format(bad.front());
+  };
   auto validate_and_publish = [&]() -> const amp_expression& {
-    if (physical_only && staged.masses_.size() >= 4) {
-      const auto& final = staged.final_amplitude();
-      Algebra a;
-      a.setKinematics(final.import_masses(a), {});
-      std::vector<numerator_shell> allowed;
-      for (const auto& product : staged.products_)
-        allowed.insert(allowed.end(), product.shells.begin(), product.shells.end());
-      const auto bad = validation_detail::nonphysical_factors(a, final.import_into(a), allowed);
-      if (!bad.empty()) throw residue_unsupported("final expression has a displayed nonphysical denominator: " + a.format(bad.front()));
-    }
     auto validation = options.validation;
     if (!validation.workers)
       validation.workers = options.workers;
@@ -195,13 +196,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     return final_amplitude();
   };
 
-  if (options.ordered_transverse_reconstruction) {
-    if (!staged.vertices_model_ || !staged.channels_model_ || policy != generation_references::physical)
-      throw std::invalid_argument("Ordered transverse reconstruction requires constructive models and physical poles");
-    if (!factor.correction_basis.empty() || !options.high_energy.correction_basis.empty() ||
-        !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty())
-      throw std::invalid_argument("Ordered reconstruction uses only the model's lower-point amplitudes and parameters");
-    run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
+  auto reconstruct_from_cuts = [&] {
     run("Reconstruct and simplify ordered residues", [&] {
       const auto bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
       staged.reconstruct_ordered(options, bound, physical_only);
@@ -212,6 +207,17 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.high_energy_report_.nodes_before_final_reduction = staged.completed_->leaf_count();
       staged.high_energy_report_.nodes_after_final_reduction = staged.high_energy_result_->leaf_count();
     });
+  };
+  if (options.ordered_transverse_reconstruction) {
+    if (!staged.vertices_model_ || !staged.channels_model_ || policy != generation_references::physical)
+      throw std::invalid_argument("Ordered transverse reconstruction requires constructive models and physical poles");
+    if (!factor.correction_basis.empty() || !options.high_energy.correction_basis.empty() ||
+        !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty())
+      throw std::invalid_argument("Ordered reconstruction uses only the model's lower-point amplitudes and parameters");
+    run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
+    reconstruct_from_cuts();
+    const auto bad = check_poles();
+    if (!bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
     return validate_and_publish();
   }
 
@@ -313,6 +319,21 @@ const amp_expression &amplitude::construct(const construct_options &options) {
           staged.complete_high_energy(energy);
         }
       });
+  if (auto bad = check_poles(); !bad.empty()) {
+    // A cancelled reference pole can pass every residue check. Try a fresh
+    // representation solely from the already generated lower-point products.
+    const bool model_only = staged.vertices_model_ && staged.channels_model_ &&
+        policy == generation_references::physical && staged.masses_.size() >= 4 &&
+        factor.correction_basis.empty() && options.high_energy.correction_basis.empty() &&
+        options.high_energy.parameter_points.empty() &&
+        std::all_of(staged.products_.begin(), staged.products_.end(), [](const auto& row) { return row.generated_; }) &&
+        std::all_of(staged.diagrams_.begin(), staged.diagrams_.end(), [](const auto& row) { return row.generated_; });
+    if (!model_only)
+      throw residue_unsupported("final expression has a displayed nonphysical denominator: " + bad);
+    reconstruct_from_cuts();
+    bad = check_poles();
+    if (!bad.empty()) throw residue_unsupported("ordered result has a displayed nonphysical denominator: " + bad);
+  }
   return validate_and_publish();
 }
 } // namespace hepcat
