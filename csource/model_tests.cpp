@@ -53,8 +53,9 @@ void ordered_scalar_exchange() {
     }
     test.write("prtcls1.mdl", particles + "======\n");
     const std::string vertices = "a|b|x||g*m|1\nx|c|d|e|g|1\n";
-    test.write("amps1.mdl", vertices + "======\n");
+    test.write("amps1.mdl", "Amplitudes [PhysicalPolesOnly]\n" + vertices + "======\n");
     model lower(test.dir, 1, "ScalarTest");
+    check(lower.requires_physical_poles(), "strict pole policy was lost on model read");
     const std::vector<std::string> legs{"a", "b", "c", "d", "e"};
     amplitude process(legs, lower, lower);
     construct_options options;
