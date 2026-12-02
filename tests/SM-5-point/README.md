@@ -39,6 +39,46 @@ and check that the C++ and Wolfram model readers recover the selected formula.
 The [formula digests](../checks/fixtures/sm-five-point-promotions.tsv) identify
 the replacements relative to the November 26 archive.
 
+### Removing a photon-pair denominator
+
+For $u,\bar d,\gamma^+,\gamma^-,W^-$, choosing the photons as each other's
+reference gives a compact ordered reconstruction. Its denominator contains
+$b=\langle34\rangle$ and $c=[34]$. The lower-point model has no
+three-photon amplitude, so neither branch is a physical channel for this
+process. We removed both factors from the constructive result as follows.
+
+Bring the terms to $P/(D b c)$, with all the physical propagators in $D$.
+Use two momentum-conserving on-shell shifts with the same massive spectator,
+one moving the angle spinor of leg 3, the other the square spinor of leg 4.
+Write $P_{10}$ and $P_{01}$ for the numerator evaluated at the shift values
+where $b$ or $c$ vanishes, and $P_{11}$ for both shifts together. Regularity
+requires the shifted numerator to vanish on each branch. In the mixed
+difference $P-P_{10}-P_{01}+P_{11}$ every surviving term carries both shift
+parameters. Dividing those terms by $bc$ removes the two brackets. Computing
+this difference recursively on sums and products preserves shared factors.
+
+The shifts themselves introduce an inverse spinor sandwich $X$. With spectator
+$s$, the two-spinor determinant identity gives
+$T=XY+vbc$, where $T=\tau_{3s}\tau_{4s}$, $Y$ is the opposite sandwich and
+$v$ is the signed spectator mass squared in the chosen bracket orientation.
+If $R=X^d P/(bc)$ is the polynomial obtained from the mixed difference, then
+
+$$
+\frac{P}{D b c} =
+\frac{Y^d R + vP\sum_{j=0}^{d-1} T^{d-1-j}(XY)^j}{D T^d}.
+$$
+
+Both spectator propagators must occur in the lower-point channel inventory.
+The choice of spectator matters numerically. Using external leg 5, the $W$,
+gave $d=14$. The stored expression passed all nine signed residues, the
+fixed-angle check, and 100,000 points each for signed Feynman amplitudes,
+the CalcHEP sum, and MadGraph helicities and their sum. At external validation
+seed 85893, one CalcHEP point required a higher-precision replay. The original
+relative difference was $1.31\times 10^{-7}$ and the replay gave
+$1.93\times 10^{-11}$. Using the light up quark as spectator gave a
+pole-free expression with much worse numerical conditioning. This derivation
+explains the larger model entry and leaves room for a more compact physical form.
+
 The model uses diagonal generation mixing, massless neutrinos, and the masses
 and elementary vertices declared in `models/`. There are 1,420 multisets with
 allowed trees. Completing each photon/gluon helicity family adds the two
