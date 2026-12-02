@@ -166,6 +166,17 @@ int main() {
                               {pole(external_bracket, invariant), pole(external_bracket, massless)}, i);
         require(hidden[0] == hidden[1], "Laurent residue of implicit physical denominator");
     }
+    // Eleven written powers of D cancel to a simple pole on external shell.
+    // The adjacent example really has a double pole and must still fail.
+    auto cancelled = [&](int power) {
+        return a.mul({external_bracket, a.pow(invariant, power), a.pow(massless, -11)});
+    };
+    const auto high_order = regular(a, {{1,2}, "0"}, {cancelled(10), pole(external_bracket,massless)}, 19);
+    require(high_order[0] == high_order[1], "residue after high-order on-shell cancellation");
+    bool true_double = false;
+    try { regular(a, {{1,2}, "0"}, {cancelled(9)}, 19); }
+    catch (const residue_unsupported&) { true_double = true; }
+    require(true_double, "higher-order cancellation hid a genuine double pole");
     // A second denominator can vanish accidentally at a particular point on
     // the cut. Fix it there by an exact subtraction, keeping the mass fixed.
     const numerator_shell cut{{1, 2}, "0"};

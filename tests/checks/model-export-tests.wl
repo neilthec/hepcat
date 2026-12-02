@@ -322,6 +322,28 @@ meCheck["the public five-point factorization path accepts complete colored lower
   ListQ[meColorChannels] && Length[meColorChannels] > 0 && FreeQ[meColorChannels, _Failure] &&
     !FreeQ[meColorChannels, _ColorGenerator]];
 
+(* The strict model is a second copy of the fixture with the same particles
+   and lower amplitudes. Only its declared denominator policy changes. *)
+meWrite["amps91.mdl", StringReplace[meOriginal, " Amplitudes" -> " Amplitudes [PhysicalPolesOnly]"]];
+meStrictLegs = {"e","E","A.+","A.+"};
+meStrictBefore = FileHash[meFile];
+meCheck["strict writer rejects a photon pair without a three-photon channel atomically",
+  MatchQ[AppendModelAmplitudes[meDirectory, 91, {{meStrictLegs, meFour / meSquare[3,4]^3}}],
+    Failure["NonphysicalModelDenominators", _]] && FileHash[meFile] === meStrictBefore];
+meStrictAudit[expression_] := ConstructiveDiagrams`Private`modelNonphysicalDenominators[
+  meStrictLegs, expression, meModel[[1]], meModel[[2]]];
+meRadiation = SpinorChain[Spinor["Helicity", "Square", 3], Mom[1], Spinor["Helicity", "Angle", 3]];
+meCheck["strict writer accepts radiation on a massive leg and the complementary physical channel",
+  meStrictAudit[1/(meRadiation PropDen[Mom[Multiparticle[2,4]],meMass])] === {}];
+meCheck["ordinary invariant spellings have the same pole audit as typed propagators",
+  meStrictAudit[1/(MomProd[1,3] (Mandelstahm[2,4] - meMass^2))] === {} &&
+    meStrictAudit[1/(Mom[Multiparticle[1,3]]^2 - meMass^2)] === {} &&
+    meStrictAudit[1/MomProd[3,4]] =!= {}];
+meCheck["strict writer rejects a shifted denominator and an incorrect exchange mass",
+  Length[meStrictAudit[1/(PropDen[Mom[Multiparticle[1,3]], 0] (meRadiation + meMass^2))]] === 2];
+meCheck["strict writer accepts an expression with physical propagators",
+  AssociationQ[AppendModelAmplitudes[meDirectory, 91, {{meStrictLegs, meFour}}]]];
+
 DeleteDirectory[meDirectory, DeleteContents -> True];
 Print["Model export checks: ", meChecks, "; failures: ", Length[meFailures]];
 If[meFailures =!= {}, Print[meFailures]; Exit[1]];

@@ -323,7 +323,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     // A cancelled reference pole can pass every residue check. Try a fresh
     // representation solely from the already generated lower-point products.
     const bool model_only = staged.vertices_model_ && staged.channels_model_ &&
-        policy == generation_references::physical && staged.masses_.size() >= 4 &&
+        policy == generation_references::physical && staged.masses_.size() >= 5 &&
         factor.correction_basis.empty() && options.high_energy.correction_basis.empty() &&
         options.high_energy.parameter_points.empty() &&
         std::all_of(staged.products_.begin(), staged.products_.end(), [](const auto& row) { return row.generated_; }) &&

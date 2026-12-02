@@ -25,9 +25,14 @@ for all 1,418 stored entries. The five-gluon multisets with zero, one, four
 or five negative helicities retrieve zero. Use model 1 for elementary
 diagrams and model 2 for the complete lower-point amplitudes.
 
-As the ordered-residue comparison progresses, model 2 takes the simpler
-validated expression from either construction method. The selection uses the
-complexity score of the stored amplitude, with leaf count breaking ties.
+Model 2 requires physical poles in the displayed expression. Passing a numerical
+check can establish cancellation at a spurious pole while leaving it visible
+in individual terms. Run `hepcat-sm-five-point --root . --audit-poles` from
+the repository root to list stored entries that still require replacement.
+The audit checks each kinematic denominator against the model's allowed
+factorization channels. The native constructor enforces this condition on
+new results. Once two candidates meet it, the model selection favors lower
+complexity, with leaf count breaking ties.
 Each replacement has a signed 100,000-point Feynman comparison. We also
 compare it directly with the previous row at two sets of model parameters
 and check that the C++ and Wolfram model readers recover the selected formula.

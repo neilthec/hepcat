@@ -670,8 +670,8 @@ class double_cut_limit {
 
 public:
   double_cut_limit(const Algebra &a_, Parameters &params, const Chart &chart, Id mass, std::size_t max_degree,
-                   bool alternate = false)
-      : a(a_), center(chart), parameters(params), cut_mass(mass) {
+                   bool alternate = false, int series_terms = 8)
+      : a(a_), center(chart), parameters(params), cut_mass(mass), reserve_order(series_terms) {
       auto k = center.sum(center.cut);
       for (int i : center.cut)
           for (int j : center.other) {
@@ -802,7 +802,7 @@ public:
       }
   };
   // Unknown tails are tracked explicitly. Exhaustion cannot certify a residue.
-  static constexpr int reserve_order = 8;
+  const int reserve_order;
   std::unordered_map<Id, series> coefficients;
   series combine(const series &x, const series &y, bool product) {
       if (x.zero()) return product ? x : y;
@@ -968,8 +968,21 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
             if (algebra.cost(id) > 4096 && evaluator.order(id) >= 0) return Scalar{};
             const auto &p = evaluator.get(id);
             if (p.order < -1) {
-                if (p.order < -2 || !p.coefficient.zero())
-                    throw residue_unsupported("uncancelled or unresolved higher-order physical pole");
+                if (!p.coefficient.zero())
+                    throw residue_unsupported("uncancelled higher-order physical pole");
+                if (p.order < -2) {
+                    if (p.order < -24)
+                        throw residue_unsupported("physical-pole multiplicity exceeds the exact cut-series budget");
+                    const int terms = 2 - p.order;
+                    // Resolve apparent extra powers in the displayed formula. A
+                    // genuine higher pole or an unknown Laurent tail must fail.
+                    const auto residue = double_cut_limit(local, params, chart, mass, 16, false, terms)
+                        .laurent_residue(id);
+                    double_cut_limit alternate(local, params, chart, mass, 16, true, terms);
+                    if (residue.c != alternate.laurent_residue(id).c)
+                        throw residue_singular("path-dependent cut limit");
+                    return residue;
+                }
                 if (!limit) limit.emplace(local, params, chart, mass, 16);
                 return limit->residue(id);
             } else

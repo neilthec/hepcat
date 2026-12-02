@@ -374,12 +374,76 @@ Begin["`Private`"];
 
 modelExportEqualQ[a_, b_] := SameQ[a, b] || TrueQ[Quiet[Check[Together[a - b] === 0, False]]];
 
+(* Check the denominators as displayed. A massless bracket may be one branch
+   of a physical collinear pole. Both lower amplitudes must exist for that cut. *)
+modelNonphysicalDenominators[process_List, expr_, particles_List, rows_List] := Module[
+  {n = Length[process], masses, has, allowed, chainQ, scalarQ, baseQ, visit,
+   labels, species, bad = {}, endpointQ, invariantLabels, exchangeMasses},
+  If[n < 4, Return[{}]];
+  labels = Range[n];
+  masses = physicalParticleMass[#, particles] & /@ process;
+  species = DeleteDuplicates[Flatten[({#, Reverse[#]} & /@ particles[[All, {2, 3}]]), 1]];
+  has[___] = False;
+  Do[With[{legs = DeleteCases[Drop[row, -2], ""]},
+    If[Length[legs] < n && row[[-2]] =!= 0 && row[[-1]] =!= 0 && !MissingQ[row[[-1]]],
+      has[Sequence @@ Sort[legs]] = True]], {row, rows}];
+  allowed[sub_List, m_] := allowed[sub, m] = DuplicateFreeQ[sub] &&
+    AllTrue[sub, IntegerQ[#] && 1 <= # <= n &] && 2 <= Length[sub] <= n - 2 &&
+    AnyTrue[species, Function[pair, physicalParticleMass[First[pair], particles] === m &&
+      has[Sequence @@ Sort[Append[process[[sub]], First[pair]]]] &&
+      has[Sequence @@ Sort[Append[process[[Complement[labels, sub]]], Last[pair]]]]]];
+  endpointQ[s_] := MatchQ[s, Spinor["Helicity", "Angle" | "Square", i_Integer] /;
+    1 <= i <= n && masses[[i]] === 0];
+  chainQ[chain_] := Module[{parts = List @@ chain, start, end, middle, path},
+    If[Length[parts] < 2 || !endpointQ[First[parts]] || !endpointQ[Last[parts]], Return[False]];
+    {start, end} = {First[parts], Last[parts]};
+    middle = Rest[Most[parts]];
+    If[!AllTrue[middle, MatchQ[#, Mom[i_Integer] /; 1 <= i <= n] &], Return[False]];
+    middle = First /@ middle;
+    If[(start[[2]] === end[[2]]) =!= EvenQ[Length[middle]], Return[False]];
+    If[AnyTrue[middle, masses[[#]] =!= 0 &],
+      Return[Length[middle] === 1 && Last[start] === Last[end] &&
+        allowed[{Last[start], First[middle]}, masses[[First[middle]]]]]];
+    path = Join[{Last[start]}, middle, {Last[end]}];
+    AllTrue[Partition[path, 2, 1], allowed[#, 0] &]];
+  scalarQ[value_] := Which[NumberQ[value] || MatchQ[value, _ModelParameter], True,
+    MemberQ[{Plus, Times, Power, Complex, Rational}, Head[value]], AllTrue[List @@ value, scalarQ],
+    True, False];
+  baseQ[PropDen[Mom[Multiparticle[indices__Integer]], m_]] := allowed[{indices}, m];
+  invariantLabels[Mandelstahm[indices__Integer]] := {indices};
+  invariantLabels[Mandelstahm[Multiparticle[indices__Integer]]] := {indices};
+  invariantLabels[Mom[Multiparticle[indices__Integer]]^2] := {indices};
+  invariantLabels[_] = {};
+  exchangeMasses = DeleteDuplicates[particles[[All, 6]]];
+  baseQ[inv : (_Mandelstahm | Power[_Mom, 2])] := allowed[invariantLabels[inv], 0];
+  baseQ[sum_Plus] := AnyTrue[List @@ sum, Function[inv, With[{sub = invariantLabels[inv]},
+    sub =!= {} && AnyTrue[exchangeMasses, Function[m, sum - inv === -m^2 && allowed[sub, m]]]]]];
+  baseQ[MomProd[i_Integer, j_Integer]] /; 1 <= i <= n && 1 <= j <= n :=
+    Which[i === j, masses[[i]] =!= 0, masses[[i]] === 0, allowed[{i,j}, masses[[j]]],
+      masses[[j]] === 0, allowed[{i,j}, masses[[i]]], True, False];
+  baseQ[chain_SpinorChain] := chainQ[chain];
+  baseQ[_] = False;
+  visit[v_, inverse_] := Which[
+    scalarQ[v], Null,
+    Head[v] === Power && NumberQ[v[[2]]] && TrueQ[v[[2]] != 0],
+      If[MatchQ[First[v], Mom[_Multiparticle]] && EvenQ[v[[2]]] &&
+          Xor[inverse, TrueQ[v[[2]] < 0]],
+        If[!baseQ[First[v]^2], AppendTo[bad, First[v]^2]],
+        visit[First[v], Xor[inverse, TrueQ[v[[2]] < 0]]]],
+    Head[v] === Times, Scan[visit[#, inverse] &, List @@ v],
+    inverse, If[!baseQ[v], AppendTo[bad, v]],
+    MemberQ[{Csc, Sec, Cot, Csch, Sech, Coth}, Head[v]], AppendTo[bad, v],
+    !AtomQ[v], Scan[visit[#, False] &, List @@ v]];
+  visit[expr /. Thread[(Mass /@ labels) -> masses], False];
+  DeleteDuplicates[bad]
+];
+
 appendModelAmplitudes[directory_String, number_Integer, entries_List] := Module[
   {model, file, original, text, scope, declared, names, positions, separator,
    prefix, suffix, newline, rows = {}, known, added = 0, skipped = 0,
    entry, particles, factor, expression, references, foreign, factorText,
    expressionText, readFactor, readExpression, existing, existingParticles,
-   body, headers, columns, currentColumns, temporary = None, stream, result,
+   body, headers, columns, currentColumns, physicalOnly, nonphysical, temporary = None, stream, result,
    tag = Unique["modelAmplitudeExport"]},
   file = FileNameJoin[{ExpandFileName[directory], "amps" <> ToString[number] <> ".mdl"}];
   original = Quiet[Check[BinaryReadList[file, "Byte"], $Failed]];
@@ -407,6 +471,7 @@ appendModelAmplitudes[directory_String, number_Integer, entries_List] := Module[
   known = model[[2]];
   headers = readModelRows[file];
   If[FailureQ[headers], Return[headers]];
+  physicalOnly = MemberQ[headers, {"Amplitudes [PhysicalPolesOnly]"}];
   headers = Select[headers, Length[#] >= 5 && #[[3]] === "P3" &];
   currentColumns = If[headers === {}, None, Length[Last[headers]] - 2];
   result = Catch[
@@ -425,6 +490,10 @@ appendModelAmplitudes[directory_String, number_Integer, entries_List] := Module[
       If[foreign =!= {}, Throw[Failure["UndeclaredAmplitudeParameters", <|
         "Particles" -> particles, "Parameters" -> foreign,
         "MessageTemplate" -> "Amplitude parameters must belong to the target model; equal printed names do not identify different model scopes."|>], tag]];
+      If[physicalOnly,
+        nonphysical = modelNonphysicalDenominators[particles, factor expression, model[[1]], known];
+        If[nonphysical =!= {}, Throw[Failure["NonphysicalModelDenominators",
+          <|"Particles" -> particles, "Denominators" -> nonphysical|>], tag]]];
       factorText = PlainText[factor, "Model"];
       expressionText = PlainText[expression, "Model"];
       If[!StringQ[factorText] || !StringQ[expressionText] ||
