@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <iostream>
 #include <set>
+#include <string>
+#include <vector>
 
 using namespace hepcat;
 
@@ -51,13 +53,15 @@ int main(int argc, char** argv) try {
     }
     options.ordered_transverse_reconstruction = true;
     const model reference(root / "tests/reference-models/calchep", 1, "Feynman");
-    for (const auto& middle : {"A.+", "A.-"}) {
-        hepcat::amplitude photons({"e", "E", "A.+", middle, "A.-"}, vertices, channels);
+    const std::vector<std::vector<std::string>> processes{
+        {"e", "E", "A.+", "A.+", "A.-"}, {"e", "E", "A.+", "A.-", "A.-"}, {"e", "E", "A.+", "A.+", "h"}};
+    for (const auto& legs : processes) {
+        hepcat::amplitude photons(legs, vertices, channels);
         photons.set_feynman_model(reference);
         const auto& expression = photons.construct(options);
         Algebra tree;
         if (has_reciprocal_mass(tree, tree.parse(expression.str()), tree.parse(vertices.particle("e").mass)))
-            throw std::runtime_error("Ordered mixed-helicity photon amplitude acquired an inverse electron mass");
+            throw std::runtime_error("Ordered photon amplitude acquired an inverse electron mass");
     }
     return 0;
 } catch (const std::exception& error) {

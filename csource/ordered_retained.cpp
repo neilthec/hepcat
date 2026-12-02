@@ -4,6 +4,25 @@
 #include <limits>
 
 namespace hepcat {
+// Explicit inverse masses can amplify cancellations in a regular light-mass limit.
+// A mass in a physical propagator is part of the pole and is allowed.
+bool has_inverse_mass(const Algebra &a, Id root, Id mass) {
+    std::set<Id> visited;
+    auto visit = [&](auto self, Id id) -> bool {
+        if (!visited.insert(id).second) return false;
+        const auto &node = a.node(id);
+        if (node.head == "Power" && node.args.size() == 2) {
+            mpq_class power;
+            const auto &base = a.node(node.args[0]);
+            if ((node.args[0] == mass || (base.head == "Times" &&
+                 std::find(base.args.begin(), base.args.end(), mass) != base.args.end())) &&
+                a.number(node.args[1], power) && power < 0) return true;
+        }
+        return std::any_of(node.args.begin(), node.args.end(), [&](Id sub) { return self(self, sub); });
+    };
+    return visit(visit, root);
+}
+
 namespace {
 using namespace pole_fit;
 // A conservative upper bound on the shifted numerator degree. Only physical
@@ -135,11 +154,28 @@ class local_terms {
         const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
         std::map<int, std::vector<tensor>> numerators;
         std::set<Id> extra;
+        const bool regular = basis == retained_basis::mass_regular;
+        std::set<Id> fermion_masses;
+        if (regular) {
+            for (std::size_t i = 0; i < spins.size(); ++i)
+                if (spins[i] == 1 && a.masses()[i] != a.integer(0))
+                    fermion_masses.insert(a.masses()[i]);
+            if (fermion_masses.empty()) return {};
+        }
+        std::map<Id, bool> allowed;
+        auto mass_regular = [&](Id x) {
+            auto it = allowed.find(x);
+            if (it != allowed.end()) return it->second;
+            const bool finite = std::none_of(fermion_masses.begin(), fermion_masses.end(),
+                                             [&](Id mass) { return has_inverse_mass(a, x, mass); });
+            return allowed.emplace(x, finite).first->second;
+        };
+        const std::size_t extra_limit = (regular || basis == retained_basis::quadratic_remainders) ? 4096 : 2048;
         for (const auto &c : cuts) {
             std::map<std::set<Id>, ids> groups;
             auto collect = [&](Id x, bool group) {
                 auto value = classify(x);
-                if (value && value->degree < 0 && !value->poles.empty()) {
+                if (value && value->degree < 0 && !value->poles.empty() && (!regular || mass_regular(x))) {
                     unique.insert(x);
                     if (group)
                         groups[value->poles].push_back(x);
@@ -190,12 +226,12 @@ class local_terms {
                         break;
                     }
                 }
-                if (!monomial)
+                if (!monomial || (regular && !mass_regular(a.mul(scalars))))
                     continue;
                 auto complete = [&](int removed, Id omitted) {
                     const int degree = numerator_dimension - 2 * removed - pairs;
                     const int k = static_cast<int>(shape->poles.size()) - removed;
-                    const int max_degree = basis == retained_basis::regular_remainders ? 1 : 2;
+                    const int max_degree = basis == retained_basis::linear_remainders ? 1 : 2;
                     if (degree < 0 || degree > max_degree || degree >= 2 * k)
                         return;
                     if (!numerators.count(degree))
@@ -212,11 +248,12 @@ class local_terms {
                 // On the cut, a term proportional to its inverse propagator is invisible.
                 // In the regular-remainder pass, spend the basis budget only on the
                 // lower-pole directions exposed when that factor cancels.
-                if (basis == retained_basis::expanded)
+                // Without inverse fermion masses, try the full allowed numerator as well.
+                if (basis == retained_basis::expanded || regular)
                     complete(0, 0);
                 for (Id omitted : shape->poles)
                     complete(1, omitted);
-                if (extra.size() > 2048)
+                if (extra.size() > extra_limit)
                     return {};
             }
             for (auto &entry : groups)

@@ -244,6 +244,12 @@ and later propagators. In a spinor representation, radiation from different legs
 produce overlapping physical denominators. The code also tries linear combinations of
 terms already present in the sewn products. Each accepted update must preserve every
 earlier residue.
+A sewn numerator can contain a factor that cancels a propagator. The ordered method
+tries low-degree spinor numerators on the remaining poles separately so these terms
+can still be found when the larger search exceeds its budget. If one momentum
+insertion is insufficient, it tries two. For a massive fermion it first searches
+without explicit inverse powers of its mass, which can amplify roundoff for light
+fermions. Each candidate must reproduce the original residues as the model parameters vary.
 The fit uses finite-field kinematics and rational model assignments, then checks the lifted
 coefficients at fresh exact points. Three orderings based on the sewn products and the
 channel inventory compete on final expression complexity. Equivalent orders run only once.

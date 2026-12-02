@@ -2,7 +2,9 @@
 #include "pole_fit.hpp"
 
 namespace hepcat {
-enum class retained_basis { sewn, expanded, regular_remainders };
+enum class retained_basis { sewn, expanded, linear_remainders, mass_regular, quadratic_remainders };
+
+bool has_inverse_mass(const Algebra &, Id expression, Id mass);
 
 // Construct progressively within the span of admissible terms of sewn amplitudes.
 // Return no proposal if the sampled deficit lies outside that span.

@@ -211,25 +211,6 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     }
     return charts;
 }
-// Only explicit inverse mass factors can make a regular light-mass limit depend on
-// cancellations. The exchanged mass inside a physical propagator is a different case.
-bool has_inverse_mass(const Algebra &a, Id root, Id mass) {
-    std::set<Id> visited;
-    auto visit = [&](auto self, Id id) -> bool {
-        if (!visited.insert(id).second) return false;
-        const auto &node = a.node(id);
-        if (node.head == "Power" && node.args.size() == 2) {
-            mpq_class power;
-            const auto &base = a.node(node.args[0]);
-            if ((node.args[0] == mass || (base.head == "Times" &&
-                 std::find(base.args.begin(), base.args.end(), mass) != base.args.end())) &&
-                a.number(node.args[1], power) && power < 0) return true;
-        }
-        return std::any_of(node.args.begin(), node.args.end(), [&](Id sub) { return self(self, sub); });
-    };
-    return visit(visit, root);
-}
-
 using tensor_cache = std::map<std::tuple<int, int, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
@@ -619,18 +600,24 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         if (!best || (single_mass_scale && has_inverse_mass(a, best->reduced, unit))) {
             // A large unrestricted basis may exhaust its budget before the lower-pole
             // pieces are tested. Keep those directions in a separate, bounded fit.
-            std::set<ids> alternative_orders;
-            for (const auto &order : orders) {
-                ids keys;
-                for (const auto &c : order) keys.push_back(c.propagator);
-                if (!alternative_orders.insert(keys).second) continue;
-                factorization_report attempt;
-                try {
-                    if (auto result = fit_ordered_retained(a, order, helicities, spins,
-                            retained_basis::regular_remainders, points, controls, audit, attempt))
-                        consider(*result, attempt);
-                } catch (const residue_unsupported &e) {
-                    reason = e.what();
+            for (auto basis : {retained_basis::linear_remainders, retained_basis::mass_regular,
+                               retained_basis::quadratic_remainders}) {
+                // After the linear span fails, try two insertions with no inverse fermion
+                // masses first. Keep the unrestricted remainder span as a fallback.
+                if (basis != retained_basis::linear_remainders && best) break;
+                std::set<ids> alternative_orders;
+                for (const auto &order : orders) {
+                    ids keys;
+                    for (const auto &c : order) keys.push_back(c.propagator);
+                    if (!alternative_orders.insert(keys).second) continue;
+                    factorization_report attempt;
+                    try {
+                        if (auto result = fit_ordered_retained(a, order, helicities, spins,
+                                basis, points, controls, audit, attempt))
+                            consider(*result, attempt);
+                    } catch (const residue_unsupported &e) {
+                        reason = e.what();
+                    }
                 }
             }
         }
