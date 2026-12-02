@@ -54,6 +54,43 @@ routing_decision first_method(const model& vertices, const std::vector<std::stri
   return {method::ordinary, "ordinary completion favored for this external spin content"};
 }
 
+// Try normalized vector wavefunctions early when the same null leg radiates
+// from massive vector and (if present) fermion lines. Their cuts then share
+// polarization-normalization poles. At five points a single compatible partner
+// suffices for a tree denominator, and at most two null legs keep the basis small.
+bool prefer_polarized_residues(Algebra& a, const amplitude& process, const model& vertices) {
+  const auto& legs = process.particles();
+  if (legs.size() != 5) return false;
+  std::vector<int> null_vectors, massive_vectors, fermions;
+  for (std::size_t i = 0; i < legs.size(); ++i) {
+    const int spin = vertices.particle(legs[i]).spin2;
+    const bool massless = a.masses()[i] == a.integer(0);
+    if (spin == 2) (massless ? null_vectors : massive_vectors).push_back(static_cast<int>(i + 1));
+    else if (spin == 1 && !massless) fermions.push_back(static_cast<int>(i + 1));
+    else return false;
+  }
+  if (null_vectors.empty() || null_vectors.size() > 2 || massive_vectors.size() < 2 ||
+      (!fermions.empty() && fermions.size() != 2)) return false;
+  auto radiates = [&](int k, const std::vector<int>& emitters) {
+    for (int emitter : emitters) {
+      for (const auto& row : process.factorization_products()) {
+        for (const auto& shell : row.shells) {
+          auto contains = [&](int leg) {
+            return std::find(shell.legs.begin(), shell.legs.end(), leg) != shell.legs.end();
+          };
+          const bool pair = shell.legs.size() == 2 && contains(k) && contains(emitter);
+          const bool complement = shell.legs.size() == legs.size() - 2 && !contains(k) && !contains(emitter);
+          if ((pair || complement) && a.parse(shell.mass) == a.masses()[emitter - 1]) return true;
+        }
+      }
+    }
+    return false;
+  };
+  return std::all_of(null_vectors.begin(), null_vectors.end(), [&](int k) {
+    return radiates(k, massive_vectors) && (fermions.empty() || radiates(k, fermions));
+  });
+}
+
 std::string validation_failure(const validation_report &report) {
   std::ostringstream reason;
   reason << "construction validation failed (seed " << report.seed << ")";
@@ -96,14 +133,30 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
     high_energy_result_.emplace(a, result.reduced, masses_);
   };
   const bool prefer_physical = vertices_model_->prefers_physical_poles() || channels_model_->prefers_physical_poles();
+  auto fit_polarizations = [&] {
+    factorization_report attempt;
+    auto result = ordered_residue_reconstruction(a, *this, *vertices_model_, attempt,
+        ordered_search::polarizations, physical_only, prefer_physical);
+    store(result);
+    report_ = std::move(attempt);
+  };
+  const bool polarized_first = prefer_polarized_residues(a, *this, *vertices_model_);
+  if (polarized_first) {
+    try {
+      fit_polarizations();
+      return;
+    } catch (const residue_unsupported&) {
+      // Other tensor bases and regenerated lower products remain available.
+    }
+  }
   report_ = {};
   try {
-    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, false, physical_only, prefer_physical));
+    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, ordered_search::usual, physical_only, prefer_physical));
     return;
   } catch (const ordered_basis_exhausted& original) {
     // Explicitly supplied products may carry extra assumptions. Only regenerate
     // model-derived residues. A change of labels cannot repair missing physics.
-    if (std::any_of(products_.begin(), products_.end(), [](const auto& r) { return !r.generated_; })) throw;
+    const bool generated = std::all_of(products_.begin(), products_.end(), [](const auto& r) { return r.generated_; });
     std::vector<int> colors;
     std::vector<std::size_t> pivots;
     for (std::size_t i = 0; i < particles_.size(); ++i) {
@@ -114,6 +167,7 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
     }
     std::set<std::vector<std::string>> seen{particles_};
     for (auto pivot : pivots) {
+      if (!generated) break;
       for (int direction : {1, -1}) {
         std::vector<std::string> legs;
         std::vector<Id> labels;
@@ -132,7 +186,7 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
         trial.setKinematics(trial_masses, {});
         factorization_report attempt;
         try {
-          const auto fit = ordered_residue_reconstruction(trial, alternate, *vertices_model_, attempt, true, physical_only, prefer_physical);
+          const auto fit = ordered_residue_reconstruction(trial, alternate, *vertices_model_, attempt, ordered_search::primary, physical_only, prefer_physical);
           auto restore = [&](Id id) {
             amp_expression image(trial, id, alternate.masses_);
             return model_detail::relabel_external(a, image.import_into(a), labels);
@@ -159,6 +213,14 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
         } catch (const residue_unsupported&) {
           continue;
         }
+      }
+    }
+    if (!polarized_first && particles_.size() == 5 && !pivots.empty()) {
+      try {
+        fit_polarizations();
+        return;
+      } catch (const residue_unsupported& e) {
+        throw ordered_basis_exhausted(std::string(original.what()) + "; " + e.what());
       }
     }
     if (seen.size() == 1) throw;

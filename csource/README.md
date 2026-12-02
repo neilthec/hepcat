@@ -296,6 +296,22 @@ Vanishing of the **target** at infinity is a physical input. The separate fixed-
 energy check tests a different limit. No deformation roots or Feynman amplitudes
 are used to determine coefficients. A supplied Feynman model enters after final reduction.
 
+For five external legs with a radiated massless vector, a further search writes
+each vector polarization with one angle endpoint and one square endpoint.
+It keeps the auxiliary spinor of each massless polarization independent while
+fitting the signed lower-point residues. For two external fermions it also
+enumerates open spinor chains between their endpoints. Each update uses the
+current pole and at most one later compatible pole. The completed sum uses a
+spectator momentum whose normalization is a supplied physical propagator.
+For a fermion pair, HEPCAT can fit the model mass monomials and the spinor
+terms together. A spinor basis sufficient at one mass assignment can otherwise
+give coefficients that fail as the independent masses vary. Independent exact
+cut samples check the resulting sum and its physical-reference substitution.
+When one or two null vectors can radiate from the massive vector lines and
+from any external fermion pair, the ordered constructor tries this basis first.
+Otherwise it remains available after the previous bases and external orderings.
+The choice uses the supplied channel splits and masses.
+
 The coefficients must work when the independent parameters of the model change.
 HEPCAT samples those inputs separately and evaluates the dependent couplings at each assignment.
 It also checks the proposed result on every physical cut while perturbing one input at a time.

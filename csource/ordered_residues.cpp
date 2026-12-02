@@ -1,5 +1,6 @@
 #include "ordered_residues.hpp"
 #include "ordered_retained.hpp"
+#include "continuations.hpp"
 #include "pole_fit.hpp"
 #include "color_basis.hpp"
 #include "high_energy_chart.hpp"
@@ -403,10 +404,64 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
             throw residue_unsupported("ordered reconstruction failed its independent residue check");
     return sum;
 }
+
+// Fit each new pole with spinor words which cannot change an earlier residue.
+// Each denominator paired with the selected cut is an unprotected tree split.
+Id match_polarizations(Algebra& a, const std::vector<cut>& cuts, const std::vector<int>& spins,
+                       const std::vector<int>& weights, const std::set<Id>& masses, Id unit,
+                       parameter_grid& points, const samples& controls, const samples& audit,
+                       std::map<int, std::vector<tensor>>& cache, factorization_report& report) {
+    const int n = spins.size();
+    const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
+    const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
+    Id sum = a.integer(0);
+    for (std::size_t i = 0; i < cuts.size(); ++i) {
+        const auto& c = cuts[i];
+        if (agrees(a, c, sum, controls, 11457, report)) continue;
+        ids partners;
+        for (std::size_t j = i + 1; j < cuts.size(); ++j)
+            if (cuts[j].supplied && compatible_splits(c.shell, cuts[j].shell, n))
+                partners.push_back(a.pow(cuts[j].propagator, -1));
+        std::optional<Id> correction;
+        for (int degree = 0; degree <= 3 && !correction; ++degree) {
+            if (!cache.count(degree)) {
+                auto words = ordered_polarization_words(a, spins, weights, degree);
+                if (fermions) std::stable_sort(words.begin(), words.end(), [&](const tensor& l, const tensor& r) {
+                    return std::make_pair(l.insertions, a.cost(l.expression)) <
+                           std::make_pair(r.insertions, a.cost(r.expression));
+                });
+                cache.emplace(degree, std::move(words));
+            }
+            std::vector<tensor> basis;
+            for (const auto& t : cache.at(degree)) {
+                if (t.insertions < 2) basis.push_back(t);
+                if (t.insertions < 4)
+                    for (Id other : partners)
+                        basis.push_back({a.mul({t.expression, other}), t.insertions - 2});
+                if (basis.size() > 6500)
+                    throw residue_unsupported("ordered polarized residue basis exhausted on " + a.format(c.propagator));
+            }
+            if (basis.empty()) continue;
+            report.candidates += basis.size();
+            if (fermions && degree == 2)
+                correction = fit_ordered_polarization_masses(a, c, sum, basis, masses, unit, pairs,
+                                                            points, controls, report, spins);
+            if (!correction)
+                correction = pole_correction(a, c, sum, basis, masses, unit, pairs, points, controls, true, fermions, report);
+        }
+        if (!correction) throw residue_unsupported("polarized words could not match " + a.format(c.propagator));
+        sum = a.add({sum, *correction});
+        ++report.retained_updates;
+    }
+    for (const auto& c : cuts)
+        if (!agrees(a, c, sum, audit, 99357, report))
+            throw residue_unsupported("polarized reconstruction failed its independent residue check");
+    return sum;
+}
 } // namespace
 
 ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &process, const model &vertices,
-                                              factorization_report &report, bool primary_only, bool require_physical_poles, bool prefer_physical_poles) {
+                                              factorization_report &report, ordered_search search, bool require_physical_poles, bool prefer_physical_poles) {
     const int n = a.masses().size();
     if (process.particles().size() != a.masses().size())
         throw std::invalid_argument("missing external particle information");
@@ -666,6 +721,64 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             retained_components.push_back(a.mul({color.tensors[component], best->retained_sum}));
             reduced_components.push_back(a.mul({color.tensors[component], best->reduced}));
         };
+        if (search == ordered_search::polarizations) {
+            const auto fermions = std::count(spins.begin(), spins.end(), 1);
+            const auto charts = physical_references(a, original, vectors);
+            reason = "no admissible physical spectator and polarization basis";
+            if (has_null_vector && n == 5 && (fermions == 0 || fermions == 2) && !charts.empty()) {
+                if (fermions == 2) {
+                    // Exchange cuts often have fewer independent model monomials.
+                    // Try those and their complementary radiation-first order.
+                    const auto first = orders.front();
+                    for (bool radiation_first : {true, false}) {
+                        auto sorted = first;
+                        std::stable_partition(sorted.begin(), sorted.end(), [&](const cut& c) {
+                            bool radiation = std::any_of(c.shell.legs.begin(), c.shell.legs.end(), [&](int leg) {
+                                return spins[leg-1] == 2 && a.masses()[leg-1] == a.integer(0);
+                            });
+                            return radiation == radiation_first;
+                        });
+                        orders.insert(orders.begin(), std::move(sorted));
+                    }
+                }
+                std::map<int, std::vector<tensor>> words;
+                std::set<ids> seen_orders;
+                for (const auto& order : orders) {
+                    ids keys;
+                    for (const auto& c : order) keys.push_back(c.propagator);
+                    if (!seen_orders.insert(keys).second) continue;
+                    ++fallback_orders;
+                    factorization_report attempt;
+                    try {
+                        Id raw = match_polarizations(a, order, spins, helicities, masses, unit,
+                                                     points, controls, audit, words, attempt);
+                        reason = "the physical spectator substitution failed its independent residue check";
+                        for (const auto& chart : charts) {
+                            std::map<Id, reference_choice> choices;
+                            for (int k : vectors) {
+                                if (a.masses()[k-1] != a.integer(0)) continue;
+                                Id side = a.atom(helicities[k-1] > 0 ? "\"Square\"" : "\"Angle\"");
+                                Id xi = a.call("Spinor", {a.atom("\"Xi\""), side, a.integer(k)});
+                                choices.emplace(xi, reference_choice{k, chart.spectator, true});
+                            }
+                            Id physical = replace_external_references(a, raw, choices);
+                            if (std::all_of(original.begin(), original.end(), [&](const cut& c) {
+                                return agrees(a, c, physical, audit, 91283, attempt);
+                            }) && consider(physical, attempt)) {
+                                if (std::all_of(original.begin(), original.end(), [&](const cut& c) {
+                                    return agrees(a, c, best->reduced, audit, 47653, attempt);
+                                })) break;
+                                best.reset();
+                            }
+                        }
+                    } catch (const residue_unsupported& e) { reason = e.what(); }
+                    if (best) break;
+                }
+            }
+            if (!best) throw ordered_basis_exhausted("polarization reconstruction: " + reason);
+            save_component(fallback_orders);
+            continue;
+        }
         // Once a color coefficient required this basis, the old construction
         // was unresolved. Try the same inexpensive fit on the remaining colors.
         if (shared_brackets_recovered_component && fit_shared_brackets()) {
@@ -718,7 +831,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             if (!single_chirality && (!found || compare_tensors))
                 fit_tensors(order, mode);
         }
-        if (primary_only) {
+        if (search == ordered_search::primary) {
             if (!best) throw ordered_basis_exhausted(reason);
             save_component(tried.size());
             continue;

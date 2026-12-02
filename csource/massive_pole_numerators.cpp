@@ -412,6 +412,12 @@ ids scalar_weights(Algebra &a, const cut &channel, Id seed, const std::set<Id> &
     return factors;
 }
 
+ids ordered_polarization_couplings(Algebra& a, const cut& channel, Id seed,
+                                  const std::set<Id>& masses, Id unit, const bindings& point) {
+    const auto phase = residual_phase(a, channel, seed, point);
+    return phase ? scalar_weights(a, channel, seed, masses, unit, point, *phase, false, true) : ids{};
+}
+
 std::optional<Id> pole_correction(Algebra &a, const cut &channel, Id seed, const std::vector<tensor> &tensors,
                                   const std::set<Id> &masses, Id unit, int spinor_pairs, parameter_grid &points,
                                   const samples &controls, bool include_ratios, bool fermions, factorization_report &report) {

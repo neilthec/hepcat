@@ -47,6 +47,9 @@ samples model_points(Algebra &, const model &, const ids &, const std::vector<un
                      bool probe_each_input = false);
 bool agrees(Algebra &, const cut &, Id candidate, const samples &, unsigned first_chart,
             factorization_report &);
+// Dimensionless model factors carried by the current signed residue deficit.
+ids ordered_polarization_couplings(Algebra&, const cut&, Id seed, const std::set<Id>& masses,
+                                  Id mass_unit, const bindings&);
 std::optional<Id> pole_correction(Algebra &, const cut &, Id partial_sum, const std::vector<tensor> &,
                                   const std::set<Id> &masses, Id mass_unit, int spinor_pairs, parameter_grid &,
                                   const samples &controls, bool mass_ratios, bool odd_mass_powers,
