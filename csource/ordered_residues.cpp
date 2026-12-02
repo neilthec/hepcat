@@ -524,6 +524,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     // If a color coefficient needs a different cut order, compare those
     // orders for the remaining coefficients of the same amplitude as well.
     bool used_reference_order = false;
+    bool shared_brackets_recovered_component = false;
     std::set<Id> external_fermion_masses;
     for (int i = 0; i < n; ++i)
         if (spins[i] == 1 && a.masses()[i] != a.integer(0))
@@ -579,6 +580,34 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             return true;
         };
+        std::size_t shared_orders = 0;
+        auto fit_shared_brackets = [&] {
+            ++shared_orders;
+            factorization_report attempt;
+            try {
+                if (auto result = fit_ordered_retained(a, original, helicities, spins,
+                        retained_basis::shared_brackets, points, controls, audit, attempt))
+                    return consider(*result, attempt);
+            } catch (const residue_unsupported &e) {
+                reason = e.what();
+            }
+            return false;
+        };
+        auto save_component = [&](std::size_t orders_tried) {
+            report.retained_updates += selected.retained_updates;
+            report.channel_orders += orders_tried;
+            report.training_samples += selected.training_samples;
+            report.validation_samples += selected.validation_samples;
+            report.candidates += selected.candidates;
+            retained_components.push_back(a.mul({color.tensors[component], best->retained_sum}));
+            reduced_components.push_back(a.mul({color.tensors[component], best->reduced}));
+        };
+        // Once a color coefficient required this basis, the old construction
+        // was unresolved. Try the same inexpensive fit on the remaining colors.
+        if (shared_brackets_recovered_component && fit_shared_brackets()) {
+            save_component(1);
+            continue;
+        }
         auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode, int first_slot = 0) {
             factorization_report attempt;
             try {
@@ -732,15 +761,12 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 }
             }
         }
+        if (!best && !shared_orders && fit_shared_brackets()) {
+            shared_brackets_recovered_component = true;
+        }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
-        report.retained_updates += selected.retained_updates;
-        report.channel_orders += tried.size() + reversed_orders.size() + cyclic_orders;
-        report.training_samples += selected.training_samples;
-        report.validation_samples += selected.validation_samples;
-        report.candidates += selected.candidates;
-        retained_components.push_back(a.mul({color.tensors[component], best->retained_sum}));
-        reduced_components.push_back(a.mul({color.tensors[component], best->reduced}));
+        save_component(tried.size() + reversed_orders.size() + cyclic_orders + shared_orders);
     }
     return {a.add(retained_components), a.add(reduced_components)};
 }

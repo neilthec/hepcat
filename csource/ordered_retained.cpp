@@ -2,6 +2,7 @@
 #include "modular_fit.hpp"
 #include <algorithm>
 #include <limits>
+#include <tuple>
 
 namespace hepcat {
 // Explicit inverse masses can amplify cancellations in a regular light-mass limit.
@@ -31,6 +32,119 @@ struct structure {
     int degree = 0;
     std::set<Id> poles;
 };
+// Multiplicities of external angle and square brackets present in every
+// term. A sum takes the intersection, so factored inputs need no expansion.
+using bracket_powers = std::map<Id, unsigned>;
+
+void intersect_brackets(bracket_powers &left, const bracket_powers &right) {
+    for (auto it = left.begin(); it != left.end();) {
+        auto found = right.find(it->first);
+        if (found == right.end()) it = left.erase(it);
+        else {
+            it->second = std::min(it->second, found->second);
+            ++it;
+        }
+    }
+}
+
+bracket_powers common_brackets(const Algebra &a, Id root) {
+    const auto &node = a.node(root);
+    if (node.head == "SpinorChain" && node.args.size() == 2) {
+        for (Id ep : node.args) {
+            const auto &spinor = a.node(ep);
+            if (spinor.head != "Spinor" || spinor.args.size() != 3) return {};
+            const int leg = a.leg(spinor.args[2]);
+            if (leg < 1 || leg > static_cast<int>(a.masses().size())) return {};
+            const auto &kind = a.node(spinor.args[0]).head;
+            if (kind != "\"Spin\"" && kind != "\"Helicity\"") return {};
+        }
+        return {{root, 1}};
+    }
+    bracket_powers result;
+    if (node.head == "Power") {
+        mpq_class exponent;
+        if (a.number(node.args[1], exponent) && exponent.get_den() == 1 && exponent > 0 && exponent <= 4) {
+            result = common_brackets(a, node.args[0]);
+            for (auto &entry : result) entry.second *= exponent.get_num().get_ui();
+        }
+    } else if (node.head == "Times") {
+        for (Id term : node.args)
+            for (auto [id, power] : common_brackets(a, term)) result[id] += power;
+    } else if (node.head == "Plus" && !node.args.empty()) {
+        result = common_brackets(a, node.args.front());
+        for (std::size_t i = 1; i < node.args.size() && !result.empty(); ++i)
+            intersect_brackets(result, common_brackets(a, node.args[i]));
+    }
+    return result;
+}
+
+// One color coefficient can have fewer nonzero poles than the full amplitude.
+// The shared brackets already supply some external spin slots on every cut.
+struct shared_bracket_basis {
+    ids poles;
+    std::vector<int> free_spins;
+    Id factor{};
+    std::set<std::tuple<Id, int, int>> generated;
+    std::map<int, std::vector<tensor>> numerators;
+    std::size_t visits = 0;
+
+    bool initialize(Algebra &a, const std::vector<cut> &cuts, const std::vector<int> &spins) {
+        free_spins = spins;
+        bracket_powers shared;
+        for (const auto &c : cuts) {
+            if (c.target == a.integer(0)) continue;
+            auto brackets = common_brackets(a, c.target);
+            if (poles.empty()) shared = std::move(brackets);
+            else intersect_brackets(shared, brackets);
+            if (shared.empty()) return false;
+            poles.push_back(c.propagator);
+        }
+        ids factors;
+        for (auto [bracket, power] : shared) {
+            factors.push_back(a.pow(bracket, power));
+            for (Id ep : a.node(bracket).args) {
+                const int leg = a.leg(a.node(ep).args[2]) - 1;
+                if (power > static_cast<unsigned>(free_spins[leg])) return false;
+                free_spins[leg] -= static_cast<int>(power);
+            }
+        }
+        if (factors.empty()) return false;
+        factor = a.mul(std::move(factors));
+        return true;
+    }
+
+    void append(Algebra &a, Id scalar, int numerator_dimension, int original_poles, int pairs,
+                const std::vector<int> &weights, const std::vector<int> &legs,
+                std::set<Id> &extra, std::size_t extra_limit) {
+        // Move from the cut's pole product to a product of k active
+        // poles. Two extra numerator dimensions balance each added pole.
+        for (int k = 1; k <= static_cast<int>(poles.size()); ++k) {
+            const int degree = numerator_dimension + 2 * (k - original_poles) - pairs;
+            if (degree < 0 || degree > 2 || degree >= 2 * k ||
+                !generated.emplace(scalar, k, degree).second) continue;
+            if (!numerators.count(degree))
+                numerators[degree] = spin_tensors(a, free_spins, degree, weights, legs, 0, false, 4096);
+            if (std::none_of(numerators.at(degree).begin(), numerators.at(degree).end(),
+                             [&](const tensor &t) { return t.insertions == degree; })) continue;
+            auto append = [&](auto self, std::size_t start, int remaining, Id factor) -> void {
+                if (++visits > 16 * extra_limit)
+                    throw residue_unsupported("ordered common-bracket subset budget exhausted");
+                if (remaining == 0) {
+                    for (const auto &t : numerators.at(degree)) {
+                        if (t.insertions == degree) extra.insert(a.mul({factor, t.expression}));
+                        if (extra.size() > extra_limit)
+                            throw residue_unsupported("ordered common-bracket basis budget exhausted");
+                    }
+                    return;
+                }
+                for (std::size_t j = start; j + remaining <= poles.size(); ++j)
+                    self(self, j + 1, remaining - 1, a.mul({factor, a.pow(poles[j], -1)}));
+            };
+            append(append, 0, k, a.mul({factor, scalar}));
+        }
+    }
+};
+
 class local_terms {
     Algebra &a;
     const std::vector<int> &weights;
@@ -154,6 +268,9 @@ class local_terms {
         const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
         std::map<int, std::vector<tensor>> numerators;
         std::set<Id> extra;
+        const bool factored = basis == retained_basis::shared_brackets;
+        shared_bracket_basis shared;
+        if (factored && !shared.initialize(a, cuts, spins)) return {};
         const bool regular = basis == retained_basis::mass_regular;
         std::set<Id> fermion_masses;
         if (regular) {
@@ -241,6 +358,11 @@ class local_terms {
                 }
                 if (!monomial || (regular && !mass_regular(a.mul(scalars))))
                     continue;
+                if (factored) {
+                    shared.append(a, a.mul(scalars), numerator_dimension, static_cast<int>(shape->poles.size()),
+                                  pairs, weights, legs, extra, extra_limit);
+                    continue;
+                }
                 auto complete = [&](int removed, Id omitted) {
                     const int degree = numerator_dimension - 2 * removed - pairs;
                     const int k = static_cast<int>(shape->poles.size()) - removed;
