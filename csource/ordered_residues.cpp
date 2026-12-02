@@ -263,7 +263,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 const int budget = std::min(2 * k - 1 - refs, degree_limit);
                 if (budget < 0)
                     return;
-                const bool mixed = !gauge || (polarized_vectors && ref.spectator);
+                const bool mixed = polarized_vectors && (!gauge || ref.spectator);
                 const auto key = std::make_tuple(ref.spectator, budget, mixed);
                 if (!tensors.count(key)) {
                     auto numerators = fermions || !helicities.empty()
@@ -551,6 +551,17 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             return true;
         };
+        auto fit_tensors = [&](const std::vector<cut> &order, bool polarized_vectors) {
+            factorization_report attempt;
+            try {
+                const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
+                                                   points, controls, audit, tensors, attempt, polarized_vectors);
+                return consider(candidate, attempt);
+            } catch (const residue_unsupported &e) {
+                reason = e.what();
+            }
+            return false;
+        };
         // Try one angle and one square spinor for each massive vector first.
         const auto attempts = (mixed_vectors ? 2 : 1) * orders.size();
         for (std::size_t index = 0; index < attempts; ++index) {
@@ -562,18 +573,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 keys.push_back(c.propagator);
             if (!tried.emplace(polarized_vectors, keys).second)
                 continue;
-            auto fit_tensors = [&] {
-                factorization_report attempt;
-                try {
-                    const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
-                                                       points, controls, audit, tensors, attempt, polarized_vectors);
-                    return consider(candidate, attempt);
-                } catch (const residue_unsupported &e) {
-                    reason = e.what();
-                }
-                return false;
-            };
-            if (single_chirality && fit_tensors())
+            if (single_chirality && fit_tensors(order, polarized_vectors))
                 continue;
             bool found = false;
             if (polarized_vectors && (has_null || colored)) {
@@ -591,7 +591,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 }
             }
             if (!single_chirality && (!found || compare_tensors))
-                fit_tensors();
+                fit_tensors(order, polarized_vectors);
         }
         const bool single_mass_scale = unit != a.integer(1) &&
             std::all_of(masses.begin(), masses.end(), [&](Id m) { return m == unit || m == a.integer(0); });
@@ -619,6 +619,18 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                         reason = e.what();
                     }
                 }
+            }
+        }
+        // Restricting each massive vector to an angle-square pair can leave
+        // a residue outside the bounded numerator basis. With fermion spinors
+        // present, also allow two angle or two square endpoints on that vector.
+        const bool has_fermion = std::find(spins.begin(), spins.end(), 1) != spins.end();
+        if (!best && !has_null_vector && !vectors.empty() && has_fermion) {
+            for (const auto &order : orders) {
+                ids keys;
+                for (const auto &c : order) keys.push_back(c.propagator);
+                if (tried.emplace(false, keys).second)
+                    fit_tensors(order, false);
             }
         }
         if (!best)
