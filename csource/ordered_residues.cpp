@@ -688,6 +688,25 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                     fit_tensors(order, vector_basis::unrestricted, true);
             }
         }
+        // A correction cannot change a pole already matched. Group cuts that
+        // share an external leg so their common poles remain available together.
+        if (!best) {
+            for (int leg = n; leg >= 1 && !best; --leg) {
+                for (bool first : {true, false}) {
+                    auto order = orders.front();
+                    std::stable_partition(order.begin(), order.end(), [&](const cut &c) {
+                        const auto &legs = c.shell.legs;
+                        const bool contains = std::find(legs.begin(), legs.end(), leg) != legs.end();
+                        return contains == first;
+                    });
+                    ids keys;
+                    for (const auto &c : order) keys.push_back(c.propagator);
+                    if (tried.emplace(vector_basis::mixed, keys).second &&
+                        fit_tensors(order, vector_basis::mixed))
+                        break;
+                }
+            }
+        }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
         report.retained_updates += selected.retained_updates;

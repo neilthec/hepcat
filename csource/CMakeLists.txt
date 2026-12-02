@@ -155,6 +155,11 @@ if(BUILD_TESTING)
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --case sm5_cea1b77609a1 --native-only --workers 2 --points 10000 --seed 85891)
         set_tests_properties(sm_five_point_identical_fermion_radiation PROPERTIES LABELS integration)
+        # The mixed-helicity gluons require a different order of physical cuts.
+        add_test(NAME sm_five_point_ordered_mixed_gluon_Z COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_b3405b917d50 --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
+        set_tests_properties(sm_five_point_ordered_mixed_gluon_Z PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_ordered_chiral_gluons COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --case sm5_7b4f5da14469 --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
