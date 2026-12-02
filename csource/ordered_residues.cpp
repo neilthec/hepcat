@@ -212,16 +212,23 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     return charts;
 }
 enum class vector_basis { unrestricted, mixed_with_reference, mixed };
-using tensor_cache = std::map<std::tuple<int, int, bool>, std::vector<tensor>>;
+using tensor_cache = std::map<std::tuple<int, int, bool, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
                const std::vector<int> &vectors, const std::vector<int> &helicities, const std::set<Id> &masses,
                Id unit, parameter_grid &points, const samples &controls, const samples &audit,
-               tensor_cache &tensors, factorization_report &report, vector_basis mode) {
+               tensor_cache &tensors, factorization_report &report, vector_basis mode, bool reverse_order) {
     const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
     const int spinor_pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
     std::vector<int> leg_order(n);
     std::iota(leg_order.begin(), leg_order.end(), 0);
+    auto degrees = spins;
+    auto weights = helicities;
+    if (reverse_order) {
+        std::reverse(leg_order.begin(), leg_order.end());
+        std::reverse(degrees.begin(), degrees.end());
+        std::reverse(weights.begin(), weights.end());
+    }
     const auto zero = a.integer(0);
     const bool chiral = !helicities.empty() &&
                         std::all_of(a.masses().begin(), a.masses().end(), [&](Id m) { return m == zero; }) &&
@@ -266,10 +273,10 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                     return;
                 const bool mixed = mode == vector_basis::mixed ||
                                    (mode == vector_basis::mixed_with_reference && (!gauge || ref.spectator));
-                const auto key = std::make_tuple(ref.spectator, budget, mixed);
+                const auto key = std::make_tuple(ref.spectator, budget, mixed, reverse_order);
                 if (!tensors.count(key)) {
                     auto numerators = fermions || !helicities.empty()
-                                          ? spin_tensors(a, spins, budget, helicities, leg_order, ref.spectator,
+                                          ? spin_tensors(a, degrees, budget, weights, leg_order, ref.spectator,
                                                          mixed, column_limit)
                                           : polarization_numerators(a, vectors, budget);
                     if (ref.spectator) {
@@ -510,6 +517,14 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     // If a color coefficient needs a different cut order, compare those
     // orders for the remaining coefficients of the same amplitude as well.
     bool used_reference_order = false;
+    std::set<Id> external_fermion_masses;
+    for (int i = 0; i < n; ++i)
+        if (spins[i] == 1 && a.masses()[i] != a.integer(0))
+            external_fermion_masses.insert(a.masses()[i]);
+    auto inverse_fermion_mass = [&](Id expression) {
+        return std::any_of(external_fermion_masses.begin(), external_fermion_masses.end(),
+                           [&](Id mass) { return has_inverse_mass(a, expression, mass); });
+    };
     for (std::size_t component = 0; component < color.tensors.size(); ++component) {
         auto original = channels;
         for (std::size_t i = 0; i < original.size(); ++i)
@@ -528,7 +543,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         const bool mixed_vectors = has_null_vector && std::any_of(vectors.begin(), vectors.end(), [&](int leg) {
             return a.masses()[leg - 1] != a.integer(0);
         });
-        auto consider = [&](Id raw, const factorization_report &attempt) {
+        auto consider = [&](Id raw, const factorization_report &attempt, bool regular_only = false) {
             amp_expression reduced(a, raw, process.external_masses());
             reduced.reduce();
             const Id reduced_root = validation_detail::import_expression(a, reduced);
@@ -541,6 +556,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             };
             if (score(reduced_root) < score(compact))
                 compact = reduced_root;
+            if (regular_only && inverse_fermion_mass(compact)) return false;
             const auto size = score(compact);
             if (!best || size < best_score) {
                 // The fit may interpolate correlated mass ratios. Test the
@@ -556,12 +572,12 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             return true;
         };
-        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode) {
+        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode, bool reverse_order = false) {
             factorization_report attempt;
             try {
                 const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
-                                                   points, controls, audit, tensors, attempt, mode);
-                return consider(candidate, attempt);
+                                                   points, controls, audit, tensors, attempt, mode, reverse_order);
+                return consider(candidate, attempt, reverse_order);
             } catch (const residue_unsupported &e) {
                 reason = e.what();
             }
@@ -660,10 +676,22 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                     used_reference_order = true;
             }
         }
+        // The last slash momentum is eliminated by conservation. Changing that
+        // choice changes the independent tensors selected on each cut. This can
+        // remove inverse fermion masses that cancel only in the complete sum.
+        std::set<ids> reversed_orders;
+        if (!external_fermion_masses.empty() && (!best || inverse_fermion_mass(best->reduced))) {
+            for (const auto &order : orders) {
+                ids keys;
+                for (const auto &c : order) keys.push_back(c.propagator);
+                if (reversed_orders.insert(keys).second)
+                    fit_tensors(order, vector_basis::unrestricted, true);
+            }
+        }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
         report.retained_updates += selected.retained_updates;
-        report.channel_orders += tried.size();
+        report.channel_orders += tried.size() + reversed_orders.size();
         report.training_samples += selected.training_samples;
         report.validation_samples += selected.validation_samples;
         report.candidates += selected.candidates;
