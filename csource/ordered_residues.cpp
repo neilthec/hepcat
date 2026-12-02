@@ -211,18 +211,19 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     }
     return charts;
 }
-enum class vector_basis { unrestricted, mixed_with_reference, mixed };
-using tensor_cache = std::map<std::tuple<int, int, bool, int>, std::vector<tensor>>;
+enum class vector_basis { unrestricted, mixed_with_reference, mixed, polarized_pairs };
+using tensor_cache = std::map<std::tuple<int, int, bool, int, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
                const std::vector<int> &vectors, const std::vector<int> &helicities, const std::set<Id> &masses,
                Id unit, parameter_grid &points, const samples &controls, const samples &audit,
-               tensor_cache &tensors, factorization_report &report, vector_basis mode, int first_slot) {
+               tensor_cache &tensors, factorization_report &report, vector_basis mode, int first_slot,
+               const ordered_spin_factor *spin_factor = nullptr) {
     const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
     const int spinor_pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
     std::vector<int> leg_order(n);
     std::iota(leg_order.begin(), leg_order.end(), 0);
-    auto degrees = spins;
+    auto degrees = spin_factor ? spin_factor->remaining : spins;
     auto weights = helicities;
     // A negative slot traverses the legs backwards. Otherwise choose the first
     // leg cyclically. Rotate the spin degrees and chiral weights with the labels.
@@ -236,8 +237,13 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
         if (!weights.empty())
             std::rotate(weights.begin(), weights.begin() + first_slot, weights.end());
     }
+    const bool paired = mode == vector_basis::polarized_pairs;
+    const auto max_columns = paired ? 4 * column_limit : column_limit;
+    // On a massive-only chart this also orders the tensors by slash count
+    // and size, so shorter directions enter the residue fit first.
+    if (paired && weights.empty()) weights.resize(n);
     const auto zero = a.integer(0);
-    const bool chiral = !helicities.empty() &&
+    const bool chiral = !paired && !spin_factor && !helicities.empty() &&
                         std::all_of(a.masses().begin(), a.masses().end(), [&](Id m) { return m == zero; }) &&
                         std::all_of(channels.begin(), channels.end(), [](const cut &c) {
                             return c.shell.legs.size() == 2 && c.shell.mass == "0";
@@ -246,7 +252,11 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
     if (chiral)
         for (const auto &c : channels)
             active.push_back(!agrees(a, c, zero, controls, 71141, report));
-    const auto references = physical_references(a, channels, vectors);
+    // A reference replacement needs both original slots of a massless vector.
+    const bool partial_gauge_slot = spin_factor && std::any_of(vectors.begin(), vectors.end(), [&](int leg) {
+        return a.masses()[leg - 1] == zero && spin_factor->remaining[leg - 1] != spins[leg - 1];
+    });
+    const auto references = partial_gauge_slot ? std::vector<reference_chart>{} : physical_references(a, channels, vectors);
     const bool gauge =
         std::any_of(vectors.begin(), vectors.end(), [&](int leg) { return a.masses()[leg - 1] == zero; });
     Id sum = zero;
@@ -278,13 +288,15 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 const int budget = std::min(2 * k - 1 - refs, degree_limit);
                 if (budget < 0)
                     return;
-                const bool mixed = mode == vector_basis::mixed ||
+                const bool mixed = paired || mode == vector_basis::mixed ||
                                    (mode == vector_basis::mixed_with_reference && (!gauge || ref.spectator));
-                const auto key = std::make_tuple(ref.spectator, budget, mixed, first_slot);
+                // Reuse the same low-degree polarized tensors on every compatible pair.
+                const int generator_degree = paired ? 2 : budget;
+                const auto key = std::make_tuple(ref.spectator, generator_degree, mixed, first_slot, paired);
                 if (!tensors.count(key)) {
-                    auto numerators = fermions || !helicities.empty()
-                                          ? spin_tensors(a, degrees, budget, weights, leg_order, ref.spectator,
-                                                         mixed, column_limit)
+                    auto numerators = paired || spin_factor || fermions || !helicities.empty()
+                                          ? spin_tensors(a, degrees, generator_degree, weights, leg_order, ref.spectator,
+                                                         mixed, max_columns)
                                           : polarization_numerators(a, vectors, budget);
                     if (ref.spectator) {
                         const Id clear = a.mul(ref.sandwiches);
@@ -293,13 +305,20 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                             t.insertions += 2 * refs;
                         }
                     }
+                    if (spin_factor)
+                        for (auto &t : numerators)
+                            t.expression = a.mul({spin_factor->expression, t.expression});
                     tensors.emplace(key, std::move(numerators));
                 }
-                if (tensors.at(key).size() > column_limit - basis.size())
-                    throw residue_unsupported("ordered residue basis budget exhausted on " +
-                                              a.format(c.propagator));
-                for (const auto &t : tensors.at(key))
+                if (!paired && tensors.at(key).size() > column_limit - basis.size())
+                    throw residue_unsupported("ordered residue basis budget exhausted on " + a.format(c.propagator));
+                for (const auto &t : tensors.at(key)) {
+                    if (paired && t.insertions > budget) continue;
+                    if (basis.size() >= max_columns)
+                        throw residue_unsupported("ordered residue basis budget exhausted on " +
+                                                  a.format(c.propagator));
                     basis.push_back({a.mul({inverse, t.expression}), t.insertions - 2 * (k - 1)});
+                }
                 if (k >= pole_limit)
                     return;
                 for (std::size_t j = start; j < channels.size(); ++j) {
@@ -333,7 +352,10 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                 // The ordinary spinor-tensor basis can still supply this deficit.
             }
         }
-        if (!correction && gauge) {
+        if (paired) {
+            for (int degree = 0; degree <= 2 && !correction; ++degree)
+                correction = fit(2, degree, false);
+        } else if (!correction && gauge) {
             // A common physical reference gives low-degree polarization tensors.
             // Its poles also obey the protection of all previously matched cuts.
             for (int degree = 0; degree <= 2 && !correction; ++degree)
@@ -608,11 +630,14 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             save_component(1);
             continue;
         }
-        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode, int first_slot = 0) {
+        tensor_cache factored_tensors;
+        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode, int first_slot = 0,
+                               const ordered_spin_factor *factor = nullptr) {
             factorization_report attempt;
             try {
                 const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
-                                                   points, controls, audit, tensors, attempt, mode, first_slot);
+                                                   points, controls, audit, factor ? factored_tensors : tensors,
+                                                   attempt, mode, first_slot, factor);
                 return consider(candidate, attempt, first_slot < 0);
             } catch (const residue_unsupported &e) {
                 reason = e.what();
@@ -781,6 +806,36 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 } catch (const residue_unsupported &e) {
                     reason = e.what();
                 }
+            }
+        }
+        // A residue can have a fixed spin factor while its scalar coefficient
+        // varies between cuts. Fit the remaining spin slots one cut at a time.
+        if (!best) {
+            if (auto factor = shared_shift_factor(a, original, spins, helicities)) {
+                for (auto mode : {vector_basis::mixed_with_reference, vector_basis::mixed, vector_basis::unrestricted}) {
+                    std::set<ids> seen;
+                    for (const auto &order : orders) {
+                        ids keys;
+                        for (const auto &c : order) keys.push_back(c.propagator);
+                        if (!seen.insert(keys).second) continue;
+                        ++fallback_orders;
+                        if (fit_tensors(order, mode, 0, &*factor)) break;
+                    }
+                    if (best) break;
+                }
+            }
+        }
+        // Some channels need many tensor directions, each with few slashes.
+        // Work on at most two compatible physical poles at once. A single
+        // pole still allows only one slash, preserving decay under the shift.
+        if (!best) {
+            std::set<ids> seen;
+            for (const auto &order : orders) {
+                ids keys;
+                for (const auto &c : order) keys.push_back(c.propagator);
+                if (!seen.insert(keys).second) continue;
+                ++fallback_orders;
+                if (fit_tensors(order, vector_basis::polarized_pairs)) break;
             }
         }
         if (!best)

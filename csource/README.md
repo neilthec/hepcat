@@ -250,6 +250,10 @@ can still be found when the larger search exceeds its budget. If one momentum
 insertion is insufficient, it tries two. For a massive fermion it first searches
 without explicit inverse powers of its mass, which can amplify roundoff for light
 fermions. Each candidate must reproduce the original residues as the model parameters vary.
+If every nonzero sewn product shares a spinor bracket that stays fixed under the shift,
+the code can factor it out and fit the remaining spinor slots separately on each cut.
+For wider tensor searches it also tries terms on pairs of compatible physical poles,
+with up to one momentum insertion on a single pole and up to two on a pair.
 The fit uses finite-field kinematics and rational model assignments, then checks the lifted
 coefficients at fresh exact points. Three orderings based on the sewn products and the
 channel inventory compete on final expression complexity. Equivalent orders run only once.

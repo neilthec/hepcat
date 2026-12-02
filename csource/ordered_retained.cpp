@@ -88,7 +88,8 @@ struct shared_bracket_basis {
     std::map<int, std::vector<tensor>> numerators;
     std::size_t visits = 0;
 
-    bool initialize(Algebra &a, const std::vector<cut> &cuts, const std::vector<int> &spins) {
+    bool initialize(Algebra &a, const std::vector<cut> &cuts, const std::vector<int> &spins,
+                    const std::vector<int> *fixed_weights = nullptr) {
         free_spins = spins;
         bracket_powers shared;
         for (const auto &c : cuts) {
@@ -101,6 +102,17 @@ struct shared_bracket_basis {
         }
         ids factors;
         for (auto [bracket, power] : shared) {
+            if (fixed_weights) {
+                const auto &ends = a.node(bracket).args;
+                auto shifts = [&](Id ep) {
+                    const auto &s = a.node(ep).args;
+                    const int leg = a.leg(s[2]) - 1;
+                    if (a.masses()[leg] != a.integer(0)) return false;
+                    const bool angle = a.node(s[1]).head == "\"Angle\"";
+                    return fixed_weights->empty() || angle != ((*fixed_weights)[leg] >= 0);
+                };
+                if (std::any_of(ends.begin(), ends.end(), shifts)) continue;
+            }
             factors.push_back(a.pow(bracket, power));
             for (Id ep : a.node(bracket).args) {
                 const int leg = a.leg(a.node(ep).args[2]) - 1;
@@ -430,6 +442,13 @@ class local_terms {
     }
 };
 } // namespace
+
+std::optional<ordered_spin_factor> shared_shift_factor(Algebra &a, const std::vector<pole_fit::cut> &cuts,
+                                                      const std::vector<int> &spins, const std::vector<int> &weights) {
+    shared_bracket_basis basis;
+    if (!basis.initialize(a, cuts, spins, &weights)) return {};
+    return ordered_spin_factor{basis.factor, std::move(basis.free_spins)};
+}
 
 std::optional<Id> fit_ordered_retained(Algebra &a, const std::vector<pole_fit::cut> &cuts,
                                        const std::vector<int> &weights, const std::vector<int> &spins,
