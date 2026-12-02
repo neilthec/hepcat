@@ -281,7 +281,27 @@ For a massless pair with a massless exchange, either chiral bracket can supply a
 physical collinear pole. When the external helicities allow it, the search enumerates
 single-chirality monomials by their little-group weights and mass dimension. For
 radiation off a massive particle it can also use that leg as a reference when the
-polarization denominator is an actual physical pole. The search space is finite. An unsupported residue, an independent elementary contact of the same
+polarization denominator is an actual physical pole. If the numerator basis is
+exhausted, the constructor can regenerate model-derived residues in another
+external-leg order. It restores the original spin and color labels and checks
+the signed residues and the high-energy bound in that order. User-supplied
+residue products keep their stated assumptions.
+
+The SM model files declare `Amplitudes [PhysicalPolesOnly]` in their header.
+The native constructor reads this policy from either constructive input model.
+For any other model a caller can set `construct_options::require_physical_poles`.
+Each kinematic
+denominator in a returned expression must correspond to an allowed lower-point
+factorization channel, including the appropriate internal mass. A chiral
+bracket qualifies when it is a factor of a physical massless collinear
+invariant. Cancellation between terms does not qualify a displayed pole for
+the SM catalog. To inspect a stored or proposed expression, call
+`model::nonphysical_denominators(legs, expression)` on the lower-amplitude
+model. The returned list is empty when all displayed pole locations pass.
+Run `hepcat-sm-five-point --audit-poles` to check the four- and five-point
+entries in SM model 2 without constructing amplitudes or running Monte Carlo.
+
+The search space is finite. An unsupported residue, an independent elementary contact of the same
 multiplicity, or exhaustion of the basis budget raises an error. The ordinary constructor remains available for an unresolved cut. The residue checks establish agreement at the sampled kinematics.
 The target's large-shift behavior requires an independent theoretical argument.
 

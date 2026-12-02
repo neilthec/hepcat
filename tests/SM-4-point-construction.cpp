@@ -68,6 +68,7 @@ amplitude construct_case(const notebook_case &entry, const model &sm, const mode
     // The same elementary model supplies both vertices and the two sides of a four-point cut.
     amplitude process(entry.particles, sm, sm, feynman);
     construct_options construction;
+    construction.require_physical_poles = true;
     construction.progress = notebook_output::print_stage;
     construction.workers = run.workers;
     construction.validation.points = run.engines.points;

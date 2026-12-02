@@ -193,7 +193,7 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
             }
             std::vector<int> legs{std::min(k, s), std::max(k, s)};
             auto it = std::find_if(cuts.begin(), cuts.end(), [&](const cut &c) {
-                return c.shell.legs == legs && a.parse(c.shell.mass) == a.masses()[s - 1];
+                return c.supplied && c.shell.legs == legs && a.parse(c.shell.mass) == a.masses()[s - 1];
             });
             if (it == cuts.end()) {
                 chart.poles.clear();
@@ -394,7 +394,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
 } // namespace
 
 ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &process, const model &vertices,
-                                              factorization_report &report) {
+                                              factorization_report &report, bool primary_only, bool require_physical_poles) {
     const int n = a.masses().size();
     if (process.particles().size() != a.masses().size())
         throw std::invalid_argument("missing external particle information");
@@ -461,6 +461,8 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
     std::vector<numerator_shell> shells;
     for (const auto &channel : channels)
         shells.push_back(channel.shell);
+    std::vector<numerator_shell> supplied_shells;
+    for (const auto& c : channels) if (c.supplied) supplied_shells.push_back(c.shell);
     const bool colored = std::any_of(colors.begin(), colors.end(), [](int dim) { return dim != 1; });
     ids targets;
     for (const auto &c : channels)
@@ -584,9 +586,23 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             auto score = [&](Id id) {
                 return std::make_pair(reported_expression_complexity(a, id), a.cost(id));
             };
-            if (score(reduced_root) < score(compact))
-                compact = reduced_root;
-            if (regular_only && inverse_fermion_mass(compact)) return false;
+            if (require_physical_poles) {
+                std::optional<Id> physical;
+                for (Id form : {compact, reduced_root, raw}) {
+                    if ((!physical || score(form) < score(*physical)) &&
+                        (!regular_only || !inverse_fermion_mass(form)) &&
+                        validation_detail::nonphysical_factors(a, form, supplied_shells).empty())
+                        physical = form;
+                }
+                if (!physical) {
+                    reason = "candidate has a displayed denominator outside the physical channels";
+                    return false;
+                }
+                compact = *physical;
+            } else {
+                if (score(reduced_root) < score(compact)) compact = reduced_root;
+                if (regular_only && inverse_fermion_mass(compact)) return false;
+            }
             const auto size = score(compact);
             if (!best || size < best_score) {
                 // The fit may interpolate correlated mass ratios. Test the
@@ -675,6 +691,11 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             if (!single_chirality && (!found || compare_tensors))
                 fit_tensors(order, mode);
+        }
+        if (primary_only) {
+            if (!best) throw ordered_basis_exhausted(reason);
+            save_component(tried.size());
+            continue;
         }
         const bool single_mass_scale = unit != a.integer(1) &&
             std::all_of(masses.begin(), masses.end(), [&](Id m) { return m == unit || m == a.integer(0); });
@@ -839,7 +860,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
         }
         if (!best)
-            throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
+            throw ordered_basis_exhausted("ordered physical-pole reconstruction: " + reason);
         save_component(tried.size() + reversed_orders.size() + cyclic_orders + fallback_orders);
     }
     return {a.add(retained_components), a.add(reduced_components)};

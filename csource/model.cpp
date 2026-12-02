@@ -118,6 +118,7 @@ struct model::data {
     std::vector<model_vertex> vertices;
     std::vector<model_parameter> variables, functions;
     bool feynman;
+    bool physical_poles_only = false;
     const model_particle& find(const std::string& name) const {
         auto it = by_label.find(name);
         if (it != by_label.end()) return particles[it->second];
@@ -186,6 +187,12 @@ struct model::data {
             return dir / (std::string(stem) + std::to_string(number) + ".mdl");
         };
         feynman = !fs::exists(file("amps")) && fs::exists(file("lgrng"));
+        if (!feynman) {
+            std::ifstream amplitudes(file("amps"));
+            for (std::string line; std::getline(amplitudes, line) && line.find('|') == line.npos;) {
+                if (trim(line) == "Amplitudes [PhysicalPolesOnly]") physical_poles_only = true;
+            }
+        }
         scope = supplied_scope.empty() ? native_scope(file("vars"), file("func"))
                                        : std::move(supplied_scope);
         if (scope.find_first_of("\"\\\r\n") != scope.npos)
@@ -290,6 +297,41 @@ std::string model::antiparticle(const std::string& name) const {
     const auto& p = particle(name);
     return p.name == name ? p.antiname : p.name;
 }
+Id model_detail::relabel_external(Algebra& arena, Id root, const std::vector<Id>& labels) {
+    std::unordered_map<Id, Id> memo;
+    std::function<Id(Id)> visit = [&](Id id) -> Id {
+        if (auto it = memo.find(id); it != memo.end()) return it->second;
+        const auto& n = arena.node(id);
+        if (!n.compound) return id;
+        const auto head = n.head.substr(n.head.find_last_of('`') + 1);
+        auto args = n.args;
+        auto slot = [&](std::size_t i) {
+            const Id old = args.at(i);
+            args[i] = arena.node(old).head == "Multiparticle" ? visit(old) : labels.at(arena.leg(old)-1);
+        };
+        if (head == "Spinor" || head == "SpinorHat") {
+            if (arena.node(args.at(0)).head == "\"Xi\"") return id;
+            slot(args.size() == 5 ? 3 : 2);
+            if (args.size() >= 4) args.back() = visit(args.back());
+        } else if (head == "ColorIndex" || head == "VectorSpinIndex" || head == "Mom" ||
+                   head == "MomHat" || head == "MomQ" || head == "Mass") {
+            slot(0);
+        } else if (head == "MomProd" || head == "Mandelstahm" || head == "xFactor" ||
+                   head == "xTildeFactor" || head == "Multiparticle") {
+            for (std::size_t i = 0; i < args.size(); ++i) slot(i);
+            if (head == "Multiparticle")
+                std::sort(args.begin(), args.end(), [&](Id a, Id b) { return arena.leg(a) < arena.leg(b); });
+        } else if (head == "colorInternalIndex" || head == "ColorInternalIndex" || head == "ModelParameter") {
+            return id;
+        } else {
+            for (auto& arg : args) arg = visit(arg);
+        }
+        const Id out = args == n.args ? id : arena.call(n.head, std::move(args));
+        memo.emplace(id, out);
+        return out;
+    };
+    return visit(root);
+}
 amp_expression model::retrieve_amplitude(const std::vector<std::string>& process) const {
     if (is_feynman()) throw std::invalid_argument("retrieve_amplitude requires a constructive model");
     const model_vertex* match = nullptr;
@@ -324,44 +366,13 @@ amp_expression model::retrieve_amplitude(const std::vector<std::string>& process
             used[i] = true;
             labels.push_back(arena.integer(i + 1));
         }
-        std::unordered_map<Id, Id> memo;
-        std::function<Id(Id)> visit = [&](Id id) -> Id {
-            if (auto it = memo.find(id); it != memo.end()) return it->second;
-            const auto& n = arena.node(id);
-            if (!n.compound) return id;
-            const auto head = n.head.substr(n.head.find_last_of('`') + 1);
-            auto args = n.args;
-            auto slot = [&](std::size_t i) {
-                const Id old = args.at(i);
-                args[i] = arena.node(old).head == "Multiparticle" ? visit(old) : labels.at(arena.leg(old)-1);
-            };
-            if (head == "Spinor" || head == "SpinorHat") {
-                if (arena.node(args.at(0)).head == "\"Xi\"") return id;
-                slot(args.size() == 5 ? 3 : 2);
-                if (args.size() >= 4) args.back() = visit(args.back());
-            } else if (head == "ColorIndex" || head == "VectorSpinIndex" || head == "Mom" ||
-                       head == "MomHat" || head == "MomQ" || head == "Mass") {
-                slot(0);
-            } else if (head == "MomProd" || head == "Mandelstahm" || head == "xFactor" ||
-                       head == "xTildeFactor" || head == "Multiparticle") {
-                for (std::size_t i = 0; i < args.size(); ++i) slot(i);
-                if (head == "Multiparticle")
-                    std::sort(args.begin(), args.end(), [&](Id a, Id b) { return arena.leg(a) < arena.leg(b); });
-            } else if (head == "colorInternalIndex" || head == "ColorInternalIndex" || head == "ModelParameter") {
-                return id;
-            } else {
-                for (auto& arg : args) arg = visit(arg);
-            }
-            const Id out = args == n.args ? id : arena.call(n.head, std::move(args));
-            memo.emplace(id, out);
-            return out;
-        };
-        root = visit(root);
+        root = model_detail::relabel_external(arena, root, labels);
     }
     result.set_from(arena, root);
     return result;
 }
 const Algebra& model::algebra() const { return data_->arena; }
 const std::string& model::parameter_scope() const { return data_->scope; }
+bool model::requires_physical_poles() const { return data_->physical_poles_only; }
 bool model::is_feynman() const { return data_->feynman; }
 } // namespace hepcat

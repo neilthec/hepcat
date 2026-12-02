@@ -6,6 +6,7 @@
 #include "continuations.hpp"
 #include "residue.hpp"
 #include "validation_inventory.hpp"
+#include "generation_plan.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -853,6 +854,102 @@ bool amplitude::try_wide_channel_sum(const factorization_options& options) {
 bool validation_detail::has_nonpropagator_denominator(Algebra& a, Id root) {
     expressions trees(a);
     return !other_denominators(a, trees, trees.canonical(root)).empty();
+}
+
+std::vector<numerator_shell> validation_detail::model_channel_shells(const model& m,
+                                                                  const std::vector<std::string>& legs) {
+    std::vector<numerator_shell> result;
+    for (const auto& plan : generation::channel_plans(m, legs)) {
+        if (plan.terms.empty()) continue;
+        const auto& edge = plan.terms.front().edges.at(0);
+        result.push_back({edge.legs, m.particle(edge.particle_a).mass});
+    }
+    return result;
+}
+
+std::vector<Id> validation_detail::nonphysical_factors(Algebra& a, Id root,
+                                                       const std::vector<numerator_shell>& allowed) {
+    expressions normalize(a);
+    const Id zero = a.integer(0);
+    std::set<Cut> physical;
+    for (const auto& cut : allowed) physical.insert(key(a, cut.legs, normalize.canonical(a.parse(cut.mass))));
+    auto pair = [&](int i, int j, Id mass) {
+        return i != j && physical.count(key(a, {i,j}, mass));
+    };
+    auto physical_chain = [&](const Node& chain) {
+        const auto& ends = chain.args;
+        if (ends.size() < 2) return false;
+        auto endpoint = [&](Id node) {
+            const auto& v = a.node(node);
+            if (v.head != "Spinor" || v.args.size() != 3 || a.node(v.args[0]).head != "\"Helicity\"") return 0;
+            const auto& chirality = a.node(v.args[1]).head;
+            if (chirality != "\"Angle\"" && chirality != "\"Square\"") return 0;
+            const int i = a.leg(v.args[2]);
+            return i > 0 && static_cast<std::size_t>(i) <= a.masses().size() && a.masses()[i-1] == zero ? i : 0;
+        };
+        int prev = endpoint(ends.front()), last = endpoint(ends.back());
+        if (!prev || !last) return false;
+        bool angle = a.node(a.node(ends.front()).args[1]).head == "\"Angle\"";
+        for (std::size_t k = 1; k + 1 < ends.size(); ++k) {
+            const auto& mom = a.node(ends[k]);
+            if (mom.head != "Mom" || mom.args.size() != 1 || a.node(mom.args[0]).compound) return false;
+            const int j = a.leg(mom.args[0]);
+            if (j < 1 || static_cast<std::size_t>(j) > a.masses().size()) return false;
+            if (a.masses()[j-1] != zero) {
+                // [i|p_j|i> is proportional to (p_i+p_j)^2 - m_j^2.
+                return ends.size() == 3 && prev == last && a.node(ends.front()).args[1] != a.node(ends.back()).args[1]
+                    && pair(prev, j, a.masses()[j-1]);
+            }
+            // A null insertion factors into two ordinary spinor brackets.
+            if (!pair(prev, j, zero)) return false;
+            angle = !angle;
+            prev = j;
+        }
+        return angle == (a.node(a.node(ends.back()).args[1]).head == "\"Angle\"") && pair(prev, last, zero);
+    };
+    std::map<Id,bool> parameters;
+    auto scalar = [&](auto self, Id id) -> bool {
+        if (const auto it = parameters.find(id); it != parameters.end()) return it->second;
+        const auto& n = a.node(id);
+        if (!n.compound || n.head == "ModelParameter") return true;
+        const bool arithmetic = n.head == "Plus" || n.head == "Times" || n.head == "Power" ||
+                                n.head == "Rational" || n.head == "Complex" || n.head == "System`Complex";
+        return parameters[id] = arithmetic &&
+            std::all_of(n.args.begin(), n.args.end(), [&](Id child) { return self(self, child); });
+    };
+    std::set<Id> invalid;
+    std::set<std::pair<Id,bool>> seen;
+    auto visit = [&](auto self, Id id, bool inverse) -> void {
+        if (!seen.emplace(id, inverse).second || scalar(scalar, id)) return;
+        const auto& n = a.node(id);
+        Q exponent;
+        if (n.head == "Power" && n.args.size() == 2 && a.number(n.args[1], exponent)) {
+            if (exponent != 0) self(self, n.args[0], inverse != (exponent < 0));
+        } else if (n.head == "Times" || !inverse) {
+            for (Id child : n.args) self(self, child, inverse);
+        } else if (n.head == "PropDen") {
+            if (!physical.count(prop_key(a, id))) invalid.insert(id);
+        } else if (n.head != "SpinorChain" || !physical_chain(n)) {
+            invalid.insert(id);
+        }
+    };
+    visit(visit, normalize.canonical(root), false);
+    return {invalid.begin(), invalid.end()};
+}
+
+std::vector<std::string> model::nonphysical_denominators(const std::vector<std::string>& legs,
+                                                        const amp_expression& candidate) const {
+    if (legs.size() < 4) throw std::invalid_argument("a factorization-pole audit requires at least four legs");
+    Algebra a;
+    std::vector<Id> masses;
+    for (const auto& leg : legs) masses.push_back(a.parse(particle(leg).mass));
+    if (masses != candidate.import_masses(a)) throw std::invalid_argument("pole audit: inconsistent external masses");
+    a.setKinematics(std::move(masses), {});
+    const auto allowed = validation_detail::model_channel_shells(*this, legs);
+    std::vector<std::string> result;
+    for (Id pole : validation_detail::nonphysical_factors(a, candidate.import_into(a), allowed))
+        result.push_back(a.format(pole));
+    return result;
 }
 
 validation_detail::cut_inventory validation_detail::validation_inventory(Algebra& a, const amplitude& process,

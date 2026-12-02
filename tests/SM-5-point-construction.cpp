@@ -10,6 +10,7 @@
 // CalcHEP and MadGraph. --native-only runs the signed native checks alone.
 // --ordered-residues constructs from lower-point residues under an all-line transverse shift.
 // --retrieve reads a complete five-point amplitude from SM model 2 and runs fresh checks.
+// --audit-poles lists any stored four- or five-point expressions with a nonphysical denominator.
 // The default is one worker and 100,000 phase-space points per numerical comparison.
 // For a cancellation-sensitive colorless export, the driver also constructs the
 // missing Bose-related helicity orderings and validates each explicit expression.
@@ -70,6 +71,7 @@ struct settings {
     fs::path root, output, spinas;
     std::string family, sector, start, case_id;
     bool list = false, list_cases = false, native_only = false, retrieve = false, independent_helicities = false;
+    bool audit_poles = false;
     std::size_t workers = 1;
     bool ordered = false;
     external_options external;
@@ -87,13 +89,14 @@ settings options(int argc, char **argv) {
     for (int i=1; i<argc; ++i) {
         std::string arg=argv[i];
         if (arg=="--help") {
-            std::cout << "hepcat-sm-five-point [--list | --list-cases] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
+            std::cout << "hepcat-sm-five-point [--list | --list-cases | --audit-poles] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
                          "  [--start-at NAME|ID] [--native-only] [--ordered-residues] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
                          "  [--root DIR] [--output DIR] [--retrieve] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
                          "  [--python EXE] [--cmake EXE]\n";
             std::exit(0);
         }
         if (arg=="--list") { s.list=true; continue; }
+        if (arg=="--audit-poles") { s.audit_poles=true; continue; }
         if (arg=="--list-cases") { s.list_cases=true; continue; }
         if (arg=="--ordered-residues") { s.ordered=true; continue; }
         if (arg=="--retrieve") { s.retrieve=true; continue; }
@@ -301,6 +304,7 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             process.set_feynman_model(reference); // construct() consults this only in its final validation stage.
             construct_options opt;
             opt.ordered_transverse_reconstruction=s.ordered;
+            opt.require_physical_poles=true;
             opt.workers=s.workers;
             opt.validation.points=s.external.points;
             opt.validation.seed=s.external.seed;
@@ -315,6 +319,10 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             const auto cpu_start=std::clock();
             const auto start=std::chrono::steady_clock::now();
             auto amp=s.retrieve ? cuts.retrieve_amplitude(p) : process.construct(opt);
+            if (s.retrieve) {
+                const auto poles=cuts.nonphysical_denominators(p,amp);
+                if (!poles.empty()) throw std::runtime_error("Stored amplitude has a displayed nonphysical denominator: "+poles.front());
+            }
             auto checks=s.retrieve ? process.validate(amp,opt.validation) : process.last_construction().validation;
             const auto cpu_end=std::clock();
             const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
@@ -394,6 +402,22 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
 
 int main(int argc,char **argv) try {
     const auto s=options(argc,argv);
+    if (s.audit_poles) {
+        const model catalog(s.root/"models", 2, "SM");
+        std::size_t checked = 0, failed = 0;
+        for (const auto& entry : catalog.vertices()) {
+            if (entry.legs.size() < 4 || entry.legs.size() > 5) continue;
+            ++checked;
+            const auto poles = catalog.nonphysical_denominators(entry.legs, catalog.retrieve_amplitude(entry.legs));
+            if (poles.empty()) continue;
+            ++failed;
+            for (const auto& leg : entry.legs) std::cout << leg << ' ';
+            std::cout << "\n";
+            for (const auto& pole : poles) std::cout << "    " << pole << '\n';
+        }
+        std::cout << checked - failed << '/' << checked << " stored amplitudes have only physical pole locations.\n";
+        return failed ? 1 : 0;
+    }
     const model sm(s.root/"models",1,"SM");
     const auto all=audit_inventory(sm);
     std::vector<family> selected;

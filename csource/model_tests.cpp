@@ -67,6 +67,23 @@ void ordered_scalar_exchange() {
               process.last_factorization().retained_updates == 1 && process.last_high_energy().bound == -1,
           "model-driven scalar exchange from a single sewn residue");
 
+    check(lower.nonphysical_denominators(legs, exchange).empty(), "valid scalar exchange pole rejected");
+    const std::vector<std::string> masses(5, lower.particle("a").mass);
+    auto audit = [&](std::string body) {
+        return lower.nonphysical_denominators(legs, amp_expression(body, masses));
+    };
+    auto pole = [](std::string labels, std::string mass) {
+        return "PropDen[Mom[Multiparticle[" + labels + "]]," + mass + "]";
+    };
+    const auto good = pole("1,2", masses.front()), other = pole("1,3", masses.front());
+    check(audit("Power[" + pole("3,4,5", masses.front()) + ",-1]").empty(),
+          "complementary physical pole rejected");
+    check(audit("Power[" + pole("1,2","0") + ",-1]").size() == 1, "incorrect internal mass accepted");
+    check(audit("Power[Times[" + good + "," + other + "],-1]").size() == 1,
+          "unphysical factor in a product accepted");
+    check(!audit("Power[Plus[" + good + "," + other + "],-1]").empty(),
+          "shifted denominator accepted as a physical channel");
+
     test.write("amps1.mdl", vertices + "a|b|c|d|e|1|1\n======\n");
     model with_contact(test.dir, 1, "ScalarTest");
     amplitude contact(legs, with_contact, lower);
@@ -219,6 +236,26 @@ void repository_tests(const fs::path& repo) {
     for (const auto& m : models)
         check(!m.is_feynman() && !m.vertices().empty(), "constructive model load");
     const auto& sm = models.front();
+    const auto& lower = models[1];
+    check(lower.requires_physical_poles() && !models[4].requires_physical_poles(),
+          "SM and QED catalog pole policies");
+    const std::vector<std::string> radiative{"u","D","A.+","A.-","W-"};
+    std::vector<std::string> radiative_masses;
+    for (const auto& name : radiative) radiative_masses.push_back(lower.particle(name).mass);
+    const std::string square3 = "Spinor[\"Helicity\",\"Square\",3]";
+    const std::string angle3 = "Spinor[\"Helicity\",\"Angle\",3]";
+    const std::string angle4 = "Spinor[\"Helicity\",\"Angle\",4]";
+    auto physical = [&](const std::string& denominator) {
+        return lower.nonphysical_denominators(radiative, amp_expression("Power[" + denominator + ",-1]", radiative_masses)).empty();
+    };
+    check(!physical("SpinorChain[" + angle3 + "," + angle4 + "]"), "photon pair accepted without an exchange");
+    check(physical("SpinorChain[" + square3 + ",Mom[1]," + angle3 + "]"), "massive radiation pole rejected");
+    check(!physical("SpinorChain[" + square3 + ",Mom[1]," + angle4 + "]"), "mixed sandwich accepted");
+    check(!physical("UnknownMomentumFunction[3,4]"), "unclassified denominator treated as a parameter");
+    const std::vector<std::string> gluons{"G.+","G.-","G.+","G.-"};
+    check(lower.nonphysical_denominators(gluons, amp_expression(
+        "Power[SpinorChain[" + angle3 + "," + angle4 + "],-1]", {"0","0","0","0"})).empty(),
+          "physical massless collinear pole rejected");
     std::vector<std::string> active;
     for (auto table : {&sm.variables(), &sm.functions()})
         for (const auto& p : *table)

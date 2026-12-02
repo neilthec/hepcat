@@ -44,8 +44,12 @@ class model {
     // Return the stored factor times expression, with legs numbered in process order.
     // An absent row gives the zero amplitude for these external particles. An ambiguous table or a Feynman model is an error.
     amp_expression retrieve_amplitude(const std::vector<std::string>& process) const;
+    // Audit the displayed pole locations against the lower amplitudes in this model.
+    std::vector<std::string> nonphysical_denominators(const std::vector<std::string>& particles,
+                                                     const amp_expression& candidate) const;
     const Algebra& algebra() const;
     const std::string& parameter_scope() const;
+    bool requires_physical_poles() const;
     bool is_feynman() const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
     // scope belongs to another model and is omitted from the returned points.

@@ -70,6 +70,8 @@ struct construct_options {
     // Construct from lower-point amplitudes only. An unsupported ansatz or
     // unresolved cut raises an error without invoking another constructor.
     bool ordered_transverse_reconstruction = false;
+    // Require every displayed kinematic denominator to lie on a physical cut.
+    bool require_physical_poles = false;
 };
 
 struct construction_report {
@@ -168,6 +170,7 @@ public:
     std::size_t last_worker_count() const { return last_workers_; }
 
 private:
+    void reconstruct_ordered(const construct_options&, int bound, bool physical_only);
     void compact_four_point_fermion_poles(const high_energy_options&);
     bool can_complete_local_energy(const amp_expression&, std::size_t workers) const;
     const amp_expression& complete_energy_components(const amp_expression&, const high_energy_options&);

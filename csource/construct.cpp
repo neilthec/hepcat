@@ -4,6 +4,9 @@
 #include "validation_inventory.hpp"
 #include "residue.hpp"
 #include "ordered_residues.hpp"
+#include "model_expression.hpp"
+
+#include <set>
 
 #include <algorithm>
 #include <chrono>
@@ -40,6 +43,89 @@ const construction_report &amplitude::last_construction() const {
   return *construction_;
 }
 
+// The cut numerator and its reference momenta are chosen when the lower-point
+// products are generated. Reordering the cuts alone cannot change that basis.
+void amplitude::reconstruct_ordered(const construct_options& options, int bound, bool physical_only) {
+  Algebra a;
+  std::vector<Id> masses;
+  for (const auto& mass : masses_) masses.push_back(a.parse(mass));
+  a.setKinematics(masses, {});
+  auto store = [&](const ordered_result& result) {
+    completed_.emplace(a, result.retained_sum, masses_);
+    before_final_reduction_ = completed_;
+    high_energy_result_.emplace(a, result.reduced, masses_);
+  };
+  report_ = {};
+  try {
+    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, false, physical_only));
+    return;
+  } catch (const ordered_basis_exhausted& original) {
+    // Explicitly supplied products may carry extra assumptions. Only regenerate
+    // model-derived residues. A change of labels cannot repair missing physics.
+    if (std::any_of(products_.begin(), products_.end(), [](const auto& r) { return !r.generated_; })) throw;
+    std::vector<int> colors;
+    std::vector<std::size_t> pivots;
+    for (std::size_t i = 0; i < particles_.size(); ++i) {
+      const auto& leg = particles_[i];
+      const auto& p = vertices_model_->particle(leg);
+      colors.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
+      if (p.spin2 == 2 && masses[i] == a.integer(0)) pivots.push_back(i);
+    }
+    std::set<std::vector<std::string>> seen{particles_};
+    for (auto pivot : pivots) {
+      for (int direction : {1, -1}) {
+        std::vector<std::string> legs;
+        std::vector<Id> labels;
+        const int n = static_cast<int>(particles_.size());
+        for (int j = 0; j < n; ++j) {
+          const int old = (static_cast<int>(pivot) + direction*j + n) % n;
+          legs.push_back(particles_[old]);
+          labels.push_back(a.integer(old + 1));
+        }
+        if (!seen.insert(legs).second) continue;
+        amplitude alternate(legs, *vertices_model_, *channels_model_, references_);
+        alternate.generate_factorization_products(options.workers);
+        Algebra trial;
+        std::vector<Id> trial_masses;
+        for (const auto& mass : alternate.masses_) trial_masses.push_back(trial.parse(mass));
+        trial.setKinematics(trial_masses, {});
+        factorization_report attempt;
+        try {
+          const auto fit = ordered_residue_reconstruction(trial, alternate, *vertices_model_, attempt, true, physical_only);
+          auto restore = [&](Id id) {
+            amp_expression image(trial, id, alternate.masses_);
+            return model_detail::relabel_external(a, image.import_into(a), labels);
+          };
+          const Id candidate = restore(fit.reduced);
+          amp_expression image(a, candidate, masses_);
+          high_energy_options parameters;
+          bind_model_parameters(a, candidate, parameters, true, 71);
+          const auto scale = validation_detail::residue_normalization(a, *this, image,
+                                                parameters.parameter_points, colors);
+          if (!scale || (*scale != 1 && *scale != -1)) continue;
+          const Id sign = a.exact(*scale);
+          const Id reduced = a.mul({sign, candidate});
+          amp_expression signed_image(a, reduced, masses_);
+          // Include the original signed residues and zero residues on any
+          // additional apparent poles introduced by the change of reference.
+          const auto checks = native_builtin_checks(*this, signed_image, bound,
+              parameters.parameter_points, 4, 1, 76121, colors, options.workers);
+          if (checks.empty() || !std::all_of(checks.begin(), checks.end(),
+                 [](const auto& row) { return row.status == check_outcome::pass; })) continue;
+          store({a.mul({sign, restore(fit.retained_sum)}), reduced});
+          report_ = std::move(attempt);
+          return;
+        } catch (const residue_unsupported&) {
+          continue;
+        }
+      }
+    }
+    if (seen.size() == 1) throw;
+    throw ordered_basis_exhausted(std::string(original.what()) + "; " + std::to_string(seen.size()-1) +
+                                 " alternate external orderings exhausted");
+  }
+}
+
 const amp_expression &amplitude::construct(const construct_options &options) {
   using clock = std::chrono::steady_clock;
   const auto start = clock::now();
@@ -71,12 +157,25 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     remove_generated(staged.products_);
     staged.diagrams_generated_ = staged.channels_generated_ = false;
   };
+  const bool physical_only = options.require_physical_poles ||
+      (staged.channels_model_ && staged.channels_model_->requires_physical_poles()) ||
+      (staged.vertices_model_ && staged.vertices_model_->requires_physical_poles());
   select_references(policy);
   auto factor = options.factorization;
   if (!factor.workers)
     factor.workers = options.workers;
 
   auto validate_and_publish = [&]() -> const amp_expression& {
+    if (physical_only && staged.masses_.size() >= 4) {
+      const auto& final = staged.final_amplitude();
+      Algebra a;
+      a.setKinematics(final.import_masses(a), {});
+      std::vector<numerator_shell> allowed;
+      for (const auto& product : staged.products_)
+        allowed.insert(allowed.end(), product.shells.begin(), product.shells.end());
+      const auto bad = validation_detail::nonphysical_factors(a, final.import_into(a), allowed);
+      if (!bad.empty()) throw residue_unsupported("final expression has a displayed nonphysical denominator: " + a.format(bad.front()));
+    }
     auto validation = options.validation;
     if (!validation.workers)
       validation.workers = options.workers;
@@ -104,15 +203,8 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       throw std::invalid_argument("Ordered reconstruction uses only the model's lower-point amplitudes and parameters");
     run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
     run("Reconstruct and simplify ordered residues", [&] {
-      Algebra a;
-      std::vector<Id> masses;
-      for (const auto &mass : masses_) masses.push_back(a.parse(mass));
-      a.setKinematics(masses,{});
-      staged.report_ = {};
-      auto result = ordered_residue_reconstruction(a,staged,*staged.vertices_model_,staged.report_);
-      staged.completed_.emplace(a,result.retained_sum,masses_);
-      staged.before_final_reduction_ = staged.completed_;
-      staged.high_energy_result_.emplace(a,result.reduced,masses_);
+      const auto bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
+      staged.reconstruct_ordered(options, bound, physical_only);
       staged.report_.route = "OrderedTransverseResidues";
       staged.high_energy_report_ = {};
       staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
@@ -137,9 +229,14 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       for (const auto& mass : staged.masses_) expected.push_back(tree.parse(mass));
       tree.setKinematics(expected, {});
       const auto bound = options.high_energy.energy_bound.value_or(4 - int(expected.size()));
+      std::vector<numerator_shell> allowed;
+      if (physical_only)
+        for (const auto& product : staged.products_)
+          allowed.insert(allowed.end(), product.shells.begin(), product.shells.end());
       for (const auto& candidate : options.symmetry_candidates) {
         if (candidate.import_masses(tree) != expected) continue;
         const auto root = candidate.import_into(tree);
+        if (physical_only && !validation_detail::nonphysical_factors(tree, root, allowed).empty()) continue;
         auto settings = options.high_energy;
         if (settings.parameter_points.empty())
           staged.bind_model_parameters(tree, root, settings, true, 71);

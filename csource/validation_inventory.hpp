@@ -17,6 +17,10 @@ struct cut_inventory {
 // must still check the proposed amplitude on every channel and independent chart.
 std::optional<mpq_class> residue_normalization(Algebra&, const amplitude&, const amp_expression&,
     const validation_parameter_points&, const std::vector<int>& color_representations);
+// Denominator factors that do not describe an allowed physical channel in the
+// displayed expression. A removable reference singularity is still reported.
+std::vector<Id> nonphysical_factors(Algebra&, Id, const std::vector<numerator_shell>& allowed);
+std::vector<numerator_shell> model_channel_shells(const model&, const std::vector<std::string>& particles);
 bool has_nonpropagator_denominator(Algebra&, Id);
 cut_inventory validation_inventory(Algebra&, const amplitude&, const amp_expression&, bool include_diagrams = true);
 // Test cancellation of additional kinematic denominators on conserved charts.
