@@ -160,6 +160,35 @@ check["a genuine multiparticle square remains an off-shell numerical invariant",
     StringContainsQ[npVirtualSquareIR["ExpressionCpp"], "mass2("]];
 check["native generation leaves the supplied model unchanged", npModel === npBefore];
 
+(* The reader notebook exports this physical process with Readable selected. *)
+npFiveEntries = Table[
+  npFiveParticles = Join[{"e", "E"}, ConstantArray["A.+", 3 - negative],
+    ConstantArray["A.-", negative]];
+  {npFiveParticles, npLookup[npFiveParticles]}, {negative, 0, 3}];
+npReadableFive = WriteSPINASProcess[npPath["readable_eeAAA"],
+  {"e", "E"} -> {"A", "A", "A"}, npFiveEntries, npModel,
+  "ProcessName" -> "readable_eeAAA", "CodeStyle" -> "Readable",
+  "ParameterRules" -> npRules, "SPINASDirectory" -> npSpinas,
+  "CalcHEPDirectory" -> None, "CalcHEPModel" -> None, "ReturnDetails" -> True];
+check["the eeAAA reader example exports a native readable process",
+  AssociationQ[npReadableFive] && npReadableFive["CodeStyle"] === "Readable" &&
+    npReadableFive["CodeLayout"] === "NativeSPINAS"];
+If[AssociationQ[npReadableFive],
+  npFiveHeader = Import[npReadableFive["Files"]["Header"], "Text"];
+  npFiveSource = Import[npReadableFive["Files"]["Source"], "Text"];
+  check["readable eeAAA uses named SPINAS products and propagator denominators",
+    StringContainsQ[npFiveHeader, "spinas::sproduct a12a;"] &&
+      StringContainsQ[npFiveSource, "a12a.update();"] &&
+      StringContainsQ[npFiveSource, "a12a.v(ds1, ds2)"] &&
+      StringContainsQ[npFiveSource, RegularExpression["\\bt1[345]\\s*="]]];
+  check["readable eeAAA writes each of the eight helicity formulas directly",
+    Length[StringCases[npFiveSource,
+      RegularExpression["if \\(ds3 [<>] 0 && ds4 [<>] 0 && ds5 [<>] 0\\)"]]] === 8 &&
+      !StringContainsQ[npFiveSource, "helicity_key" | "amp_unchecked" |
+        RegularExpression["\\b(?:chains|coefficients|invariants)\\["]]];
+];
+
+
 npRun[command_List] := Quiet[Check[RunProcess[command], $Failed]];
 npFailed[report_] := !AssociationQ[report] || Lookup[report, "ExitCode", -1] =!= 0;
 npLibraries = Select[FileNameJoin[{npSpinas, #, "libspinas.a"}] & /@ {"build", "lib"}, FileExistsQ];
