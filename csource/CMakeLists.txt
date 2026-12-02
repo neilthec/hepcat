@@ -145,7 +145,7 @@ if(BUILD_TESTING)
         add_test(NAME sm_five_point_vector_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family WpWmWpWmh --native-only --points 10000 --seed 85891)
-        foreach(family IN ITEMS WpWmWpWmh hhhhh eebarhhh eebarnenebarh uubarGhh WpWmAhh WpWmAZh eebarAZh eebarAAh)
+        foreach(family IN ITEMS WpWmWpWmh hhhhh eebarhhh eebarnenebarh uubarGhh WpWmAhh WpWmAZh eebarAZh eebarAAh bbbarGZh)
             add_test(NAME sm_five_point_ordered_${family} COMMAND hepcat-sm-five-point
                      --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                      --family ${family} --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)

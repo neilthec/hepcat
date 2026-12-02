@@ -601,7 +601,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             // A large unrestricted basis may exhaust its budget before the lower-pole
             // pieces are tested. Keep those directions in a separate, bounded fit.
             for (auto basis : {retained_basis::linear_remainders, retained_basis::mass_regular,
-                               retained_basis::quadratic_remainders}) {
+                               retained_basis::quadratic_remainders, retained_basis::compact_expanded}) {
                 // After the linear span fails, try two insertions with no inverse fermion
                 // masses first. Keep the unrestricted remainder span as a fallback.
                 if (basis != retained_basis::linear_remainders && best) break;

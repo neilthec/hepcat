@@ -171,6 +171,19 @@ class local_terms {
             return allowed.emplace(x, finite).first->second;
         };
         const std::size_t extra_limit = (regular || basis == retained_basis::quadratic_remainders) ? 4096 : 2048;
+        const bool compact = basis == retained_basis::compact_expanded;
+        // Match the final column order when the full span exceeds its budget.
+        // The node ID breaks size ties, so trimming in batches keeps the same subset.
+        auto trim = [&] {
+            ids sorted(extra.begin(), extra.end());
+            auto smaller = [&](Id l, Id r) {
+                const auto left = a.cost(l), right = a.cost(r);
+                return left != right ? left < right : l < r;
+            };
+            std::nth_element(sorted.begin(), sorted.begin() + extra_limit, sorted.end(), smaller);
+            extra.clear();
+            extra.insert(sorted.begin(), sorted.begin() + extra_limit);
+        };
         for (const auto &c : cuts) {
             std::map<std::set<Id>, ids> groups;
             auto collect = [&](Id x, bool group) {
@@ -249,18 +262,22 @@ class local_terms {
                 // In the regular-remainder pass, spend the basis budget only on the
                 // lower-pole directions exposed when that factor cancels.
                 // Without inverse fermion masses, try the full allowed numerator as well.
-                if (basis == retained_basis::expanded || regular)
+                if (basis == retained_basis::expanded || regular || compact)
                     complete(0, 0);
                 for (Id omitted : shape->poles)
                     complete(1, omitted);
-                if (extra.size() > extra_limit)
+                if (extra.size() > extra_limit && !compact)
                     return {};
+                if (compact && extra.size() > 2 * extra_limit)
+                    trim();
             }
             for (auto &entry : groups)
                 unique.insert(a.add(std::move(entry.second)));
             if (unique.size() > limit)
                 return {};
         }
+        if (compact && extra.size() > extra_limit)
+            trim();
         unique.insert(extra.begin(), extra.end());
         ids columns(unique.begin(), unique.end());
         std::stable_sort(columns.begin(), columns.end(), [&](Id l, Id r) { return a.cost(l) < a.cost(r); });
