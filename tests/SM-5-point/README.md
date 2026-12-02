@@ -84,8 +84,14 @@ the signed expression after relabeling the masses and external spins, then
 repeated the residue, high-energy, signed Feynman, CalcHEP and MadGraph
 comparisons with the target particles. Each external comparison used 100,000
 points. Both model readers recovered all six formulas. Each physical form
-has complexity 15,510,482 and 118,969 leaves. Model 2 retains the much
-smaller validated alternatives for this family.
+has complexity 15,510,482 and 118,969 leaves. Model 2 stores the compact
+form with the photon-pair brackets for each of the six cases. Its complexity
+is 498 and it has 2,483 leaves. The signed residues, high-energy behavior
+and cancellation of the photon-pair poles passed independent chart checks.
+Each compact form also passed 100,000 points against signed Feynman amplitudes,
+the CalcHEP polarization sum, and the MadGraph photon helicities and their sum
+(seed 85893). The two top-quark CalcHEP comparisons used a common 113-bit
+kinematic reconstruction for the remaining outliers.
 
 The model uses diagonal generation mixing, massless neutrinos, and the masses
 and elementary vertices declared in `models/`. There are 1,420 multisets with
