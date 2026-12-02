@@ -1,10 +1,28 @@
 // The same analytic five-point expression must work when the lepton masses
 // coincide and when the weak mixing angle changes.
 #include "amplitude.hpp"
+#include "reduce.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <set>
 
 using namespace hepcat;
+
+// A fit that balances extra momentum insertions with 1/Me can pass ordinary
+// residue tests and still lose precision at nearly collinear photon momenta.
+bool has_reciprocal_mass(const Algebra& tree, Id root, Id mass) {
+    std::set<Id> visited;
+    auto visit = [&](auto self, Id id) -> bool {
+        if (!visited.insert(id).second) return false;
+        const auto& node = tree.node(id);
+        mpq_class exponent;
+        if (node.head == "Power" && node.args.front() == mass &&
+            tree.number(node.args.back(), exponent) && exponent < 0) return true;
+        return std::any_of(node.args.begin(), node.args.end(), [&](Id child) { return self(self, child); });
+    };
+    return visit(visit, root);
+}
 
 int main(int argc, char** argv) try {
     if (argc != 2) throw std::invalid_argument("Expected the HEPCAT repository root");
@@ -30,6 +48,16 @@ int main(int argc, char** argv) try {
             }
         }
         if (!signed_match || !report.passed()) return 1;
+    }
+    options.ordered_transverse_reconstruction = true;
+    const model reference(root / "tests/reference-models/calchep", 1, "Feynman");
+    for (const auto& middle : {"A.+", "A.-"}) {
+        hepcat::amplitude photons({"e", "E", "A.+", middle, "A.-"}, vertices, channels);
+        photons.set_feynman_model(reference);
+        const auto& expression = photons.construct(options);
+        Algebra tree;
+        if (has_reciprocal_mass(tree, tree.parse(expression.str()), tree.parse(vertices.particle("e").mass)))
+            throw std::runtime_error("Ordered mixed-helicity photon amplitude acquired an inverse electron mass");
     }
     return 0;
 } catch (const std::exception& error) {

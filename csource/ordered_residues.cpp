@@ -211,6 +211,25 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     }
     return charts;
 }
+// Only explicit inverse mass factors can make a regular light-mass limit depend on
+// cancellations. The exchanged mass inside a physical propagator is a different case.
+bool has_inverse_mass(const Algebra &a, Id root, Id mass) {
+    std::set<Id> visited;
+    auto visit = [&](auto self, Id id) -> bool {
+        if (!visited.insert(id).second) return false;
+        const auto &node = a.node(id);
+        if (node.head == "Power" && node.args.size() == 2) {
+            mpq_class power;
+            const auto &base = a.node(node.args[0]);
+            if ((node.args[0] == mass || (base.head == "Times" &&
+                 std::find(base.args.begin(), base.args.end(), mass) != base.args.end())) &&
+                a.number(node.args[1], power) && power < 0) return true;
+        }
+        return std::any_of(node.args.begin(), node.args.end(), [&](Id sub) { return self(self, sub); });
+    };
+    return visit(visit, root);
+}
+
 using tensor_cache = std::map<std::tuple<int, int, bool>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
@@ -523,8 +542,35 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         const bool mixed_vectors = has_null_vector && std::any_of(vectors.begin(), vectors.end(), [&](int leg) {
             return a.masses()[leg - 1] != a.integer(0);
         });
-        // Try one angle and one square spinor for each massive vector.
-        // Keep the unrestricted tensor search available when no order closes.
+        auto consider = [&](Id raw, const factorization_report &attempt) {
+            amp_expression reduced(a, raw, process.external_masses());
+            reduced.reduce();
+            const Id reduced_root = validation_detail::import_expression(a, reduced);
+            Id compact = contract_model_couplings(a, reduced_root, vertices);
+            compact = collect_scalar_factors(a, compact, 3);
+            compact = collect_simple_fractions(a, compact);
+            compact = collect_parameter_monomials(a, compact);
+            auto score = [&](Id id) {
+                return std::make_pair(reported_expression_complexity(a, id), a.cost(id));
+            };
+            if (score(reduced_root) < score(compact))
+                compact = reduced_root;
+            const auto size = score(compact);
+            if (!best || size < best_score) {
+                // The fit may interpolate correlated mass ratios. Test the
+                // simplified result while changing one model input at a time.
+                for (const auto &c : original)
+                    if (!agrees(a, c, compact, probes, 28277, report)) {
+                        reason = "independent parameter probe failed on " + a.format(c.propagator);
+                        return false;
+                    }
+                best = ordered_result{raw, compact};
+                best_score = size;
+                selected = attempt;
+            }
+            return true;
+        };
+        // Try one angle and one square spinor for each massive vector first.
         const auto attempts = (mixed_vectors ? 2 : 1) * orders.size();
         for (std::size_t index = 0; index < attempts; ++index) {
             const bool polarized_vectors = index < orders.size();
@@ -535,34 +581,6 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 keys.push_back(c.propagator);
             if (!tried.emplace(polarized_vectors, keys).second)
                 continue;
-            auto consider = [&](Id raw, const factorization_report &attempt) {
-                amp_expression reduced(a, raw, process.external_masses());
-                reduced.reduce();
-                const Id reduced_root = validation_detail::import_expression(a, reduced);
-                Id compact = contract_model_couplings(a, reduced_root, vertices);
-                compact = collect_scalar_factors(a, compact, 3);
-                compact = collect_simple_fractions(a, compact);
-                compact = collect_parameter_monomials(a, compact);
-                auto score = [&](Id id) {
-                    return std::make_pair(reported_expression_complexity(a, id), a.cost(id));
-                };
-                if (score(reduced_root) < score(compact))
-                    compact = reduced_root;
-                const auto size = score(compact);
-                if (!best || size < best_score) {
-                    // The fit may interpolate correlated mass ratios. Test the
-                    // simplified result while changing one model input at a time.
-                    for (const auto &c : original)
-                        if (!agrees(a, c, compact, probes, 28277, report)) {
-                            reason = "independent parameter probe failed on " + a.format(c.propagator);
-                            return false;
-                        }
-                    best = ordered_result{raw, compact};
-                    best_score = size;
-                    selected = attempt;
-                }
-                return true;
-            };
             auto fit_tensors = [&] {
                 factorization_report attempt;
                 try {
@@ -578,10 +596,10 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 continue;
             bool found = false;
             if (polarized_vectors && (has_null || colored)) {
-                for (bool expanded : {false, true}) {
+                for (auto basis : {retained_basis::sewn, retained_basis::expanded}) {
                     factorization_report attempt;
                     try {
-                        if (auto candidate = fit_ordered_retained(a, order, helicities, spins, expanded, points,
+                        if (auto candidate = fit_ordered_retained(a, order, helicities, spins, basis, points,
                                                                   controls, audit, attempt)) {
                             found = consider(*candidate, attempt);
                             if (found) break;
@@ -593,6 +611,28 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             if (!single_chirality && (!found || compare_tensors))
                 fit_tensors();
+        }
+        const bool single_mass_scale = unit != a.integer(1) &&
+            std::all_of(masses.begin(), masses.end(), [&](Id m) { return m == unit || m == a.integer(0); });
+        // An unrestricted solution can introduce inverse powers of the only mass scale.
+        // Lower-pole, low-degree directions may then close with fewer cancellations.
+        if (!best || (single_mass_scale && has_inverse_mass(a, best->reduced, unit))) {
+            // A large unrestricted basis may exhaust its budget before the lower-pole
+            // pieces are tested. Keep those directions in a separate, bounded fit.
+            std::set<ids> alternative_orders;
+            for (const auto &order : orders) {
+                ids keys;
+                for (const auto &c : order) keys.push_back(c.propagator);
+                if (!alternative_orders.insert(keys).second) continue;
+                factorization_report attempt;
+                try {
+                    if (auto result = fit_ordered_retained(a, order, helicities, spins,
+                            retained_basis::regular_remainders, points, controls, audit, attempt))
+                        consider(*result, attempt);
+                } catch (const residue_unsupported &e) {
+                    reason = e.what();
+                }
+            }
         }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);

@@ -128,7 +128,7 @@ class local_terms {
     // A regular part of a cut numerator can cancel its propagator. Enumerate
     // the lower-degree numerators on the remaining poles with exactly the
     // scalar factors and dimensions present in the sewn amplitude.
-    ids columns(const std::vector<cut> &cuts, const std::vector<int> &spins, bool expand_basis) {
+    ids columns(const std::vector<cut> &cuts, const std::vector<int> &spins, retained_basis basis) {
         std::set<Id> unique;
         std::vector<int> legs(spins.size());
         std::iota(legs.begin(), legs.end(), 0);
@@ -148,7 +148,7 @@ class local_terms {
             collect(c.target, false);
             for (Id t : terms(c.target)) {
                 collect(t, true);
-                if (!expand_basis)
+                if (basis == retained_basis::sewn)
                     continue;
                 const auto shape = classify(t);
                 if (!shape || shape->poles.empty())
@@ -195,7 +195,8 @@ class local_terms {
                 auto complete = [&](int removed, Id omitted) {
                     const int degree = numerator_dimension - 2 * removed - pairs;
                     const int k = static_cast<int>(shape->poles.size()) - removed;
-                    if (degree < 0 || degree > 2 || degree >= 2 * k)
+                    const int max_degree = basis == retained_basis::regular_remainders ? 1 : 2;
+                    if (degree < 0 || degree > max_degree || degree >= 2 * k)
                         return;
                     if (!numerators.count(degree))
                         numerators[degree] = spin_tensors(a, spins, degree, weights, legs, 0, true, 2048);
@@ -208,7 +209,11 @@ class local_terms {
                         if (num.insertions == degree)
                             extra.insert(a.mul({factor, num.expression}));
                 };
-                complete(0, 0);
+                // On the cut, a term proportional to its inverse propagator is invisible.
+                // In the regular-remainder pass, spend the basis budget only on the
+                // lower-pole directions exposed when that factor cancels.
+                if (basis == retained_basis::expanded)
+                    complete(0, 0);
                 for (Id omitted : shape->poles)
                     complete(1, omitted);
                 if (extra.size() > 2048)
@@ -229,13 +234,13 @@ class local_terms {
 
 std::optional<Id> fit_ordered_retained(Algebra &a, const std::vector<pole_fit::cut> &cuts,
                                        const std::vector<int> &weights, const std::vector<int> &spins,
-                                       bool expand_basis, pole_fit::parameter_grid &points,
+                                       retained_basis basis, pole_fit::parameter_grid &points,
                                        const pole_fit::samples &controls, const pole_fit::samples &audit,
                                        factorization_report &report) {
     using namespace pole_fit;
     using system = fit_detail::modular_system;
     local_terms source(a, weights, cuts);
-    const auto columns = source.columns(cuts, spins, expand_basis);
+    const auto columns = source.columns(cuts, spins, basis);
     if (columns.empty())
         return {};
     std::vector<std::vector<std::size_t>> support(cuts.size());

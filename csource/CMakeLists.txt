@@ -130,6 +130,7 @@ if(BUILD_TESTING)
              "${HEPCAT_MODEL_ROOT}/models" "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point-partners")
     add_executable(test_sm_five_point_parameters ../tests/checks/native-sm-five-point-parameters.cpp)
     target_link_libraries(test_sm_five_point_parameters PRIVATE hepcat_reduce)
+    target_include_directories(test_sm_five_point_parameters SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     add_test(NAME sm_five_point_parameters COMMAND test_sm_five_point_parameters "${HEPCAT_MODEL_ROOT}")
     set_tests_properties(sm_five_point_parameters PROPERTIES LABELS integration)
     add_test(NAME sm_four_point_inventory COMMAND hepcat-sm-four-point --root "${HEPCAT_MODEL_ROOT}" --list)
@@ -144,12 +145,16 @@ if(BUILD_TESTING)
         add_test(NAME sm_five_point_vector_poles COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --family WpWmWpWmh --native-only --points 10000 --seed 85891)
-        foreach(family IN ITEMS WpWmWpWmh hhhhh eebarhhh eebarnenebarh uubarGhh WpWmAhh WpWmAZh)
+        foreach(family IN ITEMS WpWmWpWmh hhhhh eebarhhh eebarnenebarh uubarGhh WpWmAhh WpWmAZh eebarAZh)
             add_test(NAME sm_five_point_ordered_${family} COMMAND hepcat-sm-five-point
                      --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                      --family ${family} --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
             set_tests_properties(sm_five_point_ordered_${family} PROPERTIES LABELS integration)
         endforeach()
+        add_test(NAME sm_five_point_identical_fermion_radiation COMMAND hepcat-sm-five-point
+                 --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
+                 --case sm5_cea1b77609a1 --native-only --workers 2 --points 10000 --seed 85891)
+        set_tests_properties(sm_five_point_identical_fermion_radiation PROPERTIES LABELS integration)
         add_test(NAME sm_five_point_ordered_chiral_gluons COMMAND hepcat-sm-five-point
                  --root "${HEPCAT_MODEL_ROOT}" --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/sm-five-point"
                  --case sm5_7b4f5da14469 --ordered-residues --native-only --workers 1 --points 10000 --seed 85891)
