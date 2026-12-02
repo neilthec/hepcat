@@ -212,22 +212,29 @@ std::vector<reference_chart> physical_references(Algebra &a, const std::vector<c
     return charts;
 }
 enum class vector_basis { unrestricted, mixed_with_reference, mixed };
-using tensor_cache = std::map<std::tuple<int, int, bool, bool>, std::vector<tensor>>;
+using tensor_cache = std::map<std::tuple<int, int, bool, int>, std::vector<tensor>>;
 
 Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::vector<int> &spins,
                const std::vector<int> &vectors, const std::vector<int> &helicities, const std::set<Id> &masses,
                Id unit, parameter_grid &points, const samples &controls, const samples &audit,
-               tensor_cache &tensors, factorization_report &report, vector_basis mode, bool reverse_order) {
+               tensor_cache &tensors, factorization_report &report, vector_basis mode, int first_slot) {
     const bool fermions = std::find(spins.begin(), spins.end(), 1) != spins.end();
     const int spinor_pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;
     std::vector<int> leg_order(n);
     std::iota(leg_order.begin(), leg_order.end(), 0);
     auto degrees = spins;
     auto weights = helicities;
-    if (reverse_order) {
+    // A negative slot traverses the legs backwards. Otherwise choose the first
+    // leg cyclically. Rotate the spin degrees and chiral weights with the labels.
+    if (first_slot < 0) {
         std::reverse(leg_order.begin(), leg_order.end());
         std::reverse(degrees.begin(), degrees.end());
         std::reverse(weights.begin(), weights.end());
+    } else if (first_slot > 0) {
+        std::rotate(leg_order.begin(), leg_order.begin() + first_slot, leg_order.end());
+        std::rotate(degrees.begin(), degrees.begin() + first_slot, degrees.end());
+        if (!weights.empty())
+            std::rotate(weights.begin(), weights.begin() + first_slot, weights.end());
     }
     const auto zero = a.integer(0);
     const bool chiral = !helicities.empty() &&
@@ -273,7 +280,7 @@ Id match_order(Algebra &a, const std::vector<cut> &channels, int n, const std::v
                     return;
                 const bool mixed = mode == vector_basis::mixed ||
                                    (mode == vector_basis::mixed_with_reference && (!gauge || ref.spectator));
-                const auto key = std::make_tuple(ref.spectator, budget, mixed, reverse_order);
+                const auto key = std::make_tuple(ref.spectator, budget, mixed, first_slot);
                 if (!tensors.count(key)) {
                     auto numerators = fermions || !helicities.empty()
                                           ? spin_tensors(a, degrees, budget, weights, leg_order, ref.spectator,
@@ -572,12 +579,12 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             }
             return true;
         };
-        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode, bool reverse_order = false) {
+        auto fit_tensors = [&](const std::vector<cut> &order, vector_basis mode, int first_slot = 0) {
             factorization_report attempt;
             try {
                 const auto candidate = match_order(a, order, n, spins, vectors, helicities, masses, unit,
-                                                   points, controls, audit, tensors, attempt, mode, reverse_order);
-                return consider(candidate, attempt, reverse_order);
+                                                   points, controls, audit, tensors, attempt, mode, first_slot);
+                return consider(candidate, attempt, first_slot < 0);
             } catch (const residue_unsupported &e) {
                 reason = e.what();
             }
@@ -685,7 +692,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 ids keys;
                 for (const auto &c : order) keys.push_back(c.propagator);
                 if (reversed_orders.insert(keys).second)
-                    fit_tensors(order, vector_basis::unrestricted, true);
+                    fit_tensors(order, vector_basis::unrestricted, -1);
             }
         }
         // A correction cannot change a pole already matched. Group cuts that
@@ -707,10 +714,28 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 }
             }
         }
+        // The bounded basis also depends on which slash is eliminated by
+        // momentum conservation. Try the other choices on unresolved cuts.
+        std::size_t cyclic_orders = 0;
+        if (!best && !external_fermion_masses.empty()) {
+            for (int first_slot = 1; first_slot < n && !best; ++first_slot) {
+                for (auto mode : {vector_basis::mixed_with_reference, vector_basis::unrestricted}) {
+                    std::set<ids> seen;
+                    for (const auto &order : orders) {
+                        ids keys;
+                        for (const auto &c : order) keys.push_back(c.propagator);
+                        if (!seen.insert(keys).second) continue;
+                        ++cyclic_orders;
+                        if (fit_tensors(order, mode, first_slot)) break;
+                    }
+                    if (best) break;
+                }
+            }
+        }
         if (!best)
             throw residue_unsupported("ordered physical-pole reconstruction: " + reason);
         report.retained_updates += selected.retained_updates;
-        report.channel_orders += tried.size() + reversed_orders.size();
+        report.channel_orders += tried.size() + reversed_orders.size() + cyclic_orders;
         report.training_samples += selected.training_samples;
         report.validation_samples += selected.validation_samples;
         report.candidates += selected.candidates;
