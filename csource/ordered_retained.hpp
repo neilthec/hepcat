@@ -2,7 +2,7 @@
 #include "pole_fit.hpp"
 
 namespace hepcat {
-enum class retained_basis { sewn, expanded, linear_remainders, mass_regular, quadratic_remainders, compact_expanded, shared_brackets, polynomial_remainders };
+enum class retained_basis { sewn, expanded, linear_remainders, mass_regular, quadratic_remainders, compact_expanded, shared_brackets, polynomial_remainders, whole_products };
 
 // Brackets common to every nonzero color-projected sewn residue. Their
 // endpoints are fixed under the same transverse shift as the original cut.

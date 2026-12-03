@@ -283,6 +283,16 @@ class local_terms {
     // scalar factors and dimensions present in the sewn amplitude.
     ids columns(const std::vector<cut> &cuts, const std::vector<int> &spins, retained_basis basis) {
         std::set<Id> unique;
+        if (basis == retained_basis::whole_products) {
+            // A complete sewn product can pass the shift bound while its expanded
+            // spinor monomials would exhaust the column budget. Keep it as one column.
+            for (const auto &cut : cuts) {
+                const auto shape = classify(cut.target);
+                if (shape && shape->degree < 0 && !shape->poles.empty())
+                    unique.insert(cut.target);
+            }
+            return {unique.begin(), unique.end()};
+        }
         std::vector<int> legs(spins.size());
         std::iota(legs.begin(), legs.end(), 0);
         const int pairs = std::accumulate(spins.begin(), spins.end(), 0) / 2;

@@ -836,6 +836,22 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             save_component(tried.size());
             continue;
         }
+        // Two nontrivial lower-point amplitudes can supply an entire continuation
+        // on their common cut. Fit their coefficients against all cuts, including
+        // the cuts whose own continuation has inadmissible poles or shift degree.
+        if (!best && std::any_of(original.begin(), original.end(), [n](const cut &c) {
+                const auto size = static_cast<int>(c.shell.legs.size());
+                return c.supplied && size >= 3 && n - size >= 3;
+            })) {
+            factorization_report attempt;
+            try {
+                if (auto result = fit_ordered_retained(a, original, helicities, spins,
+                        retained_basis::whole_products, points, controls, audit, attempt))
+                    consider(*result, attempt);
+            } catch (const residue_unsupported &e) {
+                reason = e.what();
+            }
+        }
         const bool single_mass_scale = unit != a.integer(1) &&
             std::all_of(masses.begin(), masses.end(), [&](Id m) { return m == unit || m == a.integer(0); });
         // An unrestricted solution can introduce inverse powers of the only mass scale.

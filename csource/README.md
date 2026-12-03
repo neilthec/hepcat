@@ -273,6 +273,12 @@ and later propagators. In a spinor representation, radiation from different legs
 produce overlapping physical denominators. The code also tries linear combinations of
 terms already present in the sewn products. Each accepted update must preserve every
 earlier residue.
+When both sides of a cut have at least three external legs, HEPCAT can also retain
+an entire sewn product as one candidate numerator divided by its poles. This
+keeps a factored lower-point amplitude intact when expanding its spinor terms
+would exhaust the search budget. Only products with physical poles and negative
+transverse-shift degree enter this fit. All cuts still constrain the coefficients,
+including cuts whose own products did not qualify.
 A sewn numerator can contain a factor that cancels a propagator. The ordered method
 tries low-degree spinor numerators on the remaining poles separately so these terms
 can still be found when the larger search exceeds its budget. If one momentum

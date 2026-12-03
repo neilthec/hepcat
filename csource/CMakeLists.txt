@@ -108,6 +108,10 @@ if(BUILD_TESTING)
              --family eeeeA --construct-only --skip-formulas --workers 1 --points 10000 --seed 76817
              --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/qed-five-point")
     set_tests_properties(qed_five_point_fermion_radiation PROPERTIES LABELS integration)
+    add_test(NAME ordered_six_fermion_residues COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"
+             --legs 6 --family eeeeee --preference physical --method ordered --construct-only
+             --workers 1 --points 10000 --seed 861811 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-six-fermions")
+    set_tests_properties(ordered_six_fermion_residues PROPERTIES LABELS integration)
     add_test(NAME qed_inventory COMMAND hepcat-qed --list)
     add_executable(test_qed_sewing_reference ../tests/checks/qed-sewing-reference.cpp)
     target_link_libraries(test_qed_sewing_reference PRIVATE hepcat_qed_sewing)
