@@ -120,6 +120,34 @@ int main(int argc, char **argv) {
     throw std::logic_error("conflicting method overrides were accepted");
   } catch (const std::invalid_argument&) {}
 
+  // Change every supplied residue while keeping the cubic amplitudes fixed.
+  // Only the single-cut inputs can determine the new overall coefficient.
+  {
+    const std::vector<std::string> legs{"e", "E", "A.+", "A.-", "A.-", "A.-"};
+    model lower(argv[1], 4, vertices.parameter_scope());
+    amplitude generated(legs, vertices, lower, generation_references::physical);
+    generated.generate_factorization_products(1);
+    auto scaled = generated;
+    auto extra = [](const amp_expression &x) { return "Times[-3," + x.str() + "]"; };
+    for (const auto &row : generated.factorization_products()) {
+      const auto rest = row.expression.discarded_remainder();
+      scaled.add_prepared_factorization_product(extra(row.expression), row.shells.at(0),
+                                                rest ? extra(*rest) : "0");
+    }
+    construct_options ordered;
+    ordered.method = method::ordered;
+    ordered.workers = 1;
+    ordered.validation.seed = 7517;
+    ordered.validation.points = 10000;
+    const auto &result = scaled.construct(ordered);
+    const amp_expression expected("Times[-2," + lower.retrieve_amplitude(legs).str() + "]", scaled.external_masses());
+    identity_check_options check;
+    check.samples = 256;
+    check.seed = 18297;
+    require(expected.check_identity(result, check).passed() && scaled.diagrams().empty(),
+            "ordered cubic fit ignored the signed normalization of the supplied cuts");
+  }
+
   for (const std::string isolated : {"G.+", "G.-"}) {
     const auto other = sm.antiparticle(isolated);
     amplitude gluons({other, other, other, other, isolated}, sm, sm_cuts);
