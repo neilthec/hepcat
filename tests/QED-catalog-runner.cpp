@@ -15,6 +15,11 @@
 // Mathematica HEPCAT, and .expr to reload the exact native expression.
 // The threshold applies to the full elementary expression. When a permutation
 // sum is displayed, summand_complexity scores the expression inside that sum.
+// For a method comparison, pass --method ordinary or --method ordered. Use
+// --legs N --lower-models DIR to supply models 4 and 5 containing only rows
+// below N legs. The full catalog and Feynman rules then enter the signed tests
+// after construction. To measure per-case peak memory, run one helicity per
+// invocation. Peak bytes are whole-process high-water readings.
 //
 // To extend the notebook, start at the process list below. construct_helicity()
 // shows how to set up, construct, check, and save one amplitude. construct_family()
@@ -22,6 +27,7 @@
 
 #include "hepcat.hpp"
 #include "construction-progress.hpp"
+#include "process_memory.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -132,6 +138,8 @@ const std::vector<family> notebook = {
 
 struct settings {
     fs::path root = fs::current_path(), output, spinas;
+    fs::path lower_models;
+    reconstruction_method method = reconstruction_method::automatic;
     external_options engines;
     std::string family_filter, preference = "both", helicity_filter;
     bool publication = false, list = false, construct_only = false, retrieve = false;
@@ -148,6 +156,7 @@ struct construction_models {
     const model& vertices;
     const model& factorization;
     const model& feynman;
+    const model& catalog;
 };
 
 std::vector<std::string> external_legs(const family& process, const helicity_case& entry) {
@@ -185,27 +194,49 @@ spinas_component construct_helicity(const settings& run, const construction_mode
     // lower-point amplitudes stored in the selected factorization model.
     const model& cuts = legs.size() == 4 ? models.vertices : models.factorization;
     const auto preference = spurious ? generation_references::cyclic : generation_references::physical;
-    amplitude amp(legs, models.vertices, cuts, models.feynman, preference);
+    amplitude amp(legs, models.vertices, cuts, preference);
+    const bool separate_benchmarks = !run.lower_models.empty();
+    if (!separate_benchmarks) amp.set_feynman_model(models.feynman);
     construct_options options;
     options.workers = run.workers;
+    options.method = run.method;
     options.pole_preference = preference;
     options.validation.seed = run.seed;
     options.validation.points = run.engines.points;
     options.validation.workers = run.workers;
-    options.progress = notebook_output::print_stage;
-    if (!run.retrieve && legs.size() <= 9)
-        options.reference_amplitude = models.factorization.retrieve_amplitude(legs);
-    const auto& reference = options.reference_amplitude;
+    long long construction_peak = -1;
+    options.progress = [&](const std::string& stage) {
+        if (stage == "Validate") construction_peak = highWaterRSS();
+        notebook_output::print_stage(stage);
+    };
+    if (run.lower_models.empty() && !run.retrieve && legs.size() <= 9)
+        options.reference_amplitude = models.catalog.retrieve_amplitude(legs);
+
+    const auto started = std::chrono::steady_clock::now();
+    auto result = run.retrieve ? models.catalog.retrieve_amplitude(legs) : amp.construct(options);
+    std::string method = "retrieved";
+    double construction_seconds = 0;
+    if (!run.retrieve) {
+        const auto& report = amp.last_construction();
+        method = report.final_method == reconstruction_method::ordered ? "ordered" : "ordinary";
+        for (const auto& [stage, seconds] : report.seconds)
+            if (stage != "Validate") construction_seconds += seconds;
+    }
+    auto validation = run.retrieve ? amp.validate(result, options.validation) : amp.last_construction().validation;
+    auto reference = options.reference_amplitude;
+    if (separate_benchmarks) {
+        amp.set_feynman_model(models.feynman).generate_feynman_diagrams(run.workers);
+        if (legs.size() <= 9) reference = models.catalog.retrieve_amplitude(legs);
+        validation = reference ? amp.validate_against(*reference, options.validation) : amp.validate(options.validation);
+        if (!validation.passed()) throw construction_validation_error(validation);
+    }
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
     const auto reference_score = reference ? measure_score([&]{return reference->complexity();},log,"model complexity")
                                            : std::nullopt;
     const auto baseline = spurious ? entry.spurious : entry.physical;
     auto target = reference_score;
     if (baseline) target = std::min(baseline, target.value_or(baseline));
 
-    const auto started = std::chrono::steady_clock::now();
-    auto result = run.retrieve ? models.factorization.retrieve_amplitude(legs) : amp.construct(options);
-    const auto validation = run.retrieve ? amp.validate(result, options.validation) : amp.last_construction().validation;
-    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
     log << branch << (run.retrieve ? " retrieved from the model" : " constructed") << ", live checks\n";
     print_checks(log, validation);
     notebook_output::print_validation(validation);
@@ -221,12 +252,22 @@ spinas_component construct_helicity(const settings& run, const construction_mode
     if (!complexity)
         score_status = "VALID_SCORE_UNAVAILABLE";
     const auto leaves = result.leaf_count();
+    if (!run.lower_models.empty()) {
+        auto audit = file(directory / (branch + ".poles.tsv"));
+        audit << "source\tdisplayed_nonphysical_denominator\n";
+        for (const auto& pole : cuts.nonphysical_denominators(legs, result))
+            audit << "constructed\t" << pole << '\n';
+        if (reference)
+            for (const auto& pole : cuts.nonphysical_denominators(legs, *reference))
+                audit << "catalog\t" << pole << '\n';
+    }
     scores << policy << '\t' << process.name << '\t' << branch << '\t' << score_status << '\t'
            << measured << '\t' << (target ? std::to_string(*target) : "") << '\t'
            << (reference_score ? std::to_string(*reference_score) : "") << '\t' << run.engines.points
            << '\t' << elapsed << "\t\t" << leaves << '\t'
            << (reference ? std::to_string(reference->leaf_count()) : "") << '\t'
-           << (summand ? std::to_string(*summand) : "") << '\n'
+           << (summand ? std::to_string(*summand) : "") << '\t' << method << '\t'
+           << construction_seconds << '\t' << highWaterRSS() << '\t' << construction_peak << '\n'
            << std::flush;
     std::cout << "    Elementary complexity   " << measured;
     if (target) std::cout << " (target " << *target << ", " << (meets_target ? "met" : "unmet") << ')';
@@ -302,7 +343,7 @@ bool construct_family(const settings& run, const construction_models& models, co
         } catch (const std::exception& error) {
             const auto baseline = spurious ? entry.spurious : entry.physical;
             scores << policy << '\t' << process.name << '\t' << branch << "\tUNRESOLVED\t\t" << baseline
-                   << "\t\t\t\t" << clean_cell(error.what()) << "\t\t\t\n"
+                   << "\t\t\t\t" << clean_cell(error.what()) << "\t\t\t\t\t\t\t\n"
                    << std::flush;
             if (auto failure = dynamic_cast<const construction_validation_error*>(&error)) {
                 print_checks(log, failure->report);
@@ -369,7 +410,8 @@ bool run_families(const settings& run) {
     const model feynman(run.engines.calchep_model_directory, 2);
     auto scores = file(run.output / "construction.tsv");
     scores << "preference\tfamily\thelicity\tstatus\tcpp_complexity\tthreshold\treference_complexity"
-              "\tpoints\tseconds\tdetail\tcpp_leaves\treference_leaves\tsummand_complexity\n";
+              "\tpoints\tseconds\tdetail\tcpp_leaves\treference_leaves\tsummand_complexity"
+              "\tmethod\tconstruction_seconds\tprocess_peak_bytes\tconstruction_peak_bytes\n";
 
     const auto families = selected_families(run);
     const auto total = families.size() * (run.preference == "both" ? 2 : 1);
@@ -379,7 +421,13 @@ bool run_families(const settings& run) {
         if (run.preference != "both" && run.preference != policy)
             continue;
         const model catalog(run.root / "models", spurious ? 5 : 4, vertices.parameter_scope());
-        const construction_models models{vertices, catalog, feynman};
+        const auto cuts = run.lower_models.empty() ? catalog :
+            model(run.lower_models, spurious ? 5 : 4, vertices.parameter_scope());
+        if (!run.lower_models.empty())
+            for (const auto& row : cuts.vertices())
+                if (row.legs.size() >= *run.legs)
+                    throw std::invalid_argument("The lower-point model contains a target or higher-point entry");
+        const construction_models models{vertices, cuts, feynman, catalog};
         for (const auto& process : families) {
             std::cout << "\n[" << ++number << '/' << total << "] " << process.name << "  |  "
                       << (spurious ? "AllSpurious" : "AllPhysical") << std::endl;
@@ -457,6 +505,9 @@ Process selection
   --preference MODE          physical, spurious, or both (default).
   --construct-only           Run the native construction and signed checks.
   --retrieve                 Read the amplitude from model 4 or 5 and validate it afresh.
+  --method MODE              auto, ordinary, or ordered. A forced method never switches.
+  --lower-models DIR         With --legs, construct using separate lower-point model tables.
+                             Compare to the target catalog only after construction.
   --publication              Select the catalog through nine points.
 
 Sampling and files
@@ -545,6 +596,14 @@ settings options(int argc, char** argv) {
             s.helicity_filter = v;
         else if (key == "--preference")
             s.preference = v;
+        else if (key == "--lower-models")
+            s.lower_models = fs::absolute(v);
+        else if (key == "--method") {
+            if (v == "ordered") s.method = reconstruction_method::ordered;
+            else if (v == "ordinary") s.method = reconstruction_method::ordinary;
+            else if (v == "auto") s.method = reconstruction_method::automatic;
+            else throw std::invalid_argument("method must be auto, ordinary, or ordered");
+        }
         else if (key == "--spinas")
             s.spinas = v;
         else if (key == "--madgraph")
@@ -571,6 +630,10 @@ settings options(int argc, char** argv) {
         throw std::invalid_argument("pole preference must be physical, spurious or both");
     if (s.engines.points < 10000)
         throw std::invalid_argument("at least 10000 comparison points are required");
+    if (!s.lower_models.empty() && (!s.legs || s.retrieve))
+        throw std::invalid_argument("--lower-models requires --legs and construction");
+    if (s.retrieve && s.method != reconstruction_method::automatic)
+        throw std::invalid_argument("--method selects a constructor and cannot be combined with --retrieve");
     if (!s.family_filter.empty() &&
         std::none_of(notebook.begin(), notebook.end(),
                      [&](const family& f) { return f.name == s.family_filter; }))
@@ -584,7 +647,7 @@ settings options(int argc, char** argv) {
                              [&](auto& e) { return e.helicities == s.helicity_filter; }))
                 throw std::invalid_argument("helicity is not a notebook cell for " + f.name);
     }
-    s.root = fs::absolute(s.root).lexically_normal();
+    s.root = fs::weakly_canonical(fs::absolute(s.root));
     if (s.output.empty())
         s.output = s.root / "tests/results/spinas-output";
     s.output = fs::absolute(s.output).lexically_normal();
