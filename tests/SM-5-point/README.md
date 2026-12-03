@@ -149,6 +149,24 @@ seed and sample count. Use a separate output directory for a different selection
 To run the independent CalcHEP and MadGraph checks for all helicities of a family,
 use the C++ driver, for example `--family uubarGhh --ordered-residues`.
 
+The cumulative comparison now covers all 1,422 five-point cases with the
+ordered constructor and all 869 families with both external generators.
+The last 37 helicity cases comprised seven vector amplitudes and 30 amplitudes
+with a massive fermion pair, a photon and two massive vectors. To reproduce
+one of the latter, use the build instructions below and run
+
+```sh
+tests/results/native-reduce-build/hepcat-sm-five-point --family ddbarAWpWm --method ordered --workers 1 --seed 85893 --points 100000
+```
+
+All 37 returned expressions with only physical poles. Each passed its signed
+Feynman comparison at 100,000 phase-space points. Across their 18 families,
+CalcHEP checked the polarization sums and MadGraph checked 38 labeled
+photon-helicity assignments and 18 sums, each at 100,000 points. The
+CalcHEP precision replay resolved the 37,872 points that exceeded tolerance
+at native precision. Model 2 contains the 37 new expressions. Their median
+complexity decreased by 67% relative to the entries they replaced.
+
 ## Construct and validate in C++
 
 Build the [five-point example](../SM-5-point-construction.cpp) from the repository root.
