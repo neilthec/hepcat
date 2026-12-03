@@ -138,6 +138,7 @@ struct plan {
     std::vector<std::string> dispatch, color_sums, color_amps;
     strings spin_declarations, spin_sums;
     bool has_spin_schedule = false;
+    bool has_polynomial_tables = false;
     bool optimized;
     bool colored = false;
     std::vector<ints> exchangeable;
@@ -696,6 +697,51 @@ struct compiler {
             return "Scalar(" + value + ")";
         return value;
     }
+    // For wide polynomials, store the factor order as data. A compiler otherwise
+    // has to optimize thousands of unrolled complex products and a single
+    // deeply nested addition. Carry the sum across blocks in its original order.
+    std::string polynomial_sum(const Node& sum, ints& slots) {
+        const auto initial = slots;
+        std::optional<ints> degree;
+        const std::string scalar = track ? "Scalar" : "cdouble";
+        std::ostringstream code;
+        code << "[&]() {\n        " << scalar << " total{};\n        bool first = true;\n";
+        constexpr size_t block_size = 256;
+        for (size_t begin = 0; begin < sum.args.size(); begin += block_size) {
+            std::map<std::string, size_t> positions;
+            strings operands;
+            std::ostringstream terms;
+            auto operand = [&](Id id) {
+                const auto expression = emit(id, slots);
+                auto [it, fresh] = positions.emplace(expression, operands.size());
+                if (fresh) operands.push_back(expression);
+                terms << it->second << ',';
+            };
+            const auto end = std::min(sum.args.size(), begin + block_size);
+            for (size_t i = begin; i < end; ++i) {
+                slots = initial;
+                const auto id = sum.args[i];
+                const auto& term = a.node(id);
+                if (head(term) == "Times" && !term.args.empty()) {
+                    terms << "\n                " << term.args.size() << ',';
+                    for (Id factor : term.args) operand(factor);
+                } else {
+                    terms << "\n                1,";
+                    operand(id);
+                }
+                if (degree && *degree != slots)
+                    throw std::invalid_argument("inconsistent massive spin weights in sum");
+                degree = slots;
+            }
+            code << "        {\n            const " << scalar << " operands[] = {\n                "
+                 << join(operands, ",\n                ") << "\n            };\n"
+                 << "            static constexpr unsigned terms[] = {" << terms.str() << "\n            };\n"
+                 << "            accumulate_products(total, first, operands, terms);\n        }\n";
+        }
+        code << "        return total;\n    }()";
+        p.has_polynomial_tables = true;
+        return temporary(code.str());
+    }
     std::string emit_raw(Id id, ints& slots) {
         mpq_class q;
         if (a.number(id, q))
@@ -751,6 +797,8 @@ struct compiler {
             const auto found = currents->find(id);
             if (found != currents->end()) return current(found->second, slots);
         }
+        if (p.optimized && !point_scope && h == "Plus" && n.args.size() >= 512)
+            return polynomial_sum(n, slots);
         if (h == "Times" || h == "Plus") {
             strings terms;
             strings denominators;
@@ -1303,6 +1351,22 @@ std::string source(const plan& p) {
     auto& name = project.name;
     std::ostringstream out;
     out << "#include \"process.hpp\"\n\nnamespace hepcat_generated {\n";
+    if (p.has_polynomial_tables)
+        out << R"cpp(
+template<class Scalar, std::size_t N>
+static void accumulate_products(Scalar& total, bool& first, const Scalar* operands,
+                                const unsigned (&terms)[N]) {
+    for (std::size_t i = 0; i < N;) {
+        const auto count = terms[i++];
+        Scalar product = operands[terms[i++]];
+        for (unsigned j = 1; j < count; ++j) product = product * operands[terms[i++]];
+        if (first) {
+            total = product;
+            first = false;
+        } else total = total + product;
+    }
+}
+)cpp";
     if (p.has_spin_schedule)
         out << "template<class Scalar, bool Summing> static Scalar* spin_workspace(std::size_t count) {\n"
             << "    static thread_local std::vector<Scalar> values;\n"

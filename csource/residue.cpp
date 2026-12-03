@@ -1021,12 +1021,15 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
                 // intrinsic to this cut. Keep the original failure otherwise.
                 const auto* zero = dynamic_cast<const vanishing_cut_denominator*>(&error);
                 if (!zero) throw;
-                for (unsigned retry = 1; retry <= 3; ++retry) {
+                // Singular frames provide no information about this denominator.
+                // Count only regular witnesses, keeping the branch and model fixed.
+                for (unsigned retry = 1, regular = 0; retry <= 64 && regular < 3; ++retry) {
                     bool separate;
                     try {
                         Chart sibling(chart.cut, chart.masses, chart.internalMass, sample + 4 * retry);
                         Evaluator probe(local, params, sibling, mass);
                         const auto& v = probe.get(zero->base);
+                        ++regular;
                         separate = v.order == 0 && !v.coefficient.zero();
                     } catch (const residue_singular&) {
                         continue;

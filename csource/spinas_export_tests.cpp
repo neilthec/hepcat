@@ -165,6 +165,23 @@ int main(int argc, char** argv) {
         auto selected = write_spinas_process(directory / "polarized", m, {family.front()}, opts);
         if (selected.complete_helicities || selected.helicities.size() != 1)
             throw std::runtime_error("incorrect fixed-helicity metadata");
+        // Exercise a broad sum with different product lengths and a repeated
+        // spin tensor. It must compile to bounded loops across several blocks.
+        auto polynomial = family.front();
+        const auto tensor = a.parse(polynomial.expression.str());
+        const auto invariant = a.parse("MomProd[1,3]");
+        std::vector<Id> terms;
+        for (int j = 1; j <= 520; ++j) {
+            const auto scale = a.pow(a.add({invariant, a.integer(j)}), -1);
+            terms.push_back(j % 2 ? a.mul({tensor, scale}) : a.mul({a.integer(-1), tensor, scale}));
+        }
+        polynomial.expression = amp_expression(a, a.add(std::move(terms)), masses);
+        const auto wide_dir = directory / "wide";
+        write_spinas_process(wide_dir, m, {polynomial}, opts);
+        std::ifstream wide(wide_dir / "process.cpp");
+        std::string wide_code((std::istreambuf_iterator<char>(wide)), {});
+        if (wide_code.find("accumulate_products(total, first, operands, terms);") == std::string::npos)
+            throw std::runtime_error("wide polynomial was expanded into straight-line code");
         // A compound mass/width must compile in set_momenta, where the
         // propagator lives. It cannot reference a helicity-branch temporary.
         auto unstable = family.front();

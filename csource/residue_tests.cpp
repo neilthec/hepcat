@@ -210,6 +210,22 @@ int main() {
         intrinsic_double = true;
     }
     require(intrinsic_double, "an implicit double pole on the entire cut must remain unsupported");
+    // The next five same-branch charts for this sample have singular external
+    // frames. The sixth separates a second divisor from the selected cut.
+    a.setKinematics({m, m, zero, zero, zero, zero, zero}, {});
+    const numerator_shell mixed_cut{{2, 3, 6}, "m"};
+    const Id mixed_den = a.parse("PropDen[Mom[Multiparticle[2,3,6]],m]");
+    const std::size_t sample = 17273005764789045249ULL;
+    const auto dot_at_cut = residue_components(a, mixed_cut, {pole(other_dot, mixed_den)}, sample, {{m,1}})[0][0];
+    const Id second_divisor = a.add({other_dot, a.exact(-dot_at_cut)});
+    bool needs_regular_chart = false;
+    try {
+        residue_components(a, mixed_cut, {pole(a.pow(second_divisor, -1), mixed_den)}, sample, {{m,1}});
+    } catch (const residue_singular&) {
+        needs_regular_chart = true;
+    }
+    require(needs_regular_chart, "singular sibling frames must not exhaust the regular witness count");
+    a.setKinematics({m, m, m, m}, {});
     // Both spellings of the external massive-vector spin slot use the
     // same coherent state as an unindexed external spinor.
     Id explicit_slot = a.parse("Spinor[\"Spin\",\"Upper\",\"Angle\",1,VectorSpinIndex[1,2]]");
