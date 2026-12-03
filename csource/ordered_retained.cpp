@@ -162,6 +162,10 @@ class local_terms {
     const std::vector<int> &weights;
     std::set<Id> physical;
     std::map<Id, std::optional<structure>> classified;
+    // A common physical polarization chart can repeat a denominator
+    // before cancellation. Count its degree here, then test the assembled
+    // amplitude for a simple pole separately on that cut.
+    bool allow_repeated_poles;
     static constexpr std::size_t limit = 256;
     std::optional<structure> inspect(Id id) {
         const auto &n = a.node(id);
@@ -197,8 +201,9 @@ class local_terms {
             mpq_class power;
             if (!a.number(n.args[1], power) || power.get_den() != 1 || abs(power) > 32)
                 return {};
-            if (power == -1 && physical.count(n.args[0]))
-                return structure{-2, {n.args[0]}};
+            if ((power == -1 || (allow_repeated_poles && power < 0)) &&
+                physical.count(allow_repeated_poles ? canonical_propagator(a, n.args[0]) : n.args[0]))
+                return structure{2 * static_cast<int>(power.get_num().get_si()), {n.args[0]}};
             if (power <= 0)
                 return {};
             auto value = classify(n.args[0]);
@@ -219,7 +224,7 @@ class local_terms {
                 return {};
             result.degree = sum ? std::max(result.degree, value->degree) : result.degree + value->degree;
             for (Id pole : value->poles)
-                if (!result.poles.insert(pole).second && !sum)
+                if (!result.poles.insert(pole).second && !sum && !allow_repeated_poles)
                     return {};
         }
         return result;
@@ -267,9 +272,14 @@ class local_terms {
     }
 
   public:
-    local_terms(Algebra &a, const std::vector<int> &w, const std::vector<cut> &cuts) : a(a), weights(w) {
+    local_terms(Algebra &a, const std::vector<int> &w, const std::vector<cut> &cuts, bool allow_repeated = false)
+        : a(a), weights(w), allow_repeated_poles(allow_repeated) {
         for (const auto &c : cuts)
-            physical.insert(c.propagator);
+            physical.insert(allow_repeated ? canonical_propagator(a, c.propagator) : c.propagator);
+    }
+    bool decays_under_shift(Id expression) {
+        const auto value = classify(expression);
+        return value && value->degree < 0;
     }
     std::set<Id> poles(Id column) {
         const auto value = classify(column);
@@ -452,6 +462,11 @@ class local_terms {
     }
 };
 } // namespace
+
+bool ordered_cubic_boundary(Algebra& a, Id expression, const std::vector<int>& weights,
+                            const std::vector<pole_fit::cut>& cuts) {
+    return local_terms(a, weights, cuts, true).decays_under_shift(expression);
+}
 
 std::optional<ordered_spin_factor> shared_shift_factor(Algebra &a, const std::vector<pole_fit::cut> &cuts,
                                                       const std::vector<int> &spins, const std::vector<int> &weights) {

@@ -151,7 +151,9 @@ void amplitude::reconstruct_ordered(const construct_options& options, int bound,
   }
   report_ = {};
   try {
-    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, ordered_search::usual, physical_only, prefer_physical));
+    const auto search = references_ == generation_references::cyclic
+        ? ordered_search::cyclic_presentation : ordered_search::usual;
+    store(ordered_residue_reconstruction(a, *this, *vertices_model_, report_, search, physical_only, prefer_physical));
     return;
   } catch (const ordered_basis_exhausted& original) {
     // Explicitly supplied products may carry extra assumptions. Only regenerate
@@ -329,8 +331,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       throw std::invalid_argument("Conflicting ordinary and ordered reconstruction options");
     requested = method::ordered;
   }
-  if (requested == method::ordered && (!model_inputs || custom_inputs))
-    throw std::invalid_argument("Ordered reconstruction requires constructive models, physical references "
+  const bool cyclic_ordered_inputs = staged.vertices_model_ && staged.channels_model_ &&
+      policy == generation_references::cyclic && staged.particles_.size() >= 5;
+  if (requested == method::ordered && ((!model_inputs && !cyclic_ordered_inputs) || custom_inputs))
+    throw std::invalid_argument("Ordered reconstruction requires constructive models, physical or cyclic references "
                                 "and no external correction bases, parameter points or symmetry candidates");
   auto supplied = [](const auto& rows) {
     return std::any_of(rows.begin(), rows.end(), [](const auto& row) { return !row.generated_; });

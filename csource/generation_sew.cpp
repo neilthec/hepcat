@@ -198,7 +198,7 @@ class sewing {
     // exchanging chiralities. For higher spin each remaining bracket is a
     // spectator. The model factor, crossing and spin symmetrization persist.
     std::optional<Id> resolved_emission(std::size_t v, Id expression, std::unordered_map<Id,Id>& cache) {
-        if (!resolve_emission || !channel || !physical) return {};
+        if (!resolve_emission || (channel && !physical)) return {};
         const auto& vert = tree.vertices[v];
         if (vert.slots.size() != 3) return {};
         const auto& row = mdl.vertices()[vert.row];
@@ -226,7 +226,10 @@ class sewing {
             if (chain.head != "SpinorChain" || chain.args != ids{external_spinor(a.integer(i),spin,ang),
                                                                   external_spinor(a.integer(j),spin,ang)}) continue;
             const Id q = a.integer(external), photon = external_spinor(q,helicity,!ang);
-            const Id reference = external_spinor(a.integer(next_reference++),xi,ang);
+            // Maximal cuts must share the same auxiliary spinor for this
+            // external leg across every tree. A single channel can have
+            // other, independently numbered references in its lower amplitude.
+            const Id reference = external_spinor(channel ? a.integer(next_reference++) : q,xi,ang);
             auto part = [&](int first, int second) {
                 int sign=1;
                 Id left=leg_spinor(v,first-1,ang,sign), right=leg_spinor(v,second-1,!ang,sign);

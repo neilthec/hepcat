@@ -279,6 +279,18 @@ keeps a factored lower-point amplitude intact when expanding its spinor terms
 would exhaust the search budget. Only products with physical poles and negative
 transverse-shift degree enter this fit. All cuts still constrain the coefficients,
 including cuts whose own products did not qualify.
+For color-singlet processes with external massless vectors, the constructor can
+also sew compatible sets of cubic cuts from the vertex model. Applying the
+equal-mass emission identity before summing internal spins preserves numerator
+terms that can be lost when a single cut is continued on its own. All terms
+for the same external vector share a reference spinor. Grouping the terms by
+their earliest physical cut lets the signed lower-point residues fix their
+coefficients without disturbing earlier cuts. HEPCAT then chooses external
+momenta for the references and checks every pole and the large-shift boundary.
+With cyclic references, it also checks the alternative expression against this
+physical-pole form and tests cancellation on its additional poles. The search
+has a finite topology budget and can report an unresolved reconstruction.
+
 A sewn numerator can contain a factor that cancels a propagator. The ordered method
 tries low-degree spinor numerators on the remaining poles separately so these terms
 can still be found when the larger search exceeds its budget. If one momentum

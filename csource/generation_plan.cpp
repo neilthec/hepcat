@@ -333,6 +333,8 @@ struct current {
 class diagram_search {
     const inventory& md;
     bool charged_only;
+    std::size_t current_budget;
+    std::size_t current_count = 0;
     std::unordered_map<mask, std::vector<current>> cache;
     using group_key = std::vector<std::pair<mask, species>>;
     std::map<group_key, std::size_t> groups;
@@ -409,6 +411,8 @@ class diagram_search {
                 for (auto c : matches->second) {
                     // The top slot joins external leg 1; it may be a photon.
                     if (charged_only && !md.dirac[c.port] && legs != (full_set(md.ext.size()) ^ mask(1))) continue;
+                    if (current_budget && ++current_count > current_budget)
+                        throw std::length_error("maximal-cut current budget exhausted");
                     out.push_back({legs, md.anti[c.port], c.row, selected});
                 }
             };
@@ -453,7 +457,8 @@ class diagram_search {
     }
 
   public:
-    explicit diagram_search(const inventory& m, bool charged = false) : md(m), charged_only(charged) {}
+    explicit diagram_search(const inventory& m, bool charged = false, std::size_t budget = 0)
+        : md(m), charged_only(charged), current_budget(budget) {}
     std::vector<plan> run() {
         // Rooting every labeled tree at external leg 1 removes arbitrary
         // fusion orders. Memoized subcurrents share child descriptors; no
@@ -515,6 +520,17 @@ std::vector<plan> diagram_plans(const model& m, const std::vector<std::string>& 
     inventory md(m, process, true);
     if (process.size() < 3) return {};
     return diagram_search(md).run();
+}
+
+std::vector<plan> maximal_cut_plans(const model& m, const std::vector<std::string>& process,
+                                    std::size_t current_budget) {
+    if (m.is_feynman() || !current_budget)
+        throw std::invalid_argument("Maximal cuts require a constructive model and a current budget");
+    if (process.size() < 3) return {};
+    full_set(process.size());
+    inventory md(m, process, true);
+    md.arities = {2};  // A maximal tree cut leaves only three-point amplitudes.
+    return diagram_search(md, false, current_budget).run();
 }
 
 std::vector<plan> charged_block_plans(const model& m, const std::vector<std::string>& process) {

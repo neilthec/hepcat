@@ -9,7 +9,7 @@ find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
-    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
+    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
@@ -108,6 +108,15 @@ if(BUILD_TESTING)
              --family eeeeA --construct-only --skip-formulas --workers 1 --points 10000 --seed 76817
              --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/qed-five-point")
     set_tests_properties(qed_five_point_fermion_radiation PROPERTIES LABELS integration)
+    add_test(NAME ordered_radiative_maximal_cuts
+             COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}" --legs 6 --family eeeeAA --helicity +-
+               --method ordered --preference physical --construct-only --skip-formulas --workers 1
+               --points 10000 --seed 861811 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-radiation")
+    set_tests_properties(ordered_radiative_maximal_cuts PROPERTIES LABELS integration)
+    add_test(NAME ordered_cyclic_radiation COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"
+             --legs 6 --family eeAAAA --helicity +--- --preference spurious --method ordered --construct-only
+             --workers 1 --points 10000 --seed 861813 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-cyclic")
+    set_tests_properties(ordered_cyclic_radiation PROPERTIES LABELS integration)
     add_test(NAME ordered_six_fermion_residues COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"
              --legs 6 --family eeeeee --preference physical --method ordered --construct-only
              --workers 1 --points 10000 --seed 861811 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-six-fermions")

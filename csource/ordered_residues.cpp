@@ -721,6 +721,26 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             retained_components.push_back(a.mul({color.tensors[component], best->retained_sum}));
             reduced_components.push_back(a.mul({color.tensors[component], best->reduced}));
         };
+        auto try_cubic = [&](bool cyclic) {
+            if (colored || !has_null_vector) return false;
+            std::vector<int> spectators;
+            for (const auto& chart : physical_references(a, original, vectors))
+                spectators.push_back(chart.spectator);
+            factorization_report attempt;
+            try {
+                const auto forms = ordered_cubic_candidates(a, process, vertices, orders.front(),
+                    vectors, helicities, spectators, cyclic && !require_physical_poles, controls, audit, attempt);
+                for (Id form : forms)
+                    if (consider(form, attempt)) return true;
+            } catch (const residue_unsupported& error) {
+                reason = error.what();
+            }
+            return false;
+        };
+        if (search == ordered_search::cyclic_presentation && try_cubic(true)) {
+            save_component(1);
+            continue;
+        }
         if (search == ordered_search::polarizations) {
             const auto fermions = std::count(spins.begin(), spins.end(), 1);
             const auto charts = physical_references(a, original, vectors);
@@ -851,6 +871,10 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
             } catch (const residue_unsupported &e) {
                 reason = e.what();
             }
+        }
+        if (!best && search == ordered_search::usual && n >= 6 && try_cubic(false)) {
+            save_component(tried.size() + 1);
+            continue;
         }
         const bool single_mass_scale = unit != a.integer(1) &&
             std::all_of(masses.begin(), masses.end(), [&](Id m) { return m == unit || m == a.integer(0); });

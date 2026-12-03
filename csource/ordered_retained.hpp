@@ -21,6 +21,14 @@ std::optional<Id> fit_ordered_polarization_masses(
     Id unit, int spinor_pairs, pole_fit::parameter_grid&, const pole_fit::samples&, factorization_report&,
     const std::vector<int>& spins);
 
+bool ordered_cubic_boundary(Algebra&, Id, const std::vector<int>&, const std::vector<pole_fit::cut>&);
+// On-shell maximal cuts supply a factored numerator basis. The single-cut
+// products fix its coefficients, including all relative signs.
+std::vector<Id> ordered_cubic_candidates(Algebra&, const amplitude&, const model&,
+    const std::vector<pole_fit::cut>&, const std::vector<int>& vectors, const std::vector<int>& weights,
+    const std::vector<int>& spectators, bool cyclic, const pole_fit::samples& controls,
+    const pole_fit::samples& audit, factorization_report&);
+
 bool has_inverse_mass(const Algebra &, Id expression, Id mass);
 
 // Construct progressively within the span of admissible terms of sewn amplitudes.
