@@ -4,6 +4,8 @@
 Run with a current-comparison.tsv file and an output directory. Pass --plot
 to write a histogram preview and a PDF with histograms and cumulative
 distributions. The dashed vertical lines mark the medians (requires Matplotlib).
+Use --split-poles with the archived benchmarks/data/sm-five-point-methods.tsv
+to plot the completed inventory grouped by the denominators actually displayed.
 """
 import argparse
 import csv
@@ -150,7 +152,7 @@ def outcome(ordered, standard, key):
     return (s > o) - (s < o)
 
 
-def plot_distributions(curves, output, physical_only):
+def plot_distributions(curves, output, physical_only=False, *, subtitle=None, scale_curves=None):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -160,8 +162,9 @@ def plot_distributions(curves, output, physical_only):
     from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 
     bar, ink, accent, equal = '#32778a', '#17313c', '#ae3d24', '#526169'
-    subtitle = ('Physical poles in both expressions' if physical_only else
-                'All expressions passing both signed comparisons')
+    if subtitle is None:
+        subtitle = ('Physical poles in both expressions' if physical_only else
+                    'All expressions passing both signed comparisons')
     stem = output / 'ordered-vs-ordinary'
     with PdfPages(stem.with_suffix('.pdf')) as pdf:
         for cumulative in (False, True):
@@ -186,8 +189,10 @@ def plot_distributions(curves, output, physical_only):
                 zeros = len(values) - len(positive)
                 mid = median(values)
                 # Work in octaves so a factor of two occupies the same width on either side of 1.
-                lo = min(0, math.floor(positive[0])) if len(positive) else 0
-                hi = max(0, math.ceil(positive[-1])) if len(positive) else 0
+                scale = positive if scale_curves is None else np.log2(
+                    [x for x in scale_curves[key] if x > 0])
+                lo = min(0, math.floor(scale.min())) if len(scale) else 0
+                hi = max(0, math.ceil(scale.max())) if len(scale) else 0
                 if lo == hi:
                     lo, hi = lo - 1, hi + 1
                 span = hi - lo
@@ -236,6 +241,69 @@ def plot_distributions(curves, output, physical_only):
             if not cumulative:
                 fig.savefig(stem.with_suffix('.png'), dpi=155)
             plt.close(fig)
+
+
+def split_poles(table, inventory, output, plot):
+    """Pair like-for-like measurements and partition by the two expression audits."""
+    pairs = defaultdict(dict)
+    with table.open() as stream:
+        for row in csv.DictReader(stream, delimiter='\t'):
+            case, method = row['case'], row['method']
+            if method in pairs[case]:
+                raise ValueError(f'Duplicate {method} measurement for {case}')
+            pairs[case][method] = row
+    cases = {c['ID']: ','.join(c['Particles']) for c in inventory['Cases']}
+    if cases.keys() != pairs.keys():
+        raise ValueError('The measurements must cover the entire five-point SM inventory')
+
+    titles = {'all-signed': 'All signed comparisons',
+              'physical-poles': 'Only physical poles in both expressions',
+              'with-spurious': 'Spurious denominators in one or both expressions'}
+    curves = {group: {key: [] for key in METRICS} for group in titles}
+    totals = Counter()
+    coverage = Counter()
+    for case, methods in pairs.items():
+        if set(methods) != {'ordered', 'standard'}:
+            raise ValueError(f'Missing construction method for {case}')
+        ordered, ordinary = methods['ordered'], methods['standard']
+        if any(r['status'] != 'PASS' or r['particles'] != cases[case] for r in methods.values()):
+            raise ValueError(f'Missing signed result for {case}')
+        if ordered['points'] != ordinary['points']:
+            raise ValueError(f'Different validation sample counts for {case}')
+        flags = tuple(int(r['nonphysical_denominators']) > 0 for r in (ordered, ordinary))
+        coverage[flags] += 1
+        groups = ['all-signed', 'with-spurious' if any(flags) else 'physical-poles']
+        totals.update(groups)
+        matched = all(ordered[k] == ordinary[k] for k in ('seed', 'workers'))
+        for key in METRICS:
+            if (key != 'complexity' and not matched) or not ordered[key] or not ordinary[key]:
+                continue
+            num, den = float(ordered[key]), float(ordinary[key])
+            # A zero ordinary score gives an undefined ratio. A rounded zero
+            # time gives no measured speedup in either direction.
+            if den == 0 or (num == 0 and key != 'complexity'):
+                continue
+            for group in groups:
+                curves[group][key].append(num / den)
+    output.mkdir(parents=True, exist_ok=True)
+    write_table(output/'pole-coverage.tsv', [
+        dict(ordered_spurious=o, ordinary_spurious=s, cases=n)
+        for (o, s), n in sorted(coverage.items())])
+    stats = []
+    for group, title in titles.items():
+        for key, ratios in curves[group].items():
+            if ratios:
+                values = sorted(ratios)
+                stats.append(dict(group=group, metric=key, cases=totals[group], ratios=len(values),
+                                  below=sum(v < 1 for v in values), equal=values.count(1),
+                                  above=sum(v > 1 for v in values), p10=quantile(values, .1),
+                                  median=median(values), p90=quantile(values, .9)))
+        if plot and totals[group]:
+            directory = output / group
+            directory.mkdir(exist_ok=True)
+            plot_distributions(curves[group], directory, subtitle=f'{title}  ({totals[group]:,} cases)',
+                               scale_curves=curves['all-signed'])
+    write_table(output/'distributions.tsv', stats)
 
 
 def compare(table, inventory, models, output, plot, pole_audit=None):
@@ -358,10 +426,16 @@ if __name__ == '__main__':
     parser.add_argument('comparison', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plot', action='store_true')
-    parser.add_argument('--pole-audit', type=Path,
+    grouping = parser.add_mutually_exclusive_group()
+    grouping.add_argument('--split-poles', action='store_true',
+                          help='group a complete signed table with a nonphysical_denominators column by pole content')
+    grouping.add_argument('--pole-audit', type=Path,
                         help='tab-separated expression audit with source (case/method), particles, score, leaves and bad')
     parser.add_argument('--models', type=Path, default=Path(__file__).resolve().parents[2]/'models',
                         help='model directory used for the measured runs')
     args = parser.parse_args()
     inventory = json.loads(Path(__file__).with_name('inventory.json').read_text())
-    compare(args.comparison, inventory, args.models, args.output, args.plot, args.pole_audit)
+    if args.split_poles:
+        split_poles(args.comparison, inventory, args.output, args.plot)
+    else:
+        compare(args.comparison, inventory, args.models, args.output, args.plot, args.pole_audit)

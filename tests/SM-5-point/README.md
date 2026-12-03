@@ -39,6 +39,38 @@ and check that the C++ and Wolfram model readers recover the selected formula.
 The [formula digests](../checks/fixtures/sm-five-point-promotions.tsv) identify
 the replacements relative to the November 26 archive.
 
+### Ordered and ordinary construction at five points
+
+The [histograms](../benchmarks/sm-five-point-methods.pdf) and their
+[paired measurements](../benchmarks/data/sm-five-point-methods.tsv) cover
+all 1,422 signed comparisons, including the last 37 ordered reconstructions.
+To reproduce the histograms and their dashed median lines, run this command
+from the repository root with Matplotlib installed.
+
+```sh
+python3 tests/SM-5-point/method-distributions.py \
+    tests/benchmarks/data/sm-five-point-methods.tsv \
+    tests/results/ordered-sm-five/ratio-plots --split-poles --plot
+```
+
+Each ratio is ordered divided by ordinary for the same external particles and
+helicities. The figures show all cases, the 756 cases where both expressions
+have only physical denominators, and the 666 where at least one has an apparent
+spurious denominator. In the last group the ordinary expression alone displays
+one in 648 cases, the ordered expression alone in 12, and both in 6. The
+`catalog_nonphysical_denominators` column separately records the denominator
+audit of the formula retrieved from model 2 at revision `e1694bd`. Of the 1,418
+nonzero five-point entries, 1,307 have only physical denominators and 111
+display spurious denominators.
+
+The four vanishing amplitudes have an undefined complexity ratio of 0/0.
+Construction wall time, construction CPU time and whole-process peak memory
+use paired runs with the same worker count and seed. The 37 recovered cases
+and five other cases lack matching performance measurements. Six more wall
+times rounded to zero in at least one run. The figures give the sample count
+for each metric. The tabulated percentiles and medians use the individual
+case ratios, with one vote per case.
+
 ### Removing a photon-pair denominator
 
 For $u,\bar d,\gamma^+,\gamma^-,W^-$, choosing the photons as each other's
