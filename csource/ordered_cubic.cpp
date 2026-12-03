@@ -71,16 +71,17 @@ std::optional<Id> fit_ordered_cubic_cuts(Algebra& a, const amplitude& process, c
     ids tree_masses;
     for (const auto& m : masses) tree_masses.push_back(tree.parse(m));
     tree.setKinematics(tree_masses, {});
-    // Budget the combined size of the spin contractions. A large set of short
-    // cubic words can be cheaper than a handful of large tensors.
-    std::size_t remaining_leaves = 1000000;
+    // The arenas share repeated spinor chains and model factors. Counting
+    // their expanded leaves across all trees overestimates working memory.
+    const auto initial_tree_size = tree.size(), initial_output_size = a.size();
+    constexpr std::size_t node_budget = 262144;
     for (const auto& topology : plans) {
         const Id raw = sew(tree, vertices, process.particles(), topology, false, false, false, true);
-        if (raw == tree.integer(0)) continue;
-        const auto leaves = tree.cost(raw);
-        if (leaves > remaining_leaves) return {};
-        remaining_leaves -= leaves;
+        if (tree.cost(raw) > 1000000) return {};
         const Id word = validation_detail::import_expression(a, amp_expression(tree, raw, masses));
+        if ((tree.size() - initial_tree_size) + (a.size() - initial_output_size) > node_budget)
+            return {};
+        if (word == a.integer(0)) continue;
         const auto first = first_cut(a, word, index);
         if (!first) return {};
         groups[*first].push_back(word);

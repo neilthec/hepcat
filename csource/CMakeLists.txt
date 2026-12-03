@@ -113,6 +113,10 @@ if(BUILD_TESTING)
                --method ordered --preference physical --construct-only --skip-formulas --workers 1
                --points 10000 --seed 861811 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-radiation")
     set_tests_properties(ordered_radiative_maximal_cuts PROPERTIES LABELS integration)
+    add_test(NAME ordered_shared_spinor_chains COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"
+             --legs 7 --family eeeeAAA --helicity +++ --method ordered --preference physical --construct-only
+             --workers 1 --points 10000 --seed 861811 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-shared-chains")
+    set_tests_properties(ordered_shared_spinor_chains PROPERTIES LABELS integration)
     add_test(NAME ordered_cyclic_radiation COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"
              --legs 6 --family eeAAAA --helicity +--- --preference spurious --method ordered --construct-only
              --workers 1 --points 10000 --seed 861813 --output "${CMAKE_CURRENT_BINARY_DIR}/Testing/ordered-cyclic")
