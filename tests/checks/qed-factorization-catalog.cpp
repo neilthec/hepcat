@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
         std::set<key> seen;
         std::size_t passed = 0;
         for (int number : {4, 5}) {
-            const model catalog(root / "models", number, vertices.parameter_scope());
+            const model catalog(root / "models", number, vertices.parameter_scope(), max_legs);
             for (const auto& vertex : catalog.vertices()) {
                 if (vertex.legs.size() < 4 || vertex.legs.size() > max_legs) continue;
                 std::string family, helicities;

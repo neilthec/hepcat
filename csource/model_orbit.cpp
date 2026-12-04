@@ -122,7 +122,7 @@ Id expand_leg_orbit(Algebra& a, Id root, const std::function<Id(Id)>& embed) {
             const auto& v=a.node(id);
             if(!v.compound||v.head=="ModelParameter")return id;
             Id out;
-            if(embed && !local && (v.head=="SpinorChain" || v.head=="Mom" || v.head=="Multiparticle")) {
+            if(embed && !local && (v.head=="SpinorChain" || v.head=="Mom" || v.head=="MomProd" || v.head=="Multiparticle")) {
                 // Map the complete chain once, including the orientation of
                 // every internal momentum, before inserting it into the sum.
                 out=embed(self(self,id,true));
@@ -154,9 +154,11 @@ Id expand_leg_orbit(Algebra& a, Id root, const std::function<Id(Id)>& embed) {
                 std::sort(ordered.begin(),ordered.end());
                 std::vector<Id> args;for(int j:ordered)args.push_back(a.integer(j));
                 out=a.call(v.head,args);
-            } else if(v.head=="Mom") {
-                Id j=v.args.at(0);
-                out=a.call(v.head,{a.node(j).compound?self(self,j,local):map_label(j)});
+            } else if(v.head=="Mom" || v.head=="MomProd") {
+                std::vector<Id> args;
+                for (Id j : v.args)
+                    args.push_back(a.node(j).compound ? self(self,j,local) : map_label(j));
+                out=a.call(v.head,std::move(args));
             } else if (v.head=="Plus" || v.head=="Times" || v.head=="Power" || v.head=="Rational" ||
                        v.head=="Sqrt" || v.head=="PropDen") {
                 std::vector<Id> args;

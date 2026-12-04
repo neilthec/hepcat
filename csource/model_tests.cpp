@@ -200,6 +200,12 @@ void fixture_tests() {
     const model orbit(test.dir, 1);
     check(orbit.retrieve_amplitude({"q","Q","A.+"}).str() ==
           orbit.retrieve_amplitude({"q","Q","A.-"}).str(), "external-spinor orbit projection or exchange sign");
+    test.write("amps1.mdl",
+        "q|Q|A.+||1|LegOrbit[-1.2;-;1;Shared[MomProd[1,Multiparticle[2,3]]]]\n"
+        "q|Q|A.-||1|MomProd[1,Multiparticle[2,3]]-MomProd[2,Multiparticle[1,3]]\n======\n");
+    const model dot_products(test.dir, 1);
+    check(dot_products.retrieve_amplitude({"q","Q","A.+"}).str() ==
+          dot_products.retrieve_amplitude({"q","Q","A.-"}).str(), "momentum products in a fermion permutation sum");
     for (const std::string bad : {"LegOrbit[-1.2,+2.3;-;1;Shared[1]]",
              "LegOrbit[-;A1=3;1;Shared[1]]", "LegOrbit[+4;-;1;Shared[1]]"}) {
         test.write("amps1.mdl", "q|Q|A.+||1|" + bad + "\n======\n");

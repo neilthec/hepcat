@@ -96,11 +96,11 @@ int main() {
         Id common = a.atom("c"), cscope = a.atom("\"test\"");
         Id orbit = model_detail::read_leg_orbit(a,
             "LegOrbit[-1.2;A3=3@1;c;Shared[SpinorChain[Spinor[\"Polarization\",\"Angle\",3],"
-            "Mom[1],Spinor[\"Spin\",\"Square\",2]];PropDen[Mom[Multiparticle[1,3]],m];*:1,2]]",
+            "Mom[1],Spinor[\"Spin\",\"Square\",2]];PropDen[Mom[Multiparticle[1,3]],m];MomProd[1,Multiparticle[2,3]];*:1,2,3]]",
             cscope,{true,true,false});
         auto embedding = [&](auto& self,Id id) -> Id {
             const auto& n = a.node(id);
-            if (n.head == "Mom") return a.mul({a.integer(-1), id});
+            if (n.head == "Mom" || n.head == "MomProd") return a.mul({a.integer(-1), id});
             if (id == a.node(orbit).args[3]) return a.mul({common,id});
             if (n.head == "ModelParameter") return id;
             if (!n.compound) return id;
