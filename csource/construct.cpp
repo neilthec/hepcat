@@ -22,15 +22,17 @@ struct routing_decision {
 };
 
 // Spin content is cheap to inspect before generating any diagrams or cuts.
-// Use only the multiplicity where we have paired timing and complexity data.
+// Restrict the radiation heuristic to multiplicities with validated candidates.
 routing_decision first_method(const model& vertices, const std::vector<std::string>& legs,
-                              bool prefer_physical) {
-  if (legs.size() != 5)
-    return {method::ordinary, "no paired performance study at this multiplicity"};
+                              generation_references references, bool prefer_physical) {
+  if (legs.size() < 5 || legs.size() > 7)
+    return {method::ordinary, "no routing measurements at this multiplicity"};
+  bool colorless = true;
   unsigned fermions = 0, chiral = 0, massive_vectors = 0, null_vectors = 0;
   std::set<std::string> fermion_species;
   for (const auto& leg : legs) {
     const auto& p = vertices.particle(leg);
+    colorless = colorless && p.color == 1;
     if (p.spin2 == 1) {
       ++fermions;
       fermion_species.insert(std::min(p.name, p.antiname));
@@ -40,6 +42,22 @@ routing_decision first_method(const model& vertices, const std::vector<std::stri
       else ++massive_vectors;
     }
   }
+  // A common reference for several radiation legs can expose physical
+  // denominators before ordinary completion expands the fermion lines.
+  const bool fermion_radiation = colorless && fermions >= 2 && fermions % 2 == 0 &&
+      !chiral && fermions + null_vectors == legs.size();
+  if (fermion_radiation && null_vectors >= 2) {
+    if (references == generation_references::physical)
+      return {method::ordered, "multiple massless vectors radiated by massive color-singlet fermions, physical references"};
+    if (legs.size() == 6 && fermions >= 4)
+      return {method::ordered, "multiple fermion lines with massless radiation, measured with cyclic references"};
+  }
+  if (references == generation_references::cyclic)
+    return {method::ordinary, "ordinary first for these cyclic-reference inputs"};
+  if (legs.size() != 5)
+    return {method::ordinary, "no measured ordered advantage for this spin content"};
+  if (fermion_radiation && null_vectors == 1)
+    return {method::ordinary, "single massless vector radiated by two color-singlet fermion pairs"};
   if (!null_vectors && massive_vectors >= 3)
     return {method::ordered, "three or more massive vector polarizations"};
   if (massive_vectors && chiral && chiral < fermions)
@@ -343,7 +361,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   // residue products, however, are valid input to a forced ordered run.
   if (requested == method::ordered && supplied(staged.diagrams_))
     throw std::invalid_argument("Ordered reconstruction cannot use manually supplied diagrams");
-  const bool can_switch = requested == method::automatic && model_inputs && !custom_inputs &&
+  const bool eligible = requested == method::automatic && (model_inputs || cyclic_ordered_inputs) && !custom_inputs &&
       staged.vertices_model_->has_vanishing_transverse_boundary(particles_.size()) &&
       !options.high_energy.energy_bound.has_value() && !supplied(staged.diagrams_) && !supplied(staged.products_) &&
       std::all_of(particles_.begin(), particles_.end(), [&](const auto& leg) {
@@ -355,8 +373,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
                  std::is_permutation(v.legs.begin(), v.legs.end(), particles_.begin());
         });
   const auto decision = requested != method::automatic ? routing_decision{requested, "forced by caller"} :
-      can_switch ? first_method(*staged.vertices_model_, particles_, physical_only || prefer_physical) :
+      eligible ? first_method(*staged.vertices_model_, particles_, policy, physical_only || prefer_physical) :
                    routing_decision{method::ordinary, "ordinary construction for the supplied model, multiplicity or inputs"};
+  // Only extend cyclic automatic selection to sectors with paired evidence.
+  const bool can_switch = eligible && (model_inputs || decision.first == method::ordered);
   report.first_method = decision.first;
   report.selection_reason = decision.reason;
 

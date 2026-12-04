@@ -238,6 +238,12 @@ Call `amp.construct()` to let HEPCAT choose. For example, it starts with ordered
 residues for four massive vectors and a scalar, and with ordinary completion
 for five scalars. The choice uses the external spins, masses, repeated fermion
 species and pole preference. It requires no construction or timing trial.
+For five through seven legs with only massive color-singlet fermions and
+massless vectors, physical references favor ordered reconstruction when two
+or more vectors radiate. With a single vector and two fermion pairs at five
+points, ordinary completion usually produces a smaller physical expression.
+With cyclic references the measured six-point case with two fermion pairs
+and two massless vectors also starts with ordered reconstruction.
 In the five-point SM driver the corresponding option is `--method auto`.
 
 To force one method, pass `--method ordinary` or `--method ordered`. In C++:
@@ -260,11 +266,12 @@ The ordered method requires a vanishing boundary at large complex momentum
 under an all-line transverse shift. A vertex model can declare this physical
 input for a given multiplicity by writing, for example, `VanishingTransverseBoundary 5`
 above the first column header in its amplitudes file. The SM vertex model
-supplies this declaration for five legs. A forced ordered call supplies the
+supplies this declaration for five legs and the elementary QED model for five,
+six and seven legs. A forced ordered call supplies the
 assumption for that process directly. Automatic mode uses ordinary construction
 for undeclared multiplicities, independent elementary contacts, explicit
-correction inputs and custom reference policies. It also starts with ordinary
-outside the measured five-point regime.
+correction inputs and unsupported reference policies. Eight and nine legs
+retain the ordinary default pending direct comparisons.
 
 The ordered construction from lower-point amplitudes follows Chen, Liu and Mahbub.
 It starts with zero. On each physical cut it fits the signed difference between the sewn

@@ -74,7 +74,39 @@ int main(int argc, char **argv) {
   const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
   using method = reconstruction_method;
   require(sm.has_vanishing_transverse_boundary(5) && !sm.has_vanishing_transverse_boundary(6) &&
-          !vertices.has_vanishing_transverse_boundary(5), "model boundary declaration at the wrong multiplicity");
+          vertices.has_vanishing_transverse_boundary(5) && vertices.has_vanishing_transverse_boundary(6) &&
+          vertices.has_vanishing_transverse_boundary(7) && !vertices.has_vanishing_transverse_boundary(8),
+          "model boundary declaration at the wrong multiplicity");
+  // Stop at the first stage to exercise the public selector without running
+  // a high-multiplicity construction for each eligibility boundary.
+  auto first_stage = [](amplitude candidate, construct_options settings) {
+    struct stage { std::string name; };
+    settings.progress = [](const std::string& name) { throw stage{name}; };
+    try { candidate.construct(settings); }
+    catch (const stage& selected) { return selected.name; }
+    throw std::runtime_error("missing construction stage");
+  };
+  const std::string cuts_first = "Generate lower-point factorization products";
+  const std::string diagrams_first = "Generate and reduce";
+  const std::vector<std::string> five{"e","E","A.+","A.+","A.-"};
+  const std::vector<std::string> six{"e","E","E","e","A.+","A.-"};
+  const std::vector<std::string> seven{"A.+","e","A.-","A.+","E","A.+","A.-"};
+  construct_options automatic;
+  require(first_stage(amplitude(five, vertices, channels), automatic) == cuts_first &&
+          first_stage(amplitude(seven, vertices, channels), automatic) == cuts_first &&
+          first_stage(amplitude({"m","M","h","A.+","A.-"}, sm, sm_cuts), automatic) == diagrams_first,
+          "physical radiation routing must use the complete external spin content");
+  require(first_stage(amplitude({"e","E","E","e","A.+"}, vertices, channels), automatic) == diagrams_first &&
+          first_stage(amplitude({"e","E","A.+","A.+","A.-","A.-"}, sm, sm_cuts), automatic) == diagrams_first,
+          "a single emission or missing shift declaration should keep ordinary first");
+  auto manual = amplitude(seven, vertices, channels);
+  manual.add_diagram("0");
+  require(first_stage(manual, automatic) == diagrams_first, "automatic ordered choice ignored a supplied diagram");
+  automatic.pole_preference = generation_references::cyclic;
+  require(first_stage(amplitude(six, vertices, channels), automatic) == cuts_first &&
+          first_stage(amplitude(five, vertices, channels), automatic) == diagrams_first &&
+          first_stage(amplitude(seven, vertices, channels), automatic) == diagrams_first,
+          "cyclic routing used physical-reference performance data");
   construct_options selection;
   selection.workers = 1;
   selection.validation.points = 10000;
