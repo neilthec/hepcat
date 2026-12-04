@@ -390,24 +390,44 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     tree.setKinematics(masses, {});
     const bool physical = physical_only || policy == generation_references::physical;
     const auto line_start = clock::now();
-    if (auto line = equal_helicity_dirac_line(tree, *staged.vertices_model_, particles_, physical)) {
-      const char* stage = "Sum equal-helicity emissions on a certified Dirac line";
+    if (auto line = certified_dirac_line(tree, *staged.vertices_model_, particles_, physical)) {
+      const char* stage = "Sum emissions on a certified Dirac line";
       report.seconds.emplace_back(stage, std::chrono::duration<double>(clock::now() - line_start).count());
       if (options.progress) options.progress(stage);
       report.first_method = report.final_method = method::ordinary;
-      report.selection_reason = "Certified equal-helicity second-order Dirac line";
+      report.selection_reason = "Certified second-order Dirac line";
       run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
       staged.completed_.emplace(tree, line->expression, staged.masses_);
-      staged.completed_->store_bose_summand(tree, line->summand, std::move(line->vector_legs));
-      staged.before_final_reduction_ = staged.high_energy_result_ = staged.completed_;
+      if (line->summand)
+        staged.completed_->store_bose_summand(tree, *line->summand, std::move(line->vector_legs));
+      staged.before_final_reduction_ = staged.completed_;
+      if (!line->summand) {
+        run("Reduce the contracted mixed-helicity current", [&] {
+          auto& candidate = *staged.completed_;
+          candidate.reduce(policy);
+          const auto& input = *staged.before_final_reduction_;
+          // An identity can shorten the factored tree while increasing its
+          // expanded momentum weight. Keep the better of the two forms.
+          const auto weight = [](const amp_expression& e) -> std::optional<std::size_t> {
+            try { return e.complexity(); }
+            catch (const std::length_error&) { return {}; }
+            catch (const std::overflow_error&) { return {}; }
+          };
+          const auto initial = weight(input), reduced = weight(candidate);
+          const bool keep_input = initial && reduced && *initial != *reduced
+              ? *initial < *reduced : input.leaf_count() < candidate.leaf_count();
+          if (keep_input) candidate = input;
+        });
+      }
+      staged.high_energy_result_ = staged.completed_;
       staged.report_ = {};
-      staged.report_.route = "EqualHelicityDiracLine";
+      staged.report_.route = line->summand ? "EqualHelicityDiracLine" : "MixedHelicityDiracLine";
       staged.report_.channels = staged.products_.size();
       staged.high_energy_report_ = {};
       staged.high_energy_report_.bound = 4 - static_cast<int>(masses_.size());
-      staged.high_energy_report_.route = "EqualHelicityDiracLine";
-      staged.high_energy_report_.nodes_after_final_reduction =
-          staged.high_energy_report_.nodes_before_final_reduction = staged.completed_->leaf_count();
+      staged.high_energy_report_.route = staged.report_.route;
+      staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_->leaf_count();
+      staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
       if (physical && !check_poles().empty()) throw residue_unsupported("Nonphysical denominator in Dirac line");
       return validate_and_publish();
     }

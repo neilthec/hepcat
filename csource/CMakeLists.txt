@@ -9,7 +9,7 @@ find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
-    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp equal_helicity_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
+    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp

@@ -102,6 +102,24 @@ int main(int argc, char **argv) {
             "displayed permutation sum changed the signed amplitude");
   }
 
+  // Both choices must reproduce the signed amplitude with an interleaved
+  // mixed-helicity Dirac line. The model carrying the comparison has only
+  // physical denominators, so the cyclic check also detects a wrong gauge.
+  for (bool physical_poles : {true, false}) {
+    const std::vector<std::string> legs{"A.-","e","A.+","A.-","E","A.+"};
+    amplitude mixed(legs, vertices, channels);
+    construct_options settings;
+    settings.workers = 1;
+    settings.validation.seed = 914897;
+    settings.pole_preference = physical_poles ? generation_references::physical : generation_references::cyclic;
+    settings.reference_amplitude = channels.retrieve_amplitude(legs);
+    const auto& result = mixed.construct(settings);
+    require(mixed.last_factorization().route == "MixedHelicityDiracLine", "missing mixed Dirac line");
+    require(channels.nonphysical_denominators(legs,result).empty() == physical_poles,
+            "wrong mixed-current pole class");
+    require(mixed.last_construction().validation.passed(), "mixed line failed its signed checks");
+  }
+
   // Five massless vectors with a single opposite helicity have cubic
   // diagrams, including unphysical individual poles, but no nonzero cuts.
   const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
@@ -120,25 +138,26 @@ int main(int argc, char **argv) {
     throw std::runtime_error("missing construction stage");
   };
   const std::string cuts_first = "Generate lower-point factorization products";
+  const std::string line_first = "Sum emissions on a certified Dirac line";
   const std::string diagrams_first = "Generate and reduce";
   const std::vector<std::string> five{"e","E","A.+","A.+","A.-"};
   const std::vector<std::string> six{"e","E","E","e","A.+","A.-"};
   const std::vector<std::string> seven{"A.+","e","A.-","A.+","E","A.+","A.-"};
   construct_options automatic;
   require(first_stage(amplitude(five, vertices, channels), automatic) == cuts_first &&
-          first_stage(amplitude(seven, vertices, channels), automatic) == cuts_first &&
+          first_stage(amplitude(seven, vertices, channels), automatic) == line_first &&
           first_stage(amplitude({"m","M","h","A.+","A.-"}, sm, sm_cuts), automatic) == diagrams_first,
           "physical radiation routing must use the complete external spin content");
   require(first_stage(amplitude({"e","E","E","e","A.+"}, vertices, channels), automatic) == diagrams_first &&
-          first_stage(amplitude({"e","E","A.+","A.+","A.-","A.-"}, sm, sm_cuts), automatic) == diagrams_first,
-          "a single emission or missing shift declaration should keep ordinary first");
+          first_stage(amplitude({"e","E","A.+","A.+","A.-","A.-"}, sm, sm_cuts), automatic) == line_first,
+          "a certified minimal line does not require a shift-boundary declaration");
   auto manual = amplitude(seven, vertices, channels);
   manual.add_diagram("0");
   require(first_stage(manual, automatic) == diagrams_first, "automatic ordered choice ignored a supplied diagram");
   automatic.pole_preference = generation_references::cyclic;
   require(first_stage(amplitude(six, vertices, channels), automatic) == cuts_first &&
           first_stage(amplitude(five, vertices, channels), automatic) == diagrams_first &&
-          first_stage(amplitude(seven, vertices, channels), automatic) == diagrams_first,
+          first_stage(amplitude(seven, vertices, channels), automatic) == line_first,
           "cyclic routing used physical-reference performance data");
   construct_options selection;
   selection.workers = 1;

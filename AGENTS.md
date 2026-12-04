@@ -209,21 +209,15 @@ For explicit identity edits on a combined or final amplitude, pass
 momentum conservation only with the complete declared external particle set.
 Preserve regular remainders when rearranging numerators and denominators.
 
-## Keep construction independent of Feynman diagrams
+## Select and validate compact amplitudes
 
-Use Feynman diagrams solely to validate a finished candidate. Build the
-candidate from constructive vertices, lower-point residue products, spinor
-identities and physical constraints. This rule also covers simplification,
-model entries, export, timing studies and formulas in manuscripts. Rewriting
-an off-shell Feynman numerator in Weyl-spinor notation preserves its origin.
-If only an independent Feynman result is available, record the constructive
-amplitude as unresolved. Keep the reference separate from the constructor.
-
-The author permits the second-order Dirac-line recurrence for a certified
-minimally coupled massive fermion pair and identical equal-helicity massless
-vectors. Identify the cubic vertices and the complete set of emission orders
-from the constructive model. Record this method explicitly and check its
-residues against the lower amplitudes. This exception is limited to that line.
+The catalog may use on-shell construction, a Feynman calculation, or an
+equivalent off-shell current. Compare candidates for the same pole preference.
+Record the source of the selected expression and test its signed amplitude.
+When Feynman rules supply the candidate, use the independently constructed
+amplitude, its physical residues, or an independent external engine for the
+comparison. A replay of the supplying diagrams checks implementation consistency.
+Keep explicitly requested on-shell and forced-method studies independent.
 
 ## Respect the model and theory
 

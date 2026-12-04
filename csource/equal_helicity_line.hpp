@@ -4,10 +4,11 @@
 
 namespace hepcat {
 class model;
-struct equal_helicity_result {
-    Id expression, summand;
+struct dirac_line_result {
+    Id expression;
+    std::optional<Id> summand;
     std::vector<int> vector_legs;
 };
-std::optional<equal_helicity_result> equal_helicity_dirac_line(
+std::optional<dirac_line_result> certified_dirac_line(
     Algebra&, const model&, const std::vector<std::string>& external, bool physical);
 }

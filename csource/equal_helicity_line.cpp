@@ -1,5 +1,6 @@
 #include "equal_helicity_line.hpp"
 #include "generation_plan.hpp"
+#include "mixed_dirac_line.hpp"
 #include "model.hpp"
 #include <algorithm>
 #include <map>
@@ -254,7 +255,7 @@ public:
 };
 } // namespace
 
-std::optional<equal_helicity_result> equal_helicity_dirac_line(
+std::optional<dirac_line_result> certified_dirac_line(
     Algebra& a, const model& vertices, const std::vector<std::string>& external, bool physical) {
   int left = 0, right = 0;
   std::vector<int> photons;
@@ -281,7 +282,7 @@ std::optional<equal_helicity_result> equal_helicity_dirac_line(
     orders *= k;
   // Different vector species need not be Bose symmetric.
   if (!std::all_of(photons.begin(), photons.end(), [&](int k) {
-        return external[k-1] == external[photons.front()-1]; })) return {};
+        return vertices.particle(external[k-1]).name == vertices.particle(external[photons.front()-1]).name; })) return {};
   // Certify every topology and every ordered cubic factor against the model.
   // Additional contact, exchange or nonminimal couplings invalidate this
   // identity.
@@ -341,6 +342,16 @@ std::optional<equal_helicity_result> equal_helicity_dirac_line(
   }
   std::vector<Id> couplings;
   for (int leg : photons) couplings.push_back(factors.at(leg).second);
+  std::vector<int> positive, negative;
+  for (int leg : photons)
+    (factors.at(leg).first ? negative : positive).push_back(leg);
+  if (!positive.empty() && !negative.empty()) {
+    const Id value = mixed_dirac_line(a, left, right, a.masses()[left-1], a.mul(couplings),
+                                      positive, negative, physical);
+    return dirac_line_result{value, std::nullopt, {}};
+  }
+  if (!std::all_of(photons.begin(), photons.end(), [&](int leg) {
+        return external[leg-1] == external[photons.front()-1]; })) return {};
   line current{a, left, right, photons, a.masses()[left-1], a.mul(couplings),
                (1u << photons.size()) - 1, factors.at(photons.front()).first, {}};
   // The subset recurrence is the second-order Dirac line (Morgan,
@@ -353,6 +364,6 @@ std::optional<equal_helicity_result> equal_helicity_dirac_line(
     const Id ordered = current.ordered_equal_spurious();
     if (expression_complexity(a, ordered) < expression_complexity(a, kernel)) kernel = ordered;
   }
-  return equal_helicity_result{explicit_sum, kernel, std::move(photons)};
+  return dirac_line_result{explicit_sum, kernel, std::move(photons)};
 }
 } // namespace hepcat
