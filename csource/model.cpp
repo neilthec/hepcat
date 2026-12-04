@@ -37,8 +37,9 @@ template <class F> void read_rows(const fs::path& path, bool require_separator, 
     size_t number = 0;
     while (std::getline(in, line)) {
         ++number;
-        if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
-        if (trim(line).rfind("====", 0) == 0) return;
+        const auto start = line.find_first_not_of(" \t\r");
+        if (start == std::string::npos) continue;
+        if (line.compare(start, 4, "====") == 0) return;
         if (line.find('|') == std::string::npos) continue;
         fields row;
         size_t i = 0;
@@ -119,6 +120,7 @@ struct model::data {
     std::vector<model_vertex> vertices;
     std::vector<model_parameter> variables, functions;
     bool feynman;
+    std::size_t maximum_multiplicity = std::numeric_limits<std::size_t>::max();
     bool physical_poles_only = false;
     bool prefer_physical_poles = false;
     std::set<std::size_t> transverse_boundary_zero;
@@ -185,7 +187,8 @@ struct model::data {
             inspect(row.expression);
     }
     data() : feynman(false) {}
-    data(const fs::path& dir, unsigned number, std::string supplied_scope) {
+    data(const fs::path& dir, unsigned number, std::string supplied_scope, std::size_t maximum)
+        : maximum_multiplicity(maximum) {
         auto file = [&](std::string_view stem) {
             return dir / (std::string(stem) + std::to_string(number) + ".mdl");
         };
@@ -270,6 +273,7 @@ struct model::data {
                 if (!feynman) massive.push_back(find(row[i]).mass != "0");
                 v.legs.push_back(row[i]);
             }
+            if (v.legs.size() > maximum_multiplicity) return;
             v.factor = parse(row[row.size() - 2]);
             if (feynman && feynman_tensor(arena, v.factor))
                 throw std::invalid_argument("non-scalar Feynman factor");
@@ -296,7 +300,10 @@ struct model::data {
 };
 
 model::model(const fs::path& directory, unsigned number, std::string scope)
-    : data_(std::make_shared<data>(directory, number, std::move(scope))) {}
+    : model(directory, number, std::move(scope), std::numeric_limits<std::size_t>::max()) {}
+
+model::model(const fs::path& directory, unsigned number, std::string scope, std::size_t maximum_multiplicity)
+    : data_(std::make_shared<data>(directory, number, std::move(scope), maximum_multiplicity)) {}
 // Regenerate a minimal conserved current when only an elementary expression
 // and its external masses are available. A complete algebraic comparison
 // with the input is required before its current identity can be used.
@@ -345,6 +352,8 @@ Id model_detail::relabel_external(Algebra& arena, Id root, const std::vector<Id>
     return visit(root);
 }
 amp_expression model::retrieve_amplitude(const std::vector<std::string>& process) const {
+    if (process.size() > data_->maximum_multiplicity)
+        throw std::out_of_range("Requested amplitude is above this model's loaded multiplicity");
     if (is_feynman()) throw std::invalid_argument("retrieve_amplitude requires a constructive model");
     const model_vertex* match = nullptr;
     bool exact = false, ambiguous = false;

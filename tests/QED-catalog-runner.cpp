@@ -416,13 +416,16 @@ bool run_families(const settings& run) {
               "\tmethod\tconstruction_seconds\tprocess_peak_bytes\tconstruction_peak_bytes\n";
 
     const auto families = selected_families(run);
+    std::size_t largest = 0;
+    for (const auto& family : families)
+        largest = std::max(largest, family.fermions.size() + family.examples.front().helicities.size());
     const auto total = families.size() * (run.preference == "both" ? 2 : 1);
     std::size_t number = 0, passed = 0;
     for (bool spurious : {false, true}) {
         const std::string policy = spurious ? "spurious" : "physical";
         if (run.preference != "both" && run.preference != policy)
             continue;
-        const model catalog(run.root / "models", spurious ? 5 : 4, vertices.parameter_scope());
+        const model catalog(run.root / "models", spurious ? 5 : 4, vertices.parameter_scope(), largest);
         const auto cuts = run.lower_models.empty() ? catalog :
             model(run.lower_models, spurious ? 5 : 4, vertices.parameter_scope());
         if (!run.lower_models.empty())

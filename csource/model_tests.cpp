@@ -145,7 +145,13 @@ void fixture_tests() {
           "foreign model parameter adopted");
     check(model(test.dir / ".", 1).parameter_scope() == m.parameter_scope(), "equivalent path scopes");
     const std::vector<std::string> ordered{"q","Q","A.+","A.+","A.-"};
+    const model lower(test.dir, 1, {}, 4);
+    check(lower.parameter_scope() == m.parameter_scope(), "multiplicity cutoff changed parameter scope");
+    for (const auto& row : lower.vertices()) check(row.legs.size() <= 4, "oversized row was loaded");
+    rejects([&] { lower.retrieve_amplitude(ordered); }, "unloaded row was silently returned as zero");
+    const model through_five(test.dir, 1, {}, 5);
     auto exact = m.retrieve_amplitude(ordered);
+    check(through_five.retrieve_amplitude(ordered).str() == exact.str(), "multiplicity cutoff changed stored amplitude");
     Algebra a(&m.algebra());
     check(exact.str() == a.format(a.mul({m.vertices()[1].factor, m.vertices()[1].expression})),
           "exact catalog lookup omitted the factor or modified the row");

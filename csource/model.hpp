@@ -49,6 +49,9 @@ struct model_parameter {
 class model {
   public:
     model(const std::filesystem::path& directory, unsigned number, std::string parameter_scope = {});
+    // Read complete rows up to this multiplicity, retaining the full model parameter scope.
+    model(const std::filesystem::path& directory, unsigned number, std::string parameter_scope,
+          std::size_t maximum_multiplicity);
     static model read(const std::filesystem::path& directory, unsigned number) {
         return model(directory, number);
     }
