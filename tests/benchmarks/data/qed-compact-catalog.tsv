@@ -1,0 +1,123 @@
+model	legs	selected_source	previous_complexity	previous_leaves	selected_complexity	selected_leaves	selected_nonphysical_denominators	previous_row_bytes	selected_row_bytes
+4	e,E,A.+,A.+,A.-	archived catalog 6c8636f	71	318	62	324	0	344	415
+4	e,E,A.+,A.-,A.-	archived catalog 6c8636f	71	318	62	324	0	344	415
+4	e,E,E,e,A.+	archived catalog 6c8636f	160	894	160	830	0	867	828
+4	e,E,E,e,A.-	archived catalog 6c8636f	160	894	160	830	0	867	828
+4	e,E,A.+,A.+,A.+,A.+	archived catalog 6c8636f	108	971	108	703	0	1411	1038
+4	e,E,A.+,A.+,A.+,A.-	archived catalog 6c8636f	327	1414	327	1134	0	1663	1328
+4	e,E,A.+,A.+,A.-,A.-	archived catalog 6c8636f	2238	12150	692	2171	0	12086	2735
+4	e,E,A.+,A.-,A.-,A.-	archived catalog 6c8636f	327	1538	327	1134	0	1785	1328
+4	e,E,A.-,A.-,A.-,A.-	archived catalog 6c8636f	108	971	108	703	0	1411	1038
+4	e,E,E,e,A.+,A.+	archived catalog 6c8636f	2592	13975	1200	5256	0	16934	6581
+4	e,E,E,e,A.+,A.-	archived catalog 6c8636f	2576	12899	1600	6082	0	15510	6025
+4	e,E,E,e,A.-,A.-	archived catalog 6c8636f	2592	13975	1200	5256	0	16934	6581
+4	e,E,e,E,e,E	archived catalog 6c8636f	3168	17629	3168	16412	0	13849	12718
+4	e,E,A.+,A.+,A.+,A.+,A.+	reduced second-order Dirac line	1117440	201670	820	4234	0	3040	4153
+4	e,E,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	1117440	201070	3966	6870	0	3040	4928
+4	e,E,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	1117440	200374	7683	12406	0	3040	7367
+4	e,E,A.+,A.+,A.-,A.-,A.-	reduced second-order Dirac line	1117440	199774	7683	12401	0	3040	7327
+4	e,E,A.+,A.-,A.-,A.-,A.-	reduced second-order Dirac line	1117440	199270	3966	6837	0	3040	4926
+4	e,E,A.-,A.-,A.-,A.-,A.-	reduced second-order Dirac line	1117440	198670	820	4234	0	3040	4153
+4	e,E,E,e,A.+,A.+,A.+	archived catalog 6c8636f	750912	325692	33792	50935	0	21243	23433
+4	e,E,E,e,A.+,A.+,A.-	identical-particle permutations of archived numerator	750912	325508	41280	44291	0	21243	13487
+4	e,E,E,e,A.+,A.-,A.-	identical-particle permutations of archived numerator	750912	325292	41280	44291	0	21243	13487
+4	e,E,E,e,A.-,A.-,A.-	archived catalog 6c8636f	750912	325044	33792	50935	0	21243	23421
+4	e,E,e,E,e,E,A.+	archived catalog 6c8636f	271872	273246	85248	176741	0	17027	92080
+4	e,E,e,E,e,E,A.-	archived catalog 6c8636f	271872	272166	85248	176741	0	17027	92031
+4	e,E,A.+,A.+,A.+,A.+,A.+,A.+	archived catalog 6c8636f	40988160	2551041	16515	38886	0	4114	15760
+4	e,E,A.+,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	40988160	2546961	59110	28196	0	4114	16744
+4	e,E,A.+,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	40988160	2540481	137062	48713	0	4114	22319
+4	e,E,A.+,A.+,A.+,A.-,A.-,A.-	archived catalog 6c8636f	40988160	2532897	266940	81982	0	4114	29161
+4	e,E,A.+,A.+,A.-,A.-,A.-,A.-	reduced second-order Dirac line	40988160	2523201	137062	48629	0	4114	22217
+4	e,E,A.+,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	40988160	2510001	59110	28196	0	4114	16744
+4	e,E,A.-,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	40988160	2493441	16515	38886	0	4114	15760
+4	e,E,E,e,A.+,A.+,A.+,A.+	archived catalog 6c8636f	31248768	5210123	1006800	629399	0	48746	91595
+4	e,E,E,e,A.+,A.+,A.+,A.-	archived catalog 6c8636f	31248768	5205779	1032384	568583	0	48746	98932
+4	e,E,E,e,A.+,A.+,A.-,A.-	archived catalog 6c8636f	31248768	5201403	1062768	550481	0	48746	103383
+4	e,E,E,e,A.+,A.-,A.-,A.-	archived catalog 6c8636f	31248768	5196899	1032384	568583	0	48746	98932
+4	e,E,E,e,A.-,A.-,A.-,A.-	archived catalog 6c8636f	31248768	5192171	1006800	629399	0	48746	91595
+4	e,E,e,E,e,E,A.+,A.+	identical-particle permutations of archived numerator	13720896	4799953	2020032	1865488	0	77924	156353
+4	e,E,e,E,e,E,A.+,A.-	identical-particle permutations of archived numerator	13720896	4792177	2233728	1872742	0	77924	161276
+4	e,E,e,E,e,E,A.-,A.-	identical-particle permutations of archived numerator	13720896	4783249	2020032	1865488	0	77924	156319
+4	e,E,e,E,e,E,e,E	identical-particle permutations of archived numerator	3096576	12349441	2433024	4525069	0	7084224	147827
+4	e,E,A.+,A.+,A.+,A.+,A.+,A.+,A.+	archived catalog 6c8636f	1695859200	36892892	510111	369264	0	5437	48884
+4	e,E,A.+,A.+,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	1695859200	36790652	1479330	159737	0	5437	46973
+4	e,E,A.+,A.+,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	NA	36699452	NA	797448	0	5437	74722
+4	e,E,A.+,A.+,A.+,A.+,A.-,A.-,A.-	archived catalog 6c8636f	NA	36581852	NA	1313086	0	5437	106878
+4	e,E,A.+,A.+,A.+,A.-,A.-,A.-,A.-	reduced second-order Dirac line	NA	36443036	NA	1308634	0	5437	106111
+4	e,E,A.+,A.+,A.-,A.-,A.-,A.-,A.-	reduced second-order Dirac line	NA	36288572	NA	795008	0	5437	74126
+4	e,E,A.+,A.-,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	1695859200	36105212	1479330	159737	0	5437	46973
+4	e,E,A.-,A.-,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	1695859200	35864732	510111	369264	0	5437	48884
+4	e,E,E,e,A.+,A.+,A.+,A.+,A.+	archived catalog 6c8636f	NA	81954550	NA	10496596	0	106750	358359
+4	e,E,E,e,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	1267691520	81880726	NA	9141357	0	106750	373565
+4	e,E,E,e,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	1267691520	81806134	NA	8492268	0	106750	406451
+4	e,E,E,e,A.+,A.+,A.-,A.-,A.-	archived catalog 6c8636f	1267691520	81731542	NA	8492268	0	106750	406451
+4	e,E,E,e,A.+,A.-,A.-,A.-,A.-	archived catalog 6c8636f	1267691520	81656950	NA	9141357	0	106750	373565
+4	e,E,E,e,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	1267691520	81581590	NA	10496596	0	106750	358359
+4	e,E,e,E,e,E,A.+,A.+,A.+	identical-particle permutations of archived numerator	NA	92093052	NA	21687928	0	303937	1094672
+4	e,E,e,E,e,E,A.+,A.+,A.-	identical-particle permutations of archived numerator	NA	92009604	NA	21394660	0	303937	1163768
+4	e,E,e,E,e,E,A.+,A.-,A.-	identical-particle permutations of archived numerator	NA	91913628	NA	21394660	0	303937	1166560
+4	e,E,e,E,e,E,A.-,A.-,A.-	identical-particle permutations of archived numerator	NA	91805124	NA	21687928	0	303937	1094506
+4	e,E,e,E,e,E,e,E,A.+	identical-particle permutations of archived numerator	NA	77873784	NA	42952501	0	147792	1045775
+4	e,E,e,E,e,E,e,E,A.-	identical-particle permutations of archived numerator	NA	77753400	NA	42952501	0	147792	1045201
+5	e,E,A.+,A.+,A.+	archived catalog 6c8636f	30	485	30	318	3	545	385
+5	e,E,A.+,A.+,A.-	archived catalog 6c8636f	94	821	63	347	1	798	415
+5	e,E,A.+,A.-,A.-	archived catalog 6c8636f	94	819	63	347	1	874	415
+5	e,E,A.-,A.-,A.-	archived catalog 6c8636f	30	485	30	318	3	545	385
+5	e,E,E,e,A.+	archived catalog 6c8636f	160	894	160	830	0	867	828
+5	e,E,E,e,A.-	archived catalog 6c8636f	160	894	160	830	0	867	828
+5	e,E,A.+,A.+,A.+,A.+	archived catalog 6c8636f	1520	3821	120	1325	12	4961	1914
+5	e,E,A.+,A.+,A.+,A.-	archived catalog 6c8636f	1821	4606	416	1447	1	5581	1976
+5	e,E,A.+,A.+,A.-,A.-	reduced second-order Dirac line	4208	15484	712	2244	1	24503	2539
+5	e,E,A.+,A.-,A.-,A.-	archived catalog 6c8636f	1821	4453	416	1447	1	5456	1976
+5	e,E,A.-,A.-,A.-,A.-	archived catalog 6c8636f	1520	3821	120	1325	12	4961	1914
+5	e,E,E,e,A.+,A.+	archived catalog 6c8636f	5680	23477	1216	5398	1	32265	6475
+5	e,E,E,e,A.+,A.-	identical-particle permutations of archived numerator	3680	17363	1632	7068	2	20086	2564
+5	e,E,E,e,A.-,A.-	archived catalog 6c8636f	5680	23006	1216	5398	1	33237	6475
+5	e,E,e,E,e,E	archived catalog 6c8636f	3168	17629	3168	16412	0	13849	12718
+5	e,E,A.+,A.+,A.+,A.+,A.+	reduced second-order Dirac line	55089	22033	920	7859	10	17375	7141
+5	e,E,A.+,A.+,A.+,A.+,A.-	reduced second-order Dirac line	41448	31778	4634	8253	5	20472	5197
+5	e,E,A.+,A.+,A.+,A.-,A.-	second-order Dirac line	103108	119073	12608	29087	5	55204	9743
+5	e,E,A.+,A.+,A.-,A.-,A.-	second-order Dirac line	92068	115399	12608	29087	5	51767	9743
+5	e,E,A.+,A.-,A.-,A.-,A.-	reduced second-order Dirac line	33906	29387	4634	8252	5	19604	5176
+5	e,E,A.-,A.-,A.-,A.-,A.-	reduced second-order Dirac line	55089	22033	920	7859	10	17332	7141
+5	e,E,E,e,A.+,A.+,A.+	archived catalog 6c8636f	NA	751595	25792	59116	2	235185	20841
+5	e,E,E,e,A.+,A.+,A.-	identical-particle permutations of archived numerator	NA	601373	27648	47635	4	224894	12441
+5	e,E,E,e,A.+,A.-,A.-	identical-particle permutations of archived numerator	NA	605801	27648	47635	4	223642	12441
+5	e,E,E,e,A.-,A.-,A.-	archived catalog 6c8636f	NA	759719	25792	59116	2	235226	20897
+5	e,E,e,E,e,E,A.+	archived catalog 6c8636f	543744	985345	84672	209971	9	524663	89755
+5	e,E,e,E,e,E,A.-	archived catalog 6c8636f	543744	985345	84672	209971	9	524051	89755
+5	e,E,A.+,A.+,A.+,A.+,A.+,A.+	reduced second-order Dirac line	NA	363749	16530	59138	15	96632	28384
+5	e,E,A.+,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	16104960	2153601	69988	51449	6	4314	14261
+5	e,E,A.+,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	16104960	2153601	199628	44788	6	4316	18017
+5	e,E,A.+,A.+,A.+,A.-,A.-,A.-	archived catalog 6c8636f	16104960	2153601	368928	78064	6	4318	23025
+5	e,E,A.+,A.+,A.-,A.-,A.-,A.-	archived catalog 6c8636f	16104960	2153601	199628	44788	6	4320	18017
+5	e,E,A.+,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	16104960	2153601	69988	51449	6	4322	14261
+5	e,E,A.-,A.-,A.-,A.-,A.-,A.-	reduced second-order Dirac line	16104960	2153601	16530	59138	15	4324	28400
+5	e,E,E,e,A.+,A.+,A.+,A.+	archived catalog 6c8636f	13646208	4694699	664368	806660	5	48878	92198
+5	e,E,E,e,A.+,A.+,A.+,A.-	archived catalog 6c8636f	13646208	4694699	589056	655574	7	48880	94685
+5	e,E,E,e,A.+,A.+,A.-,A.-	archived catalog 6c8636f	13646208	4694699	598704	621886	8	48882	95694
+5	e,E,E,e,A.+,A.-,A.-,A.-	archived catalog 6c8636f	13646208	4694699	589056	655574	7	48884	94685
+5	e,E,E,e,A.-,A.-,A.-,A.-	archived catalog 6c8636f	13646208	4694699	664368	806660	5	48886	92198
+5	e,E,e,E,e,E,A.+,A.+	identical-particle permutations of archived numerator	7504704	4535641	2009376	2854186	1	77990	204958
+5	e,E,e,E,e,E,A.+,A.-	identical-particle permutations of archived numerator	7504704	4535641	1908576	2552998	2	77992	189293
+5	e,E,e,E,e,E,A.-,A.-	identical-particle permutations of archived numerator	7504704	4535641	2009376	2854186	1	77994	204958
+5	e,E,e,E,e,E,e,E	identical-particle permutations of archived numerator	3096576	12349441	2433024	4525069	0	7084224	147799
+5	e,E,A.+,A.+,A.+,A.+,A.+,A.+,A.+	reduced second-order Dirac line	679795200	31051532	417102	442642	21	5668	97254
+5	e,E,A.+,A.+,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	679795200	31051532	1445946	335483	7	5670	36031
+5	e,E,A.+,A.+,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	NA	31051532	NA	459023	7	5672	45166
+5	e,E,A.+,A.+,A.+,A.+,A.-,A.-,A.-	archived catalog 6c8636f	NA	31051532	NA	915334	7	5674	68627
+5	e,E,A.+,A.+,A.+,A.-,A.-,A.-,A.-	archived catalog 6c8636f	NA	31051532	NA	915334	7	5676	68627
+5	e,E,A.+,A.+,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	NA	31051532	NA	459023	7	5678	45166
+5	e,E,A.+,A.-,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	679795200	31051532	1445946	335483	7	5680	36031
+5	e,E,A.-,A.-,A.-,A.-,A.-,A.-,A.-	reduced second-order Dirac line	679795200	31051532	417102	442642	21	5682	97254
+5	e,E,E,e,A.+,A.+,A.+,A.+,A.+	archived catalog 6c8636f	NA	73167190	NA	13700256	10	106915	375415
+5	e,E,E,e,A.+,A.+,A.+,A.+,A.-	archived catalog 6c8636f	NA	73167190	NA	10872791	14	106917	436797
+5	e,E,E,e,A.+,A.+,A.+,A.-,A.-	archived catalog 6c8636f	NA	73167190	NA	9852773	15	106919	454048
+5	e,E,E,e,A.+,A.+,A.-,A.-,A.-	archived catalog 6c8636f	NA	73167190	NA	9852773	15	106921	454048
+5	e,E,E,e,A.+,A.-,A.-,A.-,A.-	archived catalog 6c8636f	NA	73167190	NA	10872791	14	106923	436797
+5	e,E,E,e,A.-,A.-,A.-,A.-,A.-	archived catalog 6c8636f	NA	73167190	NA	13700256	10	106925	375415
+5	e,E,e,E,e,E,A.+,A.+,A.+	identical-particle permutations of archived numerator	NA	85856484	NA	36039814	3	304036	1493480
+5	e,E,e,E,e,E,A.+,A.+,A.-	identical-particle permutations of archived numerator	344589120	85856484	51977664	30435814	3	304038	1485386
+5	e,E,e,E,e,E,A.+,A.-,A.-	identical-particle permutations of archived numerator	344589120	85856484	51977664	30435814	3	304040	1488166
+5	e,E,e,E,e,E,A.-,A.-,A.-	identical-particle permutations of archived numerator	NA	85856484	NA	36039814	3	304042	1493480

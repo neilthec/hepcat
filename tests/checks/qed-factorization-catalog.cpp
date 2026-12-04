@@ -80,10 +80,10 @@ bool check_full(const model& vertices, const model& cuts, const model& feynman,
 }
 // The single photon in this family uses the emitting fermion pair as its
 // reference in model 5. Check that every possible pair supplies its pole.
-bool emitting_pair_poles(Algebra& a, const model_vertex& row, bool spurious) {
+bool emitting_pair_poles(Algebra& a, const model_vertex& row) {
     if (a.node(row.expression).head == "ModelLegOrbit") {
         // The contracted model now fixes one external reference after all
-        // exchanges. Test its complete, common normalization in both gauges.
+        // exchanges. Test its complete, common normalization.
         const auto projected = a.node(row.expression).args.at(3);
         const auto &inverse = a.node(projected);
         if (inverse.head != "Power" || inverse.args.size()!=2 || inverse.args[1]!=a.integer(-1)) return false;
@@ -100,8 +100,7 @@ bool emitting_pair_poles(Algebra& a, const model_vertex& row, bool spurious) {
             std::vector<int> subset; for (Id label:labels.args) subset.push_back(a.leg(label));
             found.insert(subset);
         }
-        const std::set<std::vector<int>> expected = spurious ?
-            std::set<std::vector<int>>{{1,9},{2,9}} : std::set<std::vector<int>>{{1,9}};
+        const std::set<std::vector<int>> expected{{1,9},{2,9}};
         return found==expected;
     }
     const Id photon = a.integer(9);
@@ -128,7 +127,7 @@ bool emitting_pair_poles(Algebra& a, const model_vertex& row, bool spurious) {
         const auto& node = a.node(id);
         pending.insert(pending.end(), node.args.begin(), node.args.end());
     }
-    if (found == (spurious ? poles.size() : 0)) return true;
+    if (found == poles.size()) return true;
     std::cerr << "Found " << found << " emitting-pair poles in the single-photon catalog entry\n";
     return false;
 }
@@ -222,9 +221,20 @@ int main(int argc, char** argv) {
                     if (validation_detail::import_expression(joined, entry) != value)
                         throw std::runtime_error("Public catalog lookup disagrees with the saved row");
                 }
+                bool poles_ok = true;
+                if (number == 4) {
+                    const auto poles = catalog.nonphysical_denominators(
+                        vertex.legs, amp_expression(joined, value, masses));
+                    if (!poles.empty()) {
+                        std::cerr << "Nonphysical denominator in model 4: " << poles.front() << '\n';
+                        poles_ok = false;
+                    }
+                }
                 if (vertex.legs.size() >= 7) {
-                    bool ok = check_higher_point(catalog,vertex,feynman,joined,value);
-                    if (family == "eeeeeeeeA") ok = emitting_pair_poles(joined, vertex, number == 5) && ok;
+                    bool ok = check_higher_point(catalog,vertex,feynman,joined,value) && poles_ok;
+                    if (number == 5 && family == "eeeeeeeeA") {
+                        ok = emitting_pair_poles(joined, vertex) && ok;
+                    }
                     if (full)
                         ok = check_full(vertices,catalog,feynman,vertex.legs,amp_expression(joined, value, masses),
                                         706181,number == 5 && family.find('A') != std::string::npos) && ok;
@@ -242,7 +252,7 @@ int main(int argc, char** argv) {
                 const auto& baseline = sizes.at(label);
                 const auto weight = stored.complexity();
                 const auto leaves = stored.leaf_count();
-                bool ok = signed_check.passed();
+                bool ok = signed_check.passed() && poles_ok;
                 if (!signed_check.passed()) std::cerr << signed_check.detail << '\n';
                 if (full) {
                     // A lone photon has no other external photon to use as its reference.

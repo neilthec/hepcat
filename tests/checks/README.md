@@ -723,6 +723,21 @@ sampled kinematic points. To run just these entries, use
 `hepcat-check-qed-catalog . --through-six`. CTest reports this group
 independently as `qed_factorization_catalog_through_six`.
 
+The [QED catalog selection table](../benchmarks/data/qed-compact-catalog.tsv)
+records the changed rows relative to commit `6621c1e`. It identifies the
+source of the selected formula and gives its complexity, leaf count, number of
+distinct displayed nonphysical denominators and serialized row size. The
+archived catalog is the version at `6c8636f`. This label identifies where
+the formula was recovered. A permutation entry uses a
+representative numerator for each group of equivalent denominators. Scores
+and leaf counts refer to the complete amplitude after performing the sums.
+Model 4 requires zero nonphysical denominators. In model 5, a row that already
+had a spurious pole retains a spurious-pole representation.
+Each selected replacement passed a signed comparison at 16 sampled points.
+When either exact complexity exceeded the expansion budget, the comparison
+used leaf counts. `NA` means the comparison did not establish that score.
+Byte counts measure storage in the model file and exclude the final newline.
+
 The audit also reports each stored expression's momentum-weighted complexity
 and leaf count. If either changes, it prints the
 [recorded model sizes](fixtures/qed-factorization-sizes.tsv) alongside the
