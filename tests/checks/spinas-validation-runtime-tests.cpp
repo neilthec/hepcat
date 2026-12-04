@@ -241,6 +241,20 @@ int main() {
       parsed.points == 17 && parsed.seed == 12 && parsed.relative_tolerance == ldouble(1e-5L)
       && parsed.absolute_tolerance == 0);
     const auto zero_seed = parse({"validator", "--seed", "0"});
+    const auto slice = parse({"validator", "--seed", "0", "--point-offset", "7", "--points", "5"});
+    auto whole = zero_seed;
+    whole.points = 12;
+    std::vector<Momenta<4>> serial_points, slice_points;
+    const auto unit = [](const Momenta<4>&) { return ldouble(1); };
+    compare_squared_amplitudes(masses, incoming, [&](const Momenta<4>& point) {
+      serial_points.push_back(point); return ldouble(1);
+    }, unit, whole);
+    const auto slice_report = compare_squared_amplitudes(masses, incoming, [&](const Momenta<4>& point) {
+      slice_points.push_back(point); return ldouble(2);
+    }, unit, slice);
+    check("a later worker evaluates the identical serial momenta and reports the global failure index",
+      slice_points.size() == 5 && std::equal(slice_points.begin(), slice_points.end(), serial_points.begin() + 7)
+      && slice_report.mismatches == 5 && slice_report.first_failure.point_index == 8);
     const auto largest_seed = parse({"validator", "--seed", "18446744073709551615"});
     check("explicit zero and maximum unsigned seeds remain valid replay choices",
       zero_seed.seed == 0 && largest_seed.seed == std::numeric_limits<std::uint64_t>::max());

@@ -223,7 +223,7 @@ Choose the calculation
 Validation and output
   --points N         Phase-space points per comparison (default 100,000, minimum 10,000).
   --seed N           Reproduce a sample. The default uses the current time.
-  --workers N        Construction workers (default uses available hardware).
+  --workers N        Construction and validation workers (external default up to two).
   --output DIR       Create a new run directory here. Each family has a readable
                      .txt formula and an exact .expr file for every amplitude.
   --root DIR         HEPCAT checkout (default is the current directory).
@@ -304,6 +304,7 @@ Installations
     config.engines.madgraph_model = (config.root / "tests/reference-models/madgraph/sm").string();
     // The constructive SM uses generation-diagonal quark mixing.
     config.engines.madgraph_parameter_rules["lamWS"] = 0;
+    config.engines.workers = config.workers;
     config.engines.progress = notebook_output::print_stage;
     return config;
 }

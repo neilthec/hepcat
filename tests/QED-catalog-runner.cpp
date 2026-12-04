@@ -682,6 +682,7 @@ settings options(int argc, char** argv) {
     s.engines.madgraph_model = "sm-full";
     s.engines.allowed_pdgs = {11, 22};
     s.engines.seed = s.seed;
+    s.engines.workers = s.workers;
     return s;
 }
 

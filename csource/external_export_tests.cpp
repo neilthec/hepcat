@@ -122,6 +122,21 @@ int main(int argc, char **argv) {
             }))
           throw std::runtime_error("Missing unresolved validation message for " + std::string(backend));
       }
+      // Each fixture returns 17 only after it sees the other numerical process.
+      // A serialized launch times out with 18. Neither fixture claims a pass.
+      for (const std::string backend : {"calchep", "madgraph"}) {
+        const auto other = backend == "calchep" ? "madgraph" : "calchep";
+        const auto validator = build / (project.name + "_validate_" + backend);
+        std::ofstream(validator) << "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 19\n"
+          << "touch " << backend << ".started\n"
+          << "i=0\nwhile [ \"$i\" -lt 50 ]; do\n"
+          << "  [ -f " << other << ".started ] && exit 17\n"
+          << "  sleep 0.1\n  i=$((i + 1))\ndone\nexit 18\n";
+      }
+      o.workers = 2;
+      const auto concurrent = validate_external_project(project, o);
+      if (concurrent.calchep != 17 || concurrent.madgraph != 17 || concurrent.passed())
+        throw std::runtime_error("Two workers must overlap the requested numerical processes");
 #endif
       fs::remove_all(tmp);
     }

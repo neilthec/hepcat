@@ -152,6 +152,7 @@ settings options(int argc, char **argv) {
     if (s.output.empty()) s.output=s.root/"tests/results/spinas-output/SM-5-point";
     if (s.spinas.empty()) s.spinas=s.root.parent_path()/"spinas";
     auto &e=s.external;
+    e.workers=s.workers;
     if (e.calchep_directory.empty()) e.calchep_directory=s.root.parent_path()/"CalcHEP/calchep_3.9.2";
     if (e.madgraph_directory.empty()) e.madgraph_directory=s.root.parent_path()/"MadGraph";
     if (e.python_executable=="python3") {

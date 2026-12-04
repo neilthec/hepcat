@@ -31,6 +31,8 @@ struct external_options {
   std::function<void(const std::string&)> progress;
   // Seed new CalcHEP and MadEvent sessions with the same photon cuts.
   std::optional<photon_integration_cuts> photon_cuts;
+  // Total external validator processes. Zero automatically uses up to two.
+  std::size_t workers = 0;
 };
 
 void write_external_project(const spinas_project &, const model &,

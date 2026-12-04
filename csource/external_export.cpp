@@ -8,6 +8,8 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <future>
+#include <thread>
 #include <iomanip>
 #include <limits>
 #include <numeric>
@@ -693,7 +695,7 @@ void write_external_project(const spinas_project &p, const model &m,
     copy_to(runtime / name, p.directory / name);
   for (const auto *name :
        {"calchep-main.cpp", "madgraph-main.cpp", "calchep-spinas.cpp",
-        "madevent-spinas.cpp", "backends.cmake"})
+        "madevent-spinas.cpp", "backends.cmake", "validation-workers.py"})
     copy_to(templates / name, p.directory / name);
   write(p.directory / "external.cmake",
         "set(HEPCAT_CALCHEP_NUMERICAL_ERROR " + cmake_string(numerical_status) + ")\n" +
@@ -782,6 +784,16 @@ external_report validate_external_project(const spinas_project &p,
     notify("FAIL configuring the validation project. See " + (build / "external-configure.log").string());
     return result;
   }
+  const std::size_t workers = o.workers ? o.workers
+      : std::clamp(std::thread::hardware_concurrency(), 1u, 2u);
+  const bool both = o.run_calchep && o.run_madgraph;
+  struct comparison {
+    bool calc;
+    std::string name;
+    fs::path report;
+    std::future<int> exit;
+  };
+  std::vector<comparison> pending_comparisons;
   for (const auto &backend :
        {std::string("calchep"), std::string("madgraph")}) {
     bool calc = backend == "calchep";
@@ -813,7 +825,22 @@ external_report validate_external_project(const spinas_project &p,
     const auto count = std::to_string(o.points) + " phase-space points";
     notify("Comparing with " + name + " at " + count +
            (calc ? " (polarization sum)" : " (exported helicities and their sum)"));
-    status = run_external_command(args, report);
+    // Build shared CMake targets on the caller thread. Each numerical backend
+    // then owns its own process, reference library, reports and outlier files.
+    const auto budget = both ? (workers / 2 + (calc ? workers % 2 : 0)) : workers;
+    const auto slices = std::min(budget, o.points / 10000);
+    const auto driver = fs::absolute(p.directory / "validation-workers.py");
+    if (slices > 1 && fs::is_regular_file(driver))
+      args.insert(args.begin(), {o.python_executable, driver.string(), backend, std::to_string(slices)});
+    const auto policy = both && workers > 1 ? std::launch::async : std::launch::deferred;
+    pending_comparisons.push_back({calc, name, report,
+                                   std::async(policy, run_external_command, std::move(args), report)});
+  }
+  for (auto &job : pending_comparisons) {
+    auto &[calc, name, report, exit] = job;
+    int &status = calc ? result.calchep : result.madgraph;
+    const auto count = std::to_string(o.points) + " phase-space points";
+    status = exit.get();
     if (status == 0) {
       // A Fortran STOP can return zero before the generated validator reaches its report.
       const std::string marker = calc ? "Amplitude validation: PASS" : "MadGraph helicity validation: PASS";

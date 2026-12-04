@@ -87,6 +87,8 @@ struct ValidationOptions {
   ldouble maximum_center_of_mass_energy = 0;
   // Zero disables progress messages.
   std::size_t progress_every = 100;
+  // Number of points preceding this contiguous slice of the serial sample.
+  std::size_t point_offset = 0;
 };
 
 struct ValidationFailure {
@@ -372,6 +374,8 @@ ValidationReport compare_squared_amplitudes(
   const ldouble unavailable_value = std::numeric_limits<ldouble>::quiet_NaN();
   // Reject invalid run settings before generating or evaluating any point.
   try {
+    if (options.point_offset > std::numeric_limits<std::size_t>::max() - options.points)
+      throw std::invalid_argument("The validation range exceeds this platform's index range.");
     if (options.points == 0 || !std::isfinite(options.relative_tolerance)
         || options.relative_tolerance < 0 || !std::isfinite(options.absolute_tolerance)
         || options.absolute_tolerance < 0) {
@@ -388,6 +392,12 @@ ValidationReport compare_squared_amplitudes(
     return report;
   }
   std::mt19937_64 engine(options.seed);
+  // Generating the prefix also preserves variable-length random draws and the
+  // generator state following a failed draw. Only our own slice is evaluated.
+  for (std::size_t i = 0; i < options.point_offset; ++i) {
+    try { make_random_validation_momenta(masses, incoming, engine, options); }
+    catch (const std::exception&) { /* The worker owning that point reports it. */ }
+  }
   for (std::size_t point_index = 0; point_index < options.points; ++point_index) {
     Momenta<LegCount> point = {};
     ldouble hepcat_squared = unavailable_value;
@@ -441,7 +451,7 @@ ValidationReport compare_squared_amplitudes(
       ++report.evaluation_errors;
       detail::validation_record_error(report, point_error);
       detail::validation_record_failure(
-        report, point_index + 1, point, point_error,
+        report, options.point_offset + point_index + 1, point, point_error,
         hepcat_squared, reference_squared, unavailable_value, unavailable_value);
     } else {
       ++report.compared_points;
@@ -456,7 +466,7 @@ ValidationReport compare_squared_amplitudes(
         ++report.mismatches;
         if (mismatch_indices) mismatch_indices->push_back(point_index);
         detail::validation_record_failure(
-          report, point_index + 1, point,
+          report, options.point_offset + point_index + 1, point,
           "The squared amplitudes disagree beyond the supplied tolerances.",
           hepcat_squared, reference_squared, absolute_error, relative_error);
       }
@@ -492,7 +502,7 @@ inline bool validation_help_requested(int argc, char** argv) {
 }
 
 inline void print_validation_usage(std::ostream& output) {
-  output << "--points N --seed S --relative-tolerance R --absolute-tolerance A\n";
+  output << "--points N --seed S [--point-offset N] --relative-tolerance R --absolute-tolerance A\n";
 }
 
 inline ValidationOptions parse_validation_arguments(
@@ -504,7 +514,7 @@ inline ValidationOptions parse_validation_arguments(
     }
     const std::string value(argv[++argument]);
     std::size_t consumed = 0;
-    if (flag == "--points" || flag == "--seed") {
+    if (flag == "--points" || flag == "--seed" || flag == "--point-offset") {
       if (value.empty() || value[0] == '-') {
         throw std::invalid_argument("Expected an unsigned integer.");
       }
@@ -512,11 +522,12 @@ inline ValidationOptions parse_validation_arguments(
       if (consumed != value.size()) {
         throw std::invalid_argument("Invalid integer option.");
       }
-      if (flag == "--points") {
+      if (flag != "--seed") {
         if (number > std::numeric_limits<std::size_t>::max()) {
           throw std::invalid_argument("The point count exceeds this platform's range.");
         }
-        options.points = static_cast<std::size_t>(number);
+        if (flag == "--point-offset") options.point_offset = static_cast<std::size_t>(number);
+        else options.points = static_cast<std::size_t>(number);
       } else {
         options.seed = number;
       }

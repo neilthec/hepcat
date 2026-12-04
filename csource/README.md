@@ -168,6 +168,8 @@ tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical
   --spinas ../spinas --calchep ../CalcHEP/calchep_3.9.2 --madgraph ../MadGraph
 ```
 
+Use `--workers 2` to run the CalcHEP and MadGraph comparisons concurrently. They evaluate the same momenta and seed. With one backend selected, two workers split a 100,000-point comparison into two consecutive 50,000-point ranges. Each process prepares its own reference library. Each range contains at least 10,000 points to amortize setup. The reports retain the full point count and the largest discrepancy for each helicity and for the sum. A numerical discrepancy triggers the ordinary full-sample diagnostic and precision replay, with the original range reports kept in the build directory. Use `--workers 1` for serial timing. In the C++ API, set `external_options::workers`; zero selects up to two workers.
+
 Point `--calchep` to the CalcHEP installation and `--madgraph` to MadGraph. Use `--python` if MadGraph needs a particular interpreter. With `--construct-only`, the program runs the native checks including the signed Feynman comparison. Each invocation creates a new directory in `tests/results/spinas-output` with the amplitudes, scores and fresh validation reports. The examples can start with that directory absent.
 
 The generated process evaluates a signed momentum sum and each required chiral matrix once in `set_momenta`. For chains that begin with the same external spinor and ordered matrix insertions, it also shares the resulting two-component spinor. For example, both $\langle a|Q|b]$ and $\langle a|Q|c]$ use the same $\langle a|Q$. The endpoint spin, chirality, crossing signs and order of insertions enter the calculation. $Q$ can be off shell.

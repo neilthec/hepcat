@@ -64,7 +64,7 @@ int main(int argc, char **argv) {
                              /*omit_debug_symbols=*/true);
     const auto order = native_export::leg_order();
     check_calchep_masses(proc.masses(), reference.masses(), order);
-    size_t point_index = 0, retained = 0;
+    size_t point_index = options.point_offset, retained = 0;
     ldouble native = 0;
     auto report = compare_squared_amplitudes(
         proc.masses(), proc.incoming_legs(),
