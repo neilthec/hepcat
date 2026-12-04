@@ -1,4 +1,7 @@
 #include "amplitude.hpp"
+#include "model_expression.hpp"
+
+#include <algorithm>
 
 #include <stdexcept>
 
@@ -68,6 +71,36 @@ int main(int argc, char **argv) {
           "switching pole policy duplicated rows");
   require(process.last_construction().validation.passed(),
           "cyclic construction failed");
+
+  // Expand the displayed Bose kernel independently. A signed comparison
+  // catches wrong multiplicities which tests of the full expression miss.
+  for (bool physical_poles : {true, false}) {
+    std::vector<std::string> legs{"A.-","e","A.-","A.-","E","A.-"};
+    amplitude line(legs, vertices, channels);
+    construct_options settings;
+    settings.workers = 1;
+    settings.validation.seed = 72341;
+    settings.pole_preference = physical_poles ? generation_references::physical : generation_references::cyclic;
+    settings.reference_amplitude = channels.retrieve_amplitude(legs);
+    const auto& result = line.construct(settings);
+    require(line.last_factorization().route == "EqualHelicityDiracLine", "missing certified line");
+    const auto form = result.permutation_form();
+    require(form && form->legs == std::vector<int>({1,3,4,6}), "incorrect Bose group");
+    Algebra tree;
+    const Id seed = tree.parse(form->summand);
+    auto order = form->legs;
+    std::vector<Id> terms;
+    do {
+      std::vector<Id> labels;
+      for (std::size_t k = 1; k <= legs.size(); ++k) labels.push_back(tree.integer(k));
+      for (std::size_t k = 0; k < order.size(); ++k) labels[form->legs[k]-1] = tree.integer(order[k]);
+      terms.push_back(model_detail::relabel_external(tree, seed, labels));
+    } while (std::next_permutation(order.begin(), order.end()));
+    identity_check_options probe;
+    probe.seed = 72342;
+    require(result.check_identity(amp_expression(tree, tree.add(terms), line.external_masses()), probe).passed(),
+            "displayed permutation sum changed the signed amplitude");
+  }
 
   // Five massless vectors with a single opposite helicity have cubic
   // diagrams, including unphysical individual poles, but no nonzero cuts.

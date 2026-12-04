@@ -29,6 +29,31 @@ scChecks = 0; scFailures = {};
 SetAttributes[scCheck, HoldRest];
 scCheck[name_, test_] := (scChecks++;
   If[!TrueQ[test], AppendTo[scFailures, name]; Print["FAIL: ", name]]);
+(* Independent four-emission expression used to test the subset recurrence. *)
+referencePairSplit[endpoints_List, vectors_List, kind_Integer,
+    mass_, vertexFactors_List] := Module[
+  {left = First[endpoints], right = Last[endpoints], chirality, dual, spin,
+   bracket, sandwich, ratio, pole, pair, block, coefficient, expression},
+  chirality = {"Angle", "Square"}[[kind]];
+  dual = {"Square", "Angle"}[[kind]];
+  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
+  bracket[type_, i_, j_] := SpinorChain[spin[type, i], spin[type, j]];
+  sandwich[reference_, i_] := SpinorChain[spin[chirality, reference], Mom[left], spin[dual, i]];
+  ratio[reference_, i_] := sandwich[reference, i]/bracket[chirality, reference, i];
+  pole[indices__Integer] := PropDen[Mom[Multiparticle @@ Sort[{indices}]], mass];
+  pair[reference_, a_, b_] := (ratio[reference, a] ratio[reference, b] -
+    mass^2 bracket[dual, a, b]^2/pole[left, a, b]) / pole[right, reference];
+  block[{a_, b_}] := With[{other = Complement[vectors, {a, b}]},
+    bracket[dual, Sequence @@ other] Total[pair[#, a, b] & /@ other] /
+      (bracket[chirality, Sequence @@ other] pole[left, a] pole[left, b])];
+  coefficient = (Times @@ vertexFactors) mass bracket[chirality, left, right];
+  expression = coefficient Total[block /@ Subsets[vectors, {2}]];
+  If[!ConstructiveDiagrams`Private`residueFiniteQ[expression] ||
+      !ConstructiveDiagrams`Private`constructSpuriousBracketFormQ[expression],
+    Return[Missing["UnsupportedSameChiralityPairSplit"]]];
+  <|"Expression" -> expression, "Method" -> "SameChiralPairSplit", "Chirality" -> chirality|>
+];
+
 scModel = ReadModel[FileNameJoin[{scRoot, "models"}], 4];
 scDiagramModel = ReadModel[FileNameJoin[{scRoot, "models"}], 3];
 scMass = ModelParameter[scModel, "Me"]; scCharge = ModelParameter[scModel, "EE"];
@@ -94,7 +119,7 @@ Do[
     scCheck["existing spurious compactness for " <> ToString[scN] <> " emissions",
       SpinorExpressionComplexity[scCandidate] === If[scN === 3, 30, 120]]];
   If[scN === 4,
-    scOldPair = ConstructiveDiagrams`Private`constructSameChiralPairSplit[
+    scOldPair = referencePairSplit[
       {1, 2}, scVectors, 1, scMass, ConstantArray[-Sqrt[2] scCharge, scN]]["Expression"];
     scCheck["the generalized recurrence preserves the previous six-point pair split",
       Expand[ConstructiveDiagrams`Private`canonicalChains[

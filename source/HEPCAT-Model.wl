@@ -21803,11 +21803,11 @@ End[];
 
 Begin["ConstructiveDiagrams`"];
 
-ConstructAmplitude::usage = "ConstructAmplitude[process, diagramModel, factorizationModel] generates and prepares diagrams and factorization channels, completes factorization and high-energy behavior, prepares each completed expression with external identities only, then checks the final amplitude. The ordinary result is the bare expression only when every required final check passes. Output -> Amplitude returns {externalMassRules, expression}; Details retains stage results, timings and diagnostics. ProgressReporting -> True displays the current stage, its elapsed time and total elapsed time. At the end PrintReport -> True prints total time, the final SpinorExpressionComplexity score and the test table before returning the expression. FeynmanModel -> None optionally supplies an independent model whose diagrams are prepared and compared too. PreparationOptions, ChannelPreparationOptions, FinalPreparationOptions, FactorizationOptions, HighEnergyOptions, CheckOptions and FeynmanPreparationOptions pass options to individual stages. TimeConstraint -> Automatic selects a finite overall budget from the process and workload; individual stages resolve their own automatic limits. Explicit values override those choices. PolePreference -> AllPhysical is the default; AllSpurious prefers massless-reference forms and uses eligible physical replacements when needed. Mixed admits both. Final expressions resolve auxiliary Xi unless Xi, IndependentXi or None is requested. These choices leave validation intact. ParameterRules, HighEnergyBound, Samples, ValidationSamples, RandomSeed, Parallelization and MaxKernels provide common settings. The original channels remain the residue targets, discarded preparation terms and affine completion freedom are retained, and final preparation never applies internal-shell identities. Failed, opposite-sign and unresolved checks never produce a validated amplitude. With AllSpurious and a FeynmanModel, supported massive fermion lines with one opposite-helicity massless vector can first try a compact common-reference current derived from the diagram vertices. The current must pass the same amplitude checks before it is selected. For mixed helicities on a supported cubic vector line, a bounded off-shell construction uses the model vertices and shared massless references and returns the first validated form. For supported diagrams with two massive fermion lines and two external massless vectors, AllSpurious can group the photon attachments and contract the currents before expanding their spinor products. The constructor verifies the original cuts and exchange signs and accepts the result after independent validation. For supported six-fermion trees with no external vector legs, AllSpurious can combine the ordered fermion exchanges over their common physical vector propagators. The candidate is returned only after the original channel checks and independent Feynman comparison pass. A supported line with four external vectors of the same helicity can combine adjacent emission orders in pairs before validation. For larger AllPhysical processes with a supplied FeynmanModel, a certified minimal massive fermion line with same-helicity colorless vectors can combine photon subsets through ordinary off-shell Dirac identities. Every original residue and independent Feynman comparison must pass before this candidate is returned. For larger AllSpurious results with a FeynmanModel, a bounded compound-pole exchange reduction can propose a shorter form for independent validation. When FeynmanModel is supplied, a fixed factorization or high-energy candidate can be selected after every mandatory check and independent Feynman comparison passes; its unclassified affine family remains in Details and no uniqueness is claimed. Without that independent benchmark, unresolved completion freedom remains a failure.";
+ConstructAmplitude::usage = "ConstructAmplitude[process, diagramModel, factorizationModel] generates and prepares diagrams and factorization channels, completes factorization and high-energy behavior, prepares each completed expression with external identities only, then checks the final amplitude. The ordinary result is the bare expression only when every required final check passes. Output -> Amplitude returns {externalMassRules, expression}; Details retains stage results, timings and diagnostics. ProgressReporting -> True displays the current stage, its elapsed time and total elapsed time. At the end PrintReport -> True prints total time, the final SpinorExpressionComplexity score and the test table before returning the expression. FeynmanModel -> None optionally supplies an independent model whose diagrams are prepared and compared too. PreparationOptions, ChannelPreparationOptions, FinalPreparationOptions, FactorizationOptions, HighEnergyOptions, CheckOptions and FeynmanPreparationOptions pass options to individual stages. TimeConstraint -> Automatic selects a finite overall budget from the process and workload; individual stages resolve their own automatic limits. Explicit values override those choices. PolePreference -> AllPhysical is the default; AllSpurious prefers massless-reference forms and uses eligible physical replacements when needed. Mixed admits both. Final expressions resolve auxiliary Xi unless Xi, IndependentXi or None is requested. These choices leave validation intact. ParameterRules, HighEnergyBound, Samples, ValidationSamples, RandomSeed, Parallelization and MaxKernels provide common settings. The original channels remain the residue targets, discarded preparation terms and affine completion freedom are retained, and final preparation never applies internal-shell identities. Failed, opposite-sign and unresolved checks never produce a validated amplitude. For larger AllSpurious results with a FeynmanModel, a bounded compound-pole exchange reduction can propose a shorter form for independent validation. When FeynmanModel is supplied, a fixed factorization or high-energy candidate can be selected after every mandatory check and independent Feynman comparison passes; its unclassified affine family remains in Details and no uniqueness is claimed. Without that independent benchmark, unresolved completion freedom remains a failure.";
 ConstructAmplitude::usage = ConstructAmplitude::usage <>
   " RandomSeed -> Automatic chooses one time-based run seed. The stages derive their seeds from that value, with explicit stage overrides honored. Details records RandomSeed and PrintReport prints it with the final timing; an explicit integer reproduces the sample choices.";
 ConstructAmplitude::usage = ConstructAmplitude::usage <>
-  " For larger AllSpurious lines with equal-helicity colorless vectors and a supplied FeynmanModel, a bounded terminal-pair and subset current uses the certified cubic vertices, external Dirac identities and momentum conservation. It keeps every internal propagator off shell and resolves all auxiliary references. Every original residue, apparent spurious pole, high-energy condition and independent Feynman comparison must pass before the candidate is returned.";
+  " For one massive color-singlet Dirac pair and four through seven identical massless vectors of the same helicity, HEPCAT checks every cubic coupling and emission ordering. It uses the second-order Dirac recurrence for the requested pole form and checks the resulting expression against the original factorization channels. A supplied Feynman model provides an independent final comparison.";
 ConstructAmplitude::usage = ConstructAmplitude::usage <>
   " If an automatic high-energy timeout retains a fully solved point with every affine coordinate classified, a separate Validating retained HE candidate stage may use the remaining overall budget. It rechecks every original parameter assignment with the normal independent seeds and sample counts, and leaves the original child UNRESOLVED in Details. Explicit high-energy limits, unfinished classifications and known failed held-out checks cannot use this recovery. Final preparation and final checking remain required.";
 ConstructAmplitude::args = "Expected a process with at least four model particle names, a diagram model, a constructive factorization model, and valid construction options.";
@@ -22390,9 +22390,201 @@ constructSpuriousGroupOrbit[expression_, external_List, plan_Association,
     First[MinimalBy[First[candidates], preparationSortKey[#["Amplitude"]] &]]]
 ];
 
-(* Lift a certified minimal vector line using ordinary off-shell Dirac
-   propagator numerators. Lower tensors with independent Xi before using
-   shared massless references, so Lorentz slots are contracted first. *)
+(* Second-order Dirac recurrence for one certified, minimally coupled massive
+   line and identical equal-helicity massless vectors (Morgan, hep-ph/9502230).
+   Both pole choices use the constructive vertices and retain off-shell
+   denominators. Check the resulting expression against the lower amplitudes. *)
+constructPhysicalChiralCurrent[endpoints_List, vectors_List, kind_Integer, mass_, vertexFactors_List] := Module[
+  {left = First[endpoints], right = Last[endpoints], chirality, dual, spin,
+   spinorBracket, momentumInsertion, leftPropagator, rightPropagator,
+   endpointSandwich, emissionSum, emission, pairNumerator, correction, subsetCurrent, expression},
+  chirality = {"Angle", "Square"}[[kind]];
+  dual = {"Square", "Angle"}[[kind]];
+  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
+  spinorBracket[i_, j_] := SpinorChain[spin[dual, i], spin[dual, j]];
+  momentumInsertion[j_, i_] := SpinorChain[spin[chirality, j], Mom[left], spin[dual, i]];
+  leftPropagator[i_] := PropDen[Mom[Multiparticle @@ Sort[{left, i}]], mass];
+  rightPropagator[subset_List] := PropDen[Mom[Multiparticle @@ Sort[Prepend[subset, right]]], mass];
+  endpointSandwich[i_] := SpinorChain[spin[dual, i], Mom[left], Mom[right], spin[dual, i]];
+  emissionSum[i_, subset_List] := Total[(spinorBracket[i, #] momentumInsertion[#, i] &) /@ subset];
+  (* The coefficient of the mass correction is summed over its marked pair
+     before recurring. One scalar is cached per subset. At three labels the
+     emission and its leading product share the same squared bracket. *)
+  emission[i_, subset_List] := If[Length[vectors] - Length[subset] <= Length[subset],
+    emissionSum[i, Complement[vectors, subset]],
+    endpointSandwich[i] - emissionSum[i, DeleteCases[subset, i]]];
+  pairNumerator[i_, j_] := spinorBracket[i, j]^2 leftPropagator[i] leftPropagator[j];
+  correction[subset_List /; Length[subset] < 2] := 0;
+  correction[subset : {i_, j_}] := correction[subset] = pairNumerator[i, j]/rightPropagator[subset];
+  correction[subset : {_, _, _}] := correction[subset] = Total[
+    Function[i, With[{pair = DeleteCases[subset, i]},
+      (pairNumerator @@ pair) (endpointSandwich[i] +
+        emission[i, subset] rightPropagator[{i}]/rightPropagator[pair])]] /@ subset]/rightPropagator[subset];
+  correction[subset_List /; Length[subset] >= 4] := correction[subset] =
+    (Total[Function[pair, (pairNumerator @@ pair) (Times @@ (endpointSandwich /@ Complement[subset, pair]))] /@
+       Subsets[subset, {2}]] +
+     Total[Function[i, emission[i, subset] rightPropagator[{i}] correction[DeleteCases[subset, i]]] /@ subset] -
+     mass^2 Total[Function[pair, (spinorBracket @@ pair)^2 (Times @@ (rightPropagator[{#}] & /@ pair))
+       correction[Complement[subset, pair]]] /@ Subsets[subset, {2}]])/rightPropagator[subset];
+  subsetCurrent[subset_List] := subsetCurrent[subset] =
+    ((Times @@ (endpointSandwich /@ subset)) - mass^2 correction[subset])/
+      (Times @@ (rightPropagator[{#}] & /@ subset));
+  expression = (Times @@ (-vertexFactors)) mass *
+    SpinorChain[spin[chirality, left], spin[chirality, right]] /
+    (Times @@ (leftPropagator /@ vectors)) *
+    Total[Function[ij, (spinorBracket @@ ij)^2 subsetCurrent[Complement[vectors, ij]]] /@ Subsets[vectors, {2}]];
+  <|"Expression" -> expression, "Method" -> "PhysicalChiralSubsetCurrent",
+    "Chirality" -> chirality, "CurrentSubsets" -> Length[DownValues[subsetCurrent]],
+    "Scope" -> "OffShellDiracLineExternalIdentities"|>
+];
+
+constructSameChiralSpuriousSubsetCurrent[endpoints_List, vectors_List, kind_Integer,
+    mass_, vertexFactors_List] := Module[
+  {left, right, chirality, dual, spin, bracket, insertion, pole, ratio,
+   emissionNumerator, leading, correction, current, expression},
+  If[Length[endpoints] =!= 2 || Length[vectors] < 2 ||
+      !DuplicateFreeQ[Join[endpoints, vectors]] ||
+      !AllTrue[Join[endpoints, vectors], IntegerQ] || !MemberQ[{1, 2}, kind] ||
+      Length[vertexFactors] =!= Length[vectors] || 2^Length[vectors] > 128 ||
+      TrueQ[mass === 0], Return[Missing["UnsupportedSpuriousChiralSubsets"]]];
+  {left, right} = endpoints;
+  chirality = {"Angle", "Square"}[[kind]];
+  dual = {"Square", "Angle"}[[kind]];
+  spin[type_, leg_] := Spinor[If[MemberQ[endpoints, leg], "Spin", "Helicity"], type, leg];
+  bracket[type_, i_, j_] := If[i === j, 0, SpinorChain[spin[type, i], spin[type, j]]];
+  (* A null external momentum is the outer product of its two helicity
+     spinors. Massive endpoints retain their ordinary momentum insertion. *)
+  insertion[reference_, p_, i_] := Which[
+    p === reference || p === i, 0,
+    MemberQ[vectors, p], bracket[chirality, reference, p] bracket[dual, p, i],
+    True, SpinorChain[spin[chirality, reference], Mom[p], spin[dual, i]]];
+  pole[p_, subset_List] := PropDen[Mom[Multiparticle @@ Sort[Prepend[subset, p]]], mass];
+  ratio[reference_, i_] := insertion[reference, left, i]/bracket[chirality, reference, i];
+  leading[reference_, subset_List] := Times @@ (ratio[reference, #] & /@ subset);
+  emissionNumerator[reference_, subset_List, i_] := Module[{direct, complement},
+    direct = Prepend[DeleteCases[subset, i], left];
+    complement = Prepend[DeleteCases[Complement[vectors, subset], reference], right];
+    If[Length[complement] < Length[direct],
+      -Total[insertion[reference, #, i] & /@ complement],
+      Total[insertion[reference, #, i] & /@ direct]]
+  ];
+  (* Sum the marked pair before recursing. Each subsequent single emission
+     acts on the same lower-subset correction, independent of the pair that
+     started it. For three labels both contributions share a single pair
+     bracket and a single reference denominator. *)
+  correction[_, subset_List /; Length[subset] < 2] := 0;
+  correction[reference_, pair : {i_, j_}] := correction[reference, pair] =
+    bracket[dual, i, j]^2/pole[left, pair];
+  correction[reference_, subset : {_, _, _}] := correction[reference, subset] =
+    Total[Function[i, With[{pair = DeleteCases[subset, i]},
+      bracket[dual, Sequence @@ pair]^2 (insertion[reference, left, i] +
+        pole[left, {i}] emissionNumerator[reference, subset, i]/pole[left, pair]) /
+        bracket[chirality, reference, i]]] /@ subset] / pole[left, subset];
+  correction[reference_, subset_List] := correction[reference, subset] =
+    (Total[Function[pair, bracket[dual, Sequence @@ pair]^2
+        leading[reference, Complement[subset, pair]]] /@ Subsets[subset, {2}]] +
+     Total[Function[i, pole[left, {i}] emissionNumerator[reference, subset, i]
+       correction[reference, DeleteCases[subset, i]] / bracket[chirality, reference, i]] /@ subset]) /
+      pole[left, subset];
+  current[reference_, subset_List] := current[reference, subset] =
+    (leading[reference, subset] - mass^2 correction[reference, subset]) /
+      (Times @@ (pole[left, {#}] & /@ subset));
+  expression = (Times @@ vertexFactors) mass bracket[chirality, left, right] *
+    Total[Function[pair, bracket[dual, Sequence @@ pair]/bracket[chirality, Sequence @@ pair] *
+      Total[current[#, Complement[vectors, pair]]/pole[right, {#}] & /@ pair]] /@
+        Subsets[vectors, {2}]];
+  (* Each chain already has a single fixed momentum in every slot. Orient
+     the chains independently to preserve the factored scalar subset sums. *)
+  expression = residueCanonicalPropagators[expression, Sort[Join[endpoints, vectors]]] /.
+    chain_SpinorChain :> canonicalChain[chain];
+  expression = CollectAmplitudeFactors[expression];
+  If[!residueFiniteQ[expression] || !constructSpuriousBracketFormQ[expression],
+    Return[Missing["UnsupportedSpuriousChiralSubsets"]]];
+  <|"Expression" -> expression, "Method" -> "SameChiralSpuriousSubsetCurrent",
+    "Chirality" -> chirality, "CurrentSubsets" -> Length[DownValues[current]],
+    "CorrectionSubsets" -> Length[DownValues[correction]],
+    "Scope" -> "OffShellDiracLineExternalIdentities"|>
+];
+
+constructVectorLineForm[diagrams_List, process_List, model_List, external_List,
+    polePreference_: "AllSpurious"] := Module[
+  {legs = externalIndices[external], massive, null, fermion, vector, endpoints, mass,
+   vertexCoupling, vertices, kinds, balancedVertexQ, propagatorOrder, orders},
+  If[!Between[Length[legs], {6, 9}] || Length[diagrams] > 5040 ||
+      !preparationScalarExternalRulesQ[external], Return[Missing["UnsupportedChiralLine"]]];
+  null = Select[legs, (Mass[#] /. external) === 0 &];
+  If[!Between[Length[null], {4, 7}] || !SameQ @@ process[[null]] ||
+      !MemberQ[{"AllPhysical", "AllSpurious"}, polePreference], Return[Missing["UnsupportedChiralLine"]]];
+  massive = Complement[legs, null];
+  If[Length[massive] =!= 2 || Length[diagrams] =!= Factorial[Length[null]], Return[Missing["UnsupportedChiralLine"]]];
+  fermion = SelectFirst[model[[1]], #[[5]] === 1 && #[[8]] === 1 &&
+    #[[2]] =!= #[[3]] && Sort[#[[{2, 3}]]] === Sort[process[[massive]]] &, None];
+  If[fermion === None, Return[Missing["UnsupportedChiralLine"]]];
+  endpoints = (First[FirstPosition[process, #]] &) /@ fermion[[{2, 3}]];
+  mass = fermion[[6]];
+  If[!AllTrue[endpoints, (Mass[#] /. external) === mass &],
+    Return[Missing["UnsupportedChiralLine"]]];
+  vector[name_] := AnyTrue[model[[1]], MemberQ[#[[{2, 3}]], name] &&
+    #[[5]] === 2 && #[[6]] === 0 && #[[8]] === 1 &];
+  If[!AllTrue[process[[null]], vector], Return[Missing["UnsupportedChiralLine"]]];
+  vertexCoupling[name_] := Module[{body, targets, factors, found},
+    body = RetreiveAmplitude[{{fermion[[2]], 1}, {fermion[[3]], 2}, {name, 3}}, model,
+      False, Table[Unique["chiralSpin"], {4}]];
+    targets = {xFactor[1, 2] SpinorChain[Spinor["Spin", "Angle", 1], Spinor["Spin", "Angle", 2]],
+      xTildeFactor[1, 2] SpinorChain[Spinor["Spin", "Square", 1], Spinor["Spin", "Square", 2]]};
+    factors = Cancel[body/#] & /@ targets;
+    found = Select[Range[2], residueFiniteQ[factors[[#]]] && factors[[#]] =!= 0 &&
+      !residueUnmappedQ[factors[[#]]] &];
+    If[Length[found] =!= 1, None, {First[found], factors[[First[found]]]}]];
+  vertices = vertexCoupling /@ process[[null]];
+  If[!AllTrue[vertices, MatchQ[#, {_Integer, _}] &], Return[Missing["UnsupportedChiralLine"]]];
+  kinds = First /@ vertices;
+  If[!SameQ @@ kinds, Return[Missing["UnsupportedChiralLine"]]];
+  (* Every source must be an ordered cubic chain on the same Dirac line.
+     Its successive cut differences are the emitted external vector legs. *)
+  balancedVertexQ[vertex_Association] := Module[{row = vertex["ModelRow"], leg, slotRules},
+    leg = Last[vertex["IncidentLegs"]];
+    slotRules = vertex["SlotRules"];
+    AssociationQ[leg] && leg["Kind"] === "External" && MemberQ[null, leg["Source"]] &&
+      leg["Particle"] === process[[leg["Source"]]] &&
+      ListQ[row] && Take[row, 3] === Append[process[[endpoints]], leg["Particle"]] &&
+      MemberQ[model[[2]], row] && standardFermionVectorVertexQ[vertex] && rspScalarQ[row[[-2]]] &&
+      AssociationQ[slotRules] && vertex["Expression"] === ConstructiveDiagrams`replaceVertexIndices[
+        I row[[-2]] row[[-1]], slotRules]
+  ];
+  propagatorOrder[diagram_Association] := Module[{props, cuts, order, rows},
+    props = Values[diagram["Propagators"]];
+    rows = Values[diagram["VertexStructures"]];
+    If[Length[props] =!= Length[null] - 1 || Length[rows] =!= Length[null] ||
+        !AllTrue[rows, Length[#] === 1 && ListQ[First[#]["ModelRow"]] &&
+          Length[physicalAmplitudeParticles[First[#]["ModelRow"]]] === 3 &&
+          Count[Lookup[First[#]["IncidentLegs"], "Index"], _Integer?(MemberQ[null, #] &)] === 1 &] ||
+        !AllTrue[props, #["Spin2"] === 1 && #["Mass"] === mass &&
+          Sort[{#["Particle"], #["Antiparticle"]}] === Sort[fermion[[{2, 3}]]] &],
+      Return[None]];
+    cuts = (List @@ #["Index"]) & /@ props;
+    If[!AllTrue[cuts, ListQ[#] && DuplicateFreeQ[#] && SubsetQ[legs, #] &&
+        Count[#, First[endpoints]] + Count[#, Last[endpoints]] === 1 &], Return[None]];
+    cuts = SortBy[If[MemberQ[#, First[endpoints]], Sort[#], Complement[legs, #]] & /@ cuts, Length];
+    cuts = Join[{{First[endpoints]}}, cuts, {Complement[legs, {Last[endpoints]}]}];
+    If[!AllTrue[Partition[cuts, 2, 1], SubsetQ[Last[#], First[#]] &&
+        Length[Last[#]] === Length[First[#]] + 1 &], Return[None]];
+    order = First[Complement[Last[#], First[#]]] & /@ Partition[cuts, 2, 1];
+    order];
+  (* The two-emission identity assumes the standard minimally coupled cubic
+     line and Dirac propagator. Inspect the signed factors actually supplied. *)
+  If[!AllTrue[diagrams, Function[d, d["ExternalParticles"] === process &&
+        d["HelicitySumEdges"] === {} && ConstructiveDiagrams`diagramFermionSign[d] === 1 &&
+        AllTrue[Values[d["Propagators"]], #["Factor"] === I/PropDen[Mom[#["Index"]], mass] &] &&
+        AllTrue[Values[d["VertexStructures"]], Length[#] === 1 && balancedVertexQ[First[#]] &]]],
+    Return[Missing["UnsupportedPhysicalChiralLine"]]];
+  orders = propagatorOrder /@ diagrams;
+  If[Sort[orders] =!= Sort[Permutations[null]], Return[Missing["UnsupportedChiralLine"]]];
+  If[polePreference === "AllPhysical",
+    constructPhysicalChiralCurrent[endpoints, null, First[kinds], mass, Last /@ vertices],
+    constructSameChiralSpuriousSubsetCurrent[endpoints, null, First[kinds], mass, Last /@ vertices]]
+];
+
 ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     opts : OptionsPattern[]] := Module[
   {options = Join[Association[Options[ConstructAmplitude]], Association[Reverse[{opts}]]],
@@ -22865,6 +23057,19 @@ ConstructAmplitude[process_List, diagramModel_, factorizationModel_List,
     diagramData = run["Generating diagrams", If[TrueQ[$colorConstructingProjection],
       $colorConstructionInput["Diagrams"], CreateDiagrams[process, diagramModel]]];
     require[diagramData];
+    If[Between[Length[process], {6, 9}] && !TrueQ[$colorConstructingProjection] &&
+        MemberQ[{Automatic, "AllSpurious", "AllPhysical"}, effectivePolePreference] &&
+        !retainFinalReferences && options["HighEnergyBound"] === Automatic &&
+        AllTrue[{"PreparationOptions", "ChannelPreparationOptions", "FactorizationOptions",
+          "HighEnergyOptions", "FinalPreparationOptions"}, Length[options[#]] === 0 &],
+      With[{line = constructVectorLineForm[diagramData, process, diagramModel, external,
+          Replace[effectivePolePreference, Automatic -> "AllPhysical"]]},
+        If[AssociationQ[line],
+          save["Equal-helicity Dirac line", line];
+          channels = run["Generating factorization channels", FactorizationAmplitudeChannels[process, factorizationModel]];
+          require[channels];
+          finalPair = {external, line["Expression"]};
+          completed = True; Throw[finalPair, tag]]]];
     diagramPairs = run["Building diagram amplitudes", If[TrueQ[$colorConstructingProjection],
       $colorConstructionInput["DiagramAmplitudes"], DiagramAmplitudes[diagramData]]];
     require[diagramPairs];

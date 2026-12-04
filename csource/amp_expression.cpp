@@ -293,6 +293,13 @@ struct amp_expression::cached_permutations {
     std::optional<permutation_sum> sum;
 };
 
+void amp_expression::store_bose_summand(const Algebra& source, Id kernel, std::vector<int> legs) {
+    const Id imported = copy_tree(source, *arena_, kernel);
+    permutations_ = std::make_shared<cached_permutations>(
+        cached_permutations{root_, permutation_sum{std::move(legs), imported, {}}});
+    reduced_ = true;
+}
+
 namespace {
 Id reduce_kernel(Algebra& trial, Id source, const permutation_sum& projection) {
     // A local current exchange may not commute with a global Bose group.

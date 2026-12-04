@@ -219,6 +219,12 @@ an off-shell Feynman numerator in Weyl-spinor notation preserves its origin.
 If only an independent Feynman result is available, record the constructive
 amplitude as unresolved. Keep the reference separate from the constructor.
 
+The author permits the second-order Dirac-line recurrence for a certified
+minimally coupled massive fermion pair and identical equal-helicity massless
+vectors. Identify the cubic vertices and the complete set of emission orders
+from the constructive model. Record this method explicitly and check its
+residues against the lower amplitudes. This exception is limited to that line.
+
 ## Respect the model and theory
 
 Select identities and computational effort from the expression, declared

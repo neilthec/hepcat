@@ -218,7 +218,8 @@ spinas_component construct_helicity(const settings& run, const construction_mode
     double construction_seconds = 0;
     if (!run.retrieve) {
         const auto& report = amp.last_construction();
-        method = report.final_method == reconstruction_method::ordered ? "ordered" : "ordinary";
+        method = amp.last_factorization().route == "EqualHelicityDiracLine" ? "dirac-line" :
+                 report.final_method == reconstruction_method::ordered ? "ordered" : "ordinary";
         for (const auto& [stage, seconds] : report.seconds)
             if (stage != "Validate") construction_seconds += seconds;
     }

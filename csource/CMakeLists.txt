@@ -9,7 +9,7 @@ find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
-    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
+    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp equal_helicity_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
@@ -102,6 +102,7 @@ if(BUILD_TESTING)
         add_test(NAME ${suite} COMMAND test_${suite} "${HEPCAT_TEST_MODELS}" "${HEPCAT_MODEL_ROOT}/tests/reference-models/calchep")
     endforeach()
     add_executable(test_construct construct_tests.cpp)
+    target_include_directories(test_construct SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_construct PRIVATE hepcat_reduce)
     add_test(NAME construct COMMAND test_construct "${HEPCAT_TEST_MODELS}")
     add_test(NAME qed_five_point_fermion_radiation COMMAND hepcat-qed --root "${HEPCAT_MODEL_ROOT}"

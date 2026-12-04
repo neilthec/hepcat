@@ -1,4 +1,5 @@
 #include "amplitude.hpp"
+#include "equal_helicity_line.hpp"
 #include "generation_plan.hpp"
 #include "reduce.hpp"
 #include "validation_inventory.hpp"
@@ -379,6 +380,38 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   const bool can_switch = eligible && (model_inputs || decision.first == method::ordered);
   report.first_method = decision.first;
   report.selection_reason = decision.reason;
+
+  if (requested == method::automatic && (model_inputs || cyclic_ordered_inputs) &&
+      !custom_inputs && !options.high_energy.energy_bound && !supplied(staged.diagrams_) &&
+      !supplied(staged.products_) && particles_.size() >= 6 && particles_.size() <= 9) {
+    Algebra tree;
+    std::vector<Id> masses;
+    for (const auto& m : masses_) masses.push_back(tree.parse(m));
+    tree.setKinematics(masses, {});
+    const bool physical = physical_only || policy == generation_references::physical;
+    const auto line_start = clock::now();
+    if (auto line = equal_helicity_dirac_line(tree, *staged.vertices_model_, particles_, physical)) {
+      const char* stage = "Sum equal-helicity emissions on a certified Dirac line";
+      report.seconds.emplace_back(stage, std::chrono::duration<double>(clock::now() - line_start).count());
+      if (options.progress) options.progress(stage);
+      report.first_method = report.final_method = method::ordinary;
+      report.selection_reason = "Certified equal-helicity second-order Dirac line";
+      run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
+      staged.completed_.emplace(tree, line->expression, staged.masses_);
+      staged.completed_->store_bose_summand(tree, line->summand, std::move(line->vector_legs));
+      staged.before_final_reduction_ = staged.high_energy_result_ = staged.completed_;
+      staged.report_ = {};
+      staged.report_.route = "EqualHelicityDiracLine";
+      staged.report_.channels = staged.products_.size();
+      staged.high_energy_report_ = {};
+      staged.high_energy_report_.bound = 4 - static_cast<int>(masses_.size());
+      staged.high_energy_report_.route = "EqualHelicityDiracLine";
+      staged.high_energy_report_.nodes_after_final_reduction =
+          staged.high_energy_report_.nodes_before_final_reduction = staged.completed_->leaf_count();
+      if (physical && !check_poles().empty()) throw residue_unsupported("Nonphysical denominator in Dirac line");
+      return validate_and_publish();
+    }
+  }
 
   auto ordinary = [&] {
     bool symmetry_completed = false;

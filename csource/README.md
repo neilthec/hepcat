@@ -234,6 +234,15 @@ For four massive vectors, the final reduction proposes shorter spinor tensors on
 
 ### Run the five-point Standard Model example in C++
 
+For one massive color-singlet Dirac pair and four through seven identical
+equal-helicity massless vectors, automatic construction first checks every
+tree and its cubic coupling. If they form the complete minimally coupled
+Dirac line, it sums the emissions using the second-order Dirac recurrence.
+The result carries a photon-permutation summand and the factorization report
+records `EqualHelicityDiracLine`. Both pole choices undergo the usual signed
+residue and high-energy checks. Forcing ordinary or ordered reconstruction
+bypasses this shortcut for independent comparisons.
+
 Call `amp.construct()` to let HEPCAT choose. For example, it starts with ordered
 residues for four massive vectors and a scalar, and with ordinary completion
 for five scalars. The choice uses the external spins, masses, repeated fermion
