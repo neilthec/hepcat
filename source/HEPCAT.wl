@@ -33,7 +33,8 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 
 
 Module[{sourceDirectory = If[ValueQ[Global`$HEPCATpath], Global`$HEPCATpath,
-    DirectoryName[ExpandFileName[$InputFileName]]], sourceFiles, missingFiles},
+    DirectoryName[ExpandFileName[$InputFileName]]], notebookSession = TrueQ[$Notebooks],
+    sourceFiles, missingFiles},
 sourceFiles = If[StringQ[sourceDirectory],
   FileNameJoin[{sourceDirectory, #}] & /@ {"HEPCAT-Base.wl", "internal/HEPCAT-Parameters.wl", "HEPCAT-Model.wl",
     "internal/HEPCAT-Feynman.wl", "internal/HEPCAT-Color.wl", "internal/HEPCAT-SPINAS.wl",
@@ -100,7 +101,7 @@ With[{documentationLoader = FileNameJoin[{sourceDirectory, "internal", "HEPCAT-D
 Print["HEPCAT 0.1.0"];
 Print["High Energy Physics Constructive Amplitude Tool"];
 Print["N. Christensen"];
-If[$Notebooks,
+If[notebookSession,
   Print[RawBoxes[ButtonBox["Open the HEPCAT guide in Wolfram Documentation",
     BaseStyle -> "Link", ButtonData -> "paclet:HEPCAT/guide/HEPCAT"]]],
   Print["Search Wolfram Documentation for HEPCAT."]
