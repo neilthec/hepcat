@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <set>
 #include <limits>
 #include <optional>
@@ -518,12 +519,224 @@ Id tensorSupport(Algebra& a,Id source,unsigned order) {
     return polynomialExpr(a,best);
 }
 
+// Fei and Liu (arXiv:2611.10115, Sec. 3): keep a sum-denominator opaque
+// and test divisibility after a numerator rewrite. Use exact rational
+// coefficients; arbitrary spinor words and scalar factors can be variables.
+struct MonomialOrder {
+    bool operator()(const Terms& x, const Terms& y) const {
+        return x.size() == y.size() ? x < y : x.size() < y.size();
+    }
+};
+using Monomials = std::map<Terms, mpq_class, MonomialOrder>;
+
+Monomials monomials(Algebra& a, Id expanded) {
+    Monomials polynomial;
+    const auto& sum = a.node(expanded);
+    auto insert = [&](Id term) {
+        Terms factors;
+        mpq_class coefficient = 1;
+        auto append = [&](auto& self, Id f, int copies) -> void {
+            const auto& n = a.node(f);
+            if (n.head == "Times") {
+                for (Id child : n.args) self(self, child, copies);
+                return;
+            }
+            const int power = n.head == "Power" && n.args.size() == 2 ? a.leg(n.args[1]) : 0;
+            if (power) {
+                if (power > 64 / copies) throw TooLarge{};
+                self(self, n.args.front(), copies * power);
+                return;
+            }
+            mpq_class literal;
+            if (a.number(f, literal)) {
+                if (copies > 1) a.number(a.pow(f,copies),literal);
+                coefficient *= literal;
+                return;
+            }
+            if (factors.size() + copies > 64) throw TooLarge{};
+            factors.insert(factors.end(), copies, f);
+        };
+        append(append,term,1);
+        std::sort(factors.begin(), factors.end());
+        if ((polynomial[factors] += coefficient) == 0) polynomial.erase(factors);
+    };
+    if (sum.head == "Plus") {
+        if (sum.args.size() > 128) throw TooLarge{};
+        for (Id term : sum.args) insert(term);
+    } else insert(expanded);
+    return polynomial;
+}
+
+std::optional<Id> exact_quotient(Algebra& a, Monomials remainder, const Monomials& divisor) {
+    const auto& [leading, coefficient] = *divisor.rbegin();
+    Terms quotient;
+    size_t work = 0;
+    while (!remainder.empty()) {
+        const auto& [term, value] = *remainder.rbegin();
+        if (!std::includes(term.begin(), term.end(), leading.begin(), leading.end()) ||
+            (work += divisor.size()) > 1024 || remainder.size() > 256) return {};
+        Terms factor;
+        std::set_difference(term.begin(), term.end(), leading.begin(), leading.end(), std::back_inserter(factor));
+        const mpq_class scale = value / coefficient;
+        for (const auto& [monomial, c] : divisor) {
+            Terms product;
+            std::merge(factor.begin(), factor.end(), monomial.begin(), monomial.end(), std::back_inserter(product));
+            if ((remainder[product] -= scale*c) == 0) remainder.erase(product);
+        }
+        quotient.push_back(a.mul({a.exact(scale), a.mul(factor)}));
+    }
+    return a.add(std::move(quotient));
+}
+
+// Work only on an existing denominator. Schouten, momentum conservation and
+// the endpoint Dirac equations may temporarily enlarge a numerator. Never
+// return an exploratory state: a zero polynomial remainder is required.
+std::optional<Id> cancel_sum_pole(Algebra& a, Id numerator, Id pole) {
+    const auto& base = a.node(pole);
+    Id expanded = pole;
+    if (base.head == "SpinorChain" && base.args.size() == 3) {
+        const auto& p = a.node(base.args[1]);
+        if (p.head != "Mom" || p.args.size() != 1 || a.node(p.args.front()).head != "Multiparticle") return {};
+        expanded = projectChain(a, pole, static_cast<unsigned>(a.masses().size()));
+    }
+    if (a.node(expanded).head != "Plus") return {};
+    try {
+        const auto divisor = monomials(a, Expansion(a, -1, 32, 256).run(expanded));
+        if (divisor.size() < 2) return {};
+        if (a.node(numerator).head != "Plus") numerator = Expansion(a,-1,128).run(numerator);
+        auto polynomial = monomials(a,numerator);
+        if (auto result = exact_quotient(a,polynomial,divisor)) return result;
+        const auto& sum = a.node(numerator);
+        if (sum.head != "Plus" || sum.args.size() > 8 || a.cost(numerator) > 320) return {};
+        // Remove spectators before choosing rewrites. In particular, a
+        // power of a product and a product of bracket powers should start
+        // the same search. Retain the exact spectator in the quotient.
+        Terms common = polynomial.begin()->first;
+        for (const auto& entry : polynomial) {
+            Terms remaining;
+            std::set_intersection(common.begin(),common.end(),entry.first.begin(),entry.first.end(),
+                                  std::back_inserter(remaining));
+            common = std::move(remaining);
+            if (common.empty()) break;
+        }
+        const Id spectator = a.mul(common);
+        Terms active;
+        for (const auto& [monomial,coefficient] : polynomial) {
+            Terms factors;
+            std::set_difference(monomial.begin(),monomial.end(),common.begin(),common.end(),
+                                std::back_inserter(factors));
+            factors.push_back(a.exact(coefficient));
+            active.push_back(a.mul(std::move(factors)));
+        }
+        numerator = a.add(std::move(active));
+        using FrontierKey = std::pair<Rank,Id>;
+        std::set<FrontierKey> frontier{{{score(a,numerator), a.cost(numerator)},numerator}};
+        std::unordered_set<Id> seen{numerator};
+        size_t moves = 0;
+        for (unsigned step = 0; step < 8 && !frontier.empty(); ++step) {
+            const Id current = frontier.begin()->second;
+            frontier.erase(frontier.begin());
+            Polynomial terms;
+            accumulate(a,terms,current);
+            for (const auto& [unit,c] : terms) {
+                for (Id alternative : rewrites(a,unit)) {
+                    if (++moves > 64) return {};
+                    Polynomial next = terms;
+                    next.erase(unit);
+                    Polynomial replacement;
+                    accumulate(a,replacement,alternative);
+                    for (const auto& [monomial,k] : replacement)
+                        if ((next[monomial] += c*k) == 0) next.erase(monomial);
+                    if (next.size() > 12) continue;
+                    const Id candidate = polynomialExpr(a,next);
+                    if (!seen.insert(candidate).second) continue;
+                    if (auto result = exact_quotient(a,monomials(a,candidate),divisor))
+                        return a.mul({spectator,*result});
+                    frontier.insert({{score(a,candidate),a.cost(candidate)},candidate});
+                }
+            }
+        }
+    } catch (const TooLarge&) {
+        // The unmodified rational expression remains available to collection.
+    }
+    return {};
+}
+
+// The expanded numerator only changes basis through a one-insertion chain.
+// All pivots lead to the same state for a pure bracket polynomial.
+bool has_projectable_word(const Algebra& a, Id id) {
+    const auto& n = a.node(id);
+    if (n.head == "SpinorChain") return n.args.size() == 3;
+    if (n.head == "Power" && n.args.size() == 2)
+        return a.leg(n.args[1]) && has_projectable_word(a,n.args[0]);
+    if (n.head != "Plus" && n.head != "Times") return false;
+    return std::any_of(n.args.begin(),n.args.end(),[&](Id child){ return has_projectable_word(a,child); });
+}
+
+// Two rewrites can cost terms separately and simplify the numerator together.
+// Index the current identities by their off-support monomials. Combining two
+// rows at the exact ratio that cancels a shared monomial avoids exploring
+// either enlarged polynomial. The ordinary descent has already built the rows.
+Id paired_rewrites(Algebra& a, Id expanded, const Relations& relations) {
+    const auto& sum = a.node(expanded);
+    if (sum.head != "Plus" || sum.args.size() > 12) return expanded;
+    Polynomial source;
+    accumulate(a, source, expanded);
+    struct Entry { const Polynomial* row; Id origin; };
+    std::map<Id,std::vector<Entry>> by_missing;
+    std::unordered_map<Id,std::size_t> weights;
+    auto weight = [&](Id term) {
+        auto [at,fresh] = weights.try_emplace(term);
+        if (fresh) at->second = score(a,term);
+        return at->second;
+    };
+    unsigned pairs = 0;
+    Id best = expanded;
+    auto best_score = score(a, expanded);
+    for (const auto& [origin, value] : source) {
+        auto available = relations.find(origin);
+        if (available == relations.end()) continue;
+        for (const auto& row : available->second) {
+            if (row.size() > 5 || !row.count(origin)) continue;
+            for (const auto& [missing, coefficient] : row) {
+                if (source.count(missing)) continue;
+                auto& previous = by_missing[missing];
+                for (const auto& other : previous) {
+                    if (other.origin == origin) continue;
+                    if (++pairs > 64) return best;
+                    Polynomial direction = row;
+                    const mpq_class scale = -coefficient / other.row->at(missing);
+                    for (const auto& [id, c] : *other.row)
+                        if ((direction[id] += scale*c) == 0) direction.erase(id);
+                    auto first = direction.find(origin);
+                    if (first == direction.end()) continue;
+                    const mpq_class factor = -value / first->second;
+                    Polynomial result = source;
+                    for (const auto& [id,c] : direction)
+                        if ((result[id] += factor*c) == 0) result.erase(id);
+                    std::size_t cost = result.empty() ? 1 : 0;
+                    for (const auto& entry : result) {
+                        cost = std::min(maxScore,cost + weight(entry.first));
+                        if (cost >= best_score) break;
+                    }
+                    if (cost < best_score) {
+                        best_score = cost;
+                        best = polynomialExpr(a,result);
+                    }
+                }
+                previous.push_back({&row,origin});
+            }
+        }
+    }
+    return best;
+}
+
 // An exchange diagram's different propagators can favour different momentum
 // bases. Group by inverse spectators, keeping external-mass powers inside a
 // group because the Dirac equation can change those powers.
 Id bestGroup(Algebra& a, Id group) {
     Relations relations;
-    std::unordered_set<Id> seen;
+    std::unordered_set<Id> expanded_states, seen;
     Id best=group;
     Rank rank{score(a,group),a.cost(group)};
     auto consider = [&](Id expanded) {
@@ -537,14 +750,25 @@ Id bestGroup(Algebra& a, Id group) {
         }
     };
     unsigned count=static_cast<unsigned>(a.masses().size());
-    for (int basis=-1; basis<=static_cast<int>(count); ++basis) {
+    const int last_basis = has_projectable_word(a, group) ? static_cast<int>(count) : -1;
+    for (int basis=-1; basis<=last_basis; ++basis) {
         try {
             Id expanded=basis<0 ? group : Expansion(a,basis).run(group);
+            if (!expanded_states.insert(expanded).second) continue;
             Id contracted=reduceSpinor(a,expanded);
             if (expanded!=contracted) expanded=Expansion(a,-1).run(contracted);
             if (seen.insert(expanded).second) consider(sparseDescent(a,expanded,relations));
         } catch (const TooLarge&) {
             // A different elimination order may generate fewer terms.
+        }
+    }
+    if (a.shells().empty() && !relations.empty()) {
+        try {
+            const Id expanded = best == group ? group : Expansion(a,-1,12).run(best);
+            const Id paired = paired_rewrites(a,expanded,relations);
+            if (paired != expanded) consider(paired);
+        } catch (const TooLarge&) {
+            // The best previously measured numerator remains available.
         }
     }
     if (coherentTensor(a,group)) {
@@ -583,8 +807,42 @@ Id collectCandidate(Algebra& a, Id input) {
         }
         if (groups.size()>64) return input;
         Terms results;
-        for (const auto& entry : groups)
-            results.push_back(a.mul({a.mul(entry.first), bestGroup(a,a.add(entry.second))}));
+        std::unordered_map<Id,Id> reduced_groups;
+        for (const auto& [inverses, terms] : groups) {
+            const Id numerator = a.add(terms);
+            auto [at,fresh] = reduced_groups.try_emplace(numerator);
+            if (fresh) at->second = bestGroup(a,numerator);
+            const Id reduced = at->second;
+            Id best = a.mul({a.mul(inverses),reduced});
+            if (a.shells().empty()) {
+                Id active_numerator = numerator;
+                Terms remaining;
+                for (size_t i = 0; i < inverses.size(); ++i) {
+                    const auto& power = a.node(inverses[i]);
+                    if (power.args[1] != a.integer(-1)) continue;
+                    const Id pole = power.args.front();
+                    const auto& name = a.node(pole).head;
+                    if (name != "Plus" && name != "SpinorChain") continue;
+                    auto quotient = cancel_sum_pole(a,active_numerator,pole);
+                    if (!quotient) continue;
+                    if (remaining.empty()) remaining = inverses;
+                    remaining[i] = a.integer(1);
+                    const Id candidate = a.mul({a.mul(remaining),*quotient});
+                    auto rank = [&](Id id) { return Rank{score(a,Expansion(a,-1).run(id)),a.cost(id)}; };
+                    try {
+                        if (rank(candidate) < rank(best)) {
+                            best = candidate;
+                            active_numerator = *quotient;
+                            continue;
+                        }
+                    } catch (const TooLarge&) {
+                        // Retain the measured result from this denominator group.
+                    }
+                    remaining[i] = inverses[i];
+                }
+            }
+            results.push_back(best);
+        }
         Id candidate=a.add(std::move(results));
         if (a.node(candidate).head=="Plus") candidate=factor(a,candidate);
         Rank next{score(a,Expansion(a,-1).run(candidate)),a.cost(candidate)};

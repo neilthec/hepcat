@@ -1,10 +1,92 @@
 #include "reduce.hpp"
+#include "amp_expression.hpp"
 #include <iostream>
 #include <stdexcept>
 
 namespace hepcat { Id collectCandidate(Algebra&, Id); }
 
+static void test_numerator_search() {
+    using namespace hepcat;
+    Algebra a;
+    const std::vector<std::string> masses{"m","n","0","0","0","0","0","0"};
+    auto spinor = [&](int leg, bool angle) {
+        return a.call("Spinor",{a.atom(leg <= 2 ? "\"Spin\"" : "\"Helicity\""),
+                                a.atom(angle ? "\"Angle\"" : "\"Square\""),a.integer(leg)});
+    };
+    auto angle = [&](int i,int j) {
+        return a.call("SpinorChain",{spinor(i,true),spinor(j,true)});
+    };
+    auto check = [&](Id input, Id expected, std::size_t ceiling) {
+        amp_expression initial(a,input,masses), reduced = initial, target(a,expected,masses);
+        reduced.reduce();
+        identity_check_options options;
+        options.samples = 16;
+        options.seed = 618171;
+        if (reduced.complexity() > ceiling ||
+            !initial.check_identity(reduced,options).passed() ||
+            !reduced.check_identity(target,options).passed())
+            throw std::runtime_error("Signed numerator reduction: " + reduced.plain_text());
+        return reduced;
+    };
+
+    // Two Schouten moves share a monomial absent from the starting numerator.
+    Id input = a.mul({angle(3,8),a.add({
+        a.mul({angle(1,2),angle(4,5),angle(6,7)}),
+        a.mul({a.integer(-1),angle(1,2),angle(4,7),angle(5,6)}),
+        a.mul({angle(1,7),angle(2,5),angle(4,6)})})});
+    Id target = a.mul({angle(3,8),a.add({
+        a.mul({angle(1,5),angle(2,7),angle(4,6)}),
+        a.mul({a.integer(-2),angle(1,2),angle(4,7),angle(5,6)})})});
+    check(input,target,2);
+
+    // Schouten first exposes a square in the numerator, then division by
+    // m U^2 + n V^2 leaves a single massive bracket, with its sign intact.
+    Id u = a.mul({angle(3,4),angle(5,6)}), v = a.mul({angle(3,5),angle(4,6)});
+    Id w = a.mul({angle(3,6),angle(4,5)}), m = a.atom("m"), n = a.atom("n");
+    Id denominator = a.add({a.mul({m,a.pow(u,2)}),a.mul({n,a.pow(v,2)})});
+    Id numerator = a.add({a.mul({m,a.pow(u,2)}),a.mul({n,a.pow(u,2)}),
+                          a.mul({a.integer(2),n,u,w}),a.mul({n,a.pow(w,2)})});
+    Id spectator = a.call("SpinorChain",{spinor(1,false),spinor(2,false)});
+    auto reduced = check(a.mul({spectator,numerator,a.pow(denominator,-1)}),spectator,1);
+    if (reduced.str() != a.format(spectator)) throw std::runtime_error("Uncanceled polynomial divisor");
+
+    auto has_pole = [&](auto& self,Id id) -> bool {
+        const auto& term = a.node(id);
+        if (term.head == "Power" && term.args.back() == a.integer(-1)) return true;
+        for (Id child : term.args) if (self(self,child)) return true;
+        return false;
+    };
+    // Successive exact divisions can remove two unrelated sum denominators.
+    Id x0 = a.atom("x"), y0 = a.atom("y");
+    Id two_poles = a.mul({a.add({a.pow(m,2),a.mul({a.integer(-1),a.pow(n,2)})}),
+                          a.add({a.pow(x0,2),a.mul({a.integer(-1),a.pow(y0,2)})}),
+                          a.pow(a.add({m,n}),-1),a.pow(a.add({x0,y0}),-1)});
+    Id differences = a.mul({a.add({m,a.mul({a.integer(-1),n})}),
+                            a.add({x0,a.mul({a.integer(-1),y0})})});
+    auto divided = check(two_poles,differences,4);
+    if (has_pole(has_pole,a.parse(divided.str())))
+        throw std::runtime_error("A second removable sum denominator survived");
+
+    // A massive and a massless momentum in a single chain, in both chiralities.
+    for (bool left_angle : {false,true}) {
+        auto chain = [&](Id leg) {
+            return a.call("SpinorChain",{spinor(3,left_angle),a.call("Mom",{leg}),spinor(4,!left_angle)});
+        };
+        Id x = chain(a.integer(1)), y = chain(a.integer(5));
+        Id pole = chain(a.call("Multiparticle",{a.integer(1),a.integer(5)}));
+        Id quadratic = a.add({a.pow(x,2),a.mul({a.integer(-1),a.pow(y,2)})});
+        Id expected = a.mul({spectator,a.add({x,a.mul({a.integer(-1),y})})});
+        check(a.mul({spectator,quadratic,a.pow(pole,-1)}),expected,6);
+        Id extra = a.mul({x,y});
+        Id perturbed = a.mul({spectator,a.add({quadratic,extra}),a.pow(pole,-1)});
+        auto retained = check(perturbed,perturbed,15);
+        if (!has_pole(has_pole,a.parse(retained.str())))
+            throw std::runtime_error("Discarded nonzero polynomial remainder");
+    }
+}
+
 int main() {
+    test_numerator_search();
     using namespace hepcat;
     Algebra a;
     const Id mass=a.atom("m");

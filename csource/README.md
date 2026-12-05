@@ -788,6 +788,19 @@ The reader accepts explicit Wolfram-style expression trees such as `Plus[x,Times
 
 The reducer supports chain reversal, external Dirac identities, massless momentum splitting, repeated momentum contractions, explicit massive spin-index contractions, short traces, Schouten identities, momentum conservation, common-factor extraction and bounded collection across terms. External masses and supplied subset masses simplify scalar products. Subsets and their complements have the same invariant mass. Propagator denominators stay intact, and inverse factors use external identities alone. General symbolic coefficient factorization, reference-spinor search, and the full identity search of Mathematica preparation are outside this prototype. For the QED benchmark the photon references are fixed identically before any timing.
 
+A numerator can get shorter after passing through a longer intermediate form. For example, two Schouten substitutions may each introduce the same bracket product. The reducer pairs substitutions whose new product cancels exactly, including when massive external spinors occur. It also tries a bounded best-first search when the denominator already contains a sum or a spinor chain with a momentum sum. The search rewrites the numerator and cancels the factor only when polynomial division over the rationals gives zero remainder. A massive momentum stays inside its spinor chain unless an applicable external identity reduces it. The pole search uses external kinematics only. These choices adapt the search and denominator treatment of [Yifan Fei and Zhen Liu, Sections 3.1 and 3.2](https://arxiv.org/html/2611.10115v1#S3).
+
+For example, reduce the stored four-point SM amplitude with an incoming anti-down quark, up quark, $Z$ and $W^-$ from the repository root.
+
+```cpp
+hepcat::model sm("models", 2, {}, 4);
+auto amp = sm.retrieve_amplitude({"D", "u", "Z", "W-"});
+amp.reduce();
+std::cout << amp.complexity() << '\n' << amp.plain_text() << '\n';
+```
+
+In the December 2026 comparison the stored expression scored 109, the previous reducer reached 38 and the paired substitutions reached 34. The reduced expression passed the physical residue checks and a signed comparison at 10,000 phase-space points with the independent SM Feynman model.
+
 When internal shells are supplied, the stored remainder represents the difference between the ordinary external-only reduction of the input and its chosen numerator-shell continuation. If a discarded numerator factor cancels a propagator, its amplitude remainder can be a finite nonzero term. Several cuts give one combined remainder. This preserves cross terms and avoids assigning them arbitrarily to individual cuts. Calling `discarded_remainder()` returns an amplitude with just the external assumptions. The original off-cut expression equals the current expression plus its accumulated remainder wherever the input rational expression is defined. With external assumptions alone there is no discarded remainder. A time-limited identity search in a different implementation may produce another equivalent form.
 
 ## Build and run
