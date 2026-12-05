@@ -1,6 +1,6 @@
 <|"IndexedPaths" -> None, "Driver" -> "Lucene",
- "CreationDate" -> DateObject[{2026, 12, 4, 17, 31,
-    46.849516`8.423280085185779}, "Instant", "Gregorian", -6.],
+ "CreationDate" -> DateObject[{2026, 12, 5, 0, 16,
+    44.475962`8.400700327658981}, "Instant", "Gregorian", -6.],
  "Version" -> 5, "Synonyms" -> None, "Method" -> "BM25",
  "Language" -> "English", "ContentFieldOptions" ->
   <|"Title" -> <|"Stored" -> True, "Weight" -> 2|>,

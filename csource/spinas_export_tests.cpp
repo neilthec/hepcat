@@ -138,6 +138,23 @@ int main(int argc, char** argv) {
             project.normalization != 0.125 || project.symmetry_factor != 0.5 ||
             project.pdgs != std::vector<int>{11, -11, 22, 22} || project.mass_parameter_pdgs.at("Me") != 11)
             throw std::runtime_error("incorrect eeAA process metadata");
+        // Exercise the normal large-family build layout on a small physical process.
+        auto split_options = opts;
+        split_options.compilation_unit_bytes = 1;
+        auto split_directory = directory / "split";
+        auto split = write_spinas_process(split_directory, m, family, split_options);
+        auto contents = [](const fs::path& path) {
+            std::ifstream file(path);
+            return std::string(std::istreambuf_iterator<char>(file), {});
+        };
+        const auto split_source = contents(split_directory / "process.cpp");
+        if (split.helicities != project.helicities ||
+            contents(directory / "CMakeLists.txt").find("process_unit_") != std::string::npos ||
+            contents(split_directory / "CMakeLists.txt").find("foreach(unit RANGE 0 4)") == std::string::npos)
+            throw std::runtime_error("expected separate build units for four helicity functions");
+        for (int i = 0; i <= 4; ++i)
+            if (split_source.find("|| HEPCAT_PROCESS_UNIT == " + std::to_string(i) + "\n") == std::string::npos)
+                throw std::runtime_error("missing helicity build unit");
         auto readable_options = opts;
         readable_options.code_style = spinas_code_style::readable;
         const auto readable_directory = directory / "readable";

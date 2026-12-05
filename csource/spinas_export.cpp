@@ -1337,7 +1337,8 @@ std::string header(const plan& p) {
     if (!p.coefficients.empty())
         out << "    std::array<cdouble, " << p.coefficients.size() << "> coefficients;\n";
     if (p.has_spin_schedule)
-        out << "    static constexpr bool checks_conditioning = "
+        out << "    template<class Scalar, bool Summing> static Scalar* spin_workspace(std::size_t);\n"
+            << "    static constexpr bool checks_conditioning = "
             << (p.conditioned_components.empty() ? "false" : "true") << ";\n";
     for (const auto& decl : p.spin_declarations) out << decl << "\n";
     for (size_t i = 0; i < p.functions.size(); ++i)
@@ -1346,7 +1347,28 @@ std::string header(const plan& p) {
     out << "};\n} // namespace hepcat_generated\n";
     return out.str();
 }
-std::string source(const plan& p) {
+// A large family can exhaust the compiler when every helicity is optimized
+// in one translation unit. Keep each complete helicity (including its spin
+// stages) together, and retain process.cpp as a standalone source.
+std::vector<size_t> component_units(const strings& functions, size_t target_bytes) {
+    if (functions.size() < 2 || target_bytes == 0) return {};
+    size_t total = 0;
+    for (const auto& body : functions) total += body.size();
+    if (total <= target_bytes || total - target_bytes <= target_bytes) return {};
+    std::vector<size_t> units;
+    size_t unit = 1, bytes = 0;
+    for (const auto& body : functions) {
+        if (bytes && bytes + body.size() > target_bytes) {
+            ++unit;
+            bytes = 0;
+        }
+        units.push_back(unit);
+        bytes += body.size();
+    }
+    return units;
+}
+
+std::string source(const plan& p, const std::vector<size_t>& units) {
     const auto& project = p.project;
     auto& name = project.name;
     std::ostringstream out;
@@ -1368,10 +1390,12 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
 }
 )cpp";
     if (p.has_spin_schedule)
-        out << "template<class Scalar, bool Summing> static Scalar* spin_workspace(std::size_t count) {\n"
+        out << "template<class Scalar, bool Summing> Scalar* " << name << "::spin_workspace(std::size_t count) {\n"
             << "    static thread_local std::vector<Scalar> values;\n"
             << "    if (values.size() < count) values.resize(count);\n    return values.data();\n}\n";
-    out << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
+    const std::string core = units.empty() ? "" : "#if !defined(HEPCAT_PROCESS_UNIT) || HEPCAT_PROCESS_UNIT == 0\n";
+    const std::string end = units.empty() ? "" : "#endif\n";
+    out << core << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
         << name << "::" << name << "(const Parameters& values) { set_parameters(values); }\n\n";
     if (!p.readable_products.empty())
         out << "// Spinor products point to the particles owned by each process object.\n"
@@ -1458,8 +1482,22 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
         << join(p.point_lines, "\n") << "\n"
         << join(p.chain_lines, "\n") << "\n" << join(p.coefficient_lines, "\n") << "\n"
         << join(p.partials.statements, "\n") << "\n    ready = true;\n}\n\n"
-        << join(p.functions, "\n\n") << "\n\n"
-        << "template<class Scalar> Scalar " << name
+        << end;
+    for (size_t i = 0; i < p.functions.size(); ++i) {
+        if (!units.empty() && (i == 0 || units[i - 1] != units[i]))
+            out << "#if !defined(HEPCAT_PROCESS_UNIT) || HEPCAT_PROCESS_UNIT == " << units[i] << "\n";
+        out << p.functions[i] << "\n\n";
+        if (!units.empty() && p.conditioned_components.count(i)) {
+            out << "#ifdef HEPCAT_PROCESS_UNIT\n";
+            for (const auto* scalar : {"cdouble", "hepcat_spinas::conditioned_complex"})
+                out << "template " << scalar << " " << name << "::" << p.component_name(i)
+                    << "<" << scalar << ">(const Indices&) const;\n";
+            out << "#endif\n";
+        }
+        if (!units.empty() && (i + 1 == units.size() || units[i + 1] != units[i]))
+            out << end;
+    }
+    out << core << "template<class Scalar> Scalar " << name
         << "::component(const Spins& spins, const Indices& indices, std::size_t color_component) const {\n"
         << join(p.dispatch, "\n")
         << "\n    throw std::invalid_argument(\"Unavailable helicity in exported family.\");\n}\n\n"
@@ -1554,7 +1592,7 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
            "spin_sum.\");\n"
         << "    ldouble result=0;\n    Spins spins{};\n";
     if (p.has_spin_schedule) {
-        out << join(p.spin_sums, "\n") << "\n    return result;\n}\n} // namespace hepcat_generated\n";
+        out << join(p.spin_sums, "\n") << "\n    return result;\n}\n" << end << "} // namespace hepcat_generated\n";
         return out.str();
     }
     for (size_t i = 0; i < p.legs.size(); ++i) {
@@ -1573,7 +1611,7 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
         indent.resize(indent.size() - 4);
         out << indent << "}\n";
     }
-    out << "    return result;\n}\n} // namespace hepcat_generated\n";
+    out << "    return result;\n}\n" << end << "} // namespace hepcat_generated\n";
     return out.str();
 }
 std::string cmake_path(const fs::path& path) {
@@ -1583,7 +1621,15 @@ std::string cmake_path(const fs::path& path) {
         delim += "=";
     return "[" + delim + "[" + text + "]" + delim + "]";
 }
-std::string cmake(const std::string& name, const fs::path& spinas) {
+std::string cmake(const std::string& name, const fs::path& spinas, size_t last_unit) {
+    std::string sources = "process.cpp", setup;
+    if (last_unit) {
+        setup = "set(process_sources)\nforeach(unit RANGE 0 " + std::to_string(last_unit) + ")\n"
+                "  set(wrapper \"${CMAKE_CURRENT_BINARY_DIR}/process_unit_${unit}.cpp\")\n"
+                "  file(GENERATE OUTPUT \"${wrapper}\" CONTENT \"#define HEPCAT_PROCESS_UNIT ${unit}\\n#include \\\"process.cpp\\\"\\n\")\n"
+                "  list(APPEND process_sources \"${wrapper}\")\nendforeach()\n";
+        sources = "${process_sources}";
+    }
     return "cmake_minimum_required(VERSION 3.18)\nproject(" + name +
            " LANGUAGES CXX)\n"
            "if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)\n  set(CMAKE_BUILD_TYPE Release CACHE "
@@ -1601,8 +1647,7 @@ std::string cmake(const std::string& name, const fs::path& spinas) {
            "\"^PRECISION_TYPE:STRING=(LONG_DOUBLE|DOUBLE)$\")\n"
            "    string(REGEX REPLACE \"^PRECISION_TYPE:STRING=\" \"\" SPINAS_PRECISION \"${abi}\")\n"
            "  endif()\nendif()\n"
-           "add_library(" +
-           name + "_process STATIC process.cpp)\nset_target_properties(" + name +
+           + setup + "add_library(" + name + "_process STATIC " + sources + ")\nset_target_properties(" + name +
            "_process PROPERTIES POSITION_INDEPENDENT_CODE ON)\n"
            "target_include_directories(" +
            name +
@@ -1661,8 +1706,9 @@ spinas_project write_spinas_process(const fs::path& directory, const model& vert
             spinas = templates.parent_path().parent_path().parent_path().parent_path() / "spinas";
     }
     // Form and validate every output before opening any project source.
-    std::map<std::string, std::string> files{{"CMakeLists.txt", cmake(name, spinas)},
-                                             {"process.cpp", source(p)},
+    const auto units = component_units(p.functions, options.compilation_unit_bytes);
+    std::map<std::string, std::string> files{{"CMakeLists.txt", cmake(name, spinas, units.empty() ? 0 : units.back())},
+                                             {"process.cpp", source(p, units)},
                                              {"process.hpp", header(p)},
                                              {"main.cpp", main_example(name)}};
     strings runtime_files{"spinas-runtime.hpp", "spinas-validation.hpp"};

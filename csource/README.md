@@ -128,6 +128,18 @@ one formula per helicity, and straightforward spin loops. Chains with compound
 momentum insertions use explicit chiral matrices. Both styles use the same
 polarized and spin-summed API.
 
+For large helicity families the generated CMake project compiles groups of
+helicity functions separately, so a compiler can finish one group and release
+its memory. The complete formula source remains in `process.cpp`. The native
+export option `compilation_unit_bytes` sets the target group size (512 KiB
+by default). Grouping starts above twice this size and keeps each helicity
+function with its spin stages. Set the option to zero for a single compiler
+unit. Use `cmake --build build --parallel 2` for a two-job build, or
+`--parallel 1` when memory is tight. For a validation build where Clang runs out of memory
+even on one helicity, configure with
+`-DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -fno-inline-functions -DNDEBUG"`.
+Record these flags separately when comparing numerical evaluation times.
+
 From the repository root, build the native executable and list the QED examples.
 
 ```sh

@@ -23,6 +23,8 @@ struct spinas_export_options {
     std::map<std::size_t, int> fixed_helicities;
     bool overwrite = false;
     spinas_code_style code_style = spinas_code_style::optimized;
+    // Target bytes of helicity code per compiler unit in large projects. Zero keeps one unit.
+    std::size_t compilation_unit_bytes = 512 * 1024;
 };
 
 // PDGs and external names are physical, after crossing. All per-leg arrays

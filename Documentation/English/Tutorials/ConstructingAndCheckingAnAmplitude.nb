@@ -146,10 +146,14 @@ MadGraph at the same momenta. Each full comparison uses at least 10,000 \
 phase-space points. The C++ catalog runners accept --workers 2 to run the \
 external comparisons concurrently on the same seeded sample. For a single \
 backend, workers divide larger samples into consecutive ranges. Use --workers \
-1 for serial timings. Build and run instructions are in csource/README.md."}]\
-, "TechNoteText"], Cell[TextData[{"Generate and reduce the QED diagrams and \
-channel products directly from model files. Adjust the paths to your \
-checkout."}], "ExampleText"],
+1 for serial timings. For large families the generated CMake project compiles \
+the helicity functions in groups. Set compilation_unit_bytes in the C++ \
+export options to adjust the group size, or set it to zero to compile \
+process.cpp as one file. Build and run instructions are in \
+csource/README.md."}], "TechNoteText"],
+  Cell[TextData[{"Generate and reduce the QED diagrams and channel products \
+directly from model files. Adjust the paths to your checkout."}],
+   "ExampleText"],
   Cell[BoxData[RowBox[{"Get", "[",
       "\"~/code/hepcat/csource/NativeAmplitude.wl\"", "]", ";", "\n",
       "binary", " ", "=", " ", "ExpandFileName", "[", "\"~/code/hepcat/tests/\
