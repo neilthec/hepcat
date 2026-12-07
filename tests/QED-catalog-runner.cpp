@@ -1,5 +1,5 @@
 // Full QED catalog runner for regressions and paper reproduction.
-// Start with examples/QED-9-point-construction.cpp for a worked example.
+// Start with examples/QED-construction.cpp for a worked example.
 // From the HEPCAT repository root:
 //   cmake -S csource -B tests/results/native-reduce-build -DCMAKE_BUILD_TYPE=Release
 //   cmake --build tests/results/native-reduce-build --target hepcat-qed --parallel

@@ -32,7 +32,7 @@ target_link_libraries(hepcat-reduce-amplitude PRIVATE hepcat_reduce)
 add_library(hepcat_qed_sewing qed_sewing.cpp qed_sewing_numeric.cpp)
 target_link_libraries(hepcat_qed_sewing PUBLIC hepcat_reduce)
 target_include_directories(hepcat_qed_sewing SYSTEM PUBLIC ${GMP_INCLUDE_DIR})
-add_executable(hepcat-qed-example ../examples/QED-9-point-construction.cpp)
+add_executable(hepcat-qed-example ../examples/QED-construction.cpp)
 target_link_libraries(hepcat-qed-example PRIVATE hepcat_reduce)
 
 add_executable(hepcat-qed ../tests/QED-catalog-runner.cpp)

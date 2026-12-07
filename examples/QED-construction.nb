@@ -35,7 +35,7 @@ Cell["Constructing, Retrieving, and Exporting QED Amplitudes", "Title",Expressio
 Cell["\<\
 Work through the cells from top to bottom. The examples use electron-positron \
 scattering and annihilation to two and three photons. The last section looks \
-up a nine-point amplitude from the QED catalog.\
+up a seven-point amplitude from the QED catalog.\
 \>", "Text",ExpressionUUID->"66cc8faf-18d3-4227-ac0a-54b7d50eb527"],
 
 Cell[CellGroupData[{
@@ -61,6 +61,7 @@ If[!DirectoryQ[madGraphDirectory], madGraphDirectory = None];
 outputDirectory = FileNameJoin[{hepcatDirectory, \"examples\", \"results\", \
 \"qed-example\", \"wolfram\"}];
 validationPoints = 100000;
+validateSevenPoint = True;
 codeStyle = \"Readable\"; (* Use \"Optimized\" to share more numerical work. *)
 useStoredAmplitudes = True; (* Use False to construct the five-point \
 amplitude. *)
@@ -216,29 +217,22 @@ If[AssociationQ[project],
 
 Cell[CellGroupData[{
 
-Cell["Retrieve a Nine-Point Amplitude", "Section",ExpressionUUID->"723ccde9-34a8-4699-99cc-c93d33f36f18"],
+Cell["Retrieve and Validate a Seven-Point Amplitude", "Section",ExpressionUUID->"723ccde9-34a8-4699-99cc-c93d33f36f18"],
 
 Cell["\<\
-The lookup below loads the seven-positive-helicity-photon expression when you \
-evaluate ninePoint. Lookup returns zero if no row is present. Expanding the \
-formula or checking its factorization channels can take substantially longer.\
-\
+Retrieve the amplitude for an electron, a positron, and five positive-helicity photons. The last cell checks its factorization channels and displays the validation results. Set validateSevenPoint to False in Setup to skip that check.\
 \>", "Text",ExpressionUUID->"f691ff04-c3c0-4c3b-9f30-d98825bd0852"],
 
 Cell["\<\
-ninePointProcess = {\"e\", \"E\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \
-\"A.+\", \"A.+\", \"A.+\"};
-Clear[ninePoint];
-ninePoint := (ninePoint = RetreiveAmplitude[ninePointProcess, catalog]);
-(* Evaluate ninePoint to load and display the stored amplitude.
-   TeX[ninePoint] gives a LaTeX fragment. The full expression is large. *)\
+sevenPointProcess = {\"e\", \"E\", \"A.+\", \"A.+\", \"A.+\", \"A.+\", \"A.+\"};
+sevenPoint = RetreiveAmplitude[sevenPointProcess, catalog];
+(* Evaluate sevenPoint to display the formula, or TeX[sevenPoint] for LaTeX. *)\
 \>", "Input",ExpressionUUID->"08b49e9f-98e1-4baa-abe1-a89a22a8e731"],
 
 Cell["\<\
-validateNinePoint = False;
-If[validateNinePoint,
-  CheckAmplitudes[ninePoint, FactorizationAmplitudeChannels[ninePointProcess, \
-catalog], catalog]
+If[validateSevenPoint,
+  sevenPointChannels = FactorizationAmplitudeChannels[sevenPointProcess, catalog];
+  CheckAmplitudes[sevenPoint, sevenPointChannels, catalog]
 ]\
 \>", "Input",ExpressionUUID->"452bf576-7870-4a1a-beb0-2430269c933a"]
 }, Open  ]]
