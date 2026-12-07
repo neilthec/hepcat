@@ -57,11 +57,12 @@ Each example prints its project path under `examples/results/qed-example/`.
 Open `process.cpp` there to see the amplitudes and `calchep-spinas.cpp` or
 `madevent-spinas.cpp` to see the enabled numerical adapters. After validation,
 the C++ example prepares the enabled numerical programs and prints their paths.
-From inside `examples/`, use these commands to launch them.
+From inside `examples/`, these commands open the Monte Carlo programs generated
+by the Mathematica notebook. For the C++ example, replace `wolfram` with `cpp`.
 
 ```sh
-(cd results/qed-example/cpp/eeAAA/build/results && ./n_calchep)
-(cd results/qed-example/cpp/eeAAA/build/PROC_eeAAA && ./bin/madevent)
+(cd results/qed-example/wolfram/eeAAA/build/results && ./n_calchep)
+(cd results/qed-example/wolfram/eeAAA/build/PROC_eeAAA && ./bin/madevent)
 ```
 
 CalcHEP needs its numerical libraries, including `lib/n_calchep.o`. The example
@@ -78,16 +79,18 @@ The generated build also contains the validators for the enabled backends.
 
 ### Compare integrated cross sections
 
-The C++ example starts both integrations with pointlike 500 GeV beams and
+Both examples start the integrations with pointlike 500 GeV beams and
 the same photon acceptance. Each photon must have transverse momentum of at
 least 10 GeV and absolute pseudorapidity at most 2.5. Every photon pair must
 have `Delta R` of at least 0.4. In CalcHEP, `a` aliases the photon `A`, and
-`T(a)`, `N(a)`, and `J(a,a)` implement the three cuts. In MadEvent the
+the **Cuts** menu in `n_calchep` shows `T(a)`, `Y(a)`, and `J(a,a)`.
+In MadEvent the
 corresponding run-card entries are `pta`, `etaa`, and `draa`. CalcHEP also
 provides `j` for gluons and the four lightest quark flavors, plus `l` for
 charged leptons, including antiparticles present in the model. Only aliases
 with members in the model are created. The QED model therefore supplies `l`
-for electrons and positrons. The example applies cuts to photons.
+for electrons and positrons. The example applies cuts to photons. The event adapters currently support
+integration of colorless tree-level matrix elements.
 
 For this tree-level process the acceptance removes the soft and beam-collinear
 regions. CalcHEP uses its default three-body phase-space map and the regularization
@@ -96,13 +99,24 @@ acceptance define the cross section. Results fluctuate within Monte Carlo
 integration errors. Compare the cross sections in pb and use the reported
 integration errors when judging agreement.
 
-Edit `backends.photon_cuts` in the C++ example to change the shared settings
-for a new run. CalcHEP loads `calchep-session-defaults.dat` into the `results`
-folder of a fresh build and preserves saved sessions. To use a new preset with
-an existing export, configure and build into a new directory. MadEvent retains
-edits when the export settings are unchanged and archives the previous session
-when those settings change. Check the cuts in both programs if you edit a card
-or session.
+Both exporters also set cuts for other final states. Charged leptons have the same thresholds as photons. Jets have
+a 20 GeV transverse momentum threshold and a rapidity range of −5 to 5.
+The minimum separation is 0.4 for every applicable pair, measured in rapidity
+and azimuth. Rapidities use the particle energies, including for massive legs.
+HEPCAT raises its default beam energy above 500 GeV when needed to open
+the process. In Mathematica, set `"IntegrationCuts" -> <|"BeamEnergy" -> 250|>`
+for 250 GeV per beam. In C++, use `backends.integration_cuts["BeamEnergy"] = 250;`.
+Other cuts keep their default values. The same options accept MadEvent run-card
+keys such as `pta` for the minimum photon transverse momentum. Use
+`"IntegrationCuts" -> None` or `backends.matched_integration_cuts = false;` to
+leave the integration settings to the external programs.
+
+The Mathematica example uses `"Overwrite" -> True`. When either exporter first
+applies the preset to an existing CalcHEP build, or when its settings change,
+the previous run is saved in `build/results.previous` (or a numbered copy).
+Rebuilding with the same settings preserves edits made in CalcHEP.
+MadEvent uses the cuts in `Cards/run_card.dat`. The point-by-point amplitude
+checks use their own phase-space samples.
 
 From the generated `eeAAA` directory, run the two integrations as follows.
 
@@ -110,7 +124,7 @@ From the generated `eeAAA` directory, run the two integrations as follows.
 # CalcHEP batch integration. The interactive equivalent is ./n_calchep.
 (cd build/results && /path/to/CalcHEP/bin/run_vegas)
 
-# At the MadEvent prompt, type: launch matched -f
+# At the MadEvent prompt, enter: survey matched --accuracy=0.01 --points=5000 -f
 (cd build/PROC_eeAAA && ./bin/madevent)
 ```
 

@@ -36,6 +36,8 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 #include <complex>
 #include <complex.h>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -53,6 +55,56 @@ extern "C" {
 #pragma pop_macro("log10")
 
 namespace hepcat_calchep {
+
+// CalcHEP passes Udr3_4 to usrfun as "dr3_4", with the four-momenta in
+// physical order (incoming legs first). MadEvent uses rapidity in its ΔR.
+inline bool madgraph_delta_r(const char* name, int incoming, int outgoing,
+                             const double* momenta, double& result) {
+  if (!name || std::strncmp(name, "dr", 2) != 0 || !momenta ||
+      incoming < 0 || outgoing < 2 || outgoing > std::numeric_limits<int>::max() - incoming) return false;
+  const int count = incoming + outgoing;
+  const char* cursor = name + 2;
+  auto read_leg = [&]() -> long {
+    if (*cursor < '1' || *cursor > '9') return 0;
+    char* end;
+    const long leg = std::strtol(cursor, &end, 10);
+    cursor = end;
+    return leg > incoming && leg <= count ? leg : 0;
+  };
+  const long first = read_leg();
+  if (!first || *cursor != '_') return false;
+  ++cursor;
+  const long second = read_leg();
+  if (!second || first == second || *cursor != '\0') return false;
+
+  auto coordinates = [](const double* p, double& rapidity, double& phi) {
+    const double energy = p[0], longitudinal = std::abs(p[3]);
+    if (!std::isfinite(energy) || !std::isfinite(p[1]) || !std::isfinite(p[2]) ||
+        !std::isfinite(longitudinal) || energy <= longitudinal ||
+        (p[1] == 0. && p[2] == 0.)) return false;
+    rapidity = std::copysign(0.5 * std::log1p(2. * (longitudinal / (energy - longitudinal))), p[3]);
+    phi = std::atan2(p[2], p[1]);
+    return true;
+  };
+  double y1, y2, phi1, phi2;
+  if (!coordinates(momenta + 4 * static_cast<std::size_t>(first - 1), y1, phi1) ||
+      !coordinates(momenta + 4 * static_cast<std::size_t>(second - 1), y2, phi2)) {
+    // A beam-axis direction has undefined azimuth. It fails any positive separation cut.
+    result = 0.;
+    return true;
+  }
+  const double delta_phi = std::remainder(phi1 - phi2, 2. * std::acos(-1.));
+  result = std::hypot(y1 - y2, delta_phi);
+  return true;
+}
+
+inline double user_observable(const char* name, int incoming, int outgoing, const double* momenta) {
+  double value;
+  if (madgraph_delta_r(name, incoming, outgoing, momenta, value)) return value;
+  // CalcHEP's stock usrfun_dummy.c reports unknown U-observables and exits with status 54.
+  std::fprintf(stderr, "Unknown CalcHEP user observable U%s\n", name ? name : "");
+  std::exit(54);
+}
 
 struct ParameterDefinition {
   const char* name;

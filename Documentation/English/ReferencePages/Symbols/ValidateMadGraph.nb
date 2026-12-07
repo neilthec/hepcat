@@ -356,6 +356,15 @@ application and Homebrew locations."}], "TableText"]},
         "TableText"], Cell[TextData[{"Whether existing generated project \
 files may be replaced. False protects an existing SPINAS output directory \
 from accidental overwriting."}], "TableText"]},
+      {Cell[TextData[{Cell[BoxData[RowBox[{"\"IntegrationCuts\""}]],
+           "InlineFormula"]}], "TableText"],
+       Cell[TextData[{Cell[BoxData[RowBox[{"Automatic"}]],
+           "InlineFormula"]}], "TableText"],
+       Cell[TextData[{"Use Automatic for matching pointlike beam energies and \
+final-state photon, charged-lepton and jet cuts in CalcHEP and MadEvent. \
+Supply an association to override BeamEnergy (per beam, in GeV) or individual \
+MadGraph run-card cuts. None leaves these choices to the external programs."}]\
+, "TableText"]},
       {Cell[TextData[{Cell[BoxData[RowBox[{"\"CalcHEPDirectory\""}]],
            "InlineFormula"]}], "TableText"],
        Cell[TextData[{Cell[BoxData[RowBox[{"None"}]], "InlineFormula"]}],

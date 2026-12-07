@@ -46,13 +46,10 @@ if(UNIX AND HEPCAT_CALCHEP AND NOT HEPCAT_CALCHEP_NUMERICAL_ERROR AND EXISTS "${
   # A generator expression keeps multi-configuration builds in this same session.
   set_target_properties(n_calchep PROPERTIES BUILD_RPATH "${CALCHEP_ROOT}/lib"
     RUNTIME_OUTPUT_DIRECTORY "${CALCHEP_SESSION}$<0:>")
+  include("${CMAKE_CURRENT_LIST_DIR}/calchep-session.cmake")
+  hepcat_prepare_calchep_session("${CALCHEP_SESSION}" "${HEPCAT_MATCHED_CUTS}" TRUE)
   file(MAKE_DIRECTORY "${CALCHEP_SESSION}/aux/models" "${CALCHEP_SESSION}/aux/tmp"
     "${CALCHEP_SESSION}/aux/results" "${CALCHEP_SESSION}/aux/so_generated")
-  set(CALCHEP_SESSION_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/calchep-session-defaults.dat")
-  if(NOT EXISTS "${CALCHEP_SESSION}/session.dat" AND
-     NOT EXISTS "${CALCHEP_SESSION}/aux/session.dat")
-    configure_file("${CALCHEP_SESSION_DEFAULTS}" "${CALCHEP_SESSION}/aux/session.dat" COPYONLY)
-  endif()
 else()
   message(STATUS "CalcHEP numerical integration unavailable. ${HEPCAT_CALCHEP_NUMERICAL_ERROR}")
 endif()

@@ -29,8 +29,13 @@ struct external_options {
   bool run_calchep = true, run_madgraph = true;
   // Optional notifications on the calling thread during validate_external_project.
   std::function<void(const std::string&)> progress;
-  // Seed new CalcHEP and MadEvent sessions with the same photon cuts.
+  // Existing shorthand for the photon thresholds and beam energy.
   std::optional<photon_integration_cuts> photon_cuts;
+  // Share pointlike beam energies and MadEvent acceptance cuts with CalcHEP.
+  bool matched_integration_cuts = true;
+  // Partial overrides: BeamEnergy (per beam in GeV), pta/ptj/ptl (GeV),
+  // etaa/etaj/etal and draa/draj/dral/drjj/drjl/drll.
+  std::map<std::string, double> integration_cuts;
 };
 
 void write_external_project(const spinas_project &, const model &,

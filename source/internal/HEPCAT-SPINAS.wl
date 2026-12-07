@@ -697,10 +697,12 @@ WriteSPINASProcess::usage = WriteSPINASProcess::usage <> " Generated projects al
 WriteSPINASProcess::usage = WriteSPINASProcess::usage <> " If the CalcHEP numerical libraries are available, Build -> True links the runnable executable directly at build/results/n_calchep; there is no duplicate launcher in the build root. From build, enter results and run ./n_calchep. This uses CalcHEP's numerical menus, VEGAS, cuts and histograms with the exported SPINAS matrix element, without CalcHEP symbolic generation or a CalcHEPModel counterpart. Independent model parameters remain adjustable, dependent functions are recomputed, and mass/width changes are propagated. Fixed helicities remain labeled contributions. The ordinary SPINAS project remains usable without CalcHEP.";
 WriteSPINASProcess::usage = WriteSPINASProcess::usage <> " CodeStyle -> Optimized is the default numerical backend: it analyzes expression dependencies to share per-point and per-spin calculations. CodeStyle -> Readable preserves the direct formula layout. Both retain identical complex-amplitude and spin-sum conventions. The manifest separates CodeStyle from CodeLayout and records optimization diagnostics.";
 WriteSPINASProcess::usage = WriteSPINASProcess::usage <> " HelicitySymmetry -> Automatic reuses conjugate helicity contributions only when a bounded exact algebraic certificate succeeds. None keeps exhaustive sums. Conjugation explicitly declares the simultaneous helicity-reversal symmetry of the supplied family, as for tree-level vectorlike QED with real parameters and complete massive-spin sums. This declaration is a theory assumption, not an inference from numerical samples. Every individual complex amp and every helicity branch remains available. Selected helicity sets must contain both members of each pair; unsupported selections and nonzero-width expressions retain exhaustive sums. Any nonreal runtime parameter disables reuse. The manifest records the summation plan and its assumptions.";
+WriteSPINASProcess::usage = WriteSPINASProcess::usage <> " IntegrationCuts sets matching pointlike beam energies and MadEvent acceptance cuts in both Monte Carlo integrators. Automatic uses common defaults. An association overrides BeamEnergy (per beam in GeV) and individual MadEvent cut names. None keeps the backend settings.";
 Options[WriteSPINASProcess] = {"SPINASDirectory" -> Automatic,
   "IncomingLegs" -> {1, 2}, "FixedHelicities" -> Automatic, "ParameterRules" -> Automatic,
   "ProcessName" -> "hepcat_process", "Precision" -> Automatic, "CodeStyle" -> "Optimized", "HelicitySymmetry" -> Automatic,
   "Build" -> False, "RunExamples" -> False, "CMakeExecutable" -> Automatic, "Overwrite" -> False,
+  "IntegrationCuts" -> Automatic,
   "CalcHEPDirectory" -> None, "CalcHEPModel" -> None, "CalcHEPAllowedParticles" -> All,
   "RunCalcHEPValidation" -> False, "CalcHEPPoints" -> 100000, "CalcHEPSeed" -> Automatic,
   "ReturnDetails" -> False};
@@ -788,6 +790,39 @@ spinasCalcHEPOptionsQ[options_Association] :=
   IntegerQ[options["CalcHEPPoints"]] && 0 < options["CalcHEPPoints"] <= 2147483647 &&
   (options["CalcHEPSeed"] === Automatic || IntegerQ[options["CalcHEPSeed"]] &&
     0 <= options["CalcHEPSeed"] <= 18446744073709551615);
+
+(* Integrator cuts use physical beam order. The independent matrix-element
+   validators still sample their usual phase space. *)
+(* In the lab the two pointlike beams have equal energies and opposite
+   directions. Unequal masses give different momentum magnitudes. *)
+spinasIntegrationOpenQ[energy_, incoming_, finalMass_] := Module[{momenta},
+  If[energy <= Max[incoming], Return[False]];
+  momenta = Sqrt[(energy - #) (energy + #)] & /@ incoming;
+  TrueQ[4 energy^2 - (Subtract @@ momenta)^2 > finalMass^2]
+];
+
+spinasIntegrationSettings[None, _, _] := <||>;
+spinasIntegrationSettings[option_, ir_, physical_] := Module[
+  {masses = ir["MassValues"][[physical["LegOrder"]]], defaults, overrides, cuts, incoming, finalMass},
+  incoming = Take[masses, 2]; finalMass = Total[Drop[masses, 2]];
+  defaults = <|"BeamEnergy" -> If[spinasIntegrationOpenQ[500, incoming, finalMass], 500,
+      Max[500, 2 Max[incoming], finalMass]],
+    "pta" -> 10, "ptj" -> 20, "ptl" -> 10, "etaa" -> 2.5, "etaj" -> 5, "etal" -> 2.5,
+    "draa" -> 0.4, "drjj" -> 0.4, "drll" -> 0.4, "draj" -> 0.4, "dral" -> 0.4, "drjl" -> 0.4|>;
+  overrides = Replace[option, Automatic -> <||>];
+  If[!AssociationQ[overrides] || Complement[Keys[overrides], Keys[defaults]] =!= {},
+    Return[Failure["IntegrationCuts", <|"MessageTemplate" ->
+      "Use Automatic, None, or an association of BeamEnergy and supported MadEvent cut values."|>]]];
+  cuts = N /@ Join[defaults, overrides];
+  If[!AllTrue[Values[cuts], MatchQ[#, _Real] &] || !And @@ KeyValueMap[
+      If[StringStartsQ[#1, "eta"], #2 == -1 || #2 >= 0, #2 >= 0] &, cuts],
+    Return[Failure["IntegrationCuts", <|"MessageTemplate" ->
+      "Integration settings must be finite real numbers. Use nonnegative cut values or -1 to disable a rapidity limit."|>]]];
+  If[!spinasIntegrationOpenQ[cuts["BeamEnergy"], incoming, finalMass],
+    Return[Failure["IntegrationCuts", <|"MessageTemplate" ->
+      "The beam energy must allow both incoming particles and a collision above the final-state mass threshold."|>]]];
+  <|"IntegrationCuts" -> cuts|>
+];
 
 spinasCalcHEPConfiguration[ir_Association, data_List, supplied_Association] := Module[
   {options = Join[Association[Options[WriteSPINASProcess]], supplied], root, spec, modelDirectory = "",
@@ -2344,7 +2379,8 @@ spinasCalcHEPNumericalConfiguration[ir_Association, data_List, supplied_Associat
       "CalcHEPDirectory" -> root, "IndependentCount" -> Length[inputs],
       "ParameterNames" -> names, "ParameterDefaults" -> Re[values],
       "EvaluateLines" -> evaluateLines, "Particles" -> particles, "Legs" -> legs,
-      "LegOrder" -> order, "ProcessParameterIndices" -> processIndices,
+      "LegOrder" -> order, "PhysicalMasses" -> ir["MassValues"][[order]],
+      "ProcessParameterIndices" -> processIndices,
       "Denominators" -> DeleteDuplicates[denominators], "SPINASNormalizationFactor" -> factor,
       "UnknownElectricCharges" -> DeleteDuplicates[unknownCharges],
       "FixedModelWidths" -> DeleteDuplicates[widthPolicies],
@@ -2427,14 +2463,73 @@ spinasCalcHEPNumericalSource[name_String, config_Association] := Module[
     "  return numerical_process.quantum_numbers(name, spin2, charge3, color);", "}", "",
     "double usrFF_(int incoming, int outgoing, double* momenta, char** names, int* pdgs) {",
     "  return usrFF(incoming, outgoing, momenta, names, pdgs);", "}", "",
+    "#ifndef HEPCAT_CALCHEP_EXTERNAL_USRFUN",
+    "double usrfun(char* name, int incoming, int outgoing, double* momenta, char**, int*) {",
+    "  return hepcat_calchep::user_observable(name, incoming, outgoing, momenta);",
+    "}",
+    "#endif",
     "double usrfun_(char* name, int incoming, int outgoing, double* momenta, char** names, int* pdgs) {",
     "  return usrfun(name, incoming, outgoing, momenta, names, pdgs);", "}", "",
     "} // extern C", ""}];
   StringRiffle[lines, "\n"]
 ];
 
-spinasCalcHEPNumericalCMake[name_String, config_Association] := StringRiffle[{
+(* Settings for n_calchep's interactive phase-space integrator. Particle names
+   come from the numerical model and may differ from their MadGraph names. *)
+spinasCalcHEPSessionDefaults[config_Association] := Module[
+  {particles = config["Particles"], cuts, lines = {}, groups, members, p, eta, number, row, divider,
+   masses, legs, selected, active, tag, cutNames, rows = {}, pairs, classes, variables, limit, observable},
+  cuts = Lookup[config, "IntegrationCuts", None];
+  number[x_] := StringDelete[ToString[N[x, MachinePrecision], CForm], "." ~~ EndOfString];
+  row[observable_, lo_, hi_] := " | " <> StringPadRight[observable, 14] <> "| " <>
+    StringPadRight[lo, 25] <> "| " <> StringPadRight[hi, 25] <> "|";
+  divider = StringRepeat["=", 72];
+  groups = <|"a" -> {22}, "j" -> {1, 2, 3, 4, 21}, "l" -> {11, 13, 15}|>;
+  members = Map[Function[pdgs, Sort[DeleteDuplicates[Flatten[
+    {#["Name"], #["AntiName"]} & /@ Select[particles, MemberQ[pdgs, Abs[#["PDG"]]] &]]]]], groups];
+  members = Select[members, # =!= {} &];
+  If[AssociationQ[cuts],
+    masses = config["PhysicalMasses"]; legs = config["Legs"];
+    p = (Sqrt[(cuts["BeamEnergy"] - #) (cuts["BeamEnergy"] + #)] &) /@ Take[masses, 2];
+    lines = {"#Initial_state", " inP1=" <> number[p[[1]]] <> " inP2=" <> number[p[[2]]] <> " inPD=0",
+      " Polarizations= { 0  0 }", " StrFun1=\"OFF\"", " StrFun2=\"OFF\""};
+    selected = Map[Function[pdgs, Select[Range[3, Length[legs]], MemberQ[pdgs, Abs[legs[[#, "PDG"]]]] &]], groups];
+    (* MadEvent's LO setcuts excludes external particles heavier than 20 GeV. *)
+    active = Select[#, masses[[#]] <= 20 &] & /@ selected;
+    active = Select[active, # =!= {} &];
+    cutNames = AssociationMap[Identity, Keys[active]];
+    Do[
+      tag = type;
+      If[active[type] =!= selected[type],
+        tag = type <> "cut"; AssociateTo[cutNames, type -> tag];
+        AssociateTo[members, tag -> DeleteDuplicates[Lookup[legs[[active[type]]], "Name"]]]];
+      If[cuts["pt" <> type] > 0, AppendTo[rows, row["T(" <> tag <> ")", number[cuts["pt" <> type]], ""]]];
+      If[cuts["eta" <> type] >= 0, eta = number[cuts["eta" <> type]];
+        AppendTo[rows, row["Y(" <> tag <> ")", "-" <> eta, eta]]], {type, Keys[active]}];
+    Do[
+      classes = {first, second}; limit = cuts["dr" <> StringJoin[classes]];
+      If[limit == 0, Continue[]];
+      pairs = If[first === second, Subsets[active[first], {2}], Tuples[Lookup[active, classes]]];
+      If[pairs === {}, Continue[]];
+      variables = If[AllTrue[Flatten[pairs], TrueQ[masses[[#]] == 0] &],
+        {"J(" <> StringRiffle[Lookup[cutNames, classes], ","] <> ")"},
+        ("Udr" <> StringRiffle[ToString /@ Sort[#], "_"] & /@ pairs)];
+      Do[AppendTo[rows, row[observable, number[limit], ""]], {observable, variables}],
+      {first, Keys[active]}, {second, Select[Keys[active], OrderedQ[{first, #}] &]}]];
+  If[Length[members] > 0,
+    lines = Join[lines, {"#Composites", "*** Table ***", " Composites",
+      "  Name  |> Comma separated list of particles                           <|"},
+      KeyValueMap[" " <> StringPadRight[#1, 7] <> "| " <> StringRiffle[#2, ", "] <> " |" &, members], {divider}]];
+  If[AssociationQ[cuts],
+    lines = Join[lines, {"#Cuts", "*** Table ***", " Cuts",
+      "!| Parameter     |> Min bound              <|> Max bound              <|"}, rows,
+      {divider, "#Vegas_calls 20000x3 150000x4"}]];
+  StringRiffle[Append[lines, "#END"], "\n"] <> "\n"
+];
+
+spinasCalcHEPNumericalCMake[name_String, config_Association, overwrite_:False] := StringRiffle[{
   "", "# CalcHEP numerical integration with the SPINAS matrix element.",
+  Import[FileNameJoin[{$spinasExportRuntimeDirectory, "calchep-session.cmake"}], "Text"],
   "# This target neither runs s_calchep nor compiles a symbolic CalcHEP process.",
   "if(NOT CALCHEP_ROOT)", "  set(CALCHEP_ROOT " <> spinasCppQuoted[config["CalcHEPDirectory"]] <>
     " CACHE PATH \"CalcHEP numerical installation\" FORCE)", "endif()",
@@ -2456,6 +2551,9 @@ spinasCalcHEPNumericalCMake[name_String, config_Association] := StringRiffle[{
   "  target_link_libraries(n_calchep PRIVATE \"${CALCHEP_ROOT}/lib/libSLHAplus.a\"",
   "    \"${CALCHEP_ROOT}/lib/dummy.a\" \"${CALCHEP_ROOT}/lib/ntools.a\" ${CMAKE_DL_LIBS} m pthread)",
   "  set(CALCHEP_SESSION \"${CMAKE_CURRENT_BINARY_DIR}/results\")",
+  "  hepcat_prepare_calchep_session(\"${CALCHEP_SESSION}\" " <>
+    If[AssociationQ[Lookup[config, "IntegrationCuts", None]], "TRUE", "FALSE"] <> " " <>
+    If[TrueQ[overwrite], "TRUE", "FALSE"] <> ")",
   "  # A generator expression keeps multi-configuration builds in this same session.",
   "  set_target_properties(n_calchep PROPERTIES BUILD_RPATH \"${CALCHEP_ROOT}/lib\"",
   "    RUNTIME_OUTPUT_DIRECTORY \"${CALCHEP_SESSION}$<0:>\")",
@@ -2469,13 +2567,15 @@ spinasCalcHEPNumericalCMake[name_String, config_Association] := StringRiffle[{
 
 spinasCalcHEPNumericalProject[dir_String, name_String, config_Association] := <|
   "Files" -> <|"CalcHEPNumericalSource" -> FileNameJoin[{dir, "calchep-spinas.cpp"}],
-    "CalcHEPNumericalRuntime" -> FileNameJoin[{dir, "calchep-spinas-runtime.hpp"}]|>,
+    "CalcHEPNumericalRuntime" -> FileNameJoin[{dir, "calchep-spinas-runtime.hpp"}],
+    "CalcHEPSessionDefaults" -> FileNameJoin[{dir, "calchep-session-defaults.dat"}]|>,
   "Contents" -> <|"CalcHEPNumericalSource" -> spinasCalcHEPNumericalSource[name, config],
     "CalcHEPNumericalRuntime" -> Import[FileNameJoin[{$spinasExportRuntimeDirectory,
-      "calchep-spinas-runtime.hpp"}], "Text"]|>|>;
+      "calchep-spinas-runtime.hpp"}], "Text"],
+    "CalcHEPSessionDefaults" -> If[TrueQ[config["Supported"]], spinasCalcHEPSessionDefaults[config], "#END\n"]|>|>;
 
 spinasCalcHEPNumericalPublicConfiguration[config_Association] := Join[
-  KeyDrop[config, {"EvaluateLines", "SelectedHelicities", "ParameterDefaults", "SPINASNormalizationFactor"}],
+  KeyDrop[config, {"EvaluateLines", "SelectedHelicities", "PhysicalMasses", "ParameterDefaults", "SPINASNormalizationFactor"}],
   If[KeyExistsQ[config, "ParameterDefaults"], <|"ParameterDefaults" -> N[config["ParameterDefaults"]],
     "SPINASNormalizationFactor" -> N[config["SPINASNormalizationFactor"]],
     "SelectedHelicities" -> Association[(ToString[First[#]] -> Last[#]) & /@
@@ -2515,7 +2615,7 @@ WriteSPINASProcess[directory_String, process : {___String}, amplitude_, model_, 
    overwrite = OptionValue["Overwrite"], examples = OptionValue["RunExamples"],
    details = OptionValue["ReturnDetails"], buildRequested = OptionValue["Build"],
    cmake = OptionValue["CMakeExecutable"], fixed, manifest, fullOptions, calchep, validationProject,
-   numerical, numericalProject, madgraph, madgraphProject, madevent, madeventProject, code},
+   integration, numerical, numericalProject, madgraph, madgraphProject, madevent, madeventProject, code},
   fullOptions = Join[Association[Options[WriteSPINASProcess]], Association[Reverse[{opts}]]];
   If[Complement[Keys[options],First /@ Options[WriteSPINASProcess]] =!= {} ||
       !StringQ[name] || !TrueQ[spinasCppIdentifierQ[name]] || StringTrim[directory] === "" || !AllTrue[{overwrite,examples,details,buildRequested},MemberQ[{True,False},#]&] ||
@@ -2534,9 +2634,11 @@ WriteSPINASProcess[directory_String, process : {___String}, amplitude_, model_, 
     "ParameterRules"->OptionValue["ParameterRules"]|>];
   If[FailureQ[ir],Return[ir]];
   calchep = spinasCalcHEPConfiguration[ir, data, fullOptions];
-  numerical = spinasCalcHEPNumericalConfiguration[ir, data, fullOptions];
+  integration = spinasIntegrationSettings[fullOptions["IntegrationCuts"], ir, calchep];
+  If[FailureQ[integration], Return[integration]];
+  numerical = Join[spinasCalcHEPNumericalConfiguration[ir, data, fullOptions], integration];
   madgraph = spinasMadGraphConfiguration[ir, data, fullOptions, calchep];
-  madevent = spinasMadEventConfiguration[dir, name, ir, madgraph];
+  madevent = Join[spinasMadEventConfiguration[dir, name, ir, madgraph], integration];
   If[TrueQ[fullOptions["RunMadGraphValidation"]] && madgraph["Status"] =!= "AVAILABLE",
     Return[Failure["MadGraphUnavailable", <|"MessageTemplate" -> madgraph["Reason"]|>]]];
   If[TrueQ[fullOptions["RunCalcHEPValidation"]] && calchep["Status"] =!= "AVAILABLE",
@@ -2583,7 +2685,7 @@ WriteSPINASProcess[directory_String, process : {___String}, amplitude_, model_, 
   contents = <|"Header"->code["Header"], "Source"->code["Source"],
     "Demo"->spinasProjectMain[name], "Runtime"->Import[runtime,"Text"],
     "CMake"->spinasProjectCMake[name,root,precision] <> spinasCalcHEPCMake[name,calchep] <>
-      spinasCalcHEPNumericalCMake[name, numerical] <> spinasMadGraphCMake[name] <> spinasMadEventCMake[name, madevent, overwrite],
+      spinasCalcHEPNumericalCMake[name, numerical, overwrite] <> spinasMadGraphCMake[name] <> spinasMadEventCMake[name, madevent, overwrite],
     "README"->"Code generation mode: " <> OptionValue["CodeStyle"] <> ".\n\n" <> spinasProjectREADME[name,ir,precision] <> spinasCalcHEPREADME[name,calchep] <>
       spinasCalcHEPNumericalREADME[numerical] <> spinasMadGraphREADME[name, madgraph] <> spinasMadEventREADME[name, madevent]|>;
   contents = Join[contents, validationProject["Contents"], numericalProject["Contents"], madgraphProject["Contents"], madeventProject["Contents"]];
@@ -3379,7 +3481,7 @@ spinasWriteFamily[directory_String, entries_List, model_, opts_List, physicalSpe
   {options = Join[Association[Options[WriteSPINASProcess]], Association[Reverse[Flatten[opts]]]],
    name, root, precision, ir, dir = ExpandFileName[directory], data, runtime,
    files, contents, written, result, build, cmake, manifest, calchep, validationProject,
-   numerical, numericalProject, madgraph, madgraphProject, madevent, madeventProject, code,
+   integration, numerical, numericalProject, madgraph, madgraphProject, madevent, madeventProject, code,
    proxy, input, terms, plain, selected, specified, analyticClosure, familyEntries = entries},
   name = options["ProcessName"];
   cmake = options["CMakeExecutable"];
@@ -3430,9 +3532,11 @@ spinasWriteFamily[directory_String, entries_List, model_, opts_List, physicalSpe
   ir = Join[ir, <|"HelicitySummation" -> spinasHelicitySumPlan[ir,
     If[KeyExistsQ[ir, "ColorData"], None, options["HelicitySymmetry"]]]|>];
   calchep = spinasCalcHEPConfiguration[ir, data, options];
-  numerical = spinasCalcHEPNumericalConfiguration[ir, data, options];
+  integration = spinasIntegrationSettings[options["IntegrationCuts"], ir, calchep];
+  If[FailureQ[integration], Return[integration]];
+  numerical = Join[spinasCalcHEPNumericalConfiguration[ir, data, options], integration];
   madgraph = spinasMadGraphConfiguration[ir, data, options, calchep];
-  madevent = spinasMadEventConfiguration[dir, name, ir, madgraph];
+  madevent = Join[spinasMadEventConfiguration[dir, name, ir, madgraph], integration];
   If[TrueQ[options["RunMadGraphValidation"]] && madgraph["Status"] =!= "AVAILABLE",
     Return[Failure["MadGraphUnavailable", <|"MessageTemplate" -> madgraph["Reason"]|>]]];
   If[TrueQ[options["RunCalcHEPValidation"]] && calchep["Status"] =!= "AVAILABLE",
@@ -3494,7 +3598,7 @@ spinasWriteFamily[directory_String, entries_List, model_, opts_List, physicalSpe
         "amplitude(default doubled spins)" -> "first color coefficient(default doubled spins)"}], spinasFamilyProjectMain[name]],
     "Runtime" -> Import[runtime, "Text"],
     "CMake" -> spinasProjectCMake[name, root, precision] <> spinasCalcHEPCMake[name, calchep] <>
-      spinasCalcHEPNumericalCMake[name, numerical] <> spinasMadGraphCMake[name] <> spinasMadEventCMake[name, madevent, options["Overwrite"]],
+      spinasCalcHEPNumericalCMake[name, numerical, options["Overwrite"]] <> spinasMadGraphCMake[name] <> spinasMadEventCMake[name, madevent, options["Overwrite"]],
     "README" -> "Code generation mode: " <> options["CodeStyle"] <> ".\n\n" <>
       If[KeyExistsQ[ir, "ColorData"],
         "## Coherent color amplitudes\n\nThis export keeps every independent SU(3) color coefficient. `color_amplitudes(spins)` returns those complex coefficients. `amp(spins, colors)` supplies explicit external color indices (1..3 for quarks, 1..8 for gluons, 1 for singlets). `color_spin_sum(spins)` contracts the exact Hermitian Gram matrix, including interference. `spin_sum()` then sums all requested spin/helicity configurations; `amp2()` applies incoming spin/color averages and the final identical-species factor exactly once. `amp(spins)` without colors is rejected. The example prints the first color coefficient and the full averaged square. Independent CalcHEP and MadGraph validations compare complete color sums. Colored event generation remains unavailable until a color-flow adapter is provided.\n\n", ""] <>

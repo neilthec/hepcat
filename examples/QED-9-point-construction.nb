@@ -178,7 +178,7 @@ Cell["\<\
 The arrow specifies the physical incoming and outgoing states. Leaving each \
 outgoing photon as A sums both helicities. CalcHEP compares the full \
 polarization sum, and MadGraph also compares the individual helicity \
-assignments.\
+assignments. For the integrated cross section, start ./n_calchep in the generated eeAAA/build/results directory and open Cuts. The default uses 500 GeV per beam here. Both integrators require each photon to have transverse momentum of at least 10 GeV and absolute rapidity at most 2.5, with a separation of at least 0.4 between photons. When updating an older export, this cell saves the previous CalcHEP run in build/results.previous before applying the cuts.\
 \>", "Text",ExpressionUUID->"7d55ef04-0511-4e61-ab04-a7d19bd60210"],
 
 Cell["\<\
@@ -191,6 +191,7 @@ project = WriteSPINASProcess[
   entries, vertices,
   \"ProcessName\" -> \"eeAAA\", \"SPINASDirectory\" -> spinasDirectory,
   \"CodeStyle\" -> codeStyle, \"Build\" -> True, \"Overwrite\" -> True,
+  \"IntegrationCuts\" -> Automatic, (* For example, use <|\"BeamEnergy\" -> 250|> for 250 GeV per beam. *)
   \"CalcHEPDirectory\" -> calcHEPDirectory,
   \"CalcHEPModel\" -> If[calcHEPDirectory === None, None, \
 {referenceDirectory, 2}],

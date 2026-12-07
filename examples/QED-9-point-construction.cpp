@@ -134,9 +134,9 @@ int main() try {
     backends.run_calchep = !calc_hep.empty() && fs::is_directory(calc_hep);
     backends.run_madgraph = !madgraph.empty() && fs::is_directory(madgraph);
     backends.points = validation_points;
-    // Matched integration settings in order: beam energy, photon pT minimum,
-    // absolute eta maximum, and minimum photon-pair delta R.
-    backends.photon_cuts = photon_integration_cuts{500.0, 10.0, 2.5, 0.4};
+    // CalcHEP and MadEvent use the same beam energy and cuts by default.
+    // For example, uncomment to use 250 GeV per beam in both programs.
+    // backends.integration_cuts["BeamEnergy"] = 250;
     backends.allowed_pdgs = {11, 22}; // Keep electrons, positrons, and photons.
     backends.progress = construction.progress;
     if (backends.run_calchep) {

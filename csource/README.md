@@ -7,9 +7,14 @@ MadGraph integrations. It prints the HEPCAT version and a short welcome
 message once at program startup on standard error, leaving standard output
 available for calculation results.
 
-For the numerical integration settings shared by CalcHEP and MadEvent, see
-the [QED example](../examples/README.md). It configures the photon acceptance
-and beam energy through `external_options::photon_cuts`.
+For supported colorless tree processes the CalcHEP and MadEvent integrations
+use the same pointlike beam energy and acceptance by default. For example,
+`options.integration_cuts["BeamEnergy"] = 250;` sets 250 GeV per beam, and
+`options.integration_cuts["pta"] = 15;` sets a 15 GeV minimum photon transverse
+momentum. Set `options.matched_integration_cuts = false;` to use the backend
+defaults. Existing `external_options::photon_cuts` overrides are supported for
+all-photon final states. See the [QED example](../examples/README.md) for
+the default cuts, CalcHEP aliases and numerical integration commands.
 
 `hepcat::amp_expression` holds a symbolic expression, the ordered external masses, and any internal numerator shells declared for that expression. Its particle count is the length of the mass list. Labels start at 1 and all momenta are incoming. Construct it once, then call `amp.reduce()` to simplify it in place. To keep the original for comparison, copy the object before reduction. Copies share their stored expression nodes. An ordinary native process needs no Wolfram installation.
 

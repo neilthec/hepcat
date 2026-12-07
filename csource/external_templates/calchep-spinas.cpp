@@ -54,6 +54,12 @@ double usrFF_(int incoming, int outgoing, double* momenta, char** names, int* pd
   return usrFF(incoming, outgoing, momenta, names, pdgs);
 }
 
+#ifndef HEPCAT_CALCHEP_EXTERNAL_USRFUN
+double usrfun(char* name, int incoming, int outgoing, double* momenta, char**, int*) {
+  return hepcat_calchep::user_observable(name, incoming, outgoing, momenta);
+}
+#endif
+
 double usrfun_(char* name, int incoming, int outgoing, double* momenta, char** names, int* pdgs) {
   return usrfun(name, incoming, outgoing, momenta, names, pdgs);
 }
