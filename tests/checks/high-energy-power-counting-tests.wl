@@ -103,6 +103,26 @@ check["incomplete chart validation is not treated as a proven physical family",
   ConstructiveDiagrams`Private`highEnergyUpperBoundCertificate[
     pcSix, pcMissingShellChart, {}, -2]["Status"] === "NOT_CERTIFIED"];
 
+pcTwoSpinMetadata = <|"ExternalLegs" -> Range[4],
+  "ExternalMassRules" -> Thread[(Mass /@ Range[4]) -> {1, 1, 0, 0}]|>;
+pcTwoSpin = pcSpinAngle[1, 2]/pcDen[{1, 2}, 0];
+pcTwoSpinChart = ConstructiveDiagrams`Private`highEnergyAutomaticChart[
+  pcTwoSpin, pcTwoSpinMetadata, 1, 1733, {}];
+pcSmallSpinResult = ConstructiveDiagrams`Private`highEnergyOneSample[
+  pcTwoSpin, pcTwoSpinChart, {}, -1];
+check["a short two-spin expression still reports its measured leading power",
+  pcSmallSpinResult["Method"] === "ExactFixedAngleLaurentExpansion" &&
+    pcSmallSpinResult["ObservedPower"] === -1];
+pcMediumSpin = pcTwoSpin Expand[(1 + pcDen[{1, 3}, 0] + pcDen[{1, 4}, 0])^16]/
+  pcDen[{1, 2}, 0]^16;
+pcMediumSpinResult = TimeConstrained[ConstructiveDiagrams`Private`highEnergyOneSample[
+  pcMediumSpin, pcTwoSpinChart, {}, -1], 20, $TimedOut];
+check["the four coherent components of a medium two-spin expression qualify for a bound",
+  1250 <= LeafCount[pcMediumSpin] < 5000 && Length[pcTwoSpinChart["SpinVariables"]] === 2 &&
+    AssociationQ[pcMediumSpinResult] && pcMediumSpinResult["Status"] === "PASS" &&
+    pcMediumSpinResult["Method"] === "ConservativeExternalPowerCounting" &&
+    MissingQ[pcMediumSpinResult["ObservedPower"]] && pcMediumSpinResult["ObservedPowerUpperBound"] === -1];
+
 (* Large but exactly homogeneous massless examples make the fallback cheap
    enough to test both acceptance and a genuine tiny bad-growth coefficient. *)
 pcMasslessMetadata = <|"ExternalLegs" -> Range[4],

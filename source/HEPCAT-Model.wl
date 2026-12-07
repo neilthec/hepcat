@@ -6248,11 +6248,12 @@ highEnergyOneSample[expr_, chart_Association, parameterRules_List, bound_] := Mo
    series, expanded, powers, coefficients, components = {}, state, power,
    component, observed, unresolved = False, lower = Missing["NotObserved"],
    upper, lowest, spinRules, establishedViolation = False, certificate,
-   coefficientExpansion = Missing["NotRequested"], wholeExpansion = Missing["NotRequested"]},
-  (* Coherent tensor size also matters: a compact four-spin expression can
-     otherwise trigger sixteen expensive scalar Laurent expansions per
-     sample. The same exact bound certificate is useful before that work. *)
-  If[LeafCount[expr] >= 5000 || Length[variables] >= 4 && LeafCount[expr] >= 500,
+   leaves = LeafCount[expr], coefficientExpansion = Missing["NotRequested"],
+   wholeExpansion = Missing["NotRequested"]},
+  (* Each independent massive spin variable contributes at least two possible
+     components to a Laurent expansion. Try the bound first when their combined
+     cost is large, keeping small expressions on the exact leading-power path. *)
+  If[leaves >= 500 && leaves 2^Length[variables] >= 5000,
     certificate = highEnergyUpperBoundCertificate[expr, chart, parameterRules, bound];
     If[Lookup[certificate, "Status", None] === "PASS", Return[<|"Status" -> "PASS",
       "ObservedPower" -> Missing["UpperBoundCertificate"],
