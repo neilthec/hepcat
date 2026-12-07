@@ -75,20 +75,22 @@ spinasMadGraphRoot[option_] := Module[{candidates},
   SelectFirst[DeleteDuplicates[candidates],
     DirectoryQ[#] && FileExistsQ[FileNameJoin[{#, "bin", "mg5_aMC"}]] &, ""]
 ];
-spinasMadGraphPython[root_String] := Module[{firstLine = "", candidates, probe, path},
+spinasMadGraphPython[root_String] := Module[{firstLine = "", candidates, probe, pathDirectories},
   If[root === "", Return[""]];
   firstLine = Quiet[Check[First[StringSplit[Import[FileNameJoin[{root, "bin", "mg5_aMC"}], "Text"], "\n"]], ""]];
-  path = Replace[Environment["PATH"], Except[_String] -> ""];
+  pathDirectories = DeleteCases[StringSplit[Replace[Environment["PATH"], Except[_String] -> ""],
+    If[$OperatingSystem === "Windows", ";", ":"]], ""];
   candidates = Join[
     If[StringStartsQ[firstLine, "#!/" ] && !StringContainsQ[firstLine, "/env "],
       {StringTrim[StringDrop[firstLine, 2]]}, {}],
-    (FileNameJoin[{#, "python3"}] & /@ Select[StringSplit[path, If[$OperatingSystem === "Windows", ";", ":"]], # =!= "" &]),
+    Flatten[Table[FileNameJoin[{directory, name}], {name, {"python3", "python3.9"}},
+      {directory, pathDirectories}]],
     Flatten[Table[FileNameJoin[{prefix, "opt", "python@3." <> ToString[version], "bin", "python3." <> ToString[version]}],
-      {prefix, {"/opt/homebrew", "/usr/local"}}, {version, {14, 13, 12, 11, 10}}]],
+      {prefix, {"/opt/homebrew", "/usr/local"}}, {version, {14, 13, 12, 11, 10, 9}}]],
     {"/usr/local/bin/python3", "/usr/bin/python3"}];
   SelectFirst[DeleteDuplicates[candidates], Function[path,
     FileExistsQ[path] && !DirectoryQ[path] &&
-      (probe = spinasProjectCommand[{path, "-c", "import sys;sys.exit(0 if sys.version_info >= (3,10) else 1)"}];
+      (probe = spinasProjectCommand[{path, "-c", "import sys;sys.exit(0 if sys.version_info >= (3,9) else 1)"}];
        Lookup[probe, "ExitCode", -1] === 0)], ""]
 ];
 spinasMadGraphRulesQ[rules_, values_] := rules === Automatic ||
@@ -157,7 +159,7 @@ spinasMadGraphConfiguration[ir_Association, data_List, supplied_Association, phy
   If[root === "", AppendTo[reasons, "Specify a usable MadGraph installation with MadGraphDirectory. Automatic only consults MADGRAPH_ROOT, MG5AMC_ROOT or MG5AMCNLO_ROOT."]];
   If[allowed =!= {} && Complement[Abs[physical["PhysicalPDGs"]], allowed] =!= {},
     AppendTo[reasons, "MadGraphAllowedParticles must include every external particle type (absolute PDG codes)."]];
-  If[root =!= "" && python === "", AppendTo[reasons, "A supported Python 3.10 or later interpreter was not found."]];
+  If[root =!= "" && python === "", AppendTo[reasons, "MadGraph validation requires Python 3.9 or later. No suitable interpreter was found."]];
   colored = AnyTrue[If[family, First[ir["InputProcesses"]], ir["Process"]],
     With[{row = colorParticleRow[#, data]}, ListQ[row] && row[[8]] =!= 1] &];
   If[TrueQ[ir["ColorStripped"]] || colored && !TrueQ[Lookup[Lookup[ir, "ColorData", <||>], "Certified", False]],

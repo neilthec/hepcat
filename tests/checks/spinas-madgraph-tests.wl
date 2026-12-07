@@ -36,6 +36,20 @@ smgCheck[name_, assertion_] := Module[{result},
 smgRejectedQ[value_] := FailureQ[value] || value === $Failed;
 smgTemporary = CreateDirectory[];
 smgPath[name_] := FileNameJoin[{smgTemporary, name}];
+(* A real 3.9 interpreter should be selected even if a newer Python is installed. *)
+smgPython39 = SelectFirst[
+  (Quiet[Check[RunProcess[{#, "-c",
+      "import sys; print(sys.executable if sys.version_info[:2] == (3, 9) else '')"},
+      "StandardOutput"], ""]] &) /@ {"python3.9", "python3"},
+  StringQ[#] && StringTrim[#] =!= "" && FileExistsQ[StringTrim[#]] &, ""];
+If[smgPython39 === "",
+  Print["SKIP: MadGraph Python 3.9 discovery requires a local Python 3.9 interpreter."],
+  smgPython39 = StringTrim[smgPython39];
+  smgBin = CreateDirectory[smgPath["MadGraph/bin"], CreateIntermediateDirectories -> True];
+  Export[FileNameJoin[{smgBin, "mg5_aMC"}], "#!" <> smgPython39 <> "\n", "Text"];
+  smgCheck["MadGraph can use the Python 3.9 interpreter specified by its launcher",
+    ConstructiveDiagrams`Private`spinasMadGraphPython[DirectoryName[smgBin]] === smgPython39]
+];
 smgModel = ReadModel[FileNameJoin[{smgRoot, "models"}], 4];
 smgModelBefore = smgModel;
 smgGlobalsBefore = {OwnValues[Global`Me], OwnValues[Global`EE]};

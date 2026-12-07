@@ -36,8 +36,11 @@ The setup settings specify the SPINAS checkout, CalcHEP installation and
 MadGraph installation. Point them to your own directories. Leave either
 optional backend path empty in C++, or set it to `None` in Mathematica,
 to skip that backend. The amplitude checks still use an independent Feynman
-model bundled with HEPCAT. If MadGraph uses a different Python from your
-shell, set `madgraph_python` in C++ to the interpreter used by `bin/mg5_aMC`.
+model bundled with HEPCAT. The notebook constructs and retrieves its amplitudes
+without Python. Its MadGraph comparison accepts Python 3.9 or later. Use a
+version that your MadGraph installation also accepts. If MadGraph uses a
+different Python from your shell, set `madgraph_python` in C++ to the
+interpreter used by `bin/mg5_aMC`.
 
 The examples select `readable` in C++ and `"Readable"` in Mathematica.
 In the Mathematica export, open `results/qed-example/wolfram/eeAAA/process.cpp`

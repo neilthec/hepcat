@@ -33,6 +33,8 @@ per-helicity failures and the actual random seed."}], "Usage"],
 independent numerical check of the formula and its C++ translation. MadGraph \
 generates its own reference matrix element; the validator evaluates both \
 results at exactly the same physical momenta with matched parameters."}],
+   "Notes"], Cell[TextData[{"The MadGraph comparison accepts Python 3.9 or \
+later. Use a Python version compatible with your MadGraph installation."}],
    "Notes"], Cell[TextData[{"The normal result is a table with one row for \
 each exported massless-helicity combination. A process without massless \
 helicities has one corresponding row. A ", Cell[BoxData[RowBox[{"PASS"}]],
