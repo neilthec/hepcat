@@ -44,7 +44,10 @@ snSpinas = Replace[Environment["HEPCAT_SPINAS_DIRECTORY"],
   $Failed | "" -> FileNameJoin[{ParentDirectory[root], "spinas"}]];
 snCalcHEP = ConstructiveDiagrams`Private`spinasCalcHEPRoot[
   Replace[Environment["HEPCAT_CALCHEP_DIRECTORY"], $Failed | "" -> Automatic]];
-snModel = ReadModel[FileNameJoin[{root, "models"}], 4]; snModelBefore = snModel;
+snModel = ReadModel[FileNameJoin[{root, "models"}], 4];
+(* These integration fixtures use only the four-point QED amplitudes. *)
+snModel[[2]] = Select[snModel[[2]], Length[DeleteCases[Drop[#, -2], ""]] <= 4 &];
+snModelBefore = snModel;
 snLookup[process_List] := RetreiveAmplitude[Thread[{process, Range[Length[process]]}],
   snModel, False, {snI, snJ, snK, snL}];
 snFamily = {#, snLookup[#]} & /@ (Join[{"e", "E"}, #] & /@
@@ -147,7 +150,8 @@ If[StringQ[snCalcHEP] && DirectoryQ[snCalcHEP] &&
     CreateIntermediateDirectories -> True];
   snLegacyMarker = FileNameJoin[{snLegacyDirectory, "previous-run.txt"}];
   Export[snLegacyMarker, "keep the earlier session", "Text"];
-  snBuilt = snExport["numerical_bridge", snNumericRoot, "Build" -> True];
+  (* The reference quadrature integrates the full angle at 1 GeV beam momentum. *)
+  snBuilt = snExport["numerical_bridge", snNumericRoot, "Build" -> True, "IntegrationCuts" -> None];
   check["the public exporter builds n_calchep using only the numerical CalcHEP installation",
     AssociationQ[snBuilt] && DirectoryQ[snBuilt["Directory"]]];
   If[AssociationQ[snBuilt],
@@ -195,14 +199,15 @@ If[StringQ[snCalcHEP] && DirectoryQ[snCalcHEP] &&
             FileExistsQ[FileNameJoin[{snDetachedDirectory, "session.dat"}]]];
         If[!snSucceeded[snDetachedRun], Print["DETACHED NUMERICAL STARTUP: ", snDetachedRun]]];
 
-      snParameterOrder = snManifest["ParameterOrder"];
-      snMassIndex = First[FirstPosition[snParameterOrder, "Me"]] - 1;
-      snChargeIndex = First[FirstPosition[snParameterOrder, "EE"]] - 1;
+      (* The independent SPINAS reference takes physical mass and charge.
+         The derived fixture below defines Me = 2 massInput and EE = 2 chargeInput. *)
+      snReferenceArguments[order_] := "-DHEPCAT_TEST_PARAMETERS=" <> StringRiffle[
+        Lookup[<|"Me" -> "mass", "EE" -> "charge", "massInput" -> "(mass/2)",
+          "chargeInput" -> "(charge/2)"|>, order], ","];
       snReference = snPath["numerical-reference"];
       snPrecision = If[Lookup[snManifest, "Precision", "LongDouble"] === "LongDouble", {"-DWITH_LONG_DOUBLE"}, {}];
       snCompiled = snRun[Join[{"c++", "-std=c++11", "-O1", "-pthread"}, snPrecision,
-        {"-DHEPCAT_TEST_MASS_INDEX=" <> ToString[snMassIndex],
-         "-DHEPCAT_TEST_CHARGE_INDEX=" <> ToString[snChargeIndex],
+        {snReferenceArguments[snManifest["ParameterOrder"]],
          "-I" <> snBuilt["Directory"], "-I" <> FileNameJoin[{snSpinas, "include"}],
          "-I" <> FileNameJoin[{snNumericRoot, "include"}],
          FileNameJoin[{root, "tests", "checks", "spinas-calchep-numerical-reference.cpp"}],
@@ -241,12 +246,10 @@ If[StringQ[snCalcHEP] && DirectoryQ[snCalcHEP] &&
         AssociationQ[snDerived] && Lookup[Lookup[snDerived, "CalcHEPNumerical", <||>], "Status", None] === "AVAILABLE"];
       If[AssociationQ[snDerived],
         snDerivedManifest = Import[snDerived["Files"]["Manifest"], "RawJSON"];
-        snDerivedOrder = snDerivedManifest["ParameterOrder"];
         snDerivedReference = snPath["derived-reference"];
         snDerivedCompiled = snRun[Join[{"c++", "-std=c++11", "-O1", "-pthread"}, snPrecision,
           {"-Dnumerical_bridge=numerical_derived",
-           "-DHEPCAT_TEST_MASS_INDEX=" <> ToString[First[FirstPosition[snDerivedOrder, "Me"]] - 1],
-           "-DHEPCAT_TEST_CHARGE_INDEX=" <> ToString[First[FirstPosition[snDerivedOrder, "EE"]] - 1],
+           snReferenceArguments[snDerivedManifest["ParameterOrder"]],
            "-I" <> snDerived["Directory"], "-I" <> FileNameJoin[{snSpinas, "include"}],
            "-I" <> FileNameJoin[{snNumericRoot, "include"}],
            FileNameJoin[{root, "tests", "checks", "spinas-calchep-numerical-reference.cpp"}],

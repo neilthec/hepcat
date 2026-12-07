@@ -37,11 +37,8 @@ extern "C" {
 #include <thread>
 #include <vector>
 
-#ifndef HEPCAT_TEST_MASS_INDEX
-#define HEPCAT_TEST_MASS_INDEX 0
-#endif
-#ifndef HEPCAT_TEST_CHARGE_INDEX
-#define HEPCAT_TEST_CHARGE_INDEX 1
+#ifndef HEPCAT_TEST_PARAMETERS
+#define HEPCAT_TEST_PARAMETERS mass, charge
 #endif
 
 using Process = hepcat_generated::numerical_bridge;
@@ -70,10 +67,7 @@ static void set_model(const char* name, double value) {
 }
 
 static Process direct_process(ldouble mass, ldouble charge) {
-  auto values = Process::default_parameters();
-  values[HEPCAT_TEST_MASS_INDEX] = mass;
-  values[HEPCAT_TEST_CHARGE_INDEX] = charge;
-  return Process(values);
+  return Process(Process::Parameters{{HEPCAT_TEST_PARAMETERS}});
 }
 
 static Process::Momenta momenta(ldouble mass, ldouble beam, ldouble cosine) {

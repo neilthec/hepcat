@@ -35,6 +35,8 @@ smeCheck[name_, value_] := (smeChecks++; If[!TrueQ[value],
 smeTemporary = CreateDirectory[];
 smePath[name_] := FileNameJoin[{smeTemporary, name}];
 smeModel = ReadModel[FileNameJoin[{smeRoot, "models"}], 4];
+(* This suite exports only four-point processes. *)
+smeModel[[2]] = Select[smeModel[[2]], Length[DeleteCases[Drop[#, -2], ""]] <= 4 &];
 smeModelBefore = smeModel;
 smeGlobalsBefore = {OwnValues[Global`Me], OwnValues[Global`EE]};
 smeSpinas = Replace[Environment["HEPCAT_SPINAS_DIRECTORY"],
