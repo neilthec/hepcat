@@ -73,7 +73,7 @@ Id read_leg_orbit(Algebra& a,view raw,Id scope,const std::vector<bool>& massive)
         }
         projections.push_back(a.call(ang?"OrbitAngle":"OrbitSquare",std::move(args)));
     }
-    if(raw.substr(0,7)!="Shared[")throw std::invalid_argument("LegOrbit requires a shared polynomial");
+    if(raw.empty())throw std::invalid_argument("LegOrbit requires a polynomial");
     return a.call("ModelLegOrbit",{a.integer(n),a.call("List",symmetries),a.call("List",projections),
                                 parse_expression(a,common,scope,massive),parse_expression(a,raw,scope,massive)});
 }

@@ -16,18 +16,22 @@ def emission(helicity, external_numerator=False):
     # Project the s12 pole of e E E e onto the two helicity spinors of the
     # auxiliary pair. The surviving terms are <r b>[k a] + <r a>[k b] or
     # their parity image. The elementary x vertex fixes the charge convention.
+    if external_numerator:
+        left, right = (("<", ">"), ("[", "]")) if helicity == "+" else (("[", "]"), ("<", ">"))
+        terms = [f"{left[0]}p3,{i}{left[1]}*{right[0]}p3,{j}{right[1]}"
+                 for i, j in ((1, 2), (2, 1))]
+        return f'e | E | A.{helicity} | -Sqrt[2]*EE | (' + " + ".join(terms) + ")"
     angle, square = ("Angle", "Square") if helicity == "+" else ("Square", "Angle")
     def spin(kind, chirality, label):
         return f'Spinor["{kind}","{chirality}",{label}]'
     def bracket(left, right):
         return f"SpinorChain[{left},{right}]"
-    ref = spin("Polarization", angle, 3) if external_numerator else spin("Xi", angle, 901)
-    photon = spin("Polarization" if external_numerator else "Helicity", square, 3)
+    ref = spin("Xi", angle, 901)
+    photon = spin("Helicity", square, 3)
     terms = [bracket(ref, spin("Spin", angle, i)) + "*" + bracket(photon, spin("Spin", square, j))
              for i, j in ((1, 2), (2, 1))]
     body = "(" + " + ".join(terms) + ")"
-    if not external_numerator:
-        body += "/" + bracket(ref, spin("Helicity", angle, 3))
+    body += "/" + bracket(ref, spin("Helicity", angle, 3))
     return f'e | E | A.{helicity} | -Sqrt[2]*EE | {body}'
 
 

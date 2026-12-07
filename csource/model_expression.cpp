@@ -79,36 +79,90 @@ class parser {
     bool compact() const {
         if (massive.empty() || (at(pos) != '<' && at(pos) != '[')) return false;
         size_t q = pos + 1;
-        while (digit(at(q)))
-            ++q;
-        return q >= pos + 3 && (at(q) == ']' || at(q) == '>');
+        if (at(q) == 'p' || at(q) == 'h' || at(q) == 's') ++q;
+        if (!digit(at(q))) return false;
+        while (digit(at(q))) ++q;
+        return at(q) == ',' || (q >= pos + 3 && (at(q) == ']' || at(q) == '>'));
     }
     int slot(char c) const {
         int i = c - '0';
         if (i <= 0 || size_t(i) > massive.size()) error("compact particle label outside vertex");
         return i;
     }
+    int label() {
+        peek();
+        const size_t begin = pos;
+        while (digit(at(pos))) ++pos;
+        int leg = 0;
+        auto r = std::from_chars(source.data() + begin, source.data() + pos, leg);
+        if (r.ec != std::errc{} || leg < 1 || size_t(leg) > massive.size())
+            error("spinor or momentum label outside vertex");
+        return leg;
+    }
+    Id endpoint(int leg, bool angle, char kind = 0) {
+        const char* type = kind == 'p' ? "Polarization" : kind == 'h' ? "Helicity" :
+                           kind == 's' ? "Spin" : massive[leg - 1] ? "Spin" : "Helicity";
+        return a.call("Spinor", {string_node(type), string_node(angle ? "Angle" : "Square"), a.integer(leg)});
+    }
+    char endpoint_kind() {
+        const char c = peek();
+        if (c == 'p' || c == 'h' || c == 's') {
+            ++pos;
+            return c;
+        }
+        return 0;
+    }
     Id chain() {
         bool left_angle = source[pos++] == '<';
-        std::vector<int> indices;
-        while (digit(at(pos)))
-            indices.push_back(slot(source[pos++]));
-        bool right_angle = source[pos++] == '>';
-        auto endpoint = [&](int leg, bool angle) {
-            return a.call("Spinor", {string_node(massive[leg - 1] ? "Spin" : "Helicity"),
-                                     string_node(angle ? "Angle" : "Square"), a.integer(leg)});
-        };
-        std::vector<Id> args{endpoint(indices.front(), left_angle)};
-        for (size_t i = 1; i + 1 < indices.size(); ++i)
-            args.push_back(a.call("Mom", {a.integer(indices[i])}));
-        args.push_back(endpoint(indices.back(), right_angle));
-        return a.call("SpinorChain", std::move(args));
+        size_t q = pos;
+        while (digit(at(q))) ++q;
+        std::vector<Id> args;
+        if (at(q) == ']' || at(q) == '>') {
+            // The original dense notation uses one digit per particle.
+            args.push_back(endpoint(slot(source[pos++]), left_angle));
+            while (pos + 1 < q) args.push_back(a.call("Mom", {a.integer(slot(source[pos++]))}));
+            args.push_back(endpoint(slot(source[pos++]), at(q) == '>'));
+            ++pos;
+            return a.call("SpinorChain", std::move(args));
+        }
+        const char left_kind = endpoint_kind();
+        args.push_back(endpoint(label(), left_angle, left_kind));
+        expect(',');
+        for (;;) {
+            if (eat('(')) {
+                // (2+3) is one composite label. (p2+p3) retains an explicit
+                // sum of two momenta for algorithms that act on the summands.
+                const bool sum_of_momenta = peek() == 'p';
+                std::vector<Id> legs;
+                do {
+                    if (sum_of_momenta) expect('p');
+                    Id id = a.integer(label());
+                    legs.push_back(sum_of_momenta ? a.call("Mom", {id}) : id);
+                } while (eat('+'));
+                expect(')');
+                args.push_back(sum_of_momenta ? a.add(std::move(legs)) :
+                               a.call("Mom", {a.call("Multiparticle", std::move(legs))}));
+            } else {
+                const char kind = endpoint_kind();
+                int leg = label();
+                char closing = peek();
+                if (closing == ']' || closing == '>') {
+                    ++pos;
+                    args.push_back(endpoint(leg, closing == '>', kind));
+                    return a.call("SpinorChain", std::move(args));
+                }
+                if (kind) error("spinor endpoint inside a momentum chain");
+                args.push_back(a.call("Mom", {a.integer(leg)}));
+            }
+            expect(',');
+        }
     }
-    // Recognize the model writer's literal s13-Me^2 before parsing arithmetic.
-    // Spaced subtraction is ordinary arithmetic in the existing model dialect.
+    // A directly attached mass subtraction denotes a single propagator.
+    // Spaced subtraction is ordinary model arithmetic.
     Id propagator(view s) {
-        auto momentum =
-            a.call("Mom", {a.call("Multiparticle", {a.integer(slot(s[1])), a.integer(slot(s[2]))})});
+        std::vector<Id> slots;
+        for (char c : s.substr(1)) slots.push_back(a.integer(slot(c)));
+        auto momentum = a.call("Mom", {a.call("Multiparticle", std::move(slots))});
         Id mass = a.integer(0);
         if (at(pos) == '-' && (digit(at(pos + 1)) || alpha(at(pos + 1)))) {
             size_t q = pos + 1, start = q;
@@ -229,7 +283,8 @@ class parser {
             ++pos;
         std::string s(source.substr(start, pos - start));
         if (!massive.empty()) {
-            if (s.size() == 3 && s[0] == 's' && digit(s[1]) && digit(s[2])) return propagator(s);
+            if (s.size() >= 3 && s[0] == 's' && std::all_of(s.begin() + 1, s.end(), digit))
+                return propagator(s);
             size_t n = s.size();
             if ((n == 3 || (n == 4 && s[1] == 't')) && s[0] == 'x' && digit(s[n - 2]) && digit(s[n - 1]))
                 return a.call(context + (n == 3 ? "xFactor" : "xTildeFactor"),
@@ -322,35 +377,42 @@ class parser {
     }
     Id product() {
         Id out = unary();
+        std::vector<Id> factors;
         for (;;) {
-            if (eat('*')) {
-                out = times(out, unary());
-                continue;
+            bool divide = false;
+            if (!eat('*')) {
+                divide = eat('/');
+                if (!divide) {
+                    char c = peek();
+                    if (feynman || !(c == '(' || digit(c) || alpha(c) || compact())) break;
+                }
             }
-            if (eat('/')) {
-                Id denominator = unary();
-                if (feynman && contains_word(denominator)) error("Dirac expression in denominator");
-                out = times(out, a.pow(denominator, -1));
-                continue;
+            Id next = unary();
+            if (divide) {
+                if (feynman && contains_word(next)) error("Dirac expression in denominator");
+                next = a.pow(next, -1);
             }
-            char c = peek();
-            if (!feynman && (c == '(' || digit(c) || alpha(c) || compact())) {
-                out = times(out, unary());
-                continue;
+            if (feynman) {
+                out = times(out, next);
+            } else {
+                if (factors.empty()) factors.push_back(out);
+                factors.push_back(next);
             }
-            return out;
         }
+        return factors.empty() ? out : a.mul(std::move(factors));
     }
     Id sum() {
-        Id out = product();
+        Id first = product();
+        std::vector<Id> terms;
         for (;;) {
-            if (eat('+'))
-                out = a.add({out, product()});
-            else if (eat('-'))
-                out = a.add({out, times(a.integer(-1), product())});
-            else
-                return out;
+            char op = peek();
+            if (op != '+' && op != '-') break;
+            ++pos;
+            if (terms.empty()) terms.push_back(first);
+            Id value = product();
+            terms.push_back(op == '+' ? value : times(a.integer(-1), value));
         }
+        return terms.empty() ? first : a.add(std::move(terms));
     }
 
   public:

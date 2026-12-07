@@ -1,6 +1,7 @@
 """Verify the two printed four-pair spinor numerators against a checked model.
-Run: python3 tests/benchmarks/publication-qed/check-four-pair-spinors.py models/amps4.mdl
-One may supply a Shared[...] expression on its own. Exact integer and rational
+Pass the QED-publication amps4.mdl containing the fully expanded four-pair row,
+or a standalone expanded expression in plain notation or the legacy Shared format.
+Exact integer and rational
 arithmetic checks each coefficient after ordinary chain reversal and momentum
 conservation. No amplitude benchmark supplies any numerator coefficients.
 """
@@ -12,6 +13,9 @@ import re
 import sys
 from fractions import Fraction
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from model_text import readable_expression
 
 
 def canonical_monomial(k, perm, flip=False):
@@ -114,77 +118,100 @@ def parity(t):
     return (-1) ** sum((a > b for (i, a) in enumerate(t) for b in t[i + 1:]))
 
 
+# This proof compares individual monomial coefficients in a fully expanded row.
+# Parenthesized sums of photon labels belong to a single momentum insertion.
+products = re.compile(r'\s*([+*/-]|[<\[][1-8(),+]+[>\]]|\(s[1-8]+-Me\^2\)|s[1-8]+|(?:Me|EE)(?:\^[0-9]+)?|[0-9]+)')
+chain_word = re.compile(r'([<\[])([1-8]),((?:\([1-8](?:\+[1-8])*\),)+)([1-8])([>\]])')
+
+
+def expanded_products(body):
+    """Yield signed products, keeping each bracket and propagator as one factor."""
+    position = 0
+    sign, factors, operator = 1, [], '*'
+    while position < len(body):
+        match = products.match(body, position)
+        if not match:
+            raise ValueError('Expected an expanded spinor product at: ' + body[position:position+40])
+        token = match[1]
+        if token in ('+', '-'):
+            if factors and not operator:
+                yield sign, factors
+            elif position:
+                raise ValueError('Expected a spinor product at ' + str(position))
+            sign, factors, operator = (-1 if token == '-' else 1), [], '*'
+        elif token in ('*', '/'):
+            if operator:
+                raise ValueError('Expected an operand at ' + str(position))
+            operator = token
+        else:
+            if not operator:
+                raise ValueError('Missing multiplication or division at ' + str(position))
+            factors.append((operator, token))
+            operator = ''
+        position = match.end()
+    if operator or not factors:
+        raise ValueError('Incomplete spinor product')
+    yield sign, factors
+
+
+@functools.lru_cache(maxsize=None)
+def readchain(token):
+    if ',' in token:
+        match = chain_word.fullmatch(token)
+        if not match:
+            raise ValueError('Expected a spinor chain with explicit external momentum labels: ' + token)
+        l, i, momenta, j, r = match.groups()
+        insertions = tuple(tuple(map(int, label.split('+')))
+                           for label in re.findall(r'\(([1-8+]+)\)', momenta))
+    else:
+        l, i, j, r = token[0], token[1], token[-2], token[-1]
+        insertions = tuple((int(k),) for k in token[2:-2])
+    return l == '<', int(i), insertions, int(j), r == '>'
+
+
 def model_terms(filename):
     """Collect the exact stored coefficients by their five physical propagators."""
     with Path(filename).open() as src:
         for line in src:
-            if line.startswith('Shared['):
+            if '|' not in line and line.lstrip().startswith(('Shared[', '8*', '-8*')):
                 body = line.strip()
                 break
             fields = [v.strip() for v in line.split('|')]
-            if tuple((v for v in fields[:-2] if v)) == ('e', 'E') * 4:
+            if tuple(v for v in fields[:-2] if v) == ('e', 'E') * 4:
                 if fields[-2] != '1':
                     raise ValueError('Unexpected external factor')
                 body = fields[-1]
                 break
         else:
             raise ValueError('No four-pair amplitude in the input')
-    if not body.startswith('Shared[') or not body.endswith(']'):
-        raise ValueError('No checked shared expression')
-    records = [''] + body[7:-1].split(';')
+    if body.startswith('LegOrbit['):
+        raise ValueError('This coefficient check requires the fully expanded four-pair row from QED-publication')
+    if body.startswith('Shared['):
+        body = readable_expression(body, ('e', 'E') * 4, {'e': 'Me', 'E': 'Me'})
 
-    def args(row):
-        return [records[int(i)] for i in row[2:].split(',')]
-
-    @functools.lru_cache(maxsize=None)
-    def readchain(row):
-        endpoints = re.findall('Spinor\\["Spin","(Angle|Square)",([1-8])\\]', row)
-        if len(endpoints) != 2:
-            raise ValueError(row)
-        moms = [tuple(map(int, content.split(','))) for content in re.findall('Mom\\[Multiparticle\\[([1-8,]+)\\]\\]', row)]
-        if len(moms) != row.count('Mom['):
-            raise ValueError(row)
-        ((l, a), (r, b)) = endpoints
-        return (l == 'Angle', int(a), tuple(moms), int(b), r == 'Angle')
-
-    @functools.lru_cache(maxsize=None)
-    def readpower(row):
-        (base, exp) = args(row)
-        if base in ('Me', 'EE'):
-            return (base, int(exp))
-        pole = re.fullmatch('PropDen\\[Mom\\[Multiparticle\\[([1-8,]+)\\]\\],(0|Me)\\]', base)
-        if not pole or exp != '-1':
-            raise ValueError(row)
-        return ('pole', bits(map(int, pole[1].split(','))) + 256 * (pole[2] == 'Me'))
     groups = collections.defaultdict(collections.Counter)
-    if not records[-1].startswith('+:'):
-        raise ValueError('Expected expanded sum')
-    for row in args(records[-1]):
-        if not row.startswith('*:'):
-            raise ValueError('Expected one spinor product')
-        coefficient = 1
-        mass = 0
-        charge = 0
-        words = []
-        dens = []
-        for factor in args(row):
-            if factor.startswith('SpinorChain['):
-                words.append(readchain(factor))
-            elif factor.startswith('^:'):
-                (role, value) = readpower(factor)
-                if role == 'Me':
-                    mass += value
-                elif role == 'EE':
-                    charge += value
+    for coefficient, factors in expanded_products(body):
+        mass = charge = 0
+        words, dens = [], []
+        for operator, token in factors:
+            if operator == '/':
+                pole = re.fullmatch(r's([1-8]+)|\(s([1-8]+)-Me\^2\)', token)
+                if not pole:
+                    raise ValueError('Expected a propagator, found ' + token)
+                dens.append(bits(map(int, pole[1] or pole[2])) + 256 * bool(pole[2]))
+            elif token[0] in '<[':
+                words.append(readchain(token))
+            elif token.startswith(('EE', 'Me')):
+                name, _, power = token.partition('^')
+                if name == 'EE':
+                    charge += int(power or 1)
                 else:
-                    dens.append(value)
-            elif factor == 'Me':
-                mass += 1
+                    mass += int(power or 1)
             else:
-                coefficient *= int(factor)
+                coefficient *= int(token)
         if charge != 6 or abs(coefficient) != 8 or len(dens) != 5:
             raise ValueError('Unexpected charge, normalization or pole count')
-        (word, sign) = canonical_monomial((mass, words), {})
+        word, sign = canonical_monomial((mass, words), {})
         groups[tuple(sorted(dens))][word] += sign * coefficient // 8
     return groups
 

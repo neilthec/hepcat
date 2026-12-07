@@ -68,6 +68,20 @@ meCheck["invalid permutation groups and external slots are rejected",
 meCheck["invalid shared records are rejected",
   AllTrue[{"Shared[1;+:1,2]", "Shared[1;*:0,1]", "Shared[1;?:1,1]",
     "Shared[1;^:1,1,1]", "Shared[1;;1]", "Shared[1;]", "Shared[]"}, FailureQ[meParse[#]] &]];
+meCheck["plain bracket seed preserves the signed permutation and polarization projection",
+  meParse["LegOrbit[-1.2;A3=3@2;1;<1,p3>]"] === meOrbit];
+meCheck["polarization, explicit endpoint kinds and two types of summed momentum are lossless",
+  meParse["<p3,(1+2),s3]"] === SpinorChain[Spinor["Polarization","Angle",3],
+    Mom[Multiparticle[1,2]], Spinor["Spin","Square",3]] &&
+  meParse["[h1,(p1+p2),3>"] === SpinorChain[Spinor["Helicity","Square",1],
+    Mom[1]+Mom[2], Spinor["Helicity","Angle",3]] &&
+  FailureQ[meParse["<p4,1>"]]];
+meCheck["multi-leg invariants round trip with and without mass",
+  meParse["s123/(s123-Me^2)"] === PropDen[Mom[Multiparticle[1,2,3]],0]/
+    PropDen[Mom[Multiparticle[1,2,3]],meMass]];
+meCheck["long formulas evaluate using the same scoped arithmetic and bracket atoms",
+  meParse[StringRiffle[ConstantArray["[p3,2]*EE/(s123-Me^2)",2000],"+"]] ===
+    2000 meParse["[p3,2]*EE/(s123-Me^2)"]];
 meAngle[i_, j_, left_: "Spin", right_: "Spin"] :=
   SpinorChain[Spinor[left, "Angle", i], Spinor[right, "Angle", j]];
 meSquare[i_, j_, left_: "Helicity", right_: "Helicity"] :=

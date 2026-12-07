@@ -246,7 +246,7 @@ ConstructiveDiagrams`Private`readLegOrbit[text_, masses_, read_] := Module[
       If[Intersection[unique,ls] =!= {}, fail[]]; unique=Join[unique,ls];
       {StringStartsQ[g,"-"], Sort[ls]}]], StringSplit[fields[[1]],","]]];
     rules = If[fields[[2]] === "-", {}, decode /@ StringSplit[fields[[2]],","]];
-    If[!StringStartsQ[fields[[4]], "Shared["], fail[]];
+    If[fields[[4]] === "", fail[]];
     common = read[fields[[3]]];
     kernel = If[AssociationQ[ConstructiveDiagrams`Private`$orbitReadCache],
       With[{key={Map[#===0 &, masses],fields[[4]]}},
@@ -278,13 +278,86 @@ ConstructiveDiagrams`Private`materializeLegOrbit[
     common Total[expand /@ Tuples[Permutations[Last[#]] & /@ groups]]];
 ConstructiveDiagrams`Private`materializeLegOrbit[expr_] := expr;
 
+(* Brackets without commas denote a string of single-digit labels. Commas
+   delimit whole labels; parentheses retain a momentum sum as one insertion. *)
+ConstructiveDiagrams`Private`$modelBracketPattern =
+  "(?<![A-Za-z_0-9])(?:<|\\[)(?:[0-9]{2,}|[phs]?[0-9]+,(?:(?:[0-9]+|\\([0-9]+(?:\\+[0-9]+)+\\)|\\(p[0-9]+(?:\\+p[0-9]+)+\\)),)*[phs]?[0-9]+)(?:>|\\])";
+ConstructiveDiagrams`Private`$modelPolePattern =
+  "(?<![A-Za-z_0-9])s[0-9]{2,}(?:-(?:[A-Za-z_][A-Za-z_0-9]*|[0-9]+)\\^2)?(?![A-Za-z_0-9])";
+
+ConstructiveDiagrams`Private`modelBracket[text_, masses_] := Module[
+  {body = StringTake[text, {2,-2}], fields, legs, endpoint, middle, label, labels, validQ},
+  fields = If[StringContainsQ[body, ","], StringSplit[body, ","], Characters[body]];
+  label[s_] := FromDigits[StringDelete[s, StartOfString ~~ ("p" | "h" | "s")]];
+  labels[s_] := FromDigits /@ StringSplit[StringDelete[StringTake[s,{2,-2}], "p"], "+"];
+  legs = Flatten[If[StringStartsQ[#, "("], labels[#], label[#]] & /@ fields];
+  validQ[i_] := 1 <= i <= Length[masses];
+  If[!AllTrue[legs, validQ], Return[Failure["InvalidAmplitudeParticleLabel", <|"Bracket" -> text|>]]];
+  endpoint[s_, kind_] := With[{i = label[s]}, Spinor[Switch[StringTake[s,1],
+    "p", "Polarization", "s", "Spin", "h", "Helicity", _, If[masses[[i]] === 0, "Helicity", "Spin"]], kind, i]];
+  middle[s_] := Which[StringStartsQ[s,"(p"], Total[Mom /@ labels[s]], StringStartsQ[s,"("], Mom[Multiparticle @@ labels[s]], True, Mom[label[s]]];
+  SpinorChain @@ Join[{endpoint[First[fields], If[StringStartsQ[text,"<"],"Angle","Square"]]},
+    middle /@ Rest[Most[fields]], {endpoint[Last[fields], If[StringEndsQ[text,">"],"Angle","Square"]]}]
+];
+
+ConstructiveDiagrams`Private`modelPole[text_, scope_] := Module[{parts, legs, mass},
+  parts = StringSplit[StringDrop[text,1], "-"];
+  legs = FromDigits /@ Characters[First[parts]];
+  mass = If[Length[parts] === 1, 0,
+    ConstructiveDiagrams`Private`parseModelExpression[StringDrop[Last[parts],-2],scope]];
+  PropDen[Mom[Multiparticle @@ legs],mass]
+];
+
+(* Use the kernel arithmetic parser for long explicit formulas. Each atom is
+   parsed by HEPCAT once and replaced with an integer slot. Only known operators
+   and generated slots reach ToExpression; the model supplies no Wolfram code. *)
+ConstructiveDiagrams`Private`readModelArithmetic[text_, masses_, scope_] := Module[
+  {operators = {"+","-","*","/","^","(",")"}, simpleCall, pattern, values, slots, tag=Unique["modelArithmetic"],
+   atom, encode, chunks, expression, held, result},
+  (* Parse a complete typed scalar/color atom with balanced model arguments. *)
+  simpleCall = "(?:Sqrt|MomProd|ColorDelta|ColorStructure|ColorTrace|ColorGenerator)(?<args>\\[(?:[A-Za-z_0-9,]++|(?&args))*\\])";
+  pattern = StringRiffle[{ConstructiveDiagrams`Private`$modelBracketPattern,
+    ConstructiveDiagrams`Private`$modelPolePattern, simpleCall,
+    "[A-Za-z_][A-Za-z_0-9]*", "[0-9]+", "[+*/^()\\-]"}, "|"];
+  atom[t_] := Which[StringStartsQ[t, {"[","<"}], ConstructiveDiagrams`Private`modelBracket[t,masses],
+    StringMatchQ[t,RegularExpression[ConstructiveDiagrams`Private`$modelPolePattern]],
+      ConstructiveDiagrams`Private`modelPole[t,scope],
+    StringMatchQ[t, RegularExpression["xt?[0-9][0-9]"]],
+      If[StringStartsQ[t,"xt"],xTildeFactor,xFactor] @@ (FromDigits /@ Characters[StringTake[t,-2]]),
+    True, ConstructiveDiagrams`Private`parseModelExpression[t,scope]];
+  If[StringContainsQ[text, RegularExpression["[A-Za-z_][A-Za-z_0-9]*(?:\\s*\\(|\\s+\\[)"]], Return[$Failed]];
+  slots = AssociationThread[operators, operators]; values = {};
+  encode[chunk_] := Module[{tokens, new, extra, first = Length[values] + 1},
+    tokens = StringCases[chunk, RegularExpression[pattern]];
+    If[tokens === {} || StringJoin[tokens] =!= StringDelete[chunk,WhitespaceCharacter], Throw[$Failed,tag]];
+    new = Complement[DeleteDuplicates[tokens],Keys[slots]];
+    If[new =!= {},
+      extra = atom /@ new;
+      If[AnyTrue[extra,FailureQ], Throw[FirstCase[extra,_Failure],tag]];
+      values = Join[values,extra];
+      AssociateTo[slots, AssociationThread[new, ("#" <> ToString[#] & /@ Range[first,Length[values]])]]];
+    StringRiffle[Lookup[slots,tokens]," "]];
+  (* Bound temporary token lists. Neither a bracket nor a typed label atom
+     contains multiplication or division, so these are safe chunk boundaries. *)
+  chunks = If[StringLength[text] <= 16384, {text},
+    StringCases[text,RegularExpression[".{1,16384}[*/]|.+"]]];
+  expression = Catch[StringRiffle[encode /@ chunks," "],tag];
+  If[!StringQ[expression],Return[expression]];
+  held = Quiet[Check[ToExpression[expression, InputForm, HoldComplete],$Failed]];
+  If[held === $Failed, Return[$Failed]];
+  (* Every source atom has been replaced by a numbered slot, including
+     numbers. Only operators and parentheses survive from the input. *)
+  If[!FreeQ[held, Null], Return[$Failed]];
+  result = (Function @@ held) @@ values;
+  If[FreeQ[result, Indeterminate | ComplexInfinity | _DirectedInfinity],result,
+    Failure["InvalidModelExpression",<|"Reason"->"The model expression is not finite."|>]]
+];
+
 ConvertAmplitude[line_,particleList_,scope_:Automatic]:=Module[
-{masses={},res,SpinHelicity,parameterScope,segments,compactIndices,compactPattern,
- compactChain,convertSegment},
+{masses={},res,parameterScope,segments,compactPattern,convertSegment,compactText,tag=Unique["bracketParse"]},
 parameterScope=If[scope===Automatic,FirstCase[particleList,
 ModelParameter[_String,s_String,_String]:>s,"StandaloneConstructiveAmplitude",Infinity],scope];
 If[!StringQ[parameterScope],Return[Failure["InvalidModelParameterScope",<||>]]];
-SpinHelicity[mass_]:=If[mass===0,"Helicity","Spin"];
 Do[AppendTo[masses,ParticleMass[line[[ii]],particleList]],{ii,1,Length[line]-2}];
 If[StringStartsQ[line[[-1]], "LegOrbit["],
   Return[ConstructiveDiagrams`Private`readLegOrbit[line[[-1]],masses,
@@ -294,6 +367,8 @@ If[StringStartsQ[line[[-1]], "Shared["],
     With[{prefix = Most[line]}, Function[leaf,
       If[leaf === "" || StringStartsQ[leaf, "Shared["], Failure["InvalidSharedLeaf", <||>],
         ConvertAmplitude[Append[prefix, leaf], particleList, parameterScope]]]]]]];
+res = ConstructiveDiagrams`Private`readModelArithmetic[line[[-1]], masses, parameterScope];
+If[res =!= $Failed, Return[res]];
 (*If[line[[4]]=!="",AppendTo[masses,ParticleMass[line[[4]],particleList]]];*)
 (* Compact brackets must not consume typed arguments such as Mom[10],
    quoted labels, or substrings of model parameter names. *)
@@ -303,29 +378,21 @@ If[StringJoin[segments] =!= line[[-1]],
     "Reason" -> "Unmatched quotes or unsupported quoted-string escapes."|>]]];
 segments = If[StringStartsQ[#, "\""], #, StringReplace[#,
     RegularExpression["([A-Za-z_][A-Za-z_0-9]*)[ \\t\\r\\n]+\\["] -> "$1["]] & /@ segments;
-compactPattern = RegularExpression["(?<![A-Za-z_0-9])(<|\\[)([0-9]{2,})(>|\\])"];
-compactIndices = Flatten[Characters /@ Flatten[
-  StringCases[#, compactPattern -> "$2"] & /@
-    Select[segments, !StringStartsQ[#, "\""] &]]];
-If[!AllTrue[compactIndices, 1 <= FromDigits[#] <= Length[masses] &],
-  Return[Failure["InvalidAmplitudeParticleLabel", <|"Expression" -> line[[-1]]|>]]];
-compactChain[left_, digits_, right_] := Module[{labels = FromDigits /@ Characters[digits], endpoints},
-  endpoints = MapThread[Function[{label, kind},
-    "Spinor[\"" <> SpinHelicity[masses[[label]]] <> "\",\"" <> kind <> "\"," <>
-      ToString[label] <> "]"],
-    {{First[labels], Last[labels]},
-      {If[left === "<", "Angle", "Square"], If[right === ">", "Angle", "Square"]}}];
-  "SpinorChain[" <> StringRiffle[Join[{First[endpoints]},
-    ("Mom[" <> ToString[#] <> "]" & /@ Rest[Most[labels]]), {Last[endpoints]}], ","] <> "]"];
+compactPattern = RegularExpression[ConstructiveDiagrams`Private`$modelBracketPattern];
+compactText[s_] := Module[{value = ConstructiveDiagrams`Private`modelBracket[s,masses]},
+  If[FailureQ[value], Throw[value,tag]];
+  StringReplace[ToString[value, InputForm, PageWidth -> Infinity], {"ConstructiveDiagrams`" -> "", " " -> ""}]];
 convertSegment[text_] := If[StringStartsQ[text, "\""], text, StringReplace[text, {
 RegularExpression["(?<![A-Za-z_0-9])x(\\d)(\\d)(?![A-Za-z_0-9])"]:>"xFactor[$1,$2]",
 RegularExpression["(?<![A-Za-z_0-9])xt(\\d)(\\d)(?![A-Za-z_0-9])"]:>"xTildeFactor[$1,$2]",
-compactPattern :> compactChain["$1", "$2", "$3"],
-RegularExpression["(?<![A-Za-z_0-9])s(\\d)(\\d)-([a-zA-Z_][a-zA-Z_0-9]*|[0-9]+)\\^2(?![A-Za-z_0-9])"]:>"PropDen[Mom[Multiparticle[$1,$2]],$3]",
-RegularExpression["(?<![A-Za-z_0-9])s(\\d)(\\d)(?![A-Za-z_0-9])"]:>"PropDen[Mom[Multiparticle[$1,$2]],0]"
+b:compactPattern :> compactText[b],
+RegularExpression["(?<![A-Za-z_0-9])s([0-9]{2,})-([a-zA-Z_][a-zA-Z_0-9]*|[0-9]+)\\^2(?![A-Za-z_0-9])"] :>
+  "PropDen[Mom[Multiparticle[" <> StringRiffle[Characters["$1"],","] <> "]],$2]",
+RegularExpression["(?<![A-Za-z_0-9])s([0-9]{2,})(?![A-Za-z_0-9])"] :>
+  "PropDen[Mom[Multiparticle[" <> StringRiffle[Characters["$1"],","] <> "]],0]"
 }]];
-res = StringJoin[convertSegment /@ segments];
-ConstructiveDiagrams`Private`parseModelExpression[res,parameterScope]
+Catch[res = StringJoin[convertSegment /@ segments];
+ConstructiveDiagrams`Private`parseModelExpression[res,parameterScope],tag]
 ];
 
 
@@ -495,7 +562,7 @@ appendModelAmplitudes[directory_String, number_Integer, entries_List] := Module[
         If[nonphysical =!= {}, Throw[Failure["NonphysicalModelDenominators",
           <|"Particles" -> particles, "Denominators" -> nonphysical|>], tag]]];
       factorText = PlainText[factor, "Model"];
-      expressionText = PlainText[expression, "Model"];
+      expressionText = amplitudeModelText[expression, ParticleMass[#, model[[1]]] & /@ particles];
       If[!StringQ[factorText] || !StringQ[expressionText] ||
           AnyTrue[{factorText, expressionText},
             StringQ[#] && StringContainsQ[#, {"|", "\r", "\n"}] &],

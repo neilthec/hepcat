@@ -23,11 +23,17 @@ class ContractedLabels(unittest.TestCase):
             poly.deword("[110]")
 
     def test_projection_to_actual_external_momentum(self):
-        row = writer.row_body(["e", "E"] + ["A.+"] * 7 + ["A.-"], True, "Shared[1]")
+        row = writer.row_body(["e", "E"] + ["A.+"] * 7 + ["A.-"], True, "1")
         self.assertIn("S10=10@1", row)
         self.assertIn("PropDen[Mom[Multiparticle[1,10]],Me]", row)
-        row = writer.row_body(["e", "E"] + ["A.+"] * 7 + ["A.-"], False, "Shared[1]")
+        row = writer.row_body(["e", "E"] + ["A.+"] * 7 + ["A.-"], False, "1")
         self.assertIn("A9=10,S10=3", row)
+
+    def test_writer_keeps_polarization_endpoints_in_brackets(self):
+        data = {"particles": ["e", "E", "A.+"], "fractions": [{
+            "terms": [(1, "<31>", "[32]"), (1, "<32>", "[31]")],
+            "poles": [], "divisor": 1}]}
+        self.assertEqual(writer.kernel(data), "<p3,1>*[p3,2] + <p3,2>*[p3,1]")
 
 
 if __name__ == "__main__":

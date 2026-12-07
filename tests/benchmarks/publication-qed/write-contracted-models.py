@@ -10,8 +10,13 @@ import json
 import math
 from pathlib import Path
 import shutil
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from model_text import readable_expression
 
 base=importlib.import_module("contracted-polynomials")
+qed_masses = {"e": "Me", "E": "Me", "A.+": "0", "A.-": "0"}
 
 
 class Shared:
@@ -34,7 +39,11 @@ class Shared:
         for _,m in terms[1:]:common&=Counter(m)
         if common:
             rest=[(c,tuple((Counter(m)-common).elements())) for c,m in terms]
-            return self.op('*',*sorted(common.elements()),self.factor(rest))
+            factors = sorted(common.elements())
+            remainder = self.factor(rest)
+            if self.rows[remainder - 1] != "1":
+                factors.append(remainder)
+            return self.op('*', *factors)
         counts=Counter()
         for _,m in terms:counts.update(set(m))
         if not counts:return self.number(sum(c for c,_ in terms))
@@ -81,8 +90,10 @@ def kernel(data):
             factors.append(shared.record("(1/"+str(f['divisor'])+")"))
         parts.append(shared.op('*',*factors))
     root=shared.op('+',*parts)
-    assert root==len(shared.rows)
-    return "Shared["+";".join(shared.rows)+"]"
+    # Intern repeated terms while factoring. Write the actual spinor formula
+    # to the model so the table can be read without following numbered nodes.
+    return readable_expression("Shared["+";".join(shared.rows[:root])+"]",
+                               data["particles"], qed_masses)
 
 
 def row_body(legs,physical,body):
@@ -104,7 +115,8 @@ def row_body(legs,physical,body):
             ds="SpinorChain["+spinor("Helicity",ang,j)+","+spinor("Helicity",ang,i)+"]"
         den.append("("+ds+")^(-1)")
         rules.append(("A" if ang else "S")+str(i)+"="+rule)
-    return "LegOrbit["+";".join([",".join(groups) or "-",",".join(rules) or "-","*".join(den) or "1",body])+"]"
+    common = readable_expression("*".join(den) or "1", legs, qed_masses)
+    return "LegOrbit["+";".join([",".join(groups) or "-",",".join(rules) or "-",common,body])+"]"
 
 
 def prepare(directory,data,out):
