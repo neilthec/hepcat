@@ -437,6 +437,31 @@ build links the executable directly at ",
      Cell[BoxData[RowBox[{".", "/", "n", "_", "calchep"}]], "InlineFormula"],
      ". The directory belongs to the CMake build tree even when you configure \
 an alternative build location."}], "Notes"],
+  Cell[TextData[{"With ", Cell[BoxData[RowBox[{"\"IntegrationCuts\"", " ",
+         "->", " ", "Automatic"}]], "InlineFormula"], ", the CalcHEP and \
+MadEvent integrations use the same pointlike beam energies and the same \
+acceptance for photons, charged leptons and light jets (gluons and the u, d, \
+s and c flavors). The default is 500 GeV per beam, raised when necessary to \
+open the process. Each photon or charged lepton must have transverse momentum \
+of at least 10 GeV and absolute rapidity at most 2.5. The corresponding jet \
+limits are 20 GeV and 5. Each applicable pair must be separated by at least \
+0.4 in rapidity and azimuth. Rapidity equals pseudorapidity for photons."}],
+   "Notes"], Cell[TextData[{"For example, ",
+     Cell[BoxData[RowBox[{"\"IntegrationCuts\"", " ", "->", " ", "<|",
+         "\"BeamEnergy\"", " ", "->", " ", "250", ",", " ", "\"pta\"", " ",
+         "->", " ", "15", "|>"}]], "InlineFormula"], " sets 250 GeV per beam \
+and a 15 GeV minimum photon transverse momentum. Other entries retain their \
+automatic values. The transverse-momentum keys are pta, ptj and ptl for \
+photons, jets and charged leptons. The corresponding absolute rapidity limits \
+are etaa, etaj and etal. The minimum pair separations are draa, drjj, drll, \
+draj, dral and drjl. None leaves the integration settings to the external \
+programs."}], "Notes"], Cell[TextData[{"The Cuts menu in n_calchep displays \
+the bounds for the particles present. With ",
+     Cell[BoxData[RowBox[{"\"Overwrite\"", " ", "->", " ", "True"}]],
+      "InlineFormula"], ", re-exporting archives the previous CalcHEP session \
+beside the results directory when a new preset takes effect. Rebuilding with \
+the same settings preserves manual edits. The point-by-point validators use \
+their own phase-space samples."}], "Notes"],
   Cell[TextData[{"The numerical parameter and mass menus are connected to the \
 generated process, including dependent parameter functions. The explicit \
 width prescription of the supplied amplitude is retained. Unsupported \
@@ -702,6 +727,15 @@ application and Homebrew locations."}], "TableText"]},
         "TableText"], Cell[TextData[{"Whether existing generated project \
 files may be replaced. False protects an existing SPINAS output directory \
 from accidental overwriting."}], "TableText"]},
+      {Cell[TextData[{Cell[BoxData[RowBox[{"\"IntegrationCuts\""}]],
+           "InlineFormula"]}], "TableText"],
+       Cell[TextData[{Cell[BoxData[RowBox[{"Automatic"}]],
+           "InlineFormula"]}], "TableText"],
+       Cell[TextData[{"Use Automatic for matching pointlike beam energies and \
+final-state photon, charged-lepton and jet cuts in CalcHEP and MadEvent. \
+Supply an association to override BeamEnergy (per beam, in GeV) or individual \
+MadGraph run-card cuts. None leaves these choices to the external programs."}]\
+, "TableText"]},
       {Cell[TextData[{Cell[BoxData[RowBox[{"\"CalcHEPDirectory\""}]],
            "InlineFormula"]}], "TableText"],
        Cell[TextData[{Cell[BoxData[RowBox[{"None"}]], "InlineFormula"]}],

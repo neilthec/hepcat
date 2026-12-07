@@ -193,14 +193,14 @@ For large color-singlet expressions with at least three massive spin-half legs, 
 The native writer supports color singlets, SU(3) triplets, antitriplets and adjoints. A colored process exposes the fixed-color amplitude as `amp(spins, colors)`, with each color numbered from zero. Its `amp_squared(spins)` contracts all color components coherently and `amp2()` also averages the incoming colors. Supply the helicity components and the zero-based incoming leg positions to `write_spinas_process`. Set the model and installation paths for each generator in `external_options`, call `write_external_project`, then `validate_external_project`. These C++ APIs are declared in [spinas_export.hpp](spinas_export.hpp) and [external_export.hpp](external_export.hpp). CalcHEP tests the polarization sum. For validation the build uses the standalone denominator helper from the selected CalcHEP sources. CalcHEP 3.9.2's optional micrOMEGAs helper indexes a 40-entry width array starting at one. A process with 40 or more distinct denominators can then acquire unintended widths. A binary-only installation that supplies this helper reports the affected process before evaluation. The native validator appends `-g0` to a private copy of the CalcHEP compiler flags for its temporary matrix library. This saves disk space when linking processes with thousands of squared diagrams and preserves the selected arithmetic and optimization settings. MadGraph tests each labeled massless helicity with massive spins summed, and checks the complete rate independently against the exported spin sum. For spurious-pole expressions with identical massless bosons, the generated squared-rate routine estimates cancellation and can choose a better-conditioned, Bose-equivalent ordering. The complex polarized amplitude keeps the original ordering and phase convention for use in spin correlations. Widths are disabled during comparisons. Both C++ notebook drivers default to 100,000 common phase-space points per family and engine. Use `--points N` to choose another sample size (minimum 10,000, or 100,000 in QED publication mode). At seven points the full families include all 32 ordered five-photon helicities, all eight ordered three-photon helicities with four fermions, and both single-photon helicities with six fermions. The exporter obtains permutations of identical photons from the constructed representatives. Selecting only the published five-positive-photon case runs a fixed-helicity MadGraph comparison.
 
 For a single calculation, use `--family`, `--helicity` and `--construct-only`.
-For an all-photon final state, set `external_options::photon_cuts` to a
-`photon_integration_cuts` value with the energy per pointlike beam, minimum
-photon transverse momentum, maximum absolute pseudorapidity, and minimum
-photon-pair separation. New CalcHEP and MadEvent sessions use the same settings.
-The CalcHEP exporter also defines `a` for photons, `j` for gluons and flavors
-1 through 4, and `l` for charged leptons from the model. Existing CalcHEP
-sessions keep their settings. See the [QED example](../examples/README.md)
-for the numerical integration commands.
+For supported colorless tree processes the CalcHEP and MadEvent integrations
+use the same pointlike beam energy and acceptance by default. For example,
+`options.integration_cuts["BeamEnergy"] = 250;` sets 250 GeV per beam, and
+`options.integration_cuts["pta"] = 15;` sets a 15 GeV minimum photon transverse
+momentum. Set `options.matched_integration_cuts = false;` to use the backend
+defaults. Existing `external_options::photon_cuts` overrides are supported for
+all-photon final states. See the [QED example](../examples/README.md) for
+the default cuts, CalcHEP aliases and numerical integration commands.
 
 An external Feynman model is used only after completion. An unresolved
 residue or high-energy constraint is reported as a failed construction.

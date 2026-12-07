@@ -132,6 +132,23 @@ def validate_config(data):
     expected_divisor = full_divisor / (2 ** len(fixed_incoming))
     if configurations and not math.isclose(divisor, expected_divisor):
         raise MadEventSetupError("InitialSpinAverage does not match the selected incoming helicities.")
+    cuts = config.get("IntegrationCuts")
+    if cuts is not None:
+        keys = {"BeamEnergy", "pta", "ptj", "ptl", "etaa", "etaj", "etal",
+                "draa", "drjj", "drll", "draj", "dral", "drjl"}
+        if not isinstance(cuts, dict) or set(cuts) != keys or "PhotonIntegrationCuts" in config:
+            raise MadEventSetupError("Expected one complete IntegrationCuts preset.")
+        cuts = {key: finite_real(value, key) for key, value in cuts.items()}
+        if any(v < 0 and not (k.startswith("eta") and v == -1) for k, v in cuts.items()):
+            raise MadEventSetupError("Invalid integration cut. Use -1 to disable a rapidity bound.")
+        energy = cuts["BeamEnergy"]
+        if energy <= max(physical_masses[:2]):
+            raise MadEventSetupError("The beam energy must exceed both incoming masses.")
+        p1, p2 = [math.sqrt((energy - m) * (energy + m)) for m in physical_masses[:2]]
+        if 4 * energy**2 - (p1 - p2)**2 <= sum(physical_masses[2:])**2:
+            raise MadEventSetupError("The collision energy must exceed the final-state mass threshold.")
+        config["IntegrationCuts"] = cuts
+    # Older native exports supply this photon-only preset.
     cuts = config.get("PhotonIntegrationCuts")
     if cuts is not None:
         keys = {"BeamEnergy", "MinPt", "MaxAbsEta", "MinDeltaR"}
@@ -318,13 +335,18 @@ def set_card_value(path, key, value):
 
 
 def initialize_run_cards(process, config=None):
-    """Set pointlike beams and the requested photon acceptance for a new session."""
+    """Set pointlike beams and matching acceptance in both cards for a new session."""
     settings = {"lpp1": "0", "lpp2": "0", "nhel": "0", "hel_recycling": ".False."}
     cuts = (config or {}).get("PhotonIntegrationCuts")
     if cuts:
         settings.update({"ebeam1": str(cuts["BeamEnergy"]), "ebeam2": str(cuts["BeamEnergy"]),
                          "pta": str(cuts["MinPt"]), "etaa": str(cuts["MaxAbsEta"]),
                          "draa": str(cuts["MinDeltaR"])})
+    cuts = (config or {}).get("IntegrationCuts")
+    if cuts:
+        settings.update({key: value for key, value in cuts.items() if key != "BeamEnergy"})
+        settings.update(ebeam1=cuts["BeamEnergy"], ebeam2=cuts["BeamEnergy"], polbeam1=0, polbeam2=0,
+                        maxjetflavor=4, ptgmin=0)
     # Existing sessions with the same settings keep their user cards.
     for filename in ("run_card.dat", "run_card_default.dat"):
         card = process / "Cards" / filename
@@ -605,6 +627,8 @@ def configuration_fingerprint(config, link=None):
         payload["MassParameterPDGs"] = config["MassParameterPDGs"]
     if config.get("PhotonIntegrationCuts"):
         payload["PhotonIntegrationCuts"] = config["PhotonIntegrationCuts"]
+    if config.get("IntegrationCuts"):
+        payload["IntegrationCuts"] = config["IntegrationCuts"]
     payload["LinkConfiguration"] = link
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 

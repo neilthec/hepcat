@@ -79,6 +79,7 @@ TEST_SUITES = (
     "spinas-calchep-tests.wl",
     "spinas-madgraph-tests.wl",
     "spinas-madevent-tests.wl",
+    "spinas-integration-cuts-tests.wl",
     "spinas-calchep-numerical-tests.wl",
     "spinas-native-project-tests.wl", "spinas-scalar-cache-tests.wl", "spinas-optimized-tests.wl",
     "spinas-polarization-tests.wl",

@@ -59,21 +59,23 @@ int main(int argc, char **argv) {
     }
     o.photon_cuts = photon_integration_cuts{120.0, 12.0, 2.5, 0.25};
     write_external_project(project, elementary, o);
-    std::ifstream session_file(tmp / "calchep-session-defaults.dat");
-    std::string session{std::istreambuf_iterator<char>(session_file), {}};
-    std::ifstream madevent_file(tmp / "madevent-config.json");
-    std::string madevent{std::istreambuf_iterator<char>(madevent_file), {}};
+    auto read = [](const fs::path &file) {
+      std::ifstream input(file);
+      return std::string{std::istreambuf_iterator<char>(input), {}};
+    };
+    const auto session = read(tmp / "calchep-session-defaults.dat");
+    const auto madevent = read(tmp / "madevent-config.json");
     if (session.find("a      | A |") == std::string::npos ||
         session.find("l      | E, e |") == std::string::npos ||
         session.find("j      |") != std::string::npos ||
         session.find("T(a)          | 12") == std::string::npos ||
-        session.find("N(a)          | -2.5") == std::string::npos ||
+        session.find("Y(a)          | -2.5") == std::string::npos ||
         session.find("J(a,a)        | 0.25") == std::string::npos ||
-        madevent.find("\"PhotonIntegrationCuts\"") == std::string::npos ||
+        madevent.find("\"IntegrationCuts\"") == std::string::npos ||
         madevent.find("\"BeamEnergy\": 120") == std::string::npos ||
-        madevent.find("\"MinPt\": 12") == std::string::npos ||
-        madevent.find("\"MaxAbsEta\": 2.5") == std::string::npos ||
-        madevent.find("\"MinDeltaR\": 0.25") == std::string::npos)
+        madevent.find("\"pta\": 12") == std::string::npos ||
+        madevent.find("\"etaa\": 2.5") == std::string::npos ||
+        madevent.find("\"draa\": 0.25") == std::string::npos)
       throw std::runtime_error("Shared photon settings must reach both numerical backends");
     for (const auto *path :
          {"external.cmake", "calchep-model.inc", "madevent-config.json",
@@ -92,7 +94,7 @@ int main(int argc, char **argv) {
         return 1;
     } else {
       auto no_preset = o;
-      no_preset.photon_cuts.reset();
+      no_preset.matched_integration_cuts = false;
       write_external_project(project, model(argv[1], 1), no_preset);
       std::ifstream sm_session_file(tmp / "calchep-session-defaults.dat");
       const std::string sm_session{std::istreambuf_iterator<char>(sm_session_file), {}};
@@ -100,6 +102,63 @@ int main(int argc, char **argv) {
           sm_session.find("l      | E, L, M, e, l, m |") == std::string::npos ||
           sm_session.find("#Cuts") != std::string::npos)
         throw std::runtime_error("CalcHEP must seed the model's jet and lepton aliases without imposing cuts");
+      if (read(tmp / "madevent-config.json").find("\"IntegrationCuts\"") != std::string::npos)
+        throw std::runtime_error("Opting out must disable matched MadEvent cuts as well");
+
+      // A source-only mixed final state exercises complete defaults, ordinary
+      // overrides, massive-pair separation and the per-leg 20 GeV exemption.
+      const model sm(argv[1], 1);
+      const std::vector<std::string> mixed_legs{"e", "E", "e", "E", "M", "A.+"};
+      std::vector<std::string> mixed_masses;
+      for (const auto &leg : mixed_legs) mixed_masses.push_back(sm.particle(leg).mass);
+      auto other_helicity = mixed_legs;
+      other_helicity.back() = "A.-";
+      auto mixed = write_spinas_process(tmp / "mixed", sm,
+          {{mixed_legs, amp_expression("0", mixed_masses)}, {other_helicity, amp_expression("0", mixed_masses)}},
+          export_options);
+      auto mixed_options = o;
+      mixed_options.photon_cuts.reset();
+      mixed_options.allowed_pdgs.clear();
+      mixed_options.integration_cuts = {{"ptl", 13}, {"etaa", -1}, {"draa", 0}};
+      mixed.mass_defaults[4] = 25; // MadEvent setcuts.f excludes this muon.
+      write_external_project(mixed, sm, mixed_options);
+      const auto mixed_session = read(mixed.directory / "calchep-session-defaults.dat");
+      const auto mixed_card = read(mixed.directory / "madevent-config.json");
+      for (const auto *token : {"lcut   | E, e |", "T(lcut)       | 13", "Y(lcut)", "T(a)",
+                                "Udr3_4", "Udr3_6", "Udr4_6"})
+        if (mixed_session.find(token) == std::string::npos)
+          throw std::runtime_error(std::string("Missing mixed-process CalcHEP setting: ") + token);
+      for (const auto *token : {"Udr3_5", "Udr4_5", "Udr5_6", "Y(a)", "T(l)"})
+        if (mixed_session.find(token) != std::string::npos)
+          throw std::runtime_error(std::string("Unexpected mixed-process CalcHEP cut: ") + token);
+      for (const auto *key : {"BeamEnergy", "pta", "ptj", "ptl", "etaa", "etaj", "etal",
+                              "draa", "drjj", "drll", "draj", "dral", "drjl"})
+        if (mixed_card.find(std::string("\"") + key + "\": ") == std::string::npos)
+          throw std::runtime_error(std::string("Missing MadEvent integration key: ") + key);
+      if (mixed_card.find("\"BeamEnergy\": 500") == std::string::npos ||
+          mixed_card.find("\"ptl\": 13") == std::string::npos ||
+          read(mixed.directory / "calchep-replay.json").find("IntegrationCuts") != std::string::npos)
+        throw std::runtime_error("Expected matching Monte Carlo settings and independent validation");
+      auto threshold = mixed;
+      threshold.mass_defaults[0] = 400;
+      threshold.mass_defaults[4] = 700;
+      write_external_project(threshold, sm, mixed_options);
+      if (read(threshold.directory / "madevent-config.json").find("\"BeamEnergy\": 500") == std::string::npos)
+        throw std::runtime_error("Keep 500 GeV per beam when unequal-mass production is accessible");
+      threshold.mass_defaults[0] = 600;
+      write_external_project(threshold, sm, mixed_options);
+      if (read(threshold.directory / "madevent-config.json").find("\"BeamEnergy\": 1200") == std::string::npos)
+        throw std::runtime_error("Raise the common beam energy when the incoming mass exceeds 500 GeV");
+      for (const auto &invalid : std::vector<std::map<std::string,double>>{
+               {{"BeamEnergy", 1}}, {{"ptl", -1}}, {{"unknown", 9}}}) {
+        mixed_options.integration_cuts = invalid;
+        try {
+          write_external_project(mixed, sm, mixed_options);
+          throw std::runtime_error("Invalid numerical integration settings were accepted");
+        } catch (const std::invalid_argument &) {
+        }
+      }
+
 #if defined(__unix__) || defined(__APPLE__)
       // Some Fortran runtimes exit successfully before the validation report is written.
       const auto build = tmp / "build";

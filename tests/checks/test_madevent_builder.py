@@ -268,6 +268,35 @@ class MadEventBuilderTests(unittest.TestCase):
                 self.assertIn(value, card)
             self.assertEqual(card.count("= pta"), 1)
 
+    def test_matched_phase_space_cards_and_session_fingerprint(self):
+        process = self.directory / "mixed-session"
+        (process / "Cards").mkdir(parents=True)
+        cards = [process / "Cards" / name for name in ("run_card.dat", "run_card_default.dat")]
+        for card in cards:
+            card.write_text("  100 = ebeam1\n  5 = maxjetflavor\n  -100 = polbeam2\n")
+        cuts = {"BeamEnergy": 250, "pta": 12, "ptj": 20, "ptl": 10, "etaa": -1,
+                "etaj": 5, "etal": 2.5, "draa": 0, "drjj": .4, "drll": .4,
+                "draj": .5, "dral": .1, "drjl": .4}
+        checked = builder.validate_config(dict(self.config, IntegrationCuts=cuts))
+        builder.initialize_run_cards(process, checked)
+        expected = dict(cuts, ebeam1=250, ebeam2=250, polbeam1=0, polbeam2=0,
+                        lpp1=0, lpp2=0, ptgmin=0, maxjetflavor=4)
+        del expected["BeamEnergy"]
+        for card in cards:
+            settings = {}
+            for line in card.read_text().splitlines():
+                if "=" in line:
+                    value, key = (s.strip() for s in line.split("!")[0].split("="))
+                    self.assertNotIn(key, settings)
+                    settings[key] = value
+            self.assertEqual({key: float(settings[key]) for key in expected}, expected)
+        changed = dict(checked, IntegrationCuts=dict(cuts, dral=.3))
+        self.assertNotEqual(builder.configuration_fingerprint(checked), builder.configuration_fingerprint(changed))
+        for invalid in (dict(cuts, ptj=-1), dict(cuts, etal=-.5), dict(cuts, BeamEnergy=0),
+                        dict(cuts, arbitrary=1)):
+            with self.subTest(invalid=invalid), self.assertRaises(builder.MadEventSetupError):
+                builder.validate_config(dict(self.config, IntegrationCuts=invalid))
+
     def test_native_run_card_api_and_matrix_integrity_are_guarded(self):
         process = self.directory / "madevent"
         (process / "bin" / "internal").mkdir(parents=True)

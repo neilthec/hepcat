@@ -67,6 +67,34 @@ int main(){
   int checks=0;
   auto check=[&](bool good){++checks;if(!good)throw std::runtime_error("unit check "+std::to_string(checks));};
   {
+    // A massive lepton and two massless particles in their center-of-mass frame.
+    const double energy = std::sqrt(209.) + std::sqrt(2.) + std::sqrt(137.);
+    const double momenta[] = {
+      energy / 2., 0., 0., energy / 2., energy / 2., 0., 0., -energy / 2.,
+      std::sqrt(209.), 3., 0., 10., std::sqrt(2.), 1., 0., 1., std::sqrt(137.), -4., 0., -11.
+    };
+    // Independently use y = asinh(pz / transverse mass). A cut at 0.4
+    // rejects this pair in rapidity and accepts it in pseudorapidity.
+    const double y_difference = std::abs(std::asinh(10. / std::sqrt(109.)) - std::asinh(1.));
+    const double eta_difference = std::asinh(10. / 3.) - std::asinh(1.);
+    double distance = 0.;
+    check(hepcat_calchep::madgraph_delta_r("dr3_4", 2, 3, momenta, distance));
+    check(std::abs(distance - y_difference) < 1.e-14 && distance < 0.4 && eta_difference > 0.4);
+    check(!hepcat_calchep::madgraph_delta_r("dr2_4", 2, 3, momenta, distance));
+    check(!hepcat_calchep::madgraph_delta_r("dr3_6", 2, 3, momenta, distance));
+    check(!hepcat_calchep::madgraph_delta_r("dr3_3", 2, 3, momenta, distance));
+    check(!hepcat_calchep::madgraph_delta_r("dr3_4x", 2, 3, momenta, distance));
+    std::array<double,48> multileg{};
+    const double angle = 0.01;
+    for (int leg : {10, 12}) {
+      double* p = multileg.data() + 4 * (leg - 1);
+      p[0] = 1.; p[1] = -std::cos(angle); p[2] = (leg == 10 ? 1. : -1.) * std::sin(angle);
+    }
+    check(hepcat_calchep::madgraph_delta_r("dr10_12", 2, 10, multileg.data(), distance));
+    check(std::abs(distance - 2. * angle) < 1.e-14);
+    check(hepcat_calchep::madgraph_delta_r("dr3_12", 2, 10, multileg.data(), distance) && distance == 0.);
+  }
+  {
     hepcat_calchep::NumericalProcess<ProbeProcess>a(c);
     auto i=a.process_interface();
     REAL mass;int pdg; i.pinf(1,1,&mass,&pdg);check(mass==1&&pdg==11);
