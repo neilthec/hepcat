@@ -67,7 +67,7 @@ int main() try {
     // them afresh. Set false to construct them from vertices and lower amplitudes.
     const bool retrieve = false;
     const bool physical_poles = true; // false selects the spurious-pole model.
-    const bool validate_nine_point = false; // The nine-point checks are much slower.
+    const bool validate_seven_point = true; // Set false to skip the final validation.
     const std::size_t validation_points = 100000;
 
     // Use readable for a direct formula per helicity. Use optimized to share
@@ -170,19 +170,20 @@ int main() try {
         std::cout << "CalcHEP and MadGraph skipped. See the project CMakeLists.txt to build SPINAS.\n";
     }
 
-    // Look up an exact model expression used in the paper (seven photons).
-    const std::vector<std::string> nine_point = {
-        "e", "E", "A.+", "A.+", "A.+", "A.+", "A.+", "A.+", "A.+"
+    // Retrieve the seven-point amplitude for an electron, a positron, and five
+    // positive-helicity photons. A missing catalog entry returns zero.
+    const std::vector<std::string> seven_point = {
+        "e", "E", "A.+", "A.+", "A.+", "A.+", "A.+"
     };
-    const auto stored = catalog.retrieve_amplitude(nine_point);
-    // A lookup returns zero if the selected process is absent from the model.
-    std::cout << "\nSeven-positive-photon catalog lookup complete.\n";
-    // The nine-point formula can be large. To display it use stored.plain_text().
-    // To save a LaTeX fragment, uncomment the line below.
-    // std::ofstream(output / "eeAAAAAAA.tex") << stored.latex() << '\n';
-    if (validate_nine_point) {
-        amplitude nine_point_process(nine_point, vertices, catalog);
-        show_checks(nine_point_process.validate(stored, construction.validation));
+    const auto stored = catalog.retrieve_amplitude(seven_point);
+    std::cout << "\nFive positive-helicity photons (seven-point catalog lookup)\n";
+    // Use stored.plain_text() to display the formula, or save it as LaTeX:
+    // std::ofstream(output / "eeAAAAA.tex") << stored.latex() << '\n';
+    if (validate_seven_point) {
+        amplitude process(seven_point, vertices, catalog, feynman);
+        std::cout << "  Validating the catalog amplitude at " << validation_points
+                  << " phase-space points" << std::endl;
+        show_checks(process.validate(stored, construction.validation));
     }
     return 0;
 } catch (const std::exception& error) {

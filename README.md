@@ -16,8 +16,8 @@ Feynman diagrams provide an independent check of the completed amplitude.
 
 In Mathematica, open a notebook, evaluate **Setup**, then evaluate the process
 and validation cells you want. Both QED examples show scattering and three-photon export.
-The notebook retrieves and validates a seven-point amplitude. The C++ program
-also demonstrates nine-point lookup. [QED example instructions](examples/README.md)
+Both retrieve and validate the seven-point amplitude with five positive-helicity
+photons. [QED example instructions](examples/README.md)
 
 To read the exact formula stored in the QED catalog, set the Wolfram working
 directory to the repository root and load the package in its own cell.

@@ -7,10 +7,10 @@ assignments. The C++ example constructs the three-photon amplitudes. The
 notebook constructs the mixed two-photon amplitude and uses the catalog
 for the three-photon export.
 
-The notebook finishes by retrieving and validating the seven-point amplitude
-with five positive-helicity photons. Set `validateSevenPoint = False` in
-Setup to skip that validation. The C++ example finishes with a nine-point
-lookup for seven positive-helicity photons.
+Both examples finish by retrieving and validating the seven-point amplitude
+for an electron, a positron, and five positive-helicity photons. To skip this
+final validation, set `validateSevenPoint = False` in the notebook's Setup or
+`validate_seven_point = false` in the C++ example.
 
 ## Run an example
 
