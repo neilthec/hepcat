@@ -136,7 +136,7 @@ all-line transverse shift. The native README explains how a model declares \
 this assumption. Both routes use an attached Feynman model only for the final \
 independent check."}], "TechNoteText"],
   Cell[TextData[{"The standalone C++ example in \
-examples/QED-9-point-construction.cpp constructs a small QED family, checks \
+examples/QED-construction.cpp constructs a small QED family, checks \
 it, and retrieves a formula from the full QED catalog. Use \
 write_spinas_process to combine labeled helicities into a numerical process. \
 Use write_external_project to generate the CalcHEP and MadEvent integrations. \

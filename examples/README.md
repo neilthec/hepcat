@@ -1,14 +1,16 @@
 # QED amplitude examples
 
-The [C++ example](QED-9-point-construction.cpp) and the
-[Mathematica notebook](QED-9-point-construction.nb) work through the same
-processes. Both construct electron-positron scattering. The C++ example
-constructs the three-photon helicity amplitudes. The notebook constructs
-the mixed two-photon amplitude and uses the catalog for the three-photon
-export. Both exports cover all eight three-photon helicity assignments.
-The last example looks up the amplitude with seven positive-helicity photons.
-The nine-point formula is large. The examples show how to print it or save
-it on request.
+The [C++ example](QED-construction.cpp) and the
+[Mathematica notebook](QED-construction.nb) both construct
+electron-positron scattering and export all eight three-photon helicity
+assignments. The C++ example constructs the three-photon amplitudes. The
+notebook constructs the mixed two-photon amplitude and uses the catalog
+for the three-photon export.
+
+The notebook finishes by retrieving and validating the seven-point amplitude
+with five positive-helicity photons. Set `validateSevenPoint = False` in
+Setup to skip that validation. The C++ example finishes with a nine-point
+lookup for seven positive-helicity photons.
 
 ## Run an example
 
