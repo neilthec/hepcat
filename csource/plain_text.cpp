@@ -212,7 +212,9 @@ class formatter {
                 return false;
             label += std::string(position == "\"Upper\"" ? "^{" : "_{") +
                      (tex ? render(n.args[4]).text : algebra.format(n.args[4])) + "}";
-        } else if (kind == "\"Xi\"")
+        } else if (!tex && kind == "\"Polarization\"")
+            label = "p" + label;
+        else if (kind == "\"Xi\"")
             label = (tex ? "\\xi_{" : "xi_{") + label + "}";
         else if (kind == "\"Zeta\"")
             label = (chirality == "\"Angle\"" ? (tex ? "\\zeta_{" : "zeta_{")
@@ -233,6 +235,18 @@ class formatter {
         std::vector<std::string> labels{first};
         for (std::size_t i = 1; i + 1 < n.args.size(); ++i) {
             const auto& insertion = node(n.args[i]);
+            if (!tex && insertion.head == "Plus") {
+                std::vector<std::string> momenta;
+                for (Id child : insertion.args) {
+                    const auto& p = node(child);
+                    if (p.head != "Mom" || p.args.size() != 1 || leg(p.args[0]).empty()) return {};
+                    momenta.push_back("p" + leg(p.args[0]));
+                }
+                if (momenta.empty()) return {};
+                labels.push_back("(" + join(momenta, "+") + ")");
+                compact = false;
+                continue;
+            }
             if (insertion.head != "Mom" || insertion.args.size() != 1)
                 return {};
             auto momentum = leg(insertion.args[0]);
@@ -241,7 +255,13 @@ class formatter {
                 auto legs = leg_list(insertion.args[0]);
                 if (legs.empty())
                     return {};
-                momentum = subscript("P", legs);
+                if (tex) {
+                    momentum = subscript("P", legs);
+                } else {
+                    std::vector<std::string> parts;
+                    for (Id child : node(insertion.args[0]).args) parts.push_back(leg(child));
+                    momentum = "(" + join(parts, "+") + ")";
+                }
             }
             labels.push_back(momentum);
         }

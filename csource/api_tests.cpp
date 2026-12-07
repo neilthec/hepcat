@@ -42,6 +42,12 @@ void test_plain_text() {
     check_plain_text(R"(SpinorChain[Spinor["Helicity","Angle",1],Spinor["Helicity","Angle",10]])",
                      "<1,10>", 10);
 
+    check_plain_text(R"(SpinorChain[Spinor["Polarization","Angle",3],Spinor["Spin","Angle",1]])", "<p3,1>");
+    check_plain_text(R"(SpinorChain[Spinor["Spin","Square",1],Mom[Multiparticle[2,3]],Spinor["Polarization","Angle",4]])",
+                     "[1,(2+3),p4>");
+    check_plain_text(R"(SpinorChain[Spinor["Spin","Square",1],Plus[Mom[2],Mom[3]],Spinor["Polarization","Angle",4]])",
+                     "[1,(p2+p3),p4>");
+
     const std::string momentum = "Mom[Multiparticle[1,3]]";
     const std::string mass = R"(ModelParameter["Me","QED","Real"])";
     check_plain_text("PropDen[" + momentum + ",0]", "s_13");

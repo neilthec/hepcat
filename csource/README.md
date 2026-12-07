@@ -153,6 +153,10 @@ To retrieve the catalog expression in the same example, call
 This uses the public model table. An absent entry returns the zero expression.
 The QED driver can validate a retrieved expression with `--retrieve`.
 
+The amplitude column uses angle and square brackets. For example, `[13]<24>` is the product of two brackets. In `<1,(2+3),4]`, the insertion is the sum of momenta 2 and 3. The particle table identifies the ordinary massive and massless spinors. A marked endpoint such as `p3` in `<p3,1>` is a polarization spinor that still needs its photon reference choice.
+
+The table syntax is `LegOrbit[groups;projections;common;formula]`. The last field is the spinor formula to sum. For example, `-1.3,+5.6` antisymmetrizes legs 1 and 3 and symmetrizes legs 5 and 6. The reader permutes the external labels, applies the listed substitutions to marked polarization endpoints, and multiplies the sum by the common factor. The rule `A5=6` takes the angle endpoint of photon 5 from leg 6. The rule `A5=5@1` uses the square spinor of leg 5 contracted with momentum 1. A dash denotes an empty group or substitution list.
+
 ## Validate the final amplitude
 
 Give the process its elementary model, lower-point amplitude model and, optionally, a separate CalcHEP model. Here the first two external legs are the incoming electron and positron. The stored analytic expression uses all momenta incoming.

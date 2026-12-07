@@ -119,6 +119,30 @@ void fixture_tests() {
     const model shared(test.dir, 1);
     check(shared.vertices()[0].expression == shared.vertices()[1].expression,
           "shared model expression differs from ordinary model algebra");
+    // Ordinary spinors, polarization endpoints and sums of momenta must keep
+    // their distinct symbolic meanings when a readable model is loaded.
+    test.write("amps1.mdl",
+        "q|Q|A.+||1|<1,(2+3),p3]/(s123-mass^2)\n"
+        "q|Q|A.-||1|SpinorChain[Spinor[\"Spin\",\"Angle\",1],Mom[Multiparticle[2,3]],"
+        "Spinor[\"Polarization\",\"Square\",3]]/PropDen[Mom[Multiparticle[1,2,3]],mass]\n"
+        "q|Q|A.+||1|LegOrbit[-1.2;A3=3@2;1;<1,p3>]\n"
+        "q|Q|A.+||1|LegOrbit[-1.2;A3=3@2;1;Shared[SpinorChain[Spinor[\"Spin\",\"Angle\",1],"
+        "Spinor[\"Polarization\",\"Angle\",3]]]]\n======\n");
+    const model readable(test.dir, 1);
+    check(readable.vertices()[0].expression == readable.vertices()[1].expression,
+          "compact summed momentum, propagator or polarization changed");
+    check(readable.vertices()[2].expression == readable.vertices()[3].expression,
+          "ordinary permutation seed differs from its shared expression");
+    test.write("amps1.mdl", "q|Q|A.+||1|[p3,(p1+p2),s1>\n"
+                            "q|Q|A.-||1|SpinorChain[Spinor[\"Polarization\",\"Square\",3],"
+                            "Mom[1]+Mom[2],Spinor[\"Spin\",\"Angle\",1]]\n======\n");
+    const model momentum_sum(test.dir, 1);
+    check(momentum_sum.vertices()[0].expression == momentum_sum.vertices()[1].expression,
+          "explicit sum of momenta changed structure");
+    for (const std::string bad : {"<p1,2,p4]", "<1,(2+4),3]", "<1,(2+3)]", "<1,h2,3]"}) {
+        test.write("amps1.mdl", "q|Q|A.+||1|" + bad + "\n======\n");
+        rejects([&] { model invalid(test.dir, 1); }, "invalid spinor bracket accepted: " + bad);
+    }
     // Permute the external legs first. Their reference is fixed in the
     // physical process, even if it also occurs in the alternating group.
     test.write("amps1.mdl",
@@ -158,11 +182,31 @@ void fixture_tests() {
         rejects([&] { feynman_term(invalid); }, "non-scalar Dirac operation accepted");
 
 }
+void check_readable_model_source(const fs::path& path) {
+    std::ifstream input(path);
+    check(input.is_open(), "Could not open model source " + path.string());
+    std::string line;
+    std::size_t line_number = 0;
+    while (std::getline(input, line)) {
+        ++line_number;
+        if (line.find('|') == std::string::npos) continue;
+        for (const char* spelling : {"Shared[", "SpinorChain["}) {
+            if (line.find(spelling) != std::string::npos)
+                throw std::runtime_error(path.string() + ":" + std::to_string(line_number) +
+                                         " uses internal notation " + spelling);
+        }
+    }
+    check(!input.bad(), "Could not read model source " + path.string());
+}
+
 void repository_tests(const fs::path& repo) {
     auto dir = repo / "models";
     std::vector<model> models;
-    for (unsigned i = 1; i <= 5; ++i)
+    check_readable_model_source(repo / "models/reference/qed-sewing/amps3.mdl");
+    for (unsigned i = 1; i <= 5; ++i) {
+        check_readable_model_source(dir / ("amps" + std::to_string(i) + ".mdl"));
         models.emplace_back(dir, i);
+    }
     check(models[0].parameter_scope() == models[1].parameter_scope() &&
               models[2].parameter_scope() == models[3].parameter_scope() &&
               models[3].parameter_scope() == models[4].parameter_scope() &&

@@ -2,5 +2,5 @@ QED
  Amplitudes 
 P1   |P2   |P3   |P4   |>   Factor                   <|> Amplitude/Factor
 e | E | E | e | -2*EE^2 | (<24>[13]+<23>[14]+<14>[23]+<13>[24])/s12 - (<34>[12]-<23>[14]-<14>[23]+<12>[34])/s13
-e | E | A.+ | -Sqrt[2]*EE | (SpinorChain[Spinor["Polarization","Angle",3],Spinor["Spin","Angle",1]]*SpinorChain[Spinor["Polarization","Square",3],Spinor["Spin","Square",2]] + SpinorChain[Spinor["Polarization","Angle",3],Spinor["Spin","Angle",2]]*SpinorChain[Spinor["Polarization","Square",3],Spinor["Spin","Square",1]])
+e | E | A.+ | -Sqrt[2]*EE | (<p3,1>*[p3,2] + <p3,2>*[p3,1])
 ====================================================================================================================================================================================

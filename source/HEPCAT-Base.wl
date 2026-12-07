@@ -437,9 +437,9 @@ plainTextPower[base_, exponent_] := Module[{left = PlainText[base], right = Plai
   left <> "^" <> If[IntegerQ[exponent], right, "(" <> right <> ")"] <> " "
 ];
 
-amplitudeModelText[expression_] := Module[
+amplitudeModelText[expression_, masses_:Automatic] := Module[
   {tag = Unique["amplitudeText"], emit, fail, namePattern,
-   typedHeads, scalarHeads, compactChainQ, compactPropagatorQ, result},
+   typedHeads, scalarHeads, compactChainQ, extendedChainQ, inferredQ, endpoint, insertion, compactPropagatorQ, result},
   namePattern = RegularExpression["[A-Za-z_][A-Za-z_0-9]*"];
   typedHeads = {SpinorChain, Spinor, SpinorTrace, Mom, MomProd, Multiparticle,
     Mass, PropDen, xFactor, xTildeFactor, Coupling, Mandelstahm, ConstructiveDiagrams`VectorSpinIndex,
@@ -450,14 +450,26 @@ amplitudeModelText[expression_] := Module[
   fail[value_] := Throw[Failure["UnsupportedPlainText", <|
     "MessageTemplate" -> "This object has no lossless model-text representation.",
     "Object" -> value|>], tag];
+  inferredQ[s_] := masses === Automatic || (1 <= s[[3]] <= Length[masses] &&
+    s[[1]] === If[masses[[s[[3]]]] === 0, "Helicity", "Spin"]);
   compactChainQ[chain_] := Head[chain] === SpinorChain && Length[chain] >= 2 &&
     AllTrue[{First[chain], Last[chain]}, MatchQ[#,
       Spinor["Spin" | "Helicity", "Angle" | "Square", _Integer]] &] &&
     AllTrue[Most[Rest[List @@ chain]], MatchQ[#, Mom[_Integer]] &] &&
     AllTrue[Join[{chain[[1, 3]], chain[[-1, 3]]},
-      First /@ Most[Rest[List @@ chain]]], 1 <= # <= 9 &];
+      First /@ Most[Rest[List @@ chain]]], 1 <= # <= 9 &] && AllTrue[{First[chain], Last[chain]}, inferredQ];
+  extendedChainQ[chain_] := Head[chain] === SpinorChain && Length[chain] >= 2 &&
+    AllTrue[{First[chain],Last[chain]}, MatchQ[#,
+      Spinor["Spin" | "Helicity" | "Polarization", "Angle" | "Square", _Integer?Positive]] &] &&
+    AllTrue[Rest[Most[List @@ chain]], MatchQ[#, Mom[_Integer?Positive] |
+      Mom[Multiparticle[_Integer?Positive, __Integer?Positive]] | Plus[Mom[_Integer?Positive] ..]] &];
+  endpoint[s:Spinor[k_,_,i_]] := Which[k === "Polarization", "p", inferredQ[s], "",
+    k === "Spin", "s", True, "h"] <> ToString[i];
+  insertion[Mom[i_Integer]] := ToString[i];
+  insertion[sum_Plus] := "(" <> StringRiffle[("p" <> ToString[First[#]]) & /@ (List @@ sum),"+"] <> ")";
+  insertion[Mom[Multiparticle[is__]]] := "(" <> StringRiffle[ToString /@ {is},"+"] <> ")";
   compactPropagatorQ[propagator_] := MatchQ[propagator,
-      PropDen[Mom[Multiparticle[_Integer, _Integer]],
+      PropDen[Mom[Multiparticle[_Integer, __Integer]],
         _Integer | ConstructiveDiagrams`ModelParameter[_String, _String, "Real"]]] &&
     AllTrue[List @@ propagator[[1, 1]], 1 <= # <= 9 &] &&
     (!IntegerQ[propagator[[2]]] || propagator[[2]] >= 0);
@@ -471,7 +483,7 @@ amplitudeModelText[expression_] := Module[
     MatchQ[value, ConstructiveDiagrams`ModelParameter[_String, _String, "Real"]],
       If[StringMatchQ[value[[1]], namePattern] &&
           !MemberQ[{"I", "i", "Pi", "Sqrt2"}, value[[1]]] &&
-          !StringMatchQ[value[[1]], RegularExpression["(?:x|xt|s)[0-9]{2}"]],
+          !StringMatchQ[value[[1]], RegularExpression["(?:(?:x|xt)[0-9]{2}|s[0-9]{2,})"]],
         value[[1]], fail[value]],
     MatchQ[value, ConstructiveDiagrams`ModelFunction[_String, _String, _List]],
       If[MemberQ[{"initQCD5", "MbEff", "McEff", "MqEff"}, value[[1]]],
@@ -490,6 +502,10 @@ amplitudeModelText[expression_] := Module[
         StringJoin[ToString /@ Join[{value[[1, 3]]},
           First /@ Most[Rest[List @@ value]], {value[[-1, 3]]}]] <>
         If[value[[-1, 2]] === "Angle", ">", "]"],
+    extendedChainQ[value],
+      If[value[[1,2]] === "Angle","<","["] <> StringRiffle[
+        Join[{endpoint[First[value]]}, insertion /@ Rest[Most[List @@ value]],
+          {endpoint[Last[value]]}], ","] <> If[value[[-1,2]] === "Angle",">","]"],
     compactPropagatorQ[value],
       If[value[[2]] === 0, "", "("] <> "s" <>
         StringJoin[ToString /@ (List @@ value[[1, 1]])] <>
