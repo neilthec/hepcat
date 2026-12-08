@@ -124,13 +124,12 @@ int main(int argc, char **argv) try {
     int m = std::stoi(argv[2]);
     if (m != 4 && m != 5)
         throw std::invalid_argument("Expected QED model 4 or 5");
-    // Loading only up to the requested leg count also permits a quick four-leg example.
     int requested_legs = argc == 6 ? std::stoi(argv[4]) : 0,
         requested_pairs = argc == 6 ? std::stoi(argv[5]) : 0;
     if (argc == 6 && (requested_legs < 4 || requested_legs > 9 || requested_pairs < 1 ||
                       2 * requested_pairs > requested_legs))
         throw std::invalid_argument("Unsupported requested process");
-    model catalog(argv[1], m, "", requested_legs ? requested_legs : 9);
+    model catalog(argv[1], m);
     auto params = validation::model_parameters(catalog, {{"EE", 1.L / 3}, {"Me", 1}});
     auto &a = catalog.algebra();
     for (int n = 4; n <= 9; ++n)
