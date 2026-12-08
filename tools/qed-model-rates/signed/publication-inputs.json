@@ -1,0 +1,155 @@
+{
+  "description": "Signed complex comparisons of complete stored QED rows with the independent Feynman tree recursion.",
+  "publication_models_revision": "0aa3d4ff3e92b5bc2fffa13b2352c34b8969c0f3",
+  "inputs_sha256": {
+    "amps4.mdl": "bd2332e1fb39ec9e01a50944e2bc1eb0b694f7eef76a1c7fb06009af122bb80f",
+    "amps5.mdl": "07c1b48e28b4bd2efa14f6e44bf134a80013a01ea93253b90484795a142d30d2"
+  },
+  "qed_model_reader_and_core_revision": "c574156af1fa559f1254c7f35ac6cd85be580683",
+  "spinas_revision": "c8c69ff330d0845f1e5ea1116d049093683e92bf",
+  "independent_dirac_current_header_sha256": "ada824a1fd63a8aded59913308cb3a85ae401ef6cf9466c31d4e2c46ee285407",
+  "inputs": {
+    "mass_GeV": 1,
+    "electric_charge": "1/3",
+    "seed_formula": "3140000000 + 1000000*legs + 100000*pairs + zero_based_index",
+    "points_per_row": 100000,
+    "sample": "Shared deterministic all-incoming kinematics and external coherent massive spin states for both pole forms.",
+    "precision_of_native_real_digits": 53
+  },
+  "validation": "Summed signed complex amplitudes, relative to the larger amplitude magnitude. A raw larger-than-1e-7 difference, a nonfinite difference, or two zero values trigger precision replay.",
+  "evaluators": "Native parsed model for 4 through 6 legs. Batched arithmetic of individually generated models for 7 through 9, with the first two seeds of each row checked independently with the scalar model evaluator.",
+  "per_row_file": "publication-results.tsv",
+  "per_row_sha256": "10d77954c3aa8be8e1f6f4d7dbb5041fcd609acf29e6162542b7c28f1123e939",
+  "comparisons": 13400000,
+  "raw_flagged_comparisons": 0,
+  "precision_replays": 0,
+  "unresolved_comparisons": 0,
+  "summary_by_leg_count": {
+    "4": {
+      "completed_model_rows": 8,
+      "expected_model_rows": 8,
+      "attempts": 800000,
+      "max_raw_relative": 1.2322156173201097e-12,
+      "raw_flags": 0,
+      "replays_completed": 0,
+      "replays_passing": 0,
+      "max_precise_replay_relative": null,
+      "maximum_below_threshold_or_after_replay": 1.2322156173201097e-12
+    },
+    "5": {
+      "completed_model_rows": 12,
+      "expected_model_rows": 12,
+      "attempts": 1200000,
+      "max_raw_relative": 2.9004988825339136e-10,
+      "raw_flags": 0,
+      "replays_completed": 0,
+      "replays_passing": 0,
+      "max_precise_replay_relative": null,
+      "maximum_below_threshold_or_after_replay": 2.9004988825339136e-10
+    },
+    "6": {
+      "completed_model_rows": 18,
+      "expected_model_rows": 18,
+      "attempts": 1800000,
+      "max_raw_relative": 4.630651044281327e-09,
+      "raw_flags": 0,
+      "replays_completed": 0,
+      "replays_passing": 0,
+      "max_precise_replay_relative": null,
+      "maximum_below_threshold_or_after_replay": 4.630651044281327e-09
+    },
+    "7": {
+      "completed_model_rows": 24,
+      "expected_model_rows": 24,
+      "attempts": 2400000,
+      "max_raw_relative": 2.11951417504885e-09,
+      "raw_flags": 0,
+      "replays_completed": 0,
+      "replays_passing": 0,
+      "max_precise_replay_relative": null,
+      "maximum_below_threshold_or_after_replay": 2.11951417504885e-09
+    },
+    "8": {
+      "completed_model_rows": 32,
+      "expected_model_rows": 32,
+      "attempts": 3200000,
+      "max_raw_relative": 2.6508250435229398e-09,
+      "raw_flags": 0,
+      "replays_completed": 0,
+      "replays_passing": 0,
+      "max_precise_replay_relative": null,
+      "maximum_below_threshold_or_after_replay": 2.6508250435229398e-09
+    },
+    "9": {
+      "completed_model_rows": 40,
+      "expected_model_rows": 40,
+      "attempts": 4000000,
+      "max_raw_relative": 6.835831321531933e-10,
+      "raw_flags": 0,
+      "replays_completed": 0,
+      "replays_passing": 0,
+      "max_precise_replay_relative": null,
+      "maximum_below_threshold_or_after_replay": 6.835831321531933e-10
+    }
+  },
+  "additional_precision_controls": {
+    "requested_bits": 160,
+    "description": "Both calculations repeated at the single worst raw seed for each multiplicity. These six control evaluations are separate from threshold-triggered replays.",
+    "rows": [
+      {
+        "legs": 4,
+        "pairs": 1,
+        "negative_photons": 0,
+        "model": 4,
+        "seed": 3144153805,
+        "raw_relative": 1.2322156173201097e-12,
+        "precision_control_relative": "2.9917652083094964267511e-51"
+      },
+      {
+        "legs": 5,
+        "pairs": 1,
+        "negative_photons": 1,
+        "model": 5,
+        "seed": 3145177505,
+        "raw_relative": 2.9004988825339136e-10,
+        "precision_control_relative": "1.772053392334050222790342e-52"
+      },
+      {
+        "legs": 6,
+        "pairs": 2,
+        "negative_photons": 0,
+        "model": 5,
+        "seed": 3146296476,
+        "raw_relative": 4.630651044281327e-09,
+        "precision_control_relative": "7.553171789675115140064023e-46"
+      },
+      {
+        "legs": 7,
+        "pairs": 2,
+        "negative_photons": 0,
+        "model": 5,
+        "seed": 3147248894,
+        "raw_relative": 2.11951417504885e-09,
+        "precision_control_relative": "7.175284404029522855222637e-45"
+      },
+      {
+        "legs": 8,
+        "pairs": 1,
+        "negative_photons": 0,
+        "model": 5,
+        "seed": 3148187738,
+        "raw_relative": 2.6508250435229398e-09,
+        "precision_control_relative": "2.275631831030668053466589e-51"
+      },
+      {
+        "legs": 9,
+        "pairs": 1,
+        "negative_photons": 1,
+        "model": 4,
+        "seed": 3149194744,
+        "raw_relative": 6.835831321531933e-10,
+        "precision_control_relative": "2.069069257245820451629385e-50"
+      }
+    ]
+  }
+}
