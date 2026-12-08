@@ -1,0 +1,188 @@
+{
+  "model_sha256": {
+    "amps4.mdl": "bd2332e1fb39ec9e01a50944e2bc1eb0b694f7eef76a1c7fb06009af122bb80f",
+    "amps5.mdl": "07c1b48e28b4bd2efa14f6e44bf134a80013a01ea93253b90484795a142d30d2"
+  },
+  "calc_version": "3.9.2",
+  "sample": "Two benchmark points for each family, complete spin sum with initial spin average and identical-particle factors.",
+  "version_receipts": {
+    "old_header": "d98001c1ab3eeb86f03810f3142d1ad09453d8a8bd77317e600666077318158c",
+    "new_header": "a95d99f822daaf00a38d8a4e686131c7135cd232ac6e0e82c9586ae86af26dda",
+    "original_exe": "d515220c6f0c03a0c1ec6ebe4b3bfe4d65f24715564ef16b6e64b2acb2694ab3",
+    "extended_exe": "b986774f0f8a21573d37c597900c4a5e62a90dc1383c80bff77eaba78d7fb74b",
+    "unchanged_objects": [
+      "polynom.o",
+      "ps_tensor.o",
+      "spinor.o",
+      "spur.o",
+      "symb_reader.o",
+      "symb_tot.o",
+      "symb_wrt.o",
+      "tensor.o"
+    ]
+  },
+  "tree_sha256_encoding": "JSON integer arrays in recorded order, separated by commas, with no spaces or trailing newline.",
+  "families": [
+    {
+      "legs": 4,
+      "pairs": 1,
+      "generator": "stock",
+      "unlabeled": 1,
+      "labeled_diagrams": 2,
+      "tree_sha256": "d37c5a8fa9c4eaad0a6f96f273803178e6d6a734b6ee5e035c7c5387350c4a83",
+      "max_relative": {
+        "MG": 9.423896063603003e-16,
+        "model4": 2.6925417324580007e-16,
+        "model5": 6.731354331144997e-16,
+        "nativeCH": 1.0537782117170243e-15
+      }
+    },
+    {
+      "legs": 4,
+      "pairs": 2,
+      "generator": "stock",
+      "unlabeled": 2,
+      "labeled_diagrams": 2,
+      "tree_sha256": "466ace29cf802de93d46a9a5146391979c8dc6de533d1908c7378e60bcb61d9e",
+      "max_relative": {
+        "MG": 2.4344763632352932e-15,
+        "model4": 1.9918442971925088e-15,
+        "model5": 1.9918442971925088e-15,
+        "nativeCH": 8.852641320855612e-16
+      }
+    },
+    {
+      "legs": 5,
+      "pairs": 2,
+      "generator": "stock",
+      "unlabeled": 8,
+      "labeled_diagrams": 8,
+      "tree_sha256": "07b48e5dff51c54aa189f649a0c41bb7b83cb444b4546b17d8fe854a77000835",
+      "max_relative": {
+        "MG": 9.130088543551788e-16,
+        "model4": 1.0956106252262135e-15,
+        "model5": 1.0956106252262135e-15,
+        "nativeCH": 8.739437469452789e-15
+      }
+    },
+    {
+      "legs": 6,
+      "pairs": 3,
+      "generator": "stock",
+      "unlabeled": 9,
+      "labeled_diagrams": 36,
+      "tree_sha256": "584904044124d8bd1f51e95e1473fc3966e4e30a03ef993c8d67a3071974d653",
+      "max_relative": {
+        "MG": 1.4954046566938015e-15,
+        "model4": 6.758460817063076e-15,
+        "model5": 6.758460817063076e-15,
+        "nativeCH": 2.2528202723543685e-15
+      }
+    },
+    {
+      "legs": 7,
+      "pairs": 2,
+      "generator": "stock",
+      "unlabeled": 40,
+      "labeled_diagrams": 240,
+      "tree_sha256": "a24dcef4300468e98d577f8c5ab3cf2535ae783f3ae5ef654f22cd8ba94759cf",
+      "max_relative": {
+        "MG": 3.351838527055686e-15,
+        "model4": 5.7477760350383375e-15,
+        "model5": 5.7477760350383375e-15,
+        "nativeCH": 2.549654497593929e-14
+      }
+    },
+    {
+      "legs": 8,
+      "pairs": 2,
+      "generator": "stock",
+      "unlabeled": 70,
+      "labeled_diagrams": 1680,
+      "tree_sha256": "3ac578b54fed36229af5549612269ea040b39510b40b48a2e57ca07258f8281f",
+      "max_relative": {
+        "MG": 1.0688822324335231e-14,
+        "model4": 2.520809809932186e-14,
+        "model5": 2.240719831050838e-14
+      }
+    },
+    {
+      "legs": 8,
+      "pairs": 3,
+      "generator": "stock",
+      "unlabeled": 252,
+      "labeled_diagrams": 2016,
+      "tree_sha256": "6a6fdf046a3f65aa7cfc54fa4d43072a021bb31327d81d6d612f507b9cac2a2a",
+      "max_relative": {
+        "MG": 3.953118375439925e-15,
+        "model4": 6.300282410857381e-15,
+        "model5": 6.917957157019869e-15
+      }
+    },
+    {
+      "legs": 8,
+      "pairs": 4,
+      "generator": "stock",
+      "unlabeled": 48,
+      "labeled_diagrams": 1728,
+      "tree_sha256": "2378806415b72b38a4a9f1b66096d4ead79dd63a06f4dd915d087aedfa646d7c",
+      "max_relative": {
+        "MG": 1.029828925805678e-14,
+        "model4": 3.501418347739341e-15,
+        "model5": 4.53124727354503e-15
+      }
+    },
+    {
+      "legs": 9,
+      "pairs": 1,
+      "generator": "extended",
+      "unlabeled": 1,
+      "labeled_diagrams": 5040,
+      "tree_sha256": "7f927773ecd0cee2af5af07b552037a8286bfd2ecb523cb983dd9a6f04e0ebe4",
+      "max_relative": {
+        "MG": 1.1788125267638404e-14,
+        "model4": 2.248811589518711e-14,
+        "model5": 2.1762692801793978e-14
+      }
+    },
+    {
+      "legs": 9,
+      "pairs": 2,
+      "generator": "extended",
+      "unlabeled": 112,
+      "labeled_diagrams": 13440,
+      "tree_sha256": "f33aedc2e430db86cf4f6f82f20371baa095fef3394a8d0bbafd795724959cb7",
+      "max_relative": {
+        "MG": 7.245570089837239e-15,
+        "model4": 1.6616498865319562e-14,
+        "model5": 8.719548909524196e-15
+      }
+    },
+    {
+      "legs": 9,
+      "pairs": 3,
+      "generator": "extended",
+      "unlabeled": 756,
+      "labeled_diagrams": 18144,
+      "tree_sha256": "fd9fa94ac81d10a7c384f7fafb79f666c33927c40e6d24f58823f77ec4583b69",
+      "max_relative": {
+        "MG": 2.8174419719329647e-15,
+        "model4": 1.5053944636261659e-12,
+        "model5": 1.5032813821472226e-12
+      }
+    },
+    {
+      "legs": 9,
+      "pairs": 4,
+      "generator": "extended",
+      "unlabeled": 480,
+      "labeled_diagrams": 17280,
+      "tree_sha256": "821861de05666dcb7a86d1772cfbc74fe692706cbe36658c2bb25b0806c7805e",
+      "max_relative": {
+        "MG": 7.638773069341147e-14,
+        "model4": 8.839956058131787e-14,
+        "model5": 9.046409384330175e-14
+      }
+    }
+  ]
+}
