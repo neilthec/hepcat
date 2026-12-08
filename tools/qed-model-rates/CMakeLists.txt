@@ -33,3 +33,8 @@ endforeach()
 target_include_directories(qed-timing PRIVATE "${SPINAS_INCLUDE_DIR}")
 target_compile_definitions(qed-timing PRIVATE WITH_LONG_DOUBLE)
 target_link_libraries(qed-timing PRIVATE ${SPINAS_LIBRARY} ${CMAKE_DL_LIBS})
+
+add_executable(qed-equal-helicity EXCLUDE_FROM_ALL equal-helicity/compare.cpp)
+target_include_directories(qed-equal-helicity PRIVATE "${HEPCAT_ROOT}/csource" "${GMP_INCLUDE_DIR}" "${SPINAS_INCLUDE_DIR}")
+target_compile_definitions(qed-equal-helicity PRIVATE WITH_LONG_DOUBLE)
+target_link_libraries(qed-equal-helicity PRIVATE hepcat_reduce ${GMPXX_LIBRARY} ${GMP_LIBRARY} ${SPINAS_LIBRARY} ${CMAKE_DL_LIBS} Threads::Threads)
