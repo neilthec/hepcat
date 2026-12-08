@@ -1,0 +1,118 @@
+{
+  "process": "e E A.+ A.+ A.+ (all incoming)",
+  "mass_GeV": 1,
+  "charge": "1/3",
+  "sqrt_s_GeV": 10,
+  "photon_energy_ratio_E4_over_E3": 2,
+  "t": "tan(theta34/2)",
+  "native_mantissa_bits": 53,
+  "hepcat_requested_wide_bits": 160,
+  "input_sha256": {
+    "amps4.mdl": "bd2332e1fb39ec9e01a50944e2bc1eb0b694f7eef76a1c7fb06009af122bb80f",
+    "amps5.mdl": "07c1b48e28b4bd2efa14f6e44bf134a80013a01ea93253b90484795a142d30d2",
+    "madgraph_library": "1495842647e6c0407bdabc65f3566c5ab28c6d14cd6fa7c13f8f167a408023a0",
+    "madgraph_parameter_card": "242f94f2e01cfada765c8603867d22ff923dd51dec06266f247bf4f51801add6"
+  },
+  "points": [
+    {
+      "t_exponent": 1,
+      "madgraph_spin_sum": "0.00137914809927888545181830329570659130127015541001486782986077726923858396591",
+      "standard4_vs_mg": 2.413583016286029e-15,
+      "wide4_vs_mg": 4.891311750586363e-16,
+      "independent_feynman_vs_mg": 3.154820610235171e-15,
+      "standard5_vs_mg": 3.494026943603044e-15,
+      "wide5_vs_mg": 4.891311750586363e-16,
+      "wide4_vs_wide5": 4.9001974671079065e-59
+    },
+    {
+      "t_exponent": 2,
+      "madgraph_spin_sum": "0.00133843460189316466067817100276142239010581279826318509123646500192390802543",
+      "standard4_vs_mg": 1.6784149933973268e-15,
+      "wide4_vs_mg": 3.863246231672097e-16,
+      "independent_feynman_vs_mg": 9.196734630528996e-16,
+      "standard5_vs_mg": 2.5222963108177217e-14,
+      "wide5_vs_mg": 3.863246231672097e-16,
+      "wide4_vs_wide5": 1.320026370138706e-57
+    },
+    {
+      "t_exponent": 3,
+      "madgraph_spin_sum": "0.00133803074568889491550659425302735652956014486815764583617663557852332711333",
+      "standard4_vs_mg": 2.0495774782490307e-15,
+      "wide4_vs_mg": 4.1579729795728686e-16,
+      "independent_feynman_vs_mg": 1.2926918207516933e-15,
+      "standard5_vs_mg": 3.9579613837025484e-14,
+      "wide5_vs_mg": 4.1579729795728686e-16,
+      "wide4_vs_wide5": 3.707078478908877e-56
+    },
+    {
+      "t_exponent": 4,
+      "madgraph_spin_sum": "0.00133802670745685581393060703775215580639680840076143561643970611109843824622",
+      "standard4_vs_mg": 9.62642551441439e-16,
+      "wide4_vs_mg": 2.371420042973814e-16,
+      "independent_feynman_vs_mg": 5.845474631483386e-16,
+      "standard5_vs_mg": 2.61245929140477e-13,
+      "wide5_vs_mg": 2.371420042973814e-16,
+      "wide4_vs_wide5": 5.282686568191969e-56
+    },
+    {
+      "t_exponent": 5,
+      "madgraph_spin_sum": "0.00133802666707456782148276962544346358301554980379704510696286903078624002131",
+      "standard4_vs_mg": 1.2413948042225338e-15,
+      "wide4_vs_mg": 2.1598004101886437e-16,
+      "independent_feynman_vs_mg": 8.620525334458734e-16,
+      "standard5_vs_mg": 2.7746670071689425e-11,
+      "wide5_vs_mg": 2.1598004101886437e-16,
+      "wide4_vs_wide5": 1.7562919414398924e-54
+    },
+    {
+      "t_exponent": 6,
+      "madgraph_spin_sum": "0.00133802666667074415800966930034134426478397052689036049768967966521165363544",
+      "standard4_vs_mg": 5.607464257298274e-16,
+      "wide4_vs_mg": 8.085779200083763e-16,
+      "independent_feynman_vs_mg": 1.9727146345282227e-16,
+      "standard5_vs_mg": 1.331753847487871e-10,
+      "wide5_vs_mg": 8.085779200083763e-16,
+      "wide4_vs_wide5": 5.700822123013348e-54
+    },
+    {
+      "t_exponent": 7,
+      "madgraph_spin_sum": "0.00133802666666670703375869103113346073418591060814573356423708610677603445354",
+      "standard4_vs_mg": 1.3626192056503848e-15,
+      "wide4_vs_mg": 1.6857276893329625e-17,
+      "independent_feynman_vs_mg": 1.54324243022294e-16,
+      "standard5_vs_mg": 6.361269045369676e-10,
+      "wide5_vs_mg": 1.6857276893329625e-17,
+      "wide4_vs_wide5": 1.3379397599628332e-54
+    },
+    {
+      "t_exponent": 8,
+      "madgraph_spin_sum": "0.00133802666666666648388275602402180692583118475041568435522260447793055341170",
+      "standard4_vs_mg": 3.3785547284578737e-16,
+      "wide4_vs_mg": 1.083935020199888e-16,
+      "independent_feynman_vs_mg": 3.3843015650693937e-16,
+      "standard5_vs_mg": 1.736915633931603e-08,
+      "wide5_vs_mg": 1.083935020199888e-16,
+      "wide4_vs_wide5": 1.3997110660304997e-51
+    },
+    {
+      "t_exponent": 9,
+      "madgraph_spin_sum": "0.00133802666666666604845488157610856173340889499827078273219086575458539090414",
+      "standard4_vs_mg": 7.871047524625835e-16,
+      "wide4_vs_mg": 1.3201411041836158e-16,
+      "independent_feynman_vs_mg": 1.547209791513907e-15,
+      "standard5_vs_mg": 1.4651250929055287e-08,
+      "wide5_vs_mg": 1.3201411041836158e-16,
+      "wide4_vs_wide5": 8.888083381025816e-51
+    },
+    {
+      "t_exponent": 10,
+      "madgraph_spin_sum": "0.00133802666666666648266514616234401500378782440061849423174083447819075865068",
+      "standard4_vs_mg": 7.323460894462259e-16,
+      "wide4_vs_mg": 1.9551934179847183e-16,
+      "independent_feynman_vs_mg": 7.343423552363244e-16,
+      "standard5_vs_mg": 2.23360226456009e-06,
+      "wide5_vs_mg": 1.9551934179847183e-16,
+      "wide4_vs_wide5": 6.395813700733786e-50
+    }
+  ]
+}
