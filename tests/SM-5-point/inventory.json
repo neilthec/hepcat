@@ -8,7 +8,7 @@
   "PermutationConvention": "One-based source-slot to target-slot bijections. Apply HEPCAT typed relabeling, including fermion conventions; no numerical phase fitting or parity/conjugation reduction is used.",
   "FlavorConvention": "Only the 36 certified simultaneous bijective quark/lepton generation maps are used. Representative relations do not mark a case or numerical validation complete.",
   "Files": {
-    "models/amps1.mdl": "9a82028aabcd810067062943e3dc09065ef8ed50765cc387a637b6ba589efd78",
+    "models/amps1.mdl": "2c45632e6322fa4610f906e3747a8b9a15ee0370b875a79c5c059b86090d62b6",
     "models/prtcls1.mdl": "c80f9f080061c9b2adc69b55bd447b62b21e2573ad21953d6d2ba50a2fbdf42d",
     "models/vars1.mdl": "0818d43bbe803a4f1c35b6954c1677fcaa2d1243ce8ddb59bea6714859c40866",
     "models/func1.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
