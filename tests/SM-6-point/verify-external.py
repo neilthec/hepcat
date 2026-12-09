@@ -1,4 +1,5 @@
 """Verify completed reference comparisons before accepting or resuming a six-point family."""
+import csv
 import itertools
 import json
 import math
@@ -20,13 +21,19 @@ def verify_calchep(directory, points, seed):
         parser = runpy.run_path(str(TESTS.parent / "csource/external_templates/validation-workers.py"))
         parser["read_calchep"](log, points, seed)
         return "PASS"
-    counts, = [re.fullmatch(r"Mismatches/errors: (\d+)/0", line) for line in lines
-               if line.startswith("Mismatches/errors:")]
-    if not counts or "CalcHEP binary128 replay of every saved raw outlier: PASS" not in lines:
+    mismatch, = [re.fullmatch(r"Mismatches/errors: (\d+)/0", line) for line in lines
+                 if line.startswith("Mismatches/errors:")]
+    if (not mismatch or "Amplitude validation: FAIL" not in lines
+            or "CalcHEP binary128 replay of every saved raw outlier: PASS" not in lines):
         raise ValueError("CalcHEP has unresolved mismatches or evaluation errors")
+    with (directory / "calchep-outliers.csv").open(newline="") as source:
+        captured = [int(row["point"]) for row in csv.DictReader(source)]
+    if (len(captured) != int(mismatch[1]) or len(set(captured)) != len(captured)
+            or any(not 1 <= index <= points for index in captured)):
+        raise ValueError("CalcHEP raw outlier sample is incomplete")
     replay = json.loads((directory / "calchep-precision.json").read_text())
     previous = runpy.run_path(str(TESTS / "SM-5-point/native-progress.py"))
-    if not previous["precision_pass"](replay, int(counts[1]), seed, directory):
+    if not previous["precision_pass"](replay, len(captured), seed, directory):
         raise ValueError("CalcHEP precision replay is incomplete")
     return "PRECISION_REPLAY_PASS"
 
@@ -39,11 +46,13 @@ def verify_madgraph(directory, points, seed):
     if report["Passed"] is not True or report["Status"] != "PASS" or report["Seed"] != seed:
         raise ValueError("MadGraph comparison failed or used a different seed")
     expected = set(map(tuple, config["HelicityConfigurations"]))
+    if (len(config["Spin2"]) != 6 or len(config["Masses"]) != 6
+            or any(len(h) != 6 for h in expected)):
+        raise ValueError("Invalid six-leg reference configuration")
     indices = [i for i, (spin, mass) in enumerate(zip(config["Spin2"], config["Masses"]))
                if spin == 2 and mass == 0]
     projections = {tuple(h[i] for i in indices) for h in expected}
-    if (len(config["Spin2"]) != 6 or len(config["Masses"]) != 6 or any(len(h) != 6 for h in expected)
-            or projections != set(itertools.product((-2, 2), repeat=len(indices)))
+    if (projections != set(itertools.product((-2, 2), repeat=len(indices)))
             or len(expected) != len(projections)):
         raise ValueError("Reference configuration is missing a six-leg helicity assignment")
     required = {("FixedHelicity", h) for h in expected} | {("PolarizationSum", ())}

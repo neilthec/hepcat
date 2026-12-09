@@ -15,6 +15,10 @@ completed sweep's failed or interrupted families without repeating passed
 helicities. To stop new waves, create WORK/STOP; remove it before resuming.
 The current array can also be cancelled using scancel. Work belongs on shared
 storage. Set HEPCAT_TMPDIR or SLURM_TMPDIR for ephemeral generated projects.
+The campaign pauses after three distinct families fail external configuration
+or need their scratch projects held for precision replay. See faults-N.json
+and the families' attempt-*/scratch.json, then use resume --retry-incomplete
+after resolving the cause. This starts a fresh sweep of outstanding families.
 """
 import argparse
 from collections import Counter
@@ -28,6 +32,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,9 +41,13 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 EXTERNAL_ENV = ('HEPCAT_SPINAS_DIR', 'HEPCAT_CALCHEP_DIR', 'HEPCAT_MADGRAPH_DIR',
                 'HEPCAT_PYTHON', 'HEPCAT_CMAKE')
+TOOLCHAIN_ENV = ('PATH', 'LD_LIBRARY_PATH', 'CC', 'CXX', 'FC', 'CMAKE_PREFIX_PATH')
 EXTERNAL_CHECKERS = ('tests/SM-6-point/verify-external.py', 'tests/SM-5-point/native-progress.py')
 EXTERNAL_REPORTS = ('madevent-config.json', 'madgraph-comparison.json', 'madgraph-comparison.log',
                     'calchep-comparison.log', 'engine-exits.tsv', 'receipt-check.log')
+DIAGNOSTICS = ('external-configure.log', 'external-build-calchep.log', 'external-build-madgraph.log',
+               'calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv', 'calchep-chart.csv',
+               'calchep-comparison.log', 'madgraph-comparison.log', 'madgraph-comparison.json')
 
 
 def dump(path, value):
@@ -106,7 +115,7 @@ def freeze(work, a):
     native = executable(a.native)
     ext = executable(a.external) if a.external else None
     revision = capture('git', '-C', ROOT, 'rev-parse', 'HEAD')
-    env = {k:os.environ[k] for k in EXTERNAL_ENV if k in os.environ}
+    env = {k:os.environ[k] for k in EXTERNAL_ENV + TOOLCHAIN_ENV if k in os.environ}
     # The external runner usually locates sister installations relative to
     # its checkout. Preserve those locations when giving it a frozen model.
     for key, path in [('HEPCAT_SPINAS_DIR', ROOT.parent/'spinas'),
@@ -175,6 +184,9 @@ def native_pass(path, legs):
         data = [r.split('\t') for r in rows if '\t' in r and not r.startswith('Kind\t')]
         for tag in ('Feynman', 'FinalReduction'):
             matches = [r for r in data if r[0] == tag]
+            # HEPCAT issues a reduction comparison only when the expression changed.
+            if tag == 'FinalReduction' and not matches:
+                continue
             if len(matches) != 1 or matches[0][1:3] != ['PASS', '100000'] or matches[0][4] != '0':
                 return False
         return not any('FAIL' in r[:3] or 'UNRESOLVED' in r[:3] for r in data)
@@ -217,10 +229,93 @@ def seal_external(path, native, members):
 def run_to_log(argv, log, env):
     with log.open('w') as f:
         print('Command: ' + ' '.join(shlex.quote(str(s)) for s in argv), file=f, flush=True)
-        return subprocess.call(list(map(str, argv)), stdout=f, stderr=subprocess.STDOUT, env=env)
+        try:
+            return subprocess.call(list(map(str, argv)), stdout=f, stderr=subprocess.STDOUT, env=env)
+        except (FileNotFoundError, PermissionError) as error:
+            print(str(error), file=f)
+            return 127 if isinstance(error, FileNotFoundError) else 126
 
 
-def family_worker(work, cfg, sector, family):
+def record_fault(work, plan, reason, family):
+    path = work/('faults-%s.json' % plan)
+    with locked(work/'faults.lock'):
+        faults = read(path) if path.exists() else {}
+        affected = faults.setdefault(reason, [])
+        if family not in affected:
+            affected.append(family)
+        dump(path, faults)
+
+
+def halt_reason(work, plan):
+    path = work/('faults-%s.json' % plan)
+    if path.exists():
+        for reason, families in read(path).items():
+            if len(families) >= 3:
+                return '%s (%d families): %s' % (reason, len(families), ', '.join(families[:3]))
+    return ''
+
+
+def external_attempt(work, cfg, plan, family, attempt, native, scratch, env):
+    # Only remove the private directory created below. Never sweep /tmp, nor
+    # trust a path supplied by an external report when deciding what to erase.
+    private = Path(tempfile.mkdtemp(prefix='hepcat-sm6-job-', dir=str(scratch)))
+    location = dict(node=socket.gethostname(), path=str(private), state='active')
+    dump(attempt/'scratch.json', location)
+    out = attempt/'external'
+    argv = [work/'external', work/'checkout', work/'manifest.tsv', family, native,
+            out, 100000, cfg['seed'], cfg['cpus']]
+    rc = run_to_log(argv, attempt/'external.log', dict(env, HEPCAT_TMPDIR=str(private)))
+    out.mkdir(exist_ok=True)
+    # Recover compact reports even when the C++ validator could not finish
+    # copying them. Both the seed and signed expressions stay on shared storage.
+    replay_started = False
+    for project in private.iterdir():
+        if project.is_symlink() or not project.is_dir():
+            continue
+        replay_started |= any((project/'build').glob('precision-*'))
+        for source in [project/'madevent-config.json', project/'calchep-replay.json'] + [
+                project/'build'/name for name in DIAGNOSTICS]:
+            if source.is_file() and not (out/source.name).exists():
+                shutil.copy2(str(source), str(out/source.name))
+    outliers = out/'calchep-outliers.csv'
+    pending = rc != 0 and (replay_started or (out/'calchep-precision.log').is_file())
+    if rc != 0:
+        if outliers.exists():
+            with outliers.open() as f:
+                pending |= any(next(csv.DictReader(f), {}).values())
+        if pending and (out/'calchep-precision.json').is_file():
+            try:
+                pending = read(out/'calchep-precision.json').get('Status') != 'PRECISION_REPLAY_PASS'
+            except ValueError:
+                pass
+    if pending and any(private.iterdir()):
+        location['state'] = 'held for CalcHEP precision replay'
+        record_fault(work, plan, 'protected precision replays need inspection', family)
+    else:
+        shutil.rmtree(private)
+        location['state'] = 'removed after reports were saved'
+    dump(attempt/'scratch.json', location)
+    exits = out/'engine-exits.tsv'
+    if rc and exits.is_file():
+        with exits.open() as f:
+            row = next(csv.DictReader(f, delimiter='\t'), {})
+        if re.fullmatch('-?[0-9]+', row.get('configuration') or '') and int(row['configuration']) != 0:
+            record_fault(work, plan, 'external CMake configuration failed', family)
+    if rc in (126,127):
+        record_fault(work, plan, 'external executable or runtime unavailable', family)
+    elif rc and (attempt/'external.log').is_file():
+        with (attempt/'external.log').open(errors='replace') as f:
+            for line in f:
+                match = re.match(r'^FAIL building the (MadGraph|CalcHEP) validator\.', line)
+                if match:
+                    record_fault(work, plan, match[1] + ' validator build failed', family)
+    return rc
+
+
+def family_worker(work, cfg, sector, family, plan=1):
+    if halt_reason(work, plan):
+        print('Skipping unstarted family after infrastructure halt:', family, flush=True)
+        return 1
     members = inventory(work/'manifest.tsv')[(sector, family)]
     folder = work/'sectors'/sector/family
     native = folder/'native'
@@ -250,16 +345,18 @@ def family_worker(work, cfg, sector, family):
                 output.rename(saved)
             else:
                 errors.append('%s: native exit %s' % (helicity, rc))
+                if rc in (126,127):
+                    record_fault(work,plan,'native executable or runtime unavailable',family)
+                    break
         status = 'NATIVE_INCOMPLETE' if errors else 'NATIVE_PASS'
         if cfg['external'] and not errors:
             if not disk_ok(work, cfg) or not disk_ok(scratch, cfg):
                 errors.append('Disk reserve reached before external calculation')
                 status = 'EXTERNAL_INCOMPLETE'
+                record_fault(work,plan,'external storage reserve reached',family)
             else:
                 out = attempt/'external'
-                argv = [work/'external', work/'checkout', work/'manifest.tsv', family, native,
-                        out, 100000, cfg['seed'], cfg['cpus']]
-                rc = run_to_log(argv, attempt/'external.log', env)
+                rc = external_attempt(work,cfg,plan,family,attempt,native,scratch,env)
                 if rc == 0 and marker(out) == 'EXTERNAL_PASS':
                     seal_external(out,native,members)
                     out.rename(folder/'external')
@@ -314,10 +411,12 @@ def queue(work, cfg, plan, index, state):
         dump(work/'state.json',state)
         print('Sweep finished. Inspect status for unresolved or interrupted families.')
         return
-    if (work/'STOP').exists() or not disk_ok(work, cfg):
+    cause = halt_reason(work, plan)
+    if cause or (work/'STOP').exists() or not disk_ok(work, cfg):
         state.update(paused=True)
+        if cause: state['halt_reason'] = cause
         dump(work/'state.json',state)
-        print('Paused before next wave: STOP file present or shared disk reserve reached.')
+        print('Paused before next wave:', cause or 'STOP file present or shared disk reserve reached.')
         return
     sector, names = waves[index]
     if state.get('index') != index:
@@ -400,7 +499,7 @@ def main():
         status(w,cfg); return 0
     if a.action=='worker':
         sector,families=read(w/('plan-%s.json'%a.plan))[a.index]
-        return family_worker(w,cfg,sector,families[int(os.environ['SLURM_ARRAY_TASK_ID'])])
+        return family_worker(w,cfg,sector,families[int(os.environ['SLURM_ARRAY_TASK_ID'])],a.plan)
     with locked(w/'dispatch.lock'):
         if a.action=='start':
             new_plan(w,cfg,1); return 0
@@ -436,8 +535,8 @@ def main():
                     checker_sha256={p:hashlib.sha256((w/'checkout'/p).read_bytes()).hexdigest()
                                     for p in EXTERNAL_CHECKERS}))
                 cfg['external']=True
-                cfg['environment'].update({k:os.environ[k] for k in EXTERNAL_ENV if k in os.environ})
-                dump(w/'config.json',cfg)
+            cfg['environment'].update({k:os.environ[k] for k in EXTERNAL_ENV + TOOLCHAIN_ENV if k in os.environ})
+            dump(w/'config.json',cfg)
             new_plan(w,cfg,plan+1)
         elif state.get('done'):
             print('Sweep finished. Use --retry-incomplete to revisit remaining families.')

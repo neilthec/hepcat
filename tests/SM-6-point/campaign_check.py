@@ -11,6 +11,47 @@ import campaign
 
 
 class CampaignTests(unittest.TestCase):
+    def test_controlled_failure_cleanup_and_infrastructure_pause(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            scratch = work/'node-scratch'
+            scratch.mkdir()
+            unrelated = scratch/'independent-work'
+            unrelated.write_text('other job')
+            cfg = dict(seed=123, cpus=1, min_free_gb=0)
+            def fail(argv, log, env):
+                out = Path(argv[5])
+                out.mkdir()
+                project = Path(env['HEPCAT_TMPDIR'])/'project'
+                build = project/'build'
+                build.mkdir(parents=True)
+                (build/'external-configure.log').write_text('compiler diagnostics')
+                configured = 0 if argv[3] in ('mismatch','replay') else 1
+                (out/'engine-exits.tsv').write_text('configuration\tcalchep\tmadgraph\n%d\t1\t1\n' % configured)
+                if argv[3]=='replay':
+                    (build/'calchep-outliers.csv').write_text('point,value\n3,2.1\n')
+                return 1
+            with patch.object(campaign,'run_to_log',side_effect=fail):
+                for family in ('mismatch','replay','config1','config2','config3'):
+                    attempt = work/family
+                    attempt.mkdir()
+                    before = campaign.halt_reason(work,1)
+                    self.assertFalse(before)
+                    self.assertEqual(campaign.external_attempt(work,cfg,1,family,attempt,work,scratch,{}),1)
+                    receipt = campaign.read(attempt/'scratch.json')
+                    self.assertEqual(Path(receipt['path']).exists(), family=='replay')
+                    self.assertEqual((attempt/'external/external-configure.log').read_text(),'compiler diagnostics')
+                    self.assertTrue(unrelated.is_file())
+            self.assertIn('external CMake configuration failed',campaign.halt_reason(work,1))
+            self.assertEqual(campaign.halt_reason(work,2),'')
+            faults = campaign.read(work/'faults-1.json')
+            self.assertEqual(faults['protected precision replays need inspection'],['replay'])
+            self.assertNotIn('mismatch',str(faults))
+            campaign.dump(work/'plan-1.json',[['sector',['next']]])
+            with patch.object(campaign,'submit',side_effect=AssertionError('unexpected sbatch')):
+                campaign.queue(work,cfg,1,0,dict(plan=1,index=0))
+            self.assertTrue(campaign.read(work/'state.json')['paused'])
+
     def test_slurm_waves_signed_checkpoint_and_failed_family(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -61,6 +102,11 @@ class CampaignTests(unittest.TestCase):
                 self.assertEqual(attempted,['native','external'])
                 self.assertEqual(campaign.groups(work,cfg),[['Vector',['z6']]])
                 hdir=work/'sectors/Higgs/h6'
+                (hdir/'native/none/validation.txt').write_text(checks.split('FinalReduction')[0])
+                self.assertTrue(campaign.native_pass(hdir/'native/none', ['h']*6))
+                (hdir/'native/none/validation.txt').write_text(checks.replace('FinalReduction\tPASS','FinalReduction\tFAIL'))
+                self.assertFalse(campaign.native_pass(hdir/'native/none', ['h']*6))
+                (hdir/'native/none/validation.txt').write_text(checks)
                 (hdir/'external/madgraph-comparison.json').unlink()
                 self.assertEqual(campaign.groups(work,cfg),waves)
                 self.assertEqual(campaign.family_worker(work,cfg,'Higgs','h6'),0)
