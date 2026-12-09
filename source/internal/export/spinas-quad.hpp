@@ -7,15 +7,24 @@
 #include <iostream>
 #include <limits>
 #include <quadmath.h>
-#include <stdfloat>
 #include <string>
 
 namespace hepcat_quad {
-using real = std::float128_t;
+using real = __float128;
 using complex = std::complex<real>;
-static_assert(std::numeric_limits<real>::digits == 113);
-using std::abs, std::acos, std::arg, std::atan2, std::copysign, std::cos, std::floor, std::fma;
-using std::frexp, std::hypot, std::ldexp, std::polar, std::sin, std::sqrt, std::to_string;
+// Older libstdc++ releases do not specialize numeric_limits for __float128.
+// Use libquadmath's constants wherever the private SPINAS copy queries ldouble.
+struct real_limits {
+    static constexpr int digits = FLT128_MANT_DIG;
+    static constexpr real epsilon() { return FLT128_EPSILON; }
+    static constexpr real min() { return FLT128_MIN; }
+    static constexpr real max() { return FLT128_MAX; }
+    static constexpr real infinity() { return __builtin_huge_valq(); }
+};
+static_assert(real_limits::digits == 113 && sizeof(real) == 16);
+using std::to_string;
+inline bool isfinite(real x) { return finiteq(x) != 0; }
+inline bool isnormal(real x) { return finiteq(x) && fabsq(x) >= real_limits::min(); }
 inline real abs(real x) { return fabsq(x); }
 inline real sqrt(real x) { return sqrtq(x); }
 inline real sin(real x) { return sinq(x); }
@@ -31,7 +40,6 @@ inline real frexp(real x, int* exponent) { return frexpq(x,exponent); }
 inline real abs(const complex& z) { return hypotq(z.real(),z.imag()); }
 inline real arg(const complex& z) { return atan2q(z.imag(),z.real()); }
 inline complex polar(const real& radius, const real& angle) { return {radius*cosq(angle),radius*sinq(angle)}; }
-using std::log, std::pow;
 inline real log(real x) { return logq(x); }
 inline real pow(real x, real y) { return powq(x,y); }
 inline __complex128 quad_complex(const complex& z) {

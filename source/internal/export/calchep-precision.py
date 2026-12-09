@@ -26,7 +26,34 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+
+
+def binary128_compiler(requested=None):
+    """Find a C compiler that can link the binary128 functions used by CalcHEP."""
+    requested = requested or os.environ.get('HEPCAT_QUADMATH_CC')
+    choices = [requested] if requested else (
+        ['gcc-16', 'gcc-15', 'gcc'] if sys.platform == 'darwin' else ['gcc', 'gcc-16', 'gcc-15'])
+    probe = '''#include <quadmath.h>
+_Static_assert(FLT128_MANT_DIG == 113 && sizeof(__float128) == 16, "binary128 required");
+int main(int argc, char **argv) { return sqrtq((__float128)argc) != 1; }
+'''
+    failures = []
+    with tempfile.TemporaryDirectory(prefix='hepcat-quadmath-') as directory:
+        for name in choices:
+            gcc = shutil.which(name)
+            if gcc is None:
+                failures.append(f'{name} unavailable')
+                continue
+            result = subprocess.run([gcc, '-std=gnu11', '-fno-builtin', '-x', 'c', '-',
+                                     '-o', str(Path(directory) / 'probe'), '-lquadmath'],
+                                    input=probe, capture_output=True, text=True, timeout=30)
+            if result.returncode == 0:
+                return os.path.abspath(gcc)
+            failures.append(f'{name}: {result.stderr.strip()}')
+    raise ValueError('A C compiler with binary128 libquadmath is required. '
+                     'Set --gcc or HEPCAT_QUADMATH_CC. ' + '\n'.join(failures))
 
 
 def sha256(path):
@@ -269,17 +296,18 @@ def replay(cleanup):
     parser.add_argument('--points-csv', type=Path, help='Reuse these exact momenta; recompute the current export values.')
     parser.add_argument('--require-captured-values', action='store_true', help='Verify raw external outliers against their original saved values before replay.')
     parser.add_argument('--calchep', type=Path, help='Override the CalcHEP installation from the manifest.')
-    parser.add_argument('--gcc', default=shutil.which('gcc-16') or shutil.which('gcc-15'), help='GCC with libquadmath.')
+    parser.add_argument('--gcc', help='GCC with libquadmath. Overrides HEPCAT_QUADMATH_CC and PATH discovery.')
     parser.add_argument('--relative-tolerance', type=float, default=1e-7)
     parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. Defaults to 30 minutes per command.')
     args = parser.parse_args()
-    if (not args.gcc or (args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0))
+    if ((args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0))
             or not math.isfinite(args.relative_tolerance) or args.relative_tolerance < 0
             or args.points is not None and args.points <= 0
             or args.seed is not None and not 0 <= args.seed < 2**64):
         parser.error('Provide GCC/libquadmath, finite positive limits, and a valid unsigned64-bit seed.')
     export = args.export_directory.resolve()
     manifest, config, count = load_manifest(export)
+    args.gcc = binary128_compiler(args.gcc)
     calchep = (args.calchep or Path(config['CalcHEPDirectory'])).resolve()
     stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
     output = (args.output or export / 'build/precision-replay' / stamp).resolve()

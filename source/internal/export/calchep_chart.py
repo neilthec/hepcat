@@ -2,6 +2,7 @@
 import csv
 from decimal import Decimal, localcontext
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
@@ -96,7 +97,7 @@ def build_spinas(chart, export, include, config, manifest, gxx, run):
     target.mkdir()
     header = Path(__file__).with_name('spinas-quad.hpp')
     shutil.copyfile(header, target / header.name)
-    math = re.compile(r'\bstd::(abs|acos|arg|atan2|copysign|cos|floor|fma|frexp|hypot|ldexp|log|polar|pow|sin|sqrt|to_string)\b')
+    math = re.compile(r'\bstd::(abs|acos|arg|atan2|copysign|cos|floor|fma|frexp|hypot|isfinite|isnormal|ldexp|log|polar|pow|sin|sqrt|to_string)\b')
     sources = sorted(include.glob('*.h'))
     units = ['cmatrix', 'cvector', 'particle', 'sproduct', 'propagator']
     sources += [include.parent / 'source' / (name + '.cpp') for name in units]
@@ -115,6 +116,7 @@ def build_spinas(chart, export, include, config, manifest, gxx, run):
                               'using ldouble = hepcat_quad::real;', text)
             if n != 1:
                 raise ValueError('Unrecognized SPINAS scalar type declaration.')
+        text = text.replace('std::numeric_limits<ldouble>', 'hepcat_quad::real_limits')
         (target / source.name).write_text(math.sub(r'hepcat_quad::\1', text))
     order = ','.join(str(x-1) for x in config['LegOrder'])
     widths = ''.join(f'parameters.at({int(i)}) = 0; ' for i in manifest.get('WidthIndices', []))
@@ -156,7 +158,7 @@ int main(int argc, char** argv) {
         if (!finiteq(result) || result<0) return 3;
         out << id << ',' << hepcat_quad::to_string(result) << '\\n';
     }
-    return !out || std::numeric_limits<ldouble>::digits != 113;
+    return !out || hepcat_quad::real_limits::digits != 113;
 }
 '''
     (target / 'main.cpp').write_text(driver.replace('@CLASS@', manifest['Class']).replace('@ORDER@', order)
@@ -225,7 +227,8 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     chart.mkdir()
     order = config['LegOrder']
     masses = [manifest['Masses'][i-1] for i in order]
-    gxx = str(Path(gcc).with_name(re.sub(r'gcc(?!.*gcc)', 'g++', Path(gcc).name)))
+    gxx = os.environ.get('HEPCAT_QUADMATH_CXX') or str(Path(gcc).with_name(
+        re.sub(r'gcc(?!.*gcc)', 'g++', Path(gcc).name)))
     spinas, hashes = build_spinas(chart, export, Path(spinas_header), config, manifest, gxx, run)
     # A derived mass can round differently when reevaluated at 113 bits.
     # Recover the actual shell of this process while keeping every captured
