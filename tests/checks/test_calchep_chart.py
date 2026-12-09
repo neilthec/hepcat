@@ -2,8 +2,12 @@
 import csv
 from decimal import Decimal, localcontext
 import importlib.util
+import os
 from pathlib import Path
 import runpy
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -12,6 +16,54 @@ MODULE = Path(__file__).resolve().parents[2] / 'source/internal/export/calchep_c
 spec = importlib.util.spec_from_file_location('calchep_chart', MODULE)
 chart = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(chart)
+
+
+class Binary128Compiler(unittest.TestCase):
+    def setUp(self):
+        self.discover = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['binary128_compiler']
+
+    def test_linux_uses_path_gcc_and_respects_explicit_choices(self):
+        with mock.patch.dict(os.environ), mock.patch.object(sys, 'platform', 'linux'), \
+                mock.patch.object(shutil, 'which', side_effect=lambda name: '/bin/' + name) as which, \
+                mock.patch('subprocess.run') as compile_probe:
+            os.environ.pop('HEPCAT_QUADMATH_CC', None)
+            compile_probe.return_value.returncode = 0
+            self.assertEqual(self.discover(), '/bin/gcc')
+            os.environ['HEPCAT_QUADMATH_CC'] = 'module-gcc'
+            self.assertEqual(self.discover(), '/bin/module-gcc')
+            self.assertEqual(self.discover('chosen-gcc'), '/bin/chosen-gcc')
+            compile_probe.return_value.returncode = 1
+            compile_probe.return_value.stderr = 'libquadmath missing'
+            which.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'libquadmath missing'):
+                self.discover()
+            which.assert_called_once_with('module-gcc')
+
+    def test_private_scalar_preserves_sub_double_precision(self):
+        try:
+            cc = Path(self.discover())
+        except ValueError as exc:
+            self.skipTest(str(exc))
+        cxx = os.environ.get('HEPCAT_QUADMATH_CXX') or shutil.which(str(cc.with_name(cc.name.replace('gcc', 'g++'))))
+        if not cxx:
+            self.skipTest('The matching C++ compiler is unavailable.')
+        source = r'''
+#include "spinas-quad.hpp"
+int main() {
+    using namespace hepcat_quad;
+    const real delta = 0x1p-90Q;
+    const real x = 1 + delta;
+    const complex z{x, delta};
+    if (hepcat_quad::abs(-x) - 1 != delta || hepcat_quad::sqrt(z*z).imag() != delta) return 1;
+    if (real_limits::epsilon() != 0x1p-112Q || !hepcat_quad::isnormal(real_limits::min())) return 2;
+    if (hepcat_quad::isnormal(real_limits::min()/2) || hepcat_quad::isfinite(real_limits::infinity())) return 3;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'quad'
+            subprocess.run([cxx, '-std=gnu++23', '-I'+str(MODULE.parent), '-x', 'c++',
+                            '-', '-o', binary, '-lquadmath'], input=source, text=True, check=True)
+            subprocess.run([binary], check=True)
 
 
 class CapturedCalcHEPSources(unittest.TestCase):

@@ -227,8 +227,11 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     chart.mkdir()
     order = config['LegOrder']
     masses = [manifest['Masses'][i-1] for i in order]
-    gxx = os.environ.get('HEPCAT_QUADMATH_CXX') or str(Path(gcc).with_name(
-        re.sub(r'gcc(?!.*gcc)', 'g++', Path(gcc).name)))
+    cc = Path(gcc)
+    driver = re.sub(r'gcc(?=(-[0-9.]+)?$)', 'g++', cc.name)
+    if driver == cc.name:
+        driver = 'c++' if cc.name == 'cc' else 'g++'
+    gxx = os.environ.get('HEPCAT_QUADMATH_CXX') or shutil.which(str(cc.with_name(driver))) or driver
     spinas, hashes = build_spinas(chart, export, Path(spinas_header), config, manifest, gxx, run)
     # A derived mass can round differently when reevaluated at 113 bits.
     # Recover the actual shell of this process while keeping every captured

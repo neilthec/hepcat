@@ -296,7 +296,8 @@ def replay(cleanup):
     parser.add_argument('--points-csv', type=Path, help='Reuse these exact momenta; recompute the current export values.')
     parser.add_argument('--require-captured-values', action='store_true', help='Verify raw external outliers against their original saved values before replay.')
     parser.add_argument('--calchep', type=Path, help='Override the CalcHEP installation from the manifest.')
-    parser.add_argument('--gcc', help='GCC with libquadmath. Overrides HEPCAT_QUADMATH_CC and PATH discovery.')
+    parser.add_argument('--gcc', help='GCC with libquadmath. Overrides HEPCAT_QUADMATH_CC and PATH discovery. '
+                        'Set HEPCAT_QUADMATH_CXX to select the companion C++ precision compiler.')
     parser.add_argument('--relative-tolerance', type=float, default=1e-7)
     parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. Defaults to 30 minutes per command.')
     args = parser.parse_args()
@@ -304,7 +305,7 @@ def replay(cleanup):
             or not math.isfinite(args.relative_tolerance) or args.relative_tolerance < 0
             or args.points is not None and args.points <= 0
             or args.seed is not None and not 0 <= args.seed < 2**64):
-        parser.error('Provide GCC/libquadmath, finite positive limits, and a valid unsigned64-bit seed.')
+        parser.error('Provide finite replay limits, a positive point count, and a valid unsigned 64-bit seed.')
     export = args.export_directory.resolve()
     manifest, config, count = load_manifest(export)
     args.gcc = binary128_compiler(args.gcc)
