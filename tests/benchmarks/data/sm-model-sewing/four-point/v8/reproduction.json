@@ -1,0 +1,17 @@
+{
+  "cluster_archive": "sm-sewing-265934c.WK07L7bm",
+  "snapshot": "v8",
+  "source_record": "../../v8/reproduction.json",
+  "binary_sha256": "683584753929653196fd54969678931d1523aafee81ab8a608b2e50725753915",
+  "slurm_jobs": {
+    "nine_charged_fermion_W_pairs": 49901,
+    "other_379_labels": 49932,
+    "combined_388": 49933
+  },
+  "tables_sha256": {
+    "manifest.tsv": "71a70d3394c60525f710e2cd516a3dfe98c8ce92b863c32e5d693985a20d7762",
+    "measurements.tsv": "a81c9e350d96a0209b4ca03c13a93cbbf005bc2cbe9d2546420d52bc0dcbe93b",
+    "signed.tsv": "034e76a722d2292bd1a782b51b4e64d56403ac8d1bf02ee8e85f339db9fe495c",
+    "coverage.tsv": "b1d2d697c97017639f56243ea0b1487d2d54f94c0eabe80c94b74d2164fe768a"
+  }
+}

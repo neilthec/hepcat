@@ -107,6 +107,13 @@ def sector_summary(sector, rows):
         result[method+"_other"] = len(rows) - sum(result[method+"_"+x] for x in
             ("pass","validation_fail","validation_unresolved","construction_unresolved","timeout"))
         result[method+"_signed_mismatch"] = sum(r[method+"_signed_status"] == "FAIL" for r in rows)
+    valid = [r for r in rows if r["ordinary_status"] == r["sewing_status"] == "PASS"]
+    result["sewing_faster"] = sum(r["construction_speedup"] > 1 for r in valid if r["construction_speedup"] != "")
+    scores = [(int(r["ordinary_complexity"]), int(r["sewing_complexity"])) for r in valid
+              if r["ordinary_complexity"] != "" and r["sewing_complexity"] != ""]
+    result["sewing_simpler"] = sum(sewing < ordinary for ordinary, sewing in scores)
+    result["equal_complexity"] = sum(sewing == ordinary for ordinary, sewing in scores)
+    result["sewing_more_complex"] = sum(sewing > ordinary for ordinary, sewing in scores)
     for metric in ("construction_speedup", "peak_memory_ratio"):
         available = [r[metric] for r in rows if r[metric] != ""]
         result[metric+"_pairs"] = len(available)

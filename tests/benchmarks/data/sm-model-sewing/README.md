@@ -8,33 +8,33 @@ and peak memory within a single snapshot, on the same node and case.
 
 ## Complete four-point inventory
 
-The [sector table](four-point/sectors.tsv) covers all 388 labeled
-four-point states. Each constructor ran 100,000 signed Feynman comparisons
-per state. Both methods passed every case across the three snapshots.
-The [case table](four-point/cases.tsv) records each pair's revision,
-signed mismatch count and largest discrepancy.
+Both constructors passed all **388 labeled four-point states** on the same
+v8 executable. Each amplitude passed 100,000 signed Feynman comparisons and
+the native physical checks. The [case table](four-point/v8/cases.tsv) gives
+the two results for every label, including each signed comparison's maximum
+discrepancy. The [sector table](four-point/v8/sectors.tsv) gives the
+distribution across each of the eight SM sectors.
 
-Across the 388 pairs, the median construction speedup was 3.12.
-The 10th and 90th percentiles were 0.53 and 10.84. A speedup below 1 means
-sewing took longer. The median sewing/ordinary peak resident memory ratio
-was 1.003. Its 10th and 90th percentiles were 0.950 and 1.005.
-The ratios compare one worker per method on the same cluster node.
+Sewing was faster for 320 cases. The median speedup (ordinary construction
+time divided by sewing time) was 3.18, with 10th and 90th percentiles of
+0.530 and 10.82. The median peak resident memory ratio (sewing divided by
+ordinary) was 1.000, with 10th and 90th percentiles of 0.944 and 1.002.
+Sewing produced a lower complexity score in 93 cases, the same score in 111,
+and a higher score in 184. Each pair ran with one worker on the same cluster
+node. Percentiles use linear interpolation between paired observations.
 
-The original inventory ran on v3. The 44 case pairs repeated on v7
-included nine continuing signed discrepancies, all six quark flavors and
-three charged lepton flavors paired with two W bosons. A v8 replay of each
-of those nine pairs passed. The cumulative table therefore contains 344
-v3, 35 v7 and nine v8 pairs. The [superseded measurements](four-point/superseded.tsv)
-retain all earlier mismatches and first failing seeds. A separate job was
-launched to check the other 379 labels on the v8 executable. Its Slurm ID
-is recorded in [the cohort provenance](four-point/reproduction.json).
-The percentiles use linear
-interpolation between paired observations. To recalculate the sector table
-from the saved measurements, run:
+The [v8 run record](four-point/v8/reproduction.json) identifies the executable
+and its two batches. Nine charged-fermion/W-pair cases ran first. A fresh job
+ran the other 379 on the same build. For the earlier development history, the
+[cumulative case table](four-point/cases.tsv) records the 344 v3, 35 v7 and
+nine v8 pairs that first gave full coverage. The [superseded results](four-point/superseded.tsv)
+retain the earlier discrepancies and first failing seeds.
+
+To reproduce the single-build sector table from the saved measurements:
 
 ```sh
 python3 tests/benchmarks/sm-sewing-sectors.py \
-  --from-cases tests/benchmarks/data/sm-model-sewing/four-point/cases.tsv \
+  --from-cases tests/benchmarks/data/sm-model-sewing/four-point/v8/cases.tsv \
   --output tests/results/four-point-sector-check
 ```
 
