@@ -1,0 +1,46 @@
+{
+  "Status": "PRECISION_REPLAY_PASS",
+  "Seed": 961813,
+  "Points": 3929,
+  "RelativeTolerance": 1e-07,
+  "Results": {
+    "Native": {
+      "MantissaBits": 64,
+      "REALBytes": 16,
+      "Points": 3929,
+      "Mismatches": 3929,
+      "Errors": 0,
+      "OriginalBitMatches": 3929,
+      "MaximumRelativeError": 0.0001885104361032815,
+      "MaximumAbsoluteError": 7.713847385284675e-10,
+      "Status": "FAIL"
+    },
+    "GCC53": {
+      "MantissaBits": 53,
+      "REALBytes": 8,
+      "Points": 3929,
+      "Mismatches": 3929,
+      "Errors": 0,
+      "OriginalBitMatches": 0,
+      "MaximumRelativeError": 0.20711871490246872,
+      "MaximumAbsoluteError": 8.082787040235469e-07,
+      "Status": "FAIL"
+    },
+    "GCC128": {
+      "MantissaBits": 113,
+      "REALBytes": 16,
+      "Points": 3929,
+      "Mismatches": 0,
+      "Errors": 0,
+      "OriginalBitMatches": 0,
+      "MaximumRelativeError": 9.384288311861703e-12,
+      "MaximumAbsoluteError": 1.1384122811097797e-16,
+      "Status": "PASS"
+    }
+  },
+  "Kinematics": "Common binary64 momenta are reused exactly; no projection or correction.",
+  "WidthPolicy": "Private reference widths and width flags zero; SPINAS propagator widths disabled.",
+  "PointsSHA256": "ece7b40d890ea2898b664a4d11c631dceff7fc1f8ac049b50f5ca86085157052",
+  "ManifestSHA256": "af41e7da287abbf8ffb623a748c2d746e2e1c8226632962c568705d7e1cac037",
+  "ToolSHA256": "d74d7f13b69910e4d60140cde6a819512c4978363452b328d665c8926818c1de"
+}

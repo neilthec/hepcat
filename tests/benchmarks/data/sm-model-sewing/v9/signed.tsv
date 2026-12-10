@@ -1,0 +1,29 @@
+case	method	legs	status	seed	compared	nonzero	mismatches	max_abs	max_rel	first_failing_seed	receipt
+pilot01	ordinary	h,h,h,h	PENDING								
+pilot01	sewing	h,h,h,h	PENDING								
+pilot02	ordinary	ne,Ne,nm,Nm	PENDING								
+pilot02	sewing	ne,Ne,nm,Nm	PENDING								
+pilot03	ordinary	u,U,C,c	PENDING								
+pilot03	sewing	u,U,C,c	PENDING								
+pilot04	ordinary	e,E,A.+,A.-	PENDING								
+pilot04	sewing	e,E,A.+,A.-	PENDING								
+pilot05	ordinary	Z,Z,W+,W-	PENDING								
+pilot05	sewing	Z,Z,W+,W-	PENDING								
+pilot06	ordinary	h,h,h,h,h	PENDING								
+pilot06	sewing	h,h,h,h,h	PENDING								
+pilot07	ordinary	ne,Ne,nm,Nm,h	PENDING								
+pilot07	sewing	ne,Ne,nm,Nm,h	PENDING								
+pilot08	ordinary	e,E,Z,h,h	PENDING								
+pilot08	sewing	e,E,Z,h,h	PENDING								
+pilot09	ordinary	u,U,G.+,G.-,h	PENDING								
+pilot09	sewing	u,U,G.+,G.-,h	PENDING								
+pilot10	ordinary	W+,W-,W+,W-,h	PASS	861820	100000	100000	0	1.09222521925771708077e-13	8.96043688742392878113e-09		26ccb91a2554057c3f2d641d41360153f79b72a2e6fadad9d3f242c53b845948
+pilot10	sewing	W+,W-,W+,W-,h	TIMEOUT	861820							84e585c0f76c4d8398f37c232ab6dadc799ed9435f63a4bfd1db6a2a8b60709b
+pilot11	ordinary	h,h,h,h,h,h	PENDING								
+pilot11	sewing	h,h,h,h,h,h	PENDING								
+pilot12	ordinary	ne,Ne,nm,Nm,nl,Nl	PASS	861822	100000	100000	0	4.29259109174428539783e-26	6.5652317134273109826e-17		1862145128f663184b46832c3557b93881ff7ede08a0cf12209fbe2fc95c019d
+pilot12	sewing	ne,Ne,nm,Nm,nl,Nl	PASS	861822	100000	100000	0	3.49504935073787447572e-26	1.63397796913902320287e-16		7c2c5d970ab019ce0fe79113b311aa1e5fa56a89340a6e68abf728ba9de713bf
+pilot13	ordinary	ne,Ne,nm,Nm,l,L	PASS	861823	100000	100000	0	3.19902571156460791365e-25	1.72218879782712533096e-16		50ebd0a8e57ca7eac5f3a63b22bd18ae44b09bdccefc0020666c90e32220ef49
+pilot13	sewing	ne,Ne,nm,Nm,l,L	PASS	861823	100000	100000	0	3.32669751821915687635e-25	1.50387014419724002824e-16		1fe1fcb192af7bbb3d355b8e9027aba71158c240a6acceba3e139bcad0e56d5e
+pilot14	ordinary	u,U,d,D,s,S	CONSTRUCTION_UNRESOLVED	861824							bc382e2713880e06bd76055e11feb633e818c0bbbd72b91876a8f075c3abd2bb
+pilot14	sewing	u,U,d,D,s,S	PASS	861824	100000	12963	0	1.22451913873412746063e-13	4.3159078912351026066e-15		4d871f339318308da5db404850296c382f5b93995f2b838f4d078a86291769a9

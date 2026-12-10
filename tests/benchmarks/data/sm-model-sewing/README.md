@@ -58,6 +58,21 @@ python3 tests/benchmarks/plot-sm-sewing.py \
 | v6 | The supplementary two-photon/W-pair, photon/Z/W-pair and mixed-helicity four-gluon cases passed the signed comparison after fitting the sewn expression to its physical residues. The four-W case still failed this check. |
 | v7 | All five supplementary gauge controls passed the signed comparison, including four W bosons and two different four-gluon helicity assignments. At the recorded capture time the main pilot had 12 signed sewing passes and two pending runs, four W bosons with a Higgs and three quark pairs. The ordinary constructor remained unresolved for the three quark pairs. |
 | v8 | All nine charged-fermion/W-pair families passed 100,000 signed points. Independent CalcHEP and MadGraph tests of the electron and bottom families passed at 100,000 points each. |
+| v9 | Sewing produced the six-quark amplitude for three distinct flavors in 180.34 s, using 92.90 MB peak resident memory and 121 elementary trees. Its complexity was 128,235. It passed all 18 physical poles and 100,000 signed comparisons, including 12,963 nonzero points. Ordinary construction left the residues unresolved. |
+| v10 | For four W bosons and a Higgs, sewing passed all 16 poles and 100,000 signed comparisons. Keeping each sewn tree's physical pole labels lowered the complexity to 15,080, compared with 25,641 for ordinary construction. Sewing took 51.30 s and used 69.40 MB peak resident memory, compared with 71.82 s and 71.29 MB for ordinary construction. The expanded cubic-vector expression also increased complexity for some four-point examples. The subsequent implementation restores the v8 representation at four points. The complete four-point comparison above uses v8. |
+| v11 | All seven four-point vector controls recovered their v8 complexity scores, including 115 for four W bosons and 53 for two Z and two W bosons. Each passed 100,000 signed comparisons. Both five-point controls and the six-neutrino control also passed. |
+
+For the six-quark case, v10 passed the same 100,000 signed points in the
+table above. Construction took 175.33 s and 93.68 MB of peak resident
+memory. Its complexity of 144,275 is higher than the 128,235 found on v9.
+Both snapshots record the ordinary constructor's unresolved status.
+
+For the four-W/Higgs case, MadGraph agreed at all 100,000 points. The
+native-precision CalcHEP comparison exceeded the relative tolerance of
+`1e-7` at 3,929 points. Repeating those same 3,929 inputs with a 113-bit
+mantissa gave zero discrepancies above tolerance and a maximum relative
+difference of `9.38e-12`. Both the [raw generator results](v10/external.tsv)
+and the [precision replay](v10/pilot10-precision.json) are retained.
 
 - `coverage.tsv` separates passes, failures, timeouts and unresolved or
   pending tests for each multiplicity. Its median time and memory ratios use
@@ -72,10 +87,12 @@ python3 tests/benchmarks/plot-sm-sewing.py \
   construction checks are required for a successful amplitude. A missing
   timing or unresolved amplitude has no successful measurement.
 - `external.tsv` gives the separately evaluated polarization sum in CalcHEP,
-  plus the fixed external helicities and their sum in MadGraph. Each row
+  plus the fixed helicities of external massless vectors and their sum in
+  MadGraph. With no external massless vectors, both MadGraph rows sum over
+  the same spins. Each row
   identifies the number of points actually compared. External checks require
   a complete family of helicities.
-- Files prefixed `gluon-higgs-`, `single-cut-`, `gauge-` and `mixed-` describe
+- Files prefixed `gluon-higgs-`, `single-cut-`, `gauge-`, `mixed-` and `vector-` describe
   supplementary measurements. They use their own labels and remain separate
   from the main pilot counts. A table containing only its header records no
   completed measurements of that kind.
