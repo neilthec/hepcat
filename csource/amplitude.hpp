@@ -52,7 +52,7 @@ struct high_energy_report {
 };
 
 
-enum class reconstruction_method { automatic, ordinary, ordered };
+enum class reconstruction_method { automatic, ordinary, ordered, sewing };
 
 struct construct_options {
     std::size_t workers = 0;
@@ -86,6 +86,7 @@ struct construction_report {
     reconstruction_method first_method = reconstruction_method::ordinary;
     reconstruction_method final_method = reconstruction_method::ordinary;
     std::string selection_reason, second_attempt_reason;
+    std::size_t sewing_block_products = 0, sewing_elementary_trees = 0;
 };
 
 class construction_validation_error : public std::runtime_error {
@@ -180,6 +181,9 @@ public:
 private:
     friend class ordered_shift_evaluator;
     friend class precise_ordered_shift_evaluator;
+    amp_expression sew_model_trees(bool use_blocks, construction_report&) const;
+    std::optional<amp_expression> repair_sewn_residues(const amp_expression&, const std::vector<int>&,
+                                                       factorization_report&) const;
     void reconstruct_ordered(const construct_options&, int bound, bool physical_only);
     void compact_four_point_fermion_poles(const high_energy_options&);
     bool can_complete_local_energy(const amp_expression&, std::size_t workers) const;

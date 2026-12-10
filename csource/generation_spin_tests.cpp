@@ -1,6 +1,7 @@
 #include "generation_spin.hpp"
 #include "generation_sew.hpp"
 #include "model_orbit.hpp"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -81,6 +82,27 @@ int main() {
         Id momentum = a.call("Mom", {q});
         check(sew_spin(a, a.mul({lq, chain({ls, rs})}), q, mass, 1), chain({l, momentum, rs}),
               "momentum sewing");
+        // An angle and a square spinor on each side form two vector currents.
+        // On the pole the two prescriptions coincide. At P=0 the longitudinal
+        // part vanishes and the two currents contract with the metric alone.
+        const Id upper_square = a.parse("Spinor[\"Spin\",\"Upper\",\"Square\",Multiparticle[1,2],1]");
+        const Id left_square = a.parse("Spinor[\"Spin\",\"Square\",1]");
+        const Id currents = a.mul({lq, chain({left_square,upper_square}), qr, chain({ls,rs})});
+        check(sew_vector_current(a,currents,q,mass,a.integer(0)), sew_spin(a,currents,q,mass,2),
+              "vector exchange preserves its signed on-shell spin sum");
+        auto zero_momentum = [&](auto& self, Id id) -> Id {
+            const auto& n = a.node(id);
+            if (n.head == "SpinorChain" &&
+                std::find(n.args.begin(),n.args.end(),momentum) != n.args.end()) return a.integer(0);
+            if (!n.compound || n.head == "SpinorChain") return id;
+            auto args = n.args;
+            for (auto& child : args) child = self(self,child);
+            return a.call(n.head,std::move(args));
+        };
+        const Id minus_m2 = a.mul({a.integer(-1),a.pow(mass,2)});
+        const Id projector = sew_vector_current(a,currents,q,mass,minus_m2);
+        check(zero_momentum(zero_momentum,projector),a.mul({minus_m2,mr,chain({left_square,rs})}),
+              "zero-momentum massive-vector exchange retains the full metric contraction");
         // A scalar coefficient multiplies both branches of an open spinor
         // polynomial. Contract both helicities with the same signed map.
         Id x = a.atom("x"), y = a.atom("y"), z = a.atom("z");
@@ -113,6 +135,10 @@ int main() {
               "embedded permutation sum");
         Id qang = a.parse("Spinor[\"Helicity\",\"Angle\",Multiparticle[1,2]]");
         Id qsqr = a.parse("Spinor[\"Helicity\",\"Square\",Multiparticle[1,2]]");
+        Id right_sum = a.add({chain({qsqr,rs}), a.mul({x,chain({qsqr,left_square})})});
+        Id linear = sew_weyl_current(a,a.mul({chain({l,qang}),right_sum}),q,{},false);
+        check(linear,a.add({chain({l,momentum,rs}), a.mul({x,chain({l,momentum,left_square})})}),
+              "a massless fermion joins two currents without projecting its momentum onto a null reference");
         Id pair = a.mul({chain({l, qang}), chain({qsqr, rs})});
         auto pole_result = sew_null_spin(a, a.pow(pair, -2), q, {3, 4}, true);
         Id forward = a.pow(chain({l, momentum, rs}), -2), reverse = a.pow(chain({rs, momentum, l}), -2);

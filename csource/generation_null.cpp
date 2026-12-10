@@ -158,11 +158,37 @@ class null_sum {
     null_sum(Algebra& ar, Id line, const std::vector<int>& light, bool change)
         : a(ar), label(line), ang(a.atom("\"Angle\"")), sq(a.atom("\"Square\"")),
           hel(a.atom("\"Helicity\"")), xi(a.atom("\"Xi\"")), null(light), replace(change) {}
-    Id apply(Id expr) {
+    Id apply(Id expr, bool weyl = false) {
         if (!depends(expr)) return expr;
         if (weight(expr) != 0)
             throw std::invalid_argument("nonzero little-group weight on a sewn massless edge");
         if (auto result = polynomial(expr)) return *result;
+        if (weyl) {
+            // A product of sums can be linear in each endpoint even when
+            // it does not expose adjacent ket and bra factors. Apply the
+            // polynomial spin sum so this yields P also away from P^2=0.
+            std::unordered_map<Id, Id> memo;
+            const Id spin = a.atom("\"Spin\""), upper = a.atom("\"Upper\""), lower = a.atom("\"Lower\"");
+            auto tag = [&](auto& self, Id id) -> Id {
+                if (!depends(id)) return id;
+                if (auto found = memo.find(id); found != memo.end()) return found->second;
+                const auto& n = a.node(id);
+                Id value;
+                if (int end = port(id)) {
+                    value = a.call("Spinor", {spin, end > 0 ? upper : lower, n.args[1], label, a.integer(1)});
+                } else {
+                    auto args = n.args;
+                    for (auto& child : args) child = self(self,child);
+                    value = a.call(n.head,std::move(args));
+                }
+                return memo.emplace(id,value).first->second;
+            };
+            try {
+                return sew_spin(a,tag(tag,expr),label,a.integer(0),1);
+            } catch (const std::invalid_argument&) {
+                // Rational helicity blocks can require the reference continuation below.
+            }
+        }
         auto lref = references(true), rref = references(false);
         Id mom = a.call("Mom", {label});
         word pieces;
@@ -208,6 +234,9 @@ class null_sum {
 } // namespace
 Id sew_null_spin(Algebra& a, Id expression, Id internal, const std::vector<int>& light, bool refs) {
     return null_sum(a, internal, light, refs).apply(expression);
+}
+Id sew_weyl_current(Algebra& a, Id expression, Id internal, const std::vector<int>& light, bool refs) {
+    return null_sum(a, internal, light, refs).apply(expression,true);
 }
 } // namespace hepcat::generation
 

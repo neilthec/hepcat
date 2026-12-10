@@ -124,6 +124,31 @@ int main(int argc, char **argv) {
   // diagrams, including unphysical individual poles, but no nonzero cuts.
   const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
   using method = reconstruction_method;
+  // Four scalar legs require the model contact as well as the pole trees.
+  // The mixed photon orderings must share a reference at general kinematics.
+  // At five points a scalar lower block replaces a disjoint group of trees.
+  for (const auto& legs : std::vector<std::vector<std::string>>{
+          {"h", "h", "h", "h"}, {"e", "E", "A.+", "A.-"}, {"h", "h", "h", "h", "h"}}) {
+    amplitude sewn(legs, sm, sm_cuts);
+    construct_options settings;
+    settings.method = method::sewing;
+    settings.workers = 1;
+    settings.validation.seed = 719021;
+    // The computation and its final validation share a growth assumption,
+    // unless the caller supplies a distinct bound for the independent check.
+    settings.high_energy.energy_bound = 2;
+    if (legs.size() == 5) settings.validation.energy_bound = 1;
+    settings.reference_amplitude = sm_cuts.retrieve_amplitude(legs);
+    sewn.construct(settings);
+    const auto& report = sewn.last_construction();
+    const auto label = std::string("Fixed-angle E^") + (legs.size() == 5 ? "1" : "2");
+    require(std::any_of(report.validation.checks.begin(), report.validation.checks.end(), [&](const auto& row) {
+              return row.kind == "HighEnergy" && row.label == label;
+            }), "final validation must honor declared and independently overridden energy bounds");
+    require(report.validation.passed() && report.final_method == method::sewing &&
+            (legs.size() == 4 ? report.sewing_elementary_trees != 0 : report.sewing_block_products != 0),
+            "model sewing must retain scalar contacts, share external references, and combine lower blocks");
+  }
   require(sm.has_vanishing_transverse_boundary(5) && !sm.has_vanishing_transverse_boundary(6) &&
           vertices.has_vanishing_transverse_boundary(5) && vertices.has_vanishing_transverse_boundary(6) &&
           vertices.has_vanishing_transverse_boundary(7) && !vertices.has_vanishing_transverse_boundary(8),

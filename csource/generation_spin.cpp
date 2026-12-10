@@ -196,7 +196,40 @@ struct spin_sum {
         scalar.push_back(*contracted);
         return a.mul(std::move(scalar));
     }
-    Id apply(Id expr) {
+    // The symmetric spin-one sum of two mixed currents has a metric term
+    // and one product of longitudinal contractions. Contract the angle and
+    // square ends on EACH side into P to form the latter. This form avoids
+    // introducing det(P) and then having to replace it by M^2 off the pole.
+    std::optional<Id> vector_projector(const std::vector<word>& chains) {
+        auto longitudinal = chains;
+        int original_index[2][2] = {{-1,-1},{-1,-1}};
+        int longitudinal_index[2][2] = {};
+        int next_on_side[2] = {}, next_of_chirality[2] = {};
+        for (auto& chain : longitudinal) {
+            for (auto end : {std::size_t(0), chain.size() - 1}) {
+                if (!endpoint(chain[end])) continue;
+                auto args = a.node(chain[end]).args;
+                const int side = args[1] == upper ? 0 : 1;
+                const int chirality = args[2] == angle ? 0 : 1;
+                if (original_index[side][chirality] >= 0) return {};
+                original_index[side][chirality] = next_on_side[side]++;
+                longitudinal_index[side][chirality] = next_of_chirality[chirality]++;
+                // Pair the two ends on each side of the cut with each other.
+                args[1] = chirality == 0 ? upper : lower;
+                chain[end] = a.call("Spinor", std::move(args));
+            }
+        }
+        if (next_on_side[0] != 2 || next_on_side[1] != 2) return {};
+        std::vector<int> metric_order(2), longitudinal_order(2);
+        for (int chirality : {0,1})
+            metric_order[original_index[1][chirality]] = original_index[0][chirality];
+        for (int side : {0,1})
+            longitudinal_order[longitudinal_index[side][1]] = longitudinal_index[side][0];
+        const Id metric = contract(chains, {}, metric_order);
+        const Id parallel = contract(std::move(longitudinal), {}, longitudinal_order);
+        return a.add({metric, a.mul({a.exact(mpq_class(-1, 2)), parallel})});
+    }
+    Id apply(Id expr, std::optional<Id> inverse_propagator = {}) {
         if (expr == a.integer(0)) return expr;
         if (spin < 1 || spin > 4)
             throw std::invalid_argument("constructive massive sewing supports twice-spin one through four");
@@ -222,6 +255,13 @@ struct spin_sum {
                 throw std::invalid_argument("internal massive spinor count " + std::to_string(up) + "/" +
                                             std::to_string(lo) + " disagrees with model twice-spin " +
                                             std::to_string(spin));
+            if (inverse_propagator && *inverse_propagator != a.integer(0)) {
+                if (auto projected = vector_projector(chains)) {
+                    factors.push_back(*projected);
+                    result.push_back(a.mul(std::move(factors)));
+                    continue;
+                }
+            }
             word pieces;
             do {
                 pieces.push_back(contract(chains, {}, perm));
@@ -239,5 +279,10 @@ Id sew_spin(Algebra& a, Id expr, Id momentum, Id mass, int twice_spin) {
     spin_sum engine{
         a, momentum, mass, twice_spin, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};
     return engine.apply(expr);
+}
+Id sew_vector_current(Algebra& a, Id expr, Id momentum, Id mass, Id inverse_propagator) {
+    if (mass == a.integer(0)) throw std::invalid_argument("a massive-vector current requires nonzero mass");
+    spin_sum engine{a, momentum, mass, 2, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};
+    return engine.apply(expr, inverse_propagator);
 }
 } // namespace hepcat::generation

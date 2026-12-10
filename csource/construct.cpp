@@ -311,6 +311,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   };
   auto validate_and_publish = [&]() -> const amp_expression& {
     auto validation = options.validation;
+    if (!validation.energy_bound) validation.energy_bound = options.high_energy.energy_bound;
     if (!validation.workers)
       validation.workers = options.workers;
     run("Validate", [&] {
@@ -347,8 +348,8 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       !options.high_energy.parameter_points.empty() || !options.symmetry_candidates.empty();
   auto requested = options.method;
   if (options.ordered_transverse_reconstruction) {
-    if (requested == method::ordinary)
-      throw std::invalid_argument("Conflicting ordinary and ordered reconstruction options");
+    if (requested != method::automatic && requested != method::ordered)
+      throw std::invalid_argument("Conflicting forced reconstruction methods");
     requested = method::ordered;
   }
   const bool cyclic_ordered_inputs = staged.vertices_model_ && staged.channels_model_ &&
@@ -433,6 +434,123 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       return validate_and_publish();
     }
   }
+
+  const bool sewing_inputs = staged.vertices_model_ && staged.channels_model_ && !custom_inputs &&
+      !supplied(staged.diagrams_) && !supplied(staged.products_) && particles_.size() >= 4;
+  if (requested == method::sewing && !sewing_inputs)
+    throw std::invalid_argument("Model sewing requires constructive vertex and lower-amplitude models "
+                                "and no manually supplied rows or correction bases");
+
+  auto direct_sewing = [&]() -> const amp_expression& {
+    run("Generate independent lower-point factorization products", [&] {
+      staged.generate_factorization_products(options.workers);
+    });
+    const int bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
+    auto direct = [&](bool blocks) {
+      run(blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices", [&] {
+        staged.completed_ = staged.sew_model_trees(blocks, report);
+        staged.before_final_reduction_ = staged.completed_;
+        staged.completed_->reduce_with_factor_passes(1);
+      });
+      staged.high_energy_result_ = staged.completed_;
+      staged.report_ = {};
+      staged.report_.route = blocks && report.sewing_block_products ? "ModelBlockSewing" : "ModelVertexSewing";
+      staged.report_.channels = staged.products_.size();
+      staged.high_energy_report_ = {};
+      staged.high_energy_report_.route = staged.report_.route;
+      staged.high_energy_report_.bound = bound;
+      staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_->leaf_count();
+      staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+    };
+    direct(true);
+    std::vector<int> colors;
+    for (const auto& leg : particles_) {
+      const auto& p = staged.vertices_model_->particle(leg);
+      colors.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
+    }
+    auto check = [&] {
+      Algebra tree;
+      tree.setKinematics(staged.final_amplitude().import_masses(tree), {});
+      const auto root = staged.final_amplitude().import_into(tree);
+      auto exact = options.high_energy;
+      if (exact.parameter_points.empty()) staged.bind_model_parameters(tree, root, exact, true, 71);
+      return native_builtin_checks(staged, staged.final_amplitude(), bound, exact.parameter_points,
+                                   4, 1, 76121, colors, options.workers);
+    };
+    auto failure = [](const auto& rows, bool include_energy) {
+      for (const auto& row : rows)
+        if (row.status != check_outcome::pass && (include_energy || row.kind != "HighEnergy"))
+          return row.kind + " " + row.label + ": " + row.detail;
+      return std::string();
+    };
+    auto record = [&](const std::string& why) {
+      if (!report.second_attempt_reason.empty()) report.second_attempt_reason += "; ";
+      report.second_attempt_reason += why;
+    };
+    // Only construction-model checks enter any choice below. The independent
+    // Feynman model or a saved reference first enters after these steps.
+    std::vector<builtin_check> checks;
+    run("Check the continuation of the sewn amplitudes", [&] { checks = check(); });
+    if (report.sewing_block_products && !failure(checks, false).empty()) {
+      record("Reopened lower blocks: " + failure(checks, false));
+      direct(false);
+      run("Check the elementary sewn continuation", [&] { checks = check(); });
+    }
+    if (!failure(checks, false).empty()) {
+      run("Fit missing signed residues of the sewn seed", [&] {
+        auto repaired = staged.repair_sewn_residues(*staged.before_final_reduction_, colors, staged.report_);
+        if (!repaired) return;
+        auto previous = staged.completed_;
+        staged.completed_ = std::move(repaired);
+        staged.high_energy_result_ = staged.completed_;
+        auto audit = check();
+        if (!failure(audit, false).empty()) {
+          staged.completed_ = staged.high_energy_result_ = std::move(previous);
+          return;
+        }
+        record("Corrected sewn residue deficit: " + failure(checks, false));
+        checks = std::move(audit);
+        staged.report_.route += "+ResidueCompletion";
+        staged.before_final_reduction_ = staged.completed_;
+        staged.completed_->reduce_with_factor_passes(1);
+        staged.high_energy_result_ = staged.completed_;
+        staged.high_energy_report_.route = staged.report_.route;
+        staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_->leaf_count();
+        staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+      });
+    }
+    if (failure(checks, false).empty() && !failure(checks, true).empty()) {
+      record("Local contact required by " + failure(checks, true));
+      run("Complete the high-energy behavior of the sewn seed", [&] {
+        auto energy = options.high_energy;
+        if (!energy.workers) energy.workers = options.workers;
+        // The explicit-expression overload keeps precisely this pole amplitude
+        // and fits its local remainder. It cannot restart from other diagrams.
+        try {
+          staged.complete_high_energy(*staged.completed_, energy);
+        } catch (const reconstruction_unresolved& error) {
+          record(std::string("Local completion unresolved: ") + error.what());
+          return;
+        }
+        staged.report_.route += "+ContactCompletion";
+        staged.high_energy_report_.route = staged.report_.route + "/" + staged.high_energy_report_.route;
+      });
+    }
+    report.final_method = method::sewing;
+    const auto bad = check_poles();
+    if (physical_only && !bad.empty())
+      throw residue_unsupported("Model sewing leaves a nonphysical denominator: " + bad);
+    return validate_and_publish();
+  };
+  if (requested == method::sewing) return direct_sewing();
+  auto recover_by_sewing = [&](const std::string& reason) -> const amp_expression& {
+    // Retain the old selector for successful processes. A failed intrinsic
+    // reconstruction can still be complete when its full model trees are sewn.
+    staged = *this;
+    select_references(policy);
+    report.second_attempt_reason = reason;
+    return direct_sewing();
+  };
 
   const bool may_learn_local = requested == method::automatic && model_inputs && !custom_inputs &&
       particles_.size() == 6 && !options.high_energy.energy_bound &&
@@ -594,14 +712,20 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       report.second_attempt_reason = first.what();
       return validate_and_publish();
     }
-    if (!can_switch) throw;
+    if (!can_switch) {
+      if (requested == method::automatic && sewing_inputs)
+        return recover_by_sewing(first.what());
+      throw;
+    }
     report.second_attempt_reason = first.what();
     staged = *this;
     select_references(policy);
     try {
       attempt(other, physical_only);
     } catch (const reconstruction_unresolved& second) {
-      throw reconstruction_unresolved(report.second_attempt_reason + "; alternate reconstruction: " + second.what());
+      const auto why = report.second_attempt_reason + "; alternate reconstruction: " + second.what();
+      if (sewing_inputs) return recover_by_sewing(why);
+      throw reconstruction_unresolved(why);
     }
     return validate_and_publish();
   }

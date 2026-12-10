@@ -25,7 +25,7 @@ class sewing {
     const std::vector<std::string>& process;
     const term& tree;
     bool channel, cyclic, physical, resolve_emission;
-    bool stored_reference = false;
+    bool stored_reference = false, shared_frame = false;
     std::optional<std::size_t> chiral_vertex;
     unsigned chiral_kind = 0;
     std::vector<int> chiral_legs;
@@ -350,6 +350,9 @@ class sewing {
         for (bool massive : {true, false})
             for (size_t i = 0; i < mass.size(); ++i) {
                 if ((mass[i] != zero) != massive || int(i + 1) == photon) continue;
+                // Off its internal poles each emission must see the same
+                // external photon wavefunction in every labeled tree.
+                if (shared_frame) return int(i + 1);
                 std::vector<int> pair{int(i + 1), photon};
                 std::sort(pair.begin(), pair.end());
                 auto label = group(pair);
@@ -579,7 +582,8 @@ class sewing {
         }
         return {};
     }
-    Id run(const std::vector<size_t>& paired) {
+    Id run(const std::vector<size_t>& paired, bool continue_vector_currents) {
+        shared_frame = continue_vector_currents;
         ids factors;
         std::vector<bool> skip(tree.vertices.size());
         int sign = tree.sign;
@@ -598,8 +602,12 @@ class sewing {
         factors.push_back(a.integer(sign));
         Id out = a.mul(std::move(factors));
         for (const auto& e : edges) {
-            if (e.massive && e.spin > 0)
+            if (continue_vector_currents && e.massive && e.spin == 2)
+                out = sew_vector_current(a, out, e.aligned, e.mass, den(e));
+            else if (e.massive && e.spin > 0)
                 out = sew_spin(a, out, e.aligned, e.mass, e.spin);
+            else if (continue_vector_currents && !e.massive && e.spin == 1 && !chiral_vertex)
+                out = sew_weyl_current(a, out, e.aligned, light, cyclic);
             else if (!e.massive && e.spin > 0 && !chiral_vertex)
                 out = sew_null_spin(a, out, e.aligned, light, cyclic);
         }
@@ -610,6 +618,10 @@ class sewing {
 } // namespace
 Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
        bool cyclic, bool phys, bool emission) {
+    return sew(a, m, p, row, channel, cyclic, phys, emission, false);
+}
+Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
+       bool cyclic, bool phys, bool emission, bool continue_vector_currents) {
     for (const auto& tree : row.terms)
         for (const auto& vertex : tree.vertices)
             if (m.vertices().at(vertex.row).pending_constructive_derivation)
@@ -655,9 +667,9 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
                 if (sewing(a, m, p, alternative, channel, cyclic, phys, emission).currents() != paired)
                     matching = false;
             }
-            if (matching) return work.run(paired);
+            if (matching) return work.run(paired, continue_vector_currents);
         }
-        expressions.push_back(work.run({}));
+        expressions.push_back(work.run({}, continue_vector_currents));
         branches.emplace_back(left, right);
     }
     if (channel && branches.size() == 2 && branches[0].first && branches[0].second &&
