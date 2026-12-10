@@ -19,6 +19,13 @@ struct labels {
     bool massive;
     int spin;
 };
+struct current_junction {
+    std::size_t center;
+    std::array<std::size_t,3> neighbors{}, edges{};
+    std::array<unsigned,3> helicities{};
+    vector_cubic cubic;
+    Id weight;
+};
 class sewing {
     Algebra& a;
     const model& mdl;
@@ -300,6 +307,104 @@ class sewing {
         }
         return x && bracket && as == bs;
     }
+    // Recognize precisely x_ij <ij>^2 or its square-spinor partner on
+    // two equal-mass spin-one legs. The x factor fixes both massive slots.
+    std::optional<std::array<int,2>> vector_ports(std::size_t v, std::size_t cut) {
+        const auto& vertex = tree.vertices[v];
+        const auto& row = mdl.vertices()[vertex.row];
+        if (vertex.slots.size() != 3) return {};
+        const auto& prod = a.node(row.expression);
+        if (prod.head != "Times" || prod.args.size() != 2) return {};
+        for (int k : {0,1}) {
+            const auto& x = a.node(prod.args[k]);
+            if ((!is_x(x.head) && !is_xt(x.head)) || x.args.size() != 2) continue;
+            const int i = a.leg(x.args[0]), j = a.leg(x.args[1]);
+            if (i < 1 || i > 3 || j < 1 || j > 3 || i == j) continue;
+            const int gauge_slot = 6-i-j;
+            if (vertex.slots[gauge_slot-1] != -static_cast<int>(cut+1)) continue;
+            const auto& l = mdl.particle(row.legs[i-1]);
+            const auto& r = mdl.particle(row.legs[j-1]);
+            const auto& gauge = row.legs[gauge_slot-1];
+            if (l.mass == "0" || l.mass != r.mass || l.spin2 != 2 || r.spin2 != 2 ||
+                gauge.size() < 2 || gauge.substr(gauge.size()-2) != (is_x(x.head) ? ".+" : ".-")) continue;
+            const auto& power = a.node(prod.args[1-k]);
+            if (power.head != "Power" || power.args.size() != 2 || power.args[1] != a.integer(2)) continue;
+            const bool ang = is_x(x.head);
+            const auto& bracket = a.node(power.args[0]);
+            if (bracket.head == "SpinorChain" && (bracket.args == ids{external_spinor(x.args[0],spin,ang),
+                external_spinor(x.args[1],spin,ang)} || bracket.args == ids{external_spinor(x.args[1],spin,ang),
+                external_spinor(x.args[0],spin,ang)})) return std::array<int,2>{i-1,j-1};
+        }
+        return {};
+    }
+    // The on-shell helicity sum of the two minimal vector corners fixes
+    // three spinor tensors. Write each momentum difference on the two sides
+    // explicitly so the current has no internal reference spinor off the pole.
+    using vector_slots = std::optional<std::array<int,2>>;
+    Id massive_vector_current(std::size_t e, vector_slots left, vector_slots right) {
+        const auto& edge = tree.edges[e];
+        struct leg { Id angle, square, momentum; int phase; };
+        auto port = [&](std::size_t vertex, int slot) {
+            int phase = 1;
+            const auto ang = leg_spinor(vertex,slot,true,phase);
+            const auto sq = leg_spinor(vertex,slot,false,phase);
+            return leg{ang, sq, raw_label(vertex,tree.vertices[vertex].slots[slot]),phase};
+        };
+        auto diff = [&](Id x, Id y) { return a.add({x,a.mul({a.integer(-1),y})}); };
+        auto pair = [&](const leg& x,const leg& y) {
+            return a.mul({a.integer(x.phase*y.phase),a.call("SpinorChain",{x.angle,y.angle}),
+                          a.call("SpinorChain",{x.square,y.square})});
+        };
+        auto insert = [&](const leg& x,const leg& p) {
+            return a.mul({a.integer(x.phase),a.call("SpinorChain",{x.angle,mom(p.momentum),x.square})});
+        };
+        auto dot = [&](const leg& x,const leg& y) { return a.call("MomProd",{x.momentum,y.momentum}); };
+        auto cross = [&](const leg& i,const leg& j,const leg& k,const leg& l) {
+            return a.mul({pair(i,j),diff(a.mul({insert(k,l),diff(insert(l,i),insert(l,j))}),
+                                        a.mul({insert(l,k),diff(insert(k,i),insert(k,j))}))});
+        };
+        auto last = [&](const leg& i,const leg& j,const leg& k,const leg& l) {
+            return a.mul({insert(i,j),insert(k,l),pair(j,l)});
+        };
+        const Id half = a.exact(mpq_class(1,2));
+        ids factors;
+        if (left && right) {
+            const leg i=port(edge.a,(*left)[0]), j=port(edge.a,(*left)[1]);
+            const leg k=port(edge.b,(*right)[0]), l=port(edge.b,(*right)[1]);
+            const Id orbital = a.mul({pair(i,j),pair(k,l),diff(diff(dot(i,k),dot(i,l)),diff(dot(j,k),dot(j,l)))});
+            const Id mixed = a.add({cross(i,j,k,l),cross(k,l,i,j)});
+            const Id spin_part = diff(diff(last(i,j,k,l),last(i,j,l,k)),diff(last(j,i,k,l),last(j,i,l,k)));
+            factors = {a.add({a.mul({half,diff(mixed,orbital)}),spin_part}),
+                       a.pow(mass_of(i.momentum),-1),a.pow(mass_of(k.momentum),-1)};
+        } else {
+            // For a minimal fermion pair the spin sum is the symmetric pair
+            // of dyads |1>[2| + |2>[1|. Contract it into the momentum
+            // difference and the two spin dyads of the massive vector pair.
+            const auto f = left ? edge.b : edge.a, v = left ? edge.a : edge.b;
+            const auto& slots = left ? *left : *right;
+            const leg k=port(v,slots[0]), l=port(v,slots[1]);
+            ids contributions;
+            for (int slot : {0,1}) {
+                int sign=1;
+                const Id angle=leg_spinor(f,slot,true,sign), square=leg_spinor(f,1-slot,false,sign);
+                auto fermion_momentum = [&](const leg& v) { return a.call("SpinorChain",{angle,mom(v.momentum),square}); };
+                auto fermion_dyad = [&](const leg& v) {
+                    return a.mul({a.integer(v.phase),a.call("SpinorChain",{angle,v.angle}),
+                                  a.call("SpinorChain",{square,v.square})});
+                };
+                const Id orbital=a.mul({half,pair(k,l),diff(fermion_momentum(k),fermion_momentum(l))});
+                const Id spin_part=diff(a.mul({insert(k,l),fermion_dyad(l)}),a.mul({insert(l,k),fermion_dyad(k)}));
+                contributions.push_back(a.mul({a.integer(-sign),a.add({orbital,spin_part})}));
+            }
+            factors = {a.add(std::move(contributions)),a.pow(mass_of(k.momentum),-1)};
+        }
+        for (auto vertex : {edge.a,edge.b}) {
+            std::unordered_map<Id,Id> cache;
+            factors.push_back(kinematic(vertex,mdl.vertices()[tree.vertices[vertex].row].factor,cache));
+            factors.push_back(vertex_color(a,mdl,tree,vertex,process));
+        }
+        return a.mul(std::move(factors));
+    }
     Id fermion_current(size_t e) {
         const auto& edge = tree.edges[e];
         ids pieces;
@@ -319,6 +424,42 @@ class sewing {
             values.push_back(vertex_color(a, mdl, tree, v, process));
         }
         return a.mul(std::move(values));
+    }
+    // In the mutual reference frame the equal-helicity cubic spin-one
+    // current is proportional to (p_i-p_j)[ij]/<ij>, or the conjugate.
+    // The two terms where an external wavefunction contracts with the other
+    // momentum vanish. Contract the remaining dyad at a minimal fermion
+    // vertex before eliminating any further internal spin indices.
+    std::optional<Id> equal_vector_pair(std::size_t e, std::size_t g, std::size_t f) {
+        if (!standard_current(f,e)) return {};
+        const auto& fermion_row = mdl.vertices()[tree.vertices[f].row];
+        if (mdl.particle(fermion_row.legs.front()).mass == "0") return {};
+        const auto& v = tree.vertices[g];
+        auto cubic = minimal_vector_corner(mdl,v,light);
+        if (!cubic) return {};
+        int i = v.slots[cubic->first_slot], j = v.slots[cubic->second_slot];
+        if (i <= 0 || j <= 0) return {};
+        Id k = a.integer(i), l = a.integer(j);
+        auto bracket = [&](bool ang) {
+            return a.call("SpinorChain",{external_spinor(k,helicity,ang),external_spinor(l,helicity,ang)});
+        };
+        auto insertion = [&](Id p) {
+            ids words;
+            for (int slot : {0,1}) {
+                int phase = 1;
+                auto left = leg_spinor(f,slot,true,phase), right = leg_spinor(f,1-slot,false,phase);
+                words.push_back(a.mul({a.integer(phase),a.call("SpinorChain",{left,mom(p),right})}));
+            }
+            return a.add(std::move(words));
+        };
+        ids factors{a.exact(-cubic->normalization/2), bracket(cubic->angle), a.pow(bracket(!cubic->angle),-1),
+                    a.add({insertion(k),a.mul({a.integer(-1),insertion(l)})})};
+        for (auto vertex : {g,f}) {
+            std::unordered_map<Id,Id> cache;
+            factors.push_back(kinematic(vertex,mdl.vertices()[tree.vertices[vertex].row].factor,cache));
+            factors.push_back(vertex_color(a,mdl,tree,vertex,process));
+        }
+        return a.mul(std::move(factors));
     }
     ids indices(Id label) const {
         const auto& n = a.node(label);
@@ -530,12 +671,16 @@ class sewing {
                              a.parse(particle.mass), particle.mass != "0", particle.spin2});
         }
     }
-    std::vector<size_t> currents() {
+    std::vector<size_t> currents(bool continue_vectors) {
         std::vector<size_t> out;
-        for (size_t i = 0; i < edges.size(); ++i)
-            if (!edges[i].massive && edges[i].spin == 2 && standard_current(tree.edges[i].a, i) &&
-                standard_current(tree.edges[i].b, i))
-                out.push_back(i);
+        for (size_t i = 0; i < edges.size(); ++i) {
+            if (edges[i].massive || edges[i].spin != 2) continue;
+            const auto& edge = tree.edges[i];
+            auto has_current = [&](std::size_t v) {
+                return standard_current(v,i) || (continue_vectors && vector_ports(v,i).has_value());
+            };
+            if (has_current(edge.a) && has_current(edge.b)) out.push_back(i);
+        }
         return out;
     }
     int chirality(std::size_t v) {
@@ -582,17 +727,111 @@ class sewing {
         }
         return {};
     }
-    Id run(const std::vector<size_t>& paired, bool continue_vector_currents) {
+    std::optional<current_junction> junction() {
+        for (std::size_t v=0; v<tree.vertices.size(); ++v) {
+            const auto& vertex=tree.vertices[v];
+            auto cubic=minimal_vector_corner(mdl,vertex,{});
+            if (!cubic) continue;
+            const auto& row=mdl.vertices()[vertex.row];
+            // This currently contracts the antisymmetric adjoint color tensor.
+            if (!std::all_of(row.legs.begin(),row.legs.end(),[&](const auto& s){ return mdl.particle(s).color == 8; }))
+                continue;
+            current_junction j{v,{},{},{},*cubic,zero};
+            const int i=cubic->first_slot, k=cubic->second_slot, l=3-i-k;
+            const std::array<int,3> slots{i,k,l};
+            ids weights{a.exact(cubic->normalization), row.factor};
+            if ((k>l) != (l>i)) weights.push_back(a.integer(-1));
+            bool okay=true;
+            for (unsigned f=0; f<3; ++f) {
+                const auto e=std::size_t(-vertex.slots[slots[f]]-1);
+                const auto& edge=tree.edges[e];
+                const auto other=edge.a==v ? edge.b : edge.a;
+                if (!standard_current(other,e)) {okay=false;break;}
+                const auto& endpoint=mdl.vertices()[tree.vertices[other].row];
+                if (mdl.particle(endpoint.legs.front()).mass=="0") {okay=false;break;}
+                j.neighbors[f]=other;
+                j.edges[f]=e;
+                j.helicities[f]=mdl.particle(row.legs[slots[f]]).name==row.legs[slots[f]];
+                weights.push_back(endpoint.factor);
+            }
+            if (!okay) continue;
+            j.weight=a.mul(std::move(weights));
+            return j;
+        }
+        return {};
+    }
+
+    // A fermion current has two Weyl dyads, one for each assignment of
+    // angle/square endpoints. Keep the contractions factored in
+    // sum_cyclic (J_i.J_j) (P_i-P_j).J_k, with the elementary vertex's
+    // normalization, external Fermi sign and complete color tensor.
+    Id joined_word(const current_junction& j) {
+        ids cyclic_terms;
+        auto current_dot=[&](unsigned i,unsigned k) {
+            ids terms;
+            for (unsigned f : {0,1}) for(unsigned g : {0,1}) {
+                int sign=1;
+                auto l=leg_spinor(j.neighbors[i],f,true,sign),r=leg_spinor(j.neighbors[k],g,true,sign);
+                auto ls=leg_spinor(j.neighbors[i],1-f,false,sign),rs=leg_spinor(j.neighbors[k],1-g,false,sign);
+                terms.push_back(a.mul({a.integer(sign),a.call("SpinorChain",{l,r}),a.call("SpinorChain",{ls,rs})}));
+            }
+            return a.add(std::move(terms));
+        };
+        auto insertion=[&](unsigned i,unsigned k) {
+            ids terms;
+            Id p=mom(raw_label(j.center,-int(j.edges[i]+1)));
+            for(unsigned f : {0,1}) {
+                int sign=1;
+                auto l=leg_spinor(j.neighbors[k],f,true,sign),r=leg_spinor(j.neighbors[k],1-f,false,sign);
+                terms.push_back(a.mul({a.integer(sign),a.call("SpinorChain",{l,p,r})}));
+            }
+            return a.add(std::move(terms));
+        };
+        for(unsigned i=0;i<3;++i){
+            const auto k=(i+1)%3,l=(i+2)%3;
+            cyclic_terms.push_back(a.mul({current_dot(i,k),a.add({insertion(i,l),a.mul({a.integer(-1),insertion(k,l)})})}));
+        }
+        ids factors{a.exact(-j.cubic.normalization/2), a.add(std::move(cyclic_terms))};
+        for(auto v : {j.center,j.neighbors[0],j.neighbors[1],j.neighbors[2]}) {
+            std::unordered_map<Id,Id> cache;
+            factors.push_back(kinematic(v,mdl.vertices()[tree.vertices[v].row].factor,cache));
+            factors.push_back(vertex_color(a,mdl,tree,v,process));
+        }
+        return a.mul(std::move(factors));
+    }
+    Id run(const std::vector<size_t>& paired, bool continue_vector_currents, bool mutual_vectors,
+           const current_junction* center=nullptr) {
         shared_frame = continue_vector_currents;
         ids factors;
         std::vector<bool> skip(tree.vertices.size());
         int sign = tree.sign;
         if (!channel && tree.edges.size() % 2)
             sign = -sign; // i per vertex and propagator; strip the overall i
+        if (center) {
+            skip[center->center]=true;
+            for(auto n : center->neighbors) skip[n]=true;
+            factors.push_back(joined_word(*center));
+        }
+        if (mutual_vectors) {
+            for (std::size_t i = 0; i < edges.size(); ++i) {
+                if (edges[i].massive || edges[i].spin != 2) continue;
+                const auto& edge = tree.edges[i];
+                for (const auto& ends : {std::make_pair(edge.a,edge.b),std::make_pair(edge.b,edge.a)}) {
+                    if (auto current = equal_vector_pair(i,ends.first,ends.second)) {
+                        skip[edge.a] = skip[edge.b] = true;
+                        factors.push_back(*current);
+                        break;
+                    }
+                }
+            }
+        }
         for (size_t i : paired) {
             auto& e = tree.edges[i];
             skip[e.a] = skip[e.b] = true;
-            factors.push_back(fermion_current(i));
+            const auto left = continue_vector_currents ? vector_ports(e.a,i) : std::nullopt;
+            const auto right = continue_vector_currents ? vector_ports(e.b,i) : std::nullopt;
+            if (left || right) factors.push_back(massive_vector_current(i,left,right));
+            else factors.push_back(fermion_current(i));
         }
         for (size_t v = 0; v < tree.vertices.size(); ++v)
             if (!skip[v]) factors.push_back(vertex_value(v));
@@ -616,12 +855,49 @@ class sewing {
     }
 };
 } // namespace
+std::optional<Id> sew_vector_junction(Algebra& a,const model& m,const std::vector<std::string>& process,const plan& row) {
+    if (row.terms.size()!=6) return {};
+    const auto& base=row.terms.front();
+    sewing initial(a,m,process,base,false,true,true,true);
+    const auto first=initial.junction();
+    if (!first) return {};
+    std::set<std::vector<std::size_t>> helicities;
+    for (const auto& term : row.terms) {
+        if (term.sign!=base.sign || term.vertices.size()!=base.vertices.size() || term.edges.size()!=base.edges.size()) return {};
+        sewing work(a,m,process,term,false,true,true,true);
+        auto candidate=work.junction();
+        if (!candidate || candidate->center!=first->center || candidate->weight!=first->weight) return {};
+        std::vector<std::size_t> positive;
+        for (unsigned i=0;i<3;++i){
+            auto edge=candidate->edges[i];
+            auto f=std::find(first->edges.begin(),first->edges.end(),edge);
+            if (f==first->edges.end() || first->neighbors[std::distance(first->edges.begin(),f)]!=candidate->neighbors[i] ||
+                term.edges[edge].legs!=base.edges[edge].legs) return {};
+            if (candidate->helicities[i]) positive.push_back(edge);
+        }
+        if (positive.size()!=1 && positive.size()!=2) return {};
+        std::sort(positive.begin(),positive.end());
+        if (!helicities.insert(positive).second) return {};
+        for (std::size_t v=0;v<term.vertices.size();++v) {
+            if (m.vertices()[term.vertices[v].row].pending_constructive_derivation) return {};
+            if (v==first->center) continue;
+            if (term.vertices[v].slots!=base.vertices[v].slots) return {};
+            if (std::find(first->neighbors.begin(),first->neighbors.end(),v)==first->neighbors.end() &&
+                term.vertices[v].row!=base.vertices[v].row) return {};
+        }
+    }
+    return initial.run({},true,false,&*first);
+}
 Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
        bool cyclic, bool phys, bool emission) {
     return sew(a, m, p, row, channel, cyclic, phys, emission, false);
 }
 Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
        bool cyclic, bool phys, bool emission, bool continue_vector_currents) {
+    return sew(a,m,p,row,channel,cyclic,phys,emission,continue_vector_currents,false);
+}
+Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
+       bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors) {
     for (const auto& tree : row.terms)
         for (const auto& vertex : tree.vertices)
             if (m.vertices().at(vertex.row).pending_constructive_derivation)
@@ -633,7 +909,7 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
         sewing work(a, m, p, term, channel, cyclic, phys, emission);
         auto [left, right] = work.branch();
         if (left && left == right) continue;
-        auto paired = work.currents();
+        auto paired = work.currents(continue_vector_currents);
         // Combining the two helicities requires equal couplings and the
         // same assignment at every other vertex. Consume only actual partners.
         if (!paired.empty() && paired.size() < std::numeric_limits<size_t>::digits &&
@@ -647,8 +923,17 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
                     break;
                 }
                 std::vector<std::string> assignment;
-                for (auto e : paired)
-                    assignment.push_back(alternative.edges[e].particle_a);
+                for (auto e : paired) {
+                    const auto& cut = alternative.edges[e];
+                    const auto& first_cut = term.edges[e];
+                    if (cut.legs != first_cut.legs || cut.a != first_cut.a || cut.b != first_cut.b ||
+                        m.particle(cut.particle_a).name != m.particle(first_cut.particle_a).name) {
+                        matching = false;
+                        break;
+                    }
+                    assignment.push_back(cut.particle_a);
+                }
+                if (!matching) break;
                 if (!helicity_assignments.insert(std::move(assignment)).second) {
                     matching = false;
                     break;
@@ -664,12 +949,12 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
                         }))
                         matching = false;
                 }
-                if (sewing(a, m, p, alternative, channel, cyclic, phys, emission).currents() != paired)
+                if (sewing(a, m, p, alternative, channel, cyclic, phys, emission).currents(continue_vector_currents) != paired)
                     matching = false;
             }
-            if (matching) return work.run(paired, continue_vector_currents);
+            if (matching) return work.run(paired, continue_vector_currents, mutual_vectors);
         }
-        expressions.push_back(work.run({}, continue_vector_currents));
+        expressions.push_back(work.run({}, continue_vector_currents, mutual_vectors));
         branches.emplace_back(left, right);
     }
     if (channel && branches.size() == 2 && branches[0].first && branches[0].second &&

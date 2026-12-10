@@ -446,21 +446,29 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.generate_factorization_products(options.workers);
     });
     const int bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
-    auto direct = [&](bool blocks) {
-      run(blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices", [&] {
-        staged.completed_ = staged.sew_model_trees(blocks, report);
+    auto direct = [&](bool blocks, bool mutual_vectors = false) {
+      bool constructed = false;
+      run(mutual_vectors ? "Sew with a common pair of null-vector reference spinors" :
+              (blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices"), [&] {
+        auto seed = staged.sew_model_trees(blocks, report, mutual_vectors);
+        if (!seed) return;
+        constructed = true;
+        staged.completed_ = std::move(seed);
         staged.before_final_reduction_ = staged.completed_;
         staged.completed_->reduce_with_factor_passes(1);
       });
+      if (!constructed) return false;
       staged.high_energy_result_ = staged.completed_;
       staged.report_ = {};
       staged.report_.route = blocks && report.sewing_block_products ? "ModelBlockSewing" : "ModelVertexSewing";
+      if (mutual_vectors) staged.report_.route += "/MutualVectorReferences";
       staged.report_.channels = staged.products_.size();
       staged.high_energy_report_ = {};
       staged.high_energy_report_.route = staged.report_.route;
       staged.high_energy_report_.bound = bound;
       staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_->leaf_count();
       staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+      return true;
     };
     direct(true);
     std::vector<int> colors;
@@ -468,15 +476,16 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       const auto& p = staged.vertices_model_->particle(leg);
       colors.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
     }
-    auto check = [&] {
+    auto check_candidate = [&](const amp_expression& candidate) {
       Algebra tree;
-      tree.setKinematics(staged.final_amplitude().import_masses(tree), {});
-      const auto root = staged.final_amplitude().import_into(tree);
+      tree.setKinematics(candidate.import_masses(tree), {});
+      const auto root = candidate.import_into(tree);
       auto exact = options.high_energy;
       if (exact.parameter_points.empty()) staged.bind_model_parameters(tree, root, exact, true, 71);
-      return native_builtin_checks(staged, staged.final_amplitude(), bound, exact.parameter_points,
+      return native_builtin_checks(staged, candidate, bound, exact.parameter_points,
                                    4, 1, 76121, colors, options.workers);
     };
+    auto check = [&] { return check_candidate(staged.final_amplitude()); };
     auto failure = [](const auto& rows, bool include_energy) {
       for (const auto& row : rows)
         if (row.status != check_outcome::pass && (include_energy || row.kind != "HighEnergy"))
@@ -495,6 +504,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       record("Reopened lower blocks: " + failure(checks, false));
       direct(false);
       run("Check the elementary sewn continuation", [&] { checks = check(); });
+    }
+    if (!failure(checks, false).empty() && direct(false,true)) {
+      record("Tested the common external vector frame after " + failure(checks, false));
+      run("Check the paired external vector continuation", [&] { checks = check(); });
     }
     if (!failure(checks, false).empty()) {
       run("Fit missing signed residues of the sewn seed", [&] {
@@ -517,6 +530,46 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         staged.high_energy_report_.route = staged.report_.route;
         staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_->leaf_count();
         staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+      });
+    }
+    // A reference continuation can introduce a pole even when each model
+    // residue is correct. Give the existing factorization solver just the
+    // sewn seed and its independently generated cuts. Never generate another
+    // set of diagrams here. A free contact allowed by the model must be kept.
+    if (!failure(checks, false).empty() && !staged.products_.empty() &&
+        bound == 4 - static_cast<int>(particles_.size()) &&
+        std::none_of(staged.vertices_model_->vertices().begin(), staged.vertices_model_->vertices().end(),
+            [&](const auto& vertex) {
+              return vertex.legs.size() == particles_.size() &&
+                  std::is_permutation(vertex.legs.begin(), vertex.legs.end(), particles_.begin());
+            })) {
+      run("Project the sewn seed onto its physical factorization channels", [&] {
+        amplitude trial = staged;
+        amplitude_item input("0", masses_, {});
+        input.expression = *staged.completed_;
+        input.reduced_ = true;
+        trial.diagrams_ = {std::move(input)};
+        trial.diagrams_generated_ = true;
+        try {
+          const auto& projected = trial.complete_factorization(factor);
+          auto audit = check_candidate(projected);
+          if (!failure(audit, false).empty()) return;
+          auto route = staged.report_.route;
+          staged.report_ = trial.last_factorization();
+          staged.report_.route = route + "+PoleProjection/" + staged.report_.route;
+          staged.completed_ = staged.before_final_reduction_ = projected;
+          staged.completed_->reduce_with_factor_passes(1);
+          staged.high_energy_result_ = staged.completed_;
+          staged.high_energy_report_.route = staged.report_.route;
+          staged.high_energy_report_.nodes_before_final_reduction = projected.leaf_count();
+          staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+          record("Projected the sewn seed after " + failure(checks, false));
+          checks = std::move(audit);
+        } catch (const reconstruction_unresolved& error) {
+          record(std::string("Sewn pole projection unresolved: ") + error.what());
+        } catch (const residue_singular& error) {
+          record(std::string("Singular sewn pole projection: ") + error.what());
+        }
       });
     }
     if (failure(checks, false).empty() && !failure(checks, true).empty()) {

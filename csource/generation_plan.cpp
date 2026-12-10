@@ -275,12 +275,30 @@ int charged_block_sign(const inventory& md, const term& tree) {
     return (swaps % 2 ? -1 : 1) * parity(word);
 }
 
-int diagram_sign(const inventory& md, const term& t) {
+int diagram_sign(const inventory& md, const term& t, bool oriented_dirac_lines) {
     std::set<species> used;
     bool repeats = false;
     for (auto p : md.ext)
         if (md.fermion[p] && !used.insert(p).second) repeats = true;
-    if (!repeats) return 1;
+    if (oriented_dirac_lines) {
+        unsigned external=0;
+        for (auto species : md.ext) if (md.fermion[species]) {
+            if (!md.dirac[species] || md.anti[species]==species) oriented_dirac_lines=false;
+            ++external;
+        }
+        if (external<4) oriented_dirac_lines=false;
+        // Stored multi-fermion contacts can contain more than one contraction.
+        // Such a vertex carries its own orientation in its spinor expression.
+        for (const auto& vertex : t.vertices) {
+            int particles=0, antiparticles=0;
+            for (auto species : md.ports[vertex.row]) if (md.fermion[species]) {
+                if (!md.dirac[species] || md.anti[species]==species) oriented_dirac_lines=false;
+                if (md.antiparticle[species]) ++antiparticles; else ++particles;
+            }
+            if (particles!=antiparticles || particles>1) oriented_dirac_lines=false;
+        }
+    }
+    if (!oriented_dirac_lines && !repeats) return 1;
 
     // The side of a fermion line is fixed by the ordered ports of its model
     // vertex, before a vector exchange is transformed into a local tensor.
@@ -310,7 +328,19 @@ int diagram_sign(const inventory& md, const term& t) {
             v = v == e.a ? e.b : e.a;
             previous = next;
         }
-        if (next > l) lines.emplace_back(forward ? l : next, forward ? next : l);
+        if (next > l) {
+            if (oriented_dirac_lines) forward=!md.antiparticle[md.ext[l-1]];
+            lines.emplace_back(forward ? l : next, forward ? next : l);
+        }
+    }
+    if (oriented_dirac_lines) {
+        // In a fixed external Grassmann ordering, interchanging two
+        // antifermion endpoints changes the sign even across two flavors
+        // connected by a charged-current vertex.
+        std::sort(lines.begin(),lines.end());
+        std::vector<int> antiparticles;
+        for (auto [particle,antiparticle] : lines) antiparticles.push_back(antiparticle);
+        return parity(antiparticles);
     }
     // Only permutations within identical species produce a sign. The
     // relative order of two different species groups cancels in the parity.
@@ -340,6 +370,7 @@ struct current {
 class diagram_search {
     const inventory& md;
     bool charged_only;
+    bool oriented_dirac_lines;
     std::size_t current_budget;
     std::size_t current_count = 0;
     std::unordered_map<mask, std::vector<current>> cache;
@@ -462,8 +493,9 @@ class diagram_search {
     }
 
   public:
-    explicit diagram_search(const inventory& m, bool charged = false, std::size_t budget = 0)
-        : md(m), charged_only(charged), current_budget(budget) {}
+    explicit diagram_search(const inventory& m, bool charged = false, std::size_t budget = 0,
+                            bool oriented = false)
+        : md(m), charged_only(charged), oriented_dirac_lines(oriented), current_budget(budget) {}
     std::vector<plan> run() {
         // Rooting every labeled tree at external leg 1 removes arbitrary
         // fusion orders. Memoized subcurrents share child descriptors; no
@@ -477,7 +509,7 @@ class diagram_search {
             place(c, 0, 1, t, key);
             std::sort(key.begin(), key.end());
             if (charged_only) t.sign = charged_block_sign(md, t);
-            else if (!md.m.is_feynman()) t.sign = diagram_sign(md, t);
+            else if (!md.m.is_feynman()) t.sign = diagram_sign(md,t,oriented_dirac_lines);
             auto [it, added] = groups.emplace(key, plans.size());
             if (added) plans.emplace_back();
             plans[it->second].terms.push_back(std::move(t));
@@ -535,6 +567,12 @@ std::vector<plan> diagram_plans(const model& m, const std::vector<std::string>& 
     return diagram_search(md).run();
 }
 
+std::vector<plan> spinor_tree_plans(const model& m, const std::vector<std::string>& process) {
+    full_set(process.size());
+    if (process.size() < 3) return {};
+    inventory md(m,process,true);
+    return diagram_search(md,false,0,true).run();
+}
 std::vector<plan> maximal_cut_plans(const model& m, const std::vector<std::string>& process,
                                     std::size_t current_budget) {
     if (m.is_feynman() || !current_budget)

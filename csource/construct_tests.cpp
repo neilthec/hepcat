@@ -149,6 +149,22 @@ int main(int argc, char **argv) {
             (legs.size() == 4 ? report.sewing_elementary_trees != 0 : report.sewing_block_products != 0),
             "model sewing must retain scalar contacts, share external references, and combine lower blocks");
   }
+  // Two helicity representatives exercise the vanishing and nonzero minimal
+  // three-vector corners and retain their physical pair pole.
+  for (const char* helicity : {"G.+", "G.-"}) {
+    const std::vector<std::string> legs{"u","U","G.+",helicity,"h"};
+    amplitude process(legs, sm, sm_cuts);
+    construct_options settings;
+    settings.workers = 1;
+    settings.method = method::sewing;
+    settings.validation.seed = 690173;
+    settings.validation.points = 10000;
+    settings.reference_amplitude = sm_cuts.retrieve_amplitude(legs);
+    const auto& result = process.construct(settings);
+    require(process.last_factorization().route.find("MutualVectorReferences") != std::string::npos &&
+            sm_cuts.nonphysical_denominators(legs,result).empty() && process.last_construction().validation.passed(),
+            "mutually referenced spin-one currents must keep signed colors and physical poles");
+  }
   require(sm.has_vanishing_transverse_boundary(5) && !sm.has_vanishing_transverse_boundary(6) &&
           vertices.has_vanishing_transverse_boundary(5) && vertices.has_vanishing_transverse_boundary(6) &&
           vertices.has_vanishing_transverse_boundary(7) && !vertices.has_vanishing_transverse_boundary(8),

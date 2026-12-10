@@ -113,10 +113,15 @@ def main():
             print(sector, family, outcome, flush=True)
         if a.external and outcome in ("ADOPTED", "NATIVE_ALREADY_PRESENT"):
             plan = campaign.read(w / "state.json")["plan"]
+            halt = campaign.halt_reason(w, plan)
+            if halt:
+                print(sector, family, "External replay deferred:", halt, flush=True)
+                counts["EXTERNAL_DEFERRED"] += 1
+                continue
             rc = campaign.family_worker(w, cfg, sector, family, plan)
             counts["EXTERNAL_INCOMPLETE" if rc else "EXTERNAL_PASS"] += 1
     print(json.dumps(counts, sort_keys=True))
-    return int(counts["EXTERNAL_INCOMPLETE"] > 0)
+    return int(bool(counts["EXTERNAL_INCOMPLETE"] or counts["EXTERNAL_DEFERRED"]))
 
 
 if __name__ == "__main__":

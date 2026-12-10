@@ -1,4 +1,6 @@
 #include "amplitude.hpp"
+#include "generation_sew.hpp"
+#include "pole_fit.hpp"
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -30,11 +32,40 @@ bool equal_rows(const std::vector<amplitude_item>& a, const std::vector<amplitud
     }
     return true;
 }
+// Check the reference-free exchange on each massless pole before fitting a
+// local term. Exercise both spin-one pairs and a vector pair joined to fermions.
+void test_massive_vector_current(const model& vertices, const model& channels,
+                                 const std::vector<std::string>& legs, unsigned expected_cuts) {
+    amplitude process(legs, vertices, channels);
+    process.generate_factorization_products(1);
+    Algebra a(&vertices.algebra());
+    std::vector<Id> masses;
+    for (const auto& mass : process.external_masses()) masses.push_back(a.parse(mass));
+    a.setKinematics(masses, {});
+    const auto cuts = validation_detail::validation_inventory(
+        a, process, amp_expression("0", process.external_masses()), false);
+    std::vector<Id> diagrams;
+    for (const auto& tree : generation::diagram_plans(vertices, legs))
+        diagrams.push_back(generation::sew(a, vertices, legs, tree, false, true, true, true, true));
+    const Id raw = a.add(std::move(diagrams));
+    require(a.format(raw).find("\"Xi\"") == std::string::npos, "uncontracted reference on internal vector");
+    factorization_report audit;
+    unsigned checked = 0;
+    for (const auto& cut : cuts.channels) if (cut.shell.mass == "0") {
+        const auto points = pole_fit::model_points(a, vertices, {raw, cut.target}, {311, 347});
+        require(!points.empty() && pole_fit::agrees(a, cut, raw, points, 9311, audit),
+                "massive-vector current changes the signed null-vector residue");
+        ++checked;
+    }
+    require(checked == expected_cuts, "incomplete massless-exchange regression");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
         const std::filesystem::path models = argc > 1 ? argv[1] : "models";
         model qed(models, 3), qf(models, 4), sm(models, 1), sf(models, 2);
+        test_massive_vector_current(sm, sf, {"W+", "W-", "W+", "W-"}, 2);
+        test_massive_vector_current(sm, sf, {"e", "E", "W+", "W-"}, 2);
         std::vector<std::string> three = {"e", "E", "A.+", "A.+", "A.-"};
         amplitude serial(three, qed, qf), parallel(three, qed, qf);
         serial.generate_diagrams(1);

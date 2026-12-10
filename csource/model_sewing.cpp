@@ -34,6 +34,46 @@ cut_key cut_of(const generation::edge& edge, std::size_t n) {
     return {std::move(side), std::min(edge.particle_a, edge.particle_b)};
 }
 
+// For two external null legs, <ij>[ij] = -s_ij. Write the chosen external
+// spinor frame with that physical invariant in its denominators if requested.
+Id physical_null_pair(Algebra& a, Id root, int i, int j) {
+    const Id h = a.atom("\"Helicity\""), ang = a.atom("\"Angle\""), sq = a.atom("\"Square\"");
+    const Id prop = a.call("PropDen",{a.call("Mom",{a.call("Multiparticle",{a.integer(i),a.integer(j)})}),a.integer(0)});
+    std::map<Id,Id> memo;
+    auto rewrite = [&](auto& self, Id value) -> Id {
+        auto found = memo.find(value);
+        if (found != memo.end()) return found->second;
+        const auto& node = a.node(value);
+        mpq_class n;
+        if (node.head == "Power" && a.number(node.args[1],n) && n < 0 && n.get_den() == 1) {
+            const auto& b = a.node(node.args[0]);
+            if (b.head == "Times") {
+                std::vector<Id> factors;
+                for (Id part : b.args) factors.push_back(self(self,a.pow(part,n.get_num().get_si())));
+                return memo[value] = a.mul(std::move(factors));
+            }
+            if (b.head == "SpinorChain" && b.args.size() == 2) {
+                const auto& l = a.node(b.args[0]); const auto& r = a.node(b.args[1]);
+                if (l.head == "Spinor" && r.head == "Spinor" && l.args.size() == 3 && r.args.size() == 3 &&
+                    l.args[0] == h && r.args[0] == h && l.args[1] == r.args[1] &&
+                    (l.args[1] == ang || l.args[1] == sq) &&
+                    ((a.leg(l.args[2]) == i && a.leg(r.args[2]) == j) ||
+                     (a.leg(l.args[2]) == j && a.leg(r.args[2]) == i))) {
+                    auto other = l.args[1] == ang ? sq : ang;
+                    auto conjugate = a.call("SpinorChain",{a.call("Spinor",{h,other,l.args[2]}),
+                                                          a.call("Spinor",{h,other,r.args[2]})});
+                    return memo[value] = a.pow(a.mul({a.integer(-1),conjugate,a.pow(prop,-1)}),-n.get_num().get_si());
+                }
+            }
+        }
+        if (!node.compound || node.head == "ModelParameter") return value;
+        std::vector<Id> args;
+        for (auto c : node.args) args.push_back(self(self,c));
+        return memo[value] = a.call(node.head,std::move(args));
+    };
+    return rewrite(rewrite,root);
+}
+
 struct block_cut {
     std::vector<std::size_t> channels, trees;
     std::set<std::string> channel_species, tree_species;
@@ -47,12 +87,66 @@ struct block_cut {
 // its cut. Use that product once, substitute nothing on intersecting groups,
 // and retain all elementary trees left over, including local vertices and
 // junctions with no internal fermion. This does not assume an Abelian theory.
-amp_expression amplitude::sew_model_trees(bool use_blocks, construction_report& report) const {
+std::optional<amp_expression> amplitude::sew_model_trees(bool use_blocks, construction_report& report,
+                                                         bool mutual_vectors) const {
     const model& vertices = *vertices_model_;
     const model& lower = *channels_model_;
     const auto n = particles_.size();
-    auto trees = generation::diagram_plans(vertices, particles_);
-    generation::resolve_diagram_colors(trees, vertices, particles_);
+    std::vector<int> light;
+    if (mutual_vectors) {
+        for (std::size_t k = 0; k < n; ++k)
+            if (vertices.particle(particles_[k]).mass == "0") light.push_back(k+1);
+        if (light.size() != 2 || references_ == generation_references::keep) return {};
+        const auto& l = particles_[light[0]-1];
+        const auto& r = particles_[light[1]-1];
+        auto helicity_vector = [&](const std::string& v) {
+            return vertices.particle(v).spin2 == 2 && v.size() >= 2 &&
+                (v.substr(v.size()-2) == ".+" || v.substr(v.size()-2) == ".-");
+        };
+        if (!helicity_vector(l) || !helicity_vector(r)) return {};
+    }
+    amp_expression sum("0", masses_);
+    Algebra& destination = *sum.arena_;
+    destination.setKinematics(sum.import_masses(destination), {});
+    std::map<std::size_t,Id> contracted_junctions;
+    std::vector<generation::plan> trees;
+    for (auto& plan : generation::spinor_tree_plans(vertices, particles_)) {
+        // The six helicity assignments of a fully internal minimal Yang-Mills
+        // vertex can present different slot orders of the same antisymmetric
+        // color tensor. Contract the complete set before splitting color rows.
+        if (plan.terms.size() == 6 && references_ == generation_references::physical) {
+            Algebra scratch(&vertices.algebra());
+            scratch.setKinematics(sum.import_masses(scratch), {});
+            if (auto root = generation::sew_vector_junction(scratch,vertices,particles_,plan)) {
+                contracted_junctions.emplace(trees.size(),amp_expression(scratch,*root,masses_).import_into(destination));
+                trees.push_back(std::move(plan));
+                continue;
+            }
+        }
+        std::vector<generation::plan> assignment;
+        assignment.push_back(std::move(plan));
+        generation::resolve_diagram_colors(assignment,vertices,particles_);
+        for (auto& colored : assignment) trees.push_back(std::move(colored));
+    }
+    if (mutual_vectors) {
+        // The opposite-helicity dyads coincide, so the minimal cubic current
+        // vanishes in their mutual reference frame. For equal helicities the
+        // remaining momentum difference is contracted during spin sewing.
+        const bool opposite = particles_[light[0]-1].back() != particles_[light[1]-1].back();
+        bool found = false;
+        for (auto& plan : trees) {
+            const auto zero = std::remove_if(plan.terms.begin(),plan.terms.end(),[&](const auto& term) {
+                const bool minimal = std::any_of(term.vertices.begin(),term.vertices.end(),[&](const auto& v) {
+                    return bool(generation::minimal_vector_corner(vertices,v,light));
+                });
+                found |= minimal;
+                return minimal && opposite;
+            });
+            plan.terms.erase(zero,plan.terms.end());
+        }
+        if (!found) return {};
+        use_blocks = false;
+    }
     std::map<cut_key, block_cut> groups;
     std::vector<generation::plan> channels;
     if (use_blocks && n >= 5) {
@@ -114,19 +208,16 @@ amp_expression amplitude::sew_model_trees(bool use_blocks, construction_report& 
         return l->trees.size() > r->trees.size();
     });
 
-    amp_expression sum("0", masses_);
-    Algebra& destination = *sum.arena_;
-    destination.setKinematics(sum.import_masses(destination), {});
     std::vector<Id> terms;
     std::vector<bool> covered(trees.size());
     const bool refs = references_ != generation_references::keep;
-    const bool physical = references_ == generation_references::physical;
+    const bool physical = !mutual_vectors && references_ == generation_references::physical;
     auto sew = [&](const model& source, const generation::plan& plan) {
         // Release temporary contractions for each tree. Only the final
         // spinor word is interned in the shared output arena.
         Algebra scratch(&source.algebra());
         scratch.setKinematics(sum.import_masses(scratch), {});
-        const Id root = generation::sew(scratch, source, particles_, plan, false, refs, physical, true, true);
+        const Id root = generation::sew(scratch, source, particles_, plan, false, refs, physical, true, true, mutual_vectors);
         return amp_expression(scratch, root, masses_).import_into(destination);
     };
 
@@ -149,11 +240,14 @@ amp_expression amplitude::sew_model_trees(bool use_blocks, construction_report& 
         report.sewing_block_products += products.size();
     }
     for (std::size_t i = 0; i < trees.size(); ++i) {
-        if (covered[i]) continue;
-        terms.push_back(sew(vertices, trees[i]));
+        if (covered[i] || trees[i].terms.empty()) continue;
+        const auto junction = contracted_junctions.find(i);
+        terms.push_back(junction == contracted_junctions.end() ? sew(vertices, trees[i]) : junction->second);
         ++report.sewing_elementary_trees;
     }
-    const Id root = destination.add(std::move(terms));
+    Id root = destination.add(std::move(terms));
+    if (mutual_vectors && references_ == generation_references::physical)
+        root = physical_null_pair(destination,root,light[0],light[1]);
     return amp_expression(destination, root, masses_);
 }
 // Fit only the missing signed residues of this particular sewn seed. Keep
@@ -186,13 +280,9 @@ std::optional<amp_expression> amplitude::repair_sewn_residues(const amp_expressi
         if (value != zero && has_exchange(has_exchange, value) && seen.insert(value).second)
             directions.push_back(value);
     };
-    if (a.node(root).head == "Plus") {
-        for (Id term : a.node(root).args) add(term);
-    } else add(root);
     // Bound the optional proposal. The caller retains its outstanding check
     // if this low-dimensional family cannot represent the missing remainder.
     constexpr std::size_t max_directions = 96;
-    if (directions.size() > max_directions) return {};
     const bool colored = std::any_of(colors.begin(), colors.end(), [](int r){ return std::abs(r) > 1; });
     auto fit = [&]() -> std::optional<amp_expression> {
         if (directions.empty() || directions.size() > max_directions) return {};
@@ -240,6 +330,59 @@ std::optional<amp_expression> amplitude::repair_sewn_residues(const amp_expressi
         report.candidates = directions.size();
         return amp_expression(a, repaired, masses_);
     };
+    // A lower amplitude can acquire a regular term when continued away from
+    // one of its own poles. In the parent this changes an exchange residue.
+    // Try the complete exchange trees containing each model contact before
+    // separating the spinor monomials. Crossings of the same vertices must
+    // share a coefficient. A local vertex of the target itself is never varied.
+    if (particles_.size() >= 5 && std::any_of(vertices_model_->vertices().begin(),
+            vertices_model_->vertices().end(), [](const auto& v) { return v.legs.size() >= 4; })) {
+        auto trees = generation::spinor_tree_plans(*vertices_model_, particles_);
+        generation::resolve_diagram_colors(trees, *vertices_model_, particles_);
+        std::map<std::vector<std::size_t>, std::vector<const generation::plan*>> contact_trees;
+        auto contact_rows = [](const generation::term& term) {
+            std::vector<std::size_t> rows;
+            if (!term.edges.empty())
+                for (const auto& vertex : term.vertices)
+                    if (vertex.slots.size() >= 4) rows.push_back(vertex.row);
+            std::sort(rows.begin(), rows.end());
+            return rows;
+        };
+        std::size_t count = 0;
+        for (const auto& tree : trees) {
+            if (tree.terms.empty()) continue;
+            auto contacts = contact_rows(tree.terms.front());
+            if (contacts.empty() || !std::all_of(tree.terms.begin() + 1, tree.terms.end(),
+                    [&](const auto& term) { return contact_rows(term) == contacts; })) continue;
+            count += tree.terms.size();
+            if (count > max_directions) break;
+            contact_trees[std::move(contacts)].push_back(&tree);
+        }
+        if (count <= max_directions) try {
+            for (const auto& group : contact_trees) {
+                std::vector<Id> terms;
+                for (const auto* tree : group.second) {
+                    Algebra scratch(&vertices_model_->algebra());
+                    scratch.setKinematics(seed.import_masses(scratch), {});
+                    const Id term = generation::sew(scratch, *vertices_model_, particles_, *tree, false,
+                        references_ != generation_references::keep, references_ == generation_references::physical,
+                        true, true);
+                    terms.push_back(amp_expression(scratch, term, masses_).import_into(a));
+                }
+                const auto direction = a.add(std::move(terms));
+                if (direction != zero && seen.insert(direction).second) directions.push_back(direction);
+            }
+            if (auto repaired = fit()) return repaired;
+        } catch (const std::invalid_argument&) {
+            // The lower contact is rational in its internal little-group spinors.
+        } catch (const residue_unsupported&) {}
+        directions.clear();
+        seen.clear();
+    }
+    if (a.node(root).head == "Plus") {
+        for (Id term : a.node(root).args) add(term);
+    } else add(root);
+    if (directions.size() > max_directions) return {};
     try {
         if (auto repaired = fit()) return repaired;
         const auto previous = directions.size();

@@ -80,6 +80,81 @@ bool antisymmetric(Algebra& a, const model& m, const model_vertex& v) {
 }
 } // namespace
 
+// Detect the one-derivative three-vector amplitude from its spinor word:
+// [ab]^3/([bc][ca]) or its angle conjugate, up to a scalar normalization.
+// An independent higher-derivative three-vector operator has different weights.
+std::optional<vector_cubic> minimal_vector_corner(const model& source, const generation::vertex& vertex,
+                           const std::vector<int>& light) {
+    if (vertex.slots.size() != 3) return {};
+    const auto internal = std::count_if(vertex.slots.begin(),vertex.slots.end(),[](int s){ return s < 0; });
+    if (light.empty()) {
+        if (internal != 3) return {};
+    } else if (light.size() != 2 || internal != 1 ||
+               std::find(vertex.slots.begin(),vertex.slots.end(),light[0]) == vertex.slots.end() ||
+               std::find(vertex.slots.begin(),vertex.slots.end(),light[1]) == vertex.slots.end()) return {};
+    const auto& row = source.vertices()[vertex.row];
+    for (const auto& name : row.legs) {
+        const auto& p = source.particle(name);
+        if (p.mass != "0" || p.spin2 != 2) return {};
+    }
+    const auto& a = source.algebra();
+    auto scalar = [&](auto& self, Id id) -> bool {
+        const auto& node = a.node(id);
+        if (!node.compound || node.head == "ModelParameter") return true;
+        if (node.head != "Rational" && node.head != "Plus" && node.head != "Times" && node.head != "Power")
+            return false;
+        return std::all_of(node.args.begin(),node.args.end(),[&](Id child){ return self(self,child); });
+    };
+    if (!scalar(scalar,row.factor)) return {};
+    using pair = std::pair<int,int>;
+    std::map<pair,int> degrees;
+    std::string chirality;
+    mpq_class normalization = 1;
+    auto count = [&](auto& self, Id id, int power) -> bool {
+        const auto& word = a.node(id);
+        mpq_class n;
+        if (a.number(id,n)) {
+            if (n == 0 || std::abs(power) > 9) return false;
+            for (int i=0; i<std::abs(power); ++i) {
+                if (power > 0) normalization *= n; else normalization /= n;
+            }
+            return true;
+        }
+        if (word.head == "Power" && word.args.size() == 2) {
+            if (!a.number(word.args[1],n) || n.get_den() != 1 || abs(n) > 3 || std::abs(power) > 3) return false;
+            return self(self,word.args[0],power*n.get_num().get_si());
+        }
+        if (word.head == "Times")
+            return std::all_of(word.args.begin(),word.args.end(),[&](Id v){ return self(self,v,power); });
+        if (word.head != "SpinorChain" || word.args.size() != 2) return false;
+        int labels[2];
+        for (unsigned i = 0; i < 2; ++i) {
+            const auto& e = a.node(word.args[i]);
+            if (e.head != "Spinor" || e.args.size() != 3 || a.node(e.args[0]).head != "\"Helicity\"") return false;
+            const auto& h = a.node(e.args[1]).head;
+            if ((h != "\"Angle\"" && h != "\"Square\"") || (!chirality.empty() && h != chirality)) return false;
+            chirality = h;
+            labels[i] = a.leg(e.args[2]);
+            if (labels[i] < 1 || labels[i] > 3) return false;
+        }
+        if (labels[0] == labels[1]) return false;
+        if (labels[0] > labels[1] && power % 2) normalization = -normalization;
+        degrees[std::minmax(labels[0],labels[1])] += power;
+        return true;
+    };
+    if (!count(count,row.expression,1) || degrees.size() != 3) return {};
+    int i=0, j=0;
+    for (const auto& [slots, power] : degrees) {
+        if (power == 3 && !i) { i=slots.first; j=slots.second; }
+        else if (power != -1) return {};
+    }
+    if (!i) return {};
+    const int k = 6-i-j;
+    // Restore the oriented word [ij]^3/([jk][ki]) from sorted brackets.
+    if ((j>k) != (k>i)) normalization = -normalization;
+    return vector_cubic{i-1,j-1,chirality=="\"Angle\"",normalization};
+}
+
 Id relabel_color(Algebra& a, const model& m, const term& t, std::size_t vi, Id expr,
                  const std::vector<std::string>& p) {
     const auto& n = a.node(expr);

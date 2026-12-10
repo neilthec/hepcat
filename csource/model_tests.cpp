@@ -1,5 +1,6 @@
 #include "model.hpp"
 #include "amplitude.hpp"
+#include "generation_current.hpp"
 #include "residue.hpp"
 #include "reduce.hpp"
 #include <chrono>
@@ -40,6 +41,28 @@ struct fixture {
         if (!(f << body)) throw std::runtime_error("could not write fixture");
     }
 };
+// An EFT may give a spin-one field additional cubic interactions. Only the
+// minimal one-derivative spinor monomial permits the mutual-frame shortcut.
+void cubic_current_recognition() {
+    fixture files;
+    files.write("vars1.mdl", "Name | Value | Comment\ng | 1 | coupling\n======\n");
+    files.write("func1.mdl", "Name | Expression\n======\n");
+    files.write("prtcls1.mdl", "Vector|b.+|b.-|22|2|0|0|8||b|b\n======\n");
+    auto corner = [&](const std::string& row, std::vector<int> slots) {
+        files.write("amps1.mdl", "P1|P2|P3|P4|Factor|Amplitude/Factor\n" + row + "\n======\n");
+        model input(files.dir,1);
+        return generation::minimal_vector_corner(input, {0,std::move(slots)}, {1,2});
+    };
+    auto bare = corner("b.+|b.+|b.-||g|[12]^3/([23]*[31])",{1,2,-1});
+    auto rearranged = corner("b.-|b.+|b.+||g|2*[23]^3/([12]*[13])",{-1,1,2});
+    check(bare && !bare->angle && bare->first_slot == 0 && bare->second_slot == 1 && bare->normalization == 1 &&
+          rearranged && rearranged->first_slot == 1 && rearranged->second_slot == 2 && rearranged->normalization == -2,
+          "minimal vector sewing loses the signed coefficient on permuting the vertex slots");
+    check(!corner("b.+|b.+|b.+||g|[12]*[23]*[31]",{1,2,-1}) &&
+          !corner("b.+|b.+|b.-||g|MomProd[1,2]*[12]^3/([23]*[31])",{1,2,-1}),
+          "minimal vector sewing accepted a higher-derivative coupling");
+}
+
 // Six arbitrary scalar species, one allowed partition and no reference model.
 void scalar_exchange_reconstruction() {
     fixture test;
@@ -485,6 +508,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         fixture_tests();
+        cubic_current_recognition();
         scalar_exchange_reconstruction();
         model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");
