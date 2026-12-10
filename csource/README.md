@@ -331,6 +331,13 @@ six-point test runner `hepcat-sm-six-transverse` freezes predictions before
 computing a separate signed Feynman reference. Its output retains raw
 discrepancies when an independent high-precision reference replay is needed.
 
+For a helicity component that loses digits through cancellations, use
+`precise_ordered_shift_evaluator` from the same header. Its `masses()` supplies
+the high-precision masses to `validation::precision::reconstruct`. Pass the
+resulting phase point, one pair of coherent spin coefficients per leg, and
+the direction seed to the evaluator. The 160-bit replay recomputes the model
+couplings, shift roots and signed lower amplitudes before combining the cuts.
+
 To obtain an ordinary symbolic `amp_expression` for the same boundary assumption,
 include [transverse_expression.hpp](transverse_expression.hpp). First generate the
 signed lower-point products. Then request the transverse expression explicitly.

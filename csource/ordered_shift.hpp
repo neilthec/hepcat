@@ -1,6 +1,6 @@
 #pragma once
 
-#include "validation_numeric.hpp"
+#include "validation_precision.hpp"
 
 namespace hepcat {
 class amplitude;
@@ -31,5 +31,22 @@ public:
     std::size_t channels() const;
     validation::complex operator()(const validation::point &, std::uint64_t direction_seed) const;
     validation::complex operator()(const transverse_spin_point &, std::uint64_t direction_seed) const;
+};
+
+// Recompute the same recursion entirely at 160-bit precision. Reconstruct
+// the phase point with masses() so derived model parameters and external
+// momenta share the same precision. Supply one coherent (a,b) per leg.
+class precise_ordered_shift_evaluator {
+    struct program;
+    std::shared_ptr<const program> compiled_;
+
+public:
+    explicit precise_ordered_shift_evaluator(amplitude &, const validation::parameters &overrides = {},
+                                             std::size_t workers = 1);
+    const std::vector<validation::precision::scalar> &masses() const;
+    validation::precision::number
+    operator()(const validation::precision::phase_point &,
+               const std::vector<validation::precision::vector> &little_group_coefficients,
+               std::uint64_t direction_seed) const;
 };
 } // namespace hepcat
