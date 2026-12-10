@@ -38,6 +38,16 @@ python3 tests/benchmarks/sm-sewing-sectors.py \
   --output tests/results/four-point-sector-check
 ```
 
+To reproduce the construction-time and peak-memory histograms, run the
+following command with Matplotlib installed. The dashed lines mark the
+medians of the signed passing pairs.
+
+```sh
+python3 tests/benchmarks/plot-sm-sewing.py \
+  tests/benchmarks/data/sm-model-sewing/four-point/v8/cases.tsv \
+  tests/results/model-sewing-comparison/four-point/construction-speed-memory.png
+```
+
 ## Four-, five- and six-point pilots
 
 | Snapshot | Comparisons |
