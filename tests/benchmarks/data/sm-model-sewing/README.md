@@ -6,6 +6,40 @@ count. The pilot covers four-, five- and six-point amplitudes. Later snapshots
 revisit specific cases after a change to the sewing algorithm. Compare times
 and peak memory within a single snapshot, on the same node and case.
 
+## Complete four-point inventory
+
+The [sector table](four-point/sectors.tsv) covers all 388 labeled
+four-point states. Each constructor ran 100,000 signed Feynman comparisons
+per state. Both methods passed every case across the three snapshots.
+The [case table](four-point/cases.tsv) records each pair's revision,
+signed mismatch count and largest discrepancy.
+
+Across the 388 pairs, the median construction speedup was 3.12.
+The 10th and 90th percentiles were 0.53 and 10.84. A speedup below 1 means
+sewing took longer. The median sewing/ordinary peak resident memory ratio
+was 1.003. Its 10th and 90th percentiles were 0.950 and 1.005.
+The ratios compare one worker per method on the same cluster node.
+
+The original inventory ran on v3. The 44 case pairs repeated on v7
+included nine continuing signed discrepancies, all six quark flavors and
+three charged lepton flavors paired with two W bosons. A v8 replay of each
+of those nine pairs passed. The cumulative table therefore contains 344
+v3, 35 v7 and nine v8 pairs. The [superseded measurements](four-point/superseded.tsv)
+retain all earlier mismatches and first failing seeds. A separate job was
+launched to check the other 379 labels on the v8 executable. Its Slurm ID
+is recorded in [the cohort provenance](four-point/reproduction.json).
+The percentiles use linear
+interpolation between paired observations. To recalculate the sector table
+from the saved measurements, run:
+
+```sh
+python3 tests/benchmarks/sm-sewing-sectors.py \
+  --from-cases tests/benchmarks/data/sm-model-sewing/four-point/cases.tsv \
+  --output tests/results/four-point-sector-check
+```
+
+## Four-, five- and six-point pilots
+
 | Snapshot | Comparisons |
 | --- | --- |
 | v3 | All 14 pilot cases. Sewing passed 5 of 5 four-point, 2 of 5 five-point, and 3 of 4 six-point cases. The five-point four-W/Higgs case reached the time limit. The six-quark case failed signed validation. Four complete families also passed independent CalcHEP and MadGraph tests at 100,000 points each. |
@@ -13,6 +47,7 @@ and peak memory within a single snapshot, on the same node and case.
 | v5 | Compared all four labeled quark, two-gluon and Higgs helicity assignments again. The signed checks, the CalcHEP sum and all MadGraph helicities and their sum passed at 100,000 points each. The electron-positron, Z and two-Higgs case also passed signed, CalcHEP and MadGraph checks. The supplementary charged-vector/photon/Z controls still record failures in this snapshot. |
 | v6 | The supplementary two-photon/W-pair, photon/Z/W-pair and mixed-helicity four-gluon cases passed the signed comparison after fitting the sewn expression to its physical residues. The four-W case still failed this check. |
 | v7 | All five supplementary gauge controls passed the signed comparison, including four W bosons and two different four-gluon helicity assignments. At the recorded capture time the main pilot had 12 signed sewing passes and two pending runs, four W bosons with a Higgs and three quark pairs. The ordinary constructor remained unresolved for the three quark pairs. |
+| v8 | All nine charged-fermion/W-pair families passed 100,000 signed points. Independent CalcHEP and MadGraph tests of the electron and bottom families passed at 100,000 points each. |
 
 - `coverage.tsv` separates passes, failures, timeouts and unresolved or
   pending tests for each multiplicity. Its median time and memory ratios use
@@ -30,7 +65,7 @@ and peak memory within a single snapshot, on the same node and case.
   plus the fixed external helicities and their sum in MadGraph. Each row
   identifies the number of points actually compared. External checks require
   a complete family of helicities.
-- Files prefixed `gluon-higgs-`, `single-cut-` and `gauge-` describe
+- Files prefixed `gluon-higgs-`, `single-cut-`, `gauge-` and `mixed-` describe
   supplementary measurements. They use their own labels and remain separate
   from the main pilot counts. A table containing only its header records no
   completed measurements of that kind.

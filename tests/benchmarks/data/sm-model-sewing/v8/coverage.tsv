@@ -1,0 +1,7 @@
+external legs	cases	method	passed	validation failed	construction unresolved	timed out	pending	other	both passed	median paired sewing/ordinary seconds	median paired sewing/ordinary peak bytes
+4	5	ordinary	5	0	0	0	0	0	5	0.605048737	0.998686869
+4	5	sewing	5	0	0	0	0	0	5	0.605048737	0.998686869
+5	5	ordinary	4	0	0	0	1	0	4	0.572276276	0.961597824
+5	5	sewing	4	0	0	0	1	0	4	0.572276276	0.961597824
+6	4	ordinary	3	0	0	0	1	0	3	0.888830496	0.957961903
+6	4	sewing	3	0	0	0	1	0	3	0.888830496	0.957961903

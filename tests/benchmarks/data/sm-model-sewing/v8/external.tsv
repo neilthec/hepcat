@@ -1,0 +1,7 @@
+case	method	engine	kind	helicities	seed	compared	mismatches	errors	max_abs	max_rel	status
+sm4f_d2d2aa497615_none	sewing	CalcHEP	PolarizationSum		961813	100000	0	0	1.8207657603852567e-14	5.0526034405977875e-14	PASS
+sm4f_d2d2aa497615_none	sewing	MadGraph	FixedHelicity	[0, 0, 0, 0]	961813	100000	0	0	8.881784197001252e-15	8.451701592505837e-14	PASS
+sm4f_d2d2aa497615_none	sewing	MadGraph	PolarizationSum	[]	961813	100000	0	0	8.881784197001252e-15	8.45170159250584e-14	PASS
+sm4f_d54ce519adda_none	sewing	CalcHEP	PolarizationSum		961813	100000	0	0	1.8303154547538725e-09	1.9734491379117878e-11	PASS
+sm4f_d54ce519adda_none	sewing	MadGraph	FixedHelicity	[0, 0, 0, 0]	961813	100000	0	0	2.8421709430404007e-13	1.4142561127061372e-13	PASS
+sm4f_d54ce519adda_none	sewing	MadGraph	PolarizationSum	[]	961813	100000	0	0	3.410605131648481e-13	1.41610481350706e-13	PASS
