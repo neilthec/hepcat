@@ -1360,8 +1360,6 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
             }
             return result;
         };
-        const auto training = parameters(1), control = parameters(4);
-        if (training.empty() || control.empty()) return {};
         auto regular_chart = [](std::size_t first, auto evaluate) {
             for (unsigned retry = 0; ; ++retry) {
                 try { return evaluate(first + 4 * retry); }
@@ -1369,38 +1367,62 @@ const amp_expression& amplitude::complete_factorization(const factorization_opti
             }
         };
         fit_detail::modular_system system(work.basis.size());
-        for (const auto& bound : training) {
-            for (const auto& cut : work.cuts) {
-                std::vector<Id> columns{cut.target, work.seed};
-                columns.insert(columns.end(), work.basis.begin(), work.basis.end());
-                for (unsigned k = 0; k < 4; ++k) {
-                    auto row = regular_chart(74240 + k, [&](auto chart) {
-                        return residue_sample(a, cut.cut, columns, chart, bound);
-                    });
-                    ++work.report.training_samples;
-                    if (!system.add(row, 2, row[0] - row[1])) return {};
+        // Model identities can make whole rows dependent. Keep an underdetermined
+        // but consistent system until additional kinematics determine a candidate.
+        // Independent model assignments and all four signed components are used
+        // for every acceptance test.
+        std::vector<std::vector<Id>> columns;
+        for (const auto& cut : work.cuts) {
+            auto& row = columns.emplace_back(std::initializer_list<Id>{cut.target, work.seed});
+            row.insert(row.end(), work.basis.begin(), work.basis.end());
+        }
+        for (std::size_t batch = 0; batch <= work.basis.size(); ++batch) {
+            const auto first = static_cast<unsigned>(1 + 6 * batch);
+            const auto training = parameters(first);
+            if (training.empty()) return {};
+            const auto before = system.rank();
+            for (const auto& bound : training)
+                for (std::size_t i = 0; i < work.cuts.size(); ++i)
+                    for (unsigned k = 0; k < 4; ++k) {
+                        auto row = regular_chart(74240 + 32768 * batch + k, [&](auto chart) {
+                            return modular_residue_sample(a, work.cuts[i].cut, columns[i], chart, bound);
+                        });
+                        const auto rhs = row[0] >= row[1] ? row[0] - row[1]
+                                                           : row[0] + (fit_detail::modular_system::prime - row[1]);
+                        row.erase(row.begin(), row.begin() + 2);
+                        row.push_back(rhs);
+                        ++work.report.training_samples;
+                        if (!system.add_row(std::move(row))) return {};
+                    }
+            if (auto coefficients = system.solution()) {
+                std::vector<Id> terms{work.seed};
+                for (std::size_t i = 0; i < coefficients->size(); ++i)
+                    if (coefficients->at(i) != 0)
+                        terms.push_back(a.mul({a.exact(coefficients->at(i)), work.basis[i]}));
+                Id candidate = a.add(std::move(terms));
+                const auto controls = parameters(first + 3);
+                if (controls.empty()) return {};
+                auto passes = [&](const auto& bound) {
+                    for (const auto& cut : work.cuts)
+                        for (unsigned k = 0; k < 4; ++k) {
+                            const auto values = regular_chart(91648 + 32768 * batch + k, [&](auto chart) {
+                                return residue_components(a, cut.cut, {candidate, cut.target}, chart, bound);
+                            });
+                            ++work.report.validation_samples;
+                            if (values[0] != values[1]) return false;
+                        }
+                    return true;
+                };
+                if (std::all_of(controls.begin(), controls.end(), passes)) {
+                    work.report.route = "ModelConstrainedChannels";
+                    work.report.candidates = work.basis.size();
+                    work.report.rank = system.rank();
+                    return candidate;
                 }
             }
+            if (system.rank() == before || system.rank() == work.basis.size()) return {};
         }
-        auto coefficients = system.solution();
-        if (!coefficients) return {};
-        std::vector<Id> terms{work.seed};
-        for (std::size_t i = 0; i < coefficients->size(); ++i)
-            if (coefficients->at(i) != 0) terms.push_back(a.mul({a.exact(coefficients->at(i)), work.basis[i]}));
-        Id candidate = a.add(std::move(terms));
-        for (const auto& bound : control)
-            for (const auto& cut : work.cuts)
-                for (unsigned k = 0; k < 4; ++k) {
-                    const auto signed_parts = regular_chart(91648 + k, [&](auto chart) {
-                        return residue_components(a, cut.cut, {candidate, cut.target}, chart, bound);
-                    });
-                    ++work.report.validation_samples;
-                    if (signed_parts[0] != signed_parts[1]) return {};
-                }
-        work.report.route = "ModelConstrainedChannels";
-        work.report.candidates = work.basis.size();
-        work.report.rank = system.rank();
-        return candidate;
+        return {};
     };
     std::optional<Id> model_candidate;
     try {

@@ -96,6 +96,65 @@ void ordered_scalar_exchange() {
     }
     throw std::runtime_error("a five-scalar elementary contact cannot be inferred from residues");
 }
+// The dependent coupling K=2g identifies the same double-pole residue from
+// either side. The four initial points per cut cannot determine this polynomial
+// because the mass and therefore the kinematics stay fixed as g varies.
+void model_constrained_residue_fit() {
+    fixture test;
+    test.write("vars1.mdl", "Name|Value|Comment\ng|0.1|coupling\n======\n");
+    test.write("func1.mdl", "Name|Expression\nm|2\nK|2*g\n======\n");
+    std::string particles;
+    int pdg = 100;
+    for (std::string leg : {"a", "b", "c", "d", "e", "f", "x"})
+        particles += leg + "|" + leg + "|" + leg + "|" + std::to_string(++pdg) +
+                     "|0|m|0|1||" + leg + "|" + leg + "\n";
+    test.write("prtcls1.mdl", particles + "======\n");
+    test.write("amps1.mdl", "Amplitudes\nx|x|x|g|1\n======\n");
+    model lower(test.dir, 1, "FitTest");
+    amplitude process({"a","b","c","d","e","f"}, lower, lower);
+    process.generate_diagrams(1);
+    process.generate_factorization_products(1);
+
+    Algebra arena;
+    const auto mass = lower.particle("a").mass;
+    const auto g = arena.parse("ModelParameter[\"g\",\"FitTest\",\"Real\"]");
+    const auto k = arena.parse("ModelParameter[\"K\",\"FitTest\",\"Real\"]");
+    const auto cut12 = arena.parse("PropDen[Mom[Multiparticle[1,2]]," + mass + "]");
+    const auto cut34 = arena.parse("PropDen[Mom[Multiparticle[3,4]]," + mass + "]");
+    const auto poles = arena.mul({arena.pow(cut12,-1), arena.pow(cut34,-1)});
+    const auto invariant = arena.parse("MomProd[1,3]");
+    const auto regular = arena.parse("MomProd[1,5]");
+
+    factorization_options options;
+    options.workers = 1;
+    std::vector<Id> numerator;
+    for (int degree = 0; degree < 10; ++degree) {
+        const auto monomial = arena.pow(invariant, degree);
+        numerator.push_back(arena.mul({arena.integer(2 * degree + 1), monomial}));
+        options.correction_basis.push_back(arena.format(arena.mul({g, poles, monomial})));
+    }
+    const auto polynomial = arena.mul({poles, arena.add(numerator)});
+    const auto expected = arena.mul({g, polynomial});
+    // The extra piece in each sewing is regular on its own cut but singular
+    // on the other. Neither individual sewing gives the full amplitude.
+    auto product = [&](Id residue, Id other) {
+        auto root = arena.add({residue, arena.mul({regular, arena.pow(other,-1)})});
+        return arena.format(arena.mul({arena.integer(-1), root}));
+    };
+    process.add_prepared_factorization_product(product(expected, cut34), {{1,2},mass});
+    process.add_prepared_factorization_product(
+        product(arena.mul({arena.exact(mpq_class(1,2)), k, polynomial}), cut12), {{3,4},mass});
+    const auto& result = process.complete_factorization(options);
+    check(process.last_factorization().route == "ModelConstrainedChannels",
+          "discarded a consistent underdetermined model-constrained residue fit");
+    identity_check_options probe;
+    probe.seed = 939;
+    probe.parameters = {{arena.format(g),"3"}, {arena.format(k),"6"}, {mass,"2"}};
+    const auto check_result = result.check_identity(amp_expression(arena, expected, process.external_masses()), probe);
+    check(check_result.status == identity_check_status::agrees_on_samples && check_result.compared == probe.samples,
+          "reconstructed numerator differs away from the two fitting cuts");
+}
+
 void fixture_tests() {
     fixture test;
     test.write("vars1.mdl",
@@ -398,6 +457,7 @@ int main(int argc, char** argv) {
         }
         fixture_tests();
         ordered_scalar_exchange();
+        model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");
         repository_tests(env ? fs::path(env) : fs::path(__FILE__).parent_path().parent_path());
         std::cout << "Native model tests passed.\n";
