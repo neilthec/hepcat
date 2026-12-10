@@ -47,7 +47,7 @@ def extract_sources(archive, target):
 
 def prepare(a, cache, mode, pdgs, precision):
     folder = cache / mode
-    with (cache/'precision-build.lock').open('a') as lock:
+    with (cache/f'{mode}-build.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         completed = folder/'ready.json'
         if completed.is_file():
