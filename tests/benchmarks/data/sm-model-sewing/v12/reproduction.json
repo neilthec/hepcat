@@ -1,0 +1,40 @@
+{
+  "source_commit": "870e7aaee6e99f877785b3a7fb1cf2756680797b",
+  "snapshot": "v12",
+  "cluster_archive": "sm-sewing-265934c.WK07L7bm/v12",
+  "compiler": "g++ 12.2.0, Release",
+  "workers": 4,
+  "high_precision_bits": 160,
+  "slurm_jobs": {
+    "build": 50199,
+    "single_minus": 50200,
+    "two_minus": 50201
+  },
+  "binaries_sha256": {
+    "compare-build/hepcat-sm-six-point": "d7a3fda20e6a5c48cd6435eaab924d662503ec4e28b42328a8db92d27f7e7d63",
+    "compare-build/hepcat-sm-six-validate": "61538b7958547147650a5572405831babff910b86ca595609ca3d36c0bc8bad2",
+    "compare-build/native/libhepcat_reduce.a": "b17b5ce8630a2690dae4c92d9cc2129a31626a2355ca804151891b58dcb401cf"
+  },
+  "frozen_files_sha256": "ea315bafec92f67b06de0f26857baa95d260e5c81f21146c74d93b1ff4c15e02",
+  "verified_runtime_inputs": 150,
+  "commands": [
+    "hepcat-sm-six-point ROOT NEW_OUTPUT 100000 861860 4 --method sewing G.- G.+ G.+ G.+ G.+",
+    "hepcat-sm-six-point ROOT NEW_OUTPUT 10000 861868 4 --method sewing G.- G.- G.+ G.+ G.+"
+  ],
+  "raw_sha256": {
+    "minus": {
+      "inputs.txt": "d25165490e1b006f37ec5421ea882ea6d33599c54a4ea2526a3e79b18af9108f",
+      "validation.txt": "caee36ba82d894e114ce353b7e721998352815438a30e52373945be91cfe8aa1",
+      "construction.txt": "6d3cd0e2fa2b973c7998d0d08fd4d680af6740fe11bc8cd2f7d14d6010315928",
+      "before-validation.txt": "7ead1e54d48541ce8bd86a77a0f5c359ab8554e48a441b14d0665b19a1ecd490",
+      "status": "a723551d654bf215afc3d3ad4daaf624105446e367d55335034583bfa6f0c4c8"
+    },
+    "mixed": {
+      "inputs.txt": "0d46e946cd5aff0adf7698aac5d50e1b9ac3cb0e46d2074090c3018db06ed351",
+      "validation.txt": "3ded8add4f01ea41cf81c0da1bb8457527b000b1037ee18aff22b8ad6f7c6dcf",
+      "construction.txt": "9687bdf7b3d54f0863535a4dbffc5c2cefa0c6c469d824ab46f43157a225ba7a",
+      "before-validation.txt": "557be61f2d8318121770d9f68a15d13e3c77b1aac9dfb367e08afd06f560d0d3",
+      "status": "a723551d654bf215afc3d3ad4daaf624105446e367d55335034583bfa6f0c4c8"
+    }
+  }
+}

@@ -62,6 +62,17 @@ python3 tests/benchmarks/plot-sm-sewing.py \
 | v9 | Sewing produced the six-quark amplitude for three distinct flavors in 180.34 s, using 92.90 MB peak resident memory and 121 elementary trees. Its complexity was 128,235. It passed all 18 physical poles and 100,000 signed comparisons, including 12,963 nonzero points. Ordinary construction left the residues unresolved. |
 | v10 | For four W bosons and a Higgs, sewing passed all 16 poles and 100,000 signed comparisons. Keeping each sewn tree's physical pole labels lowered the complexity to 15,080, compared with 25,641 for ordinary construction. Sewing took 51.30 s and used 69.40 MB peak resident memory, compared with 71.82 s and 71.29 MB for ordinary construction. The expanded cubic-vector expression also increased complexity for some four-point examples. The subsequent implementation restores the v8 representation at four points. The complete four-point comparison above uses the restored representation on v11. |
 | v11 | All seven four-point vector controls recovered their v8 complexity scores, including 115 for four W bosons and 53 for two Z and two W bosons. Each passed 100,000 signed comparisons. Both five-point controls and the six-neutrino control also passed. |
+| v12 | Forced sewing gives zero for five gluons with one negative helicity. There are no nonzero lower-point residues or elementary five-point contacts, and the negative energy bound excludes a local polynomial. The two-negative-helicity control gives a nonzero expression of complexity 6. Both used four workers for construction and validation. |
+
+In the [five-gluon signed checks](v12/five-gluon-signed.tsv), the single-minus
+reference gave tiny nonzero values at 11,830 of 100,000 points. All 11,830
+were replayed at 160 bits. The largest absolute difference fell from
+`1.09e-13` to `7.70e-50`. The relative difference against an exact zero is
+one at either precision. The two-minus control agreed at 10,000 points,
+including 1,196 nonzero evaluations, with maximum relative difference
+`7.18e-17`. The [intrinsic checks](v12/five-gluon-checks.tsv) and
+[run record](v12/reproduction.json) give the physical cuts, worker counts,
+exact process orderings, and seeds.
 
 For the six-quark case, v10 passed the same 100,000 signed points in the
 table above. Construction took 175.33 s and 93.68 MB of peak resident

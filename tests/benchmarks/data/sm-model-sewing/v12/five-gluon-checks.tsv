@@ -1,0 +1,17 @@
+case	kind	label	status	samples	detail
+minus	Reference	Reference independence	PASS	0	No explicit Xi spinors
+minus	Physical	Factorization inventory	PASS	0	Generated process has no exchange channels
+minus	Spurious	Kinematic denominator cancellation	PASS	0	Every kinematic denominator is covered by a propagator check
+minus	HighEnergy	Fixed-angle E^-1	PASS	4	Bound holds on each chart for every coherent spin coefficient
+mixed	Reference	Reference independence	PASS	0	No explicit Xi spinors
+mixed	Physical	PropDen[Mom[Multiparticle[1,3]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[1,4]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[1,5]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[2,3]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[2,4]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[2,5]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[3,4]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[3,5]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Physical	PropDen[Mom[Multiparticle[4,5]],0]	PASS	144	Agrees with the signed sewn product (6 independent color projections)
+mixed	Spurious	Kinematic denominator cancellation	PASS	90	Every detected denominator varied; the cleared expression was polynomial on every sampled prime-field chart (6 independent color projections)
+mixed	HighEnergy	Fixed-angle E^-1	PASS	72	Bound holds on each chart for every coherent spin coefficient (6 independent color projections)
