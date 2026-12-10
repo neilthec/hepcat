@@ -51,5 +51,11 @@
   "source_commit": "a93343fdb5b6b813c99420366e7490685e5771e4",
   "source_delta_sha256": "d25d3a030b117f5cbf1b8d0242fc3514d37f08625cb6c0ab3553e0bf5031bb18",
   "source_delta_bytes": 9872,
-  "source_archive_patch_sha256": "3a3a300964a3dd4628c369b09bacf1f2a332cab603f26391aa6551bacb6259da"
+  "source_archive_patch_sha256": "3a3a300964a3dd4628c369b09bacf1f2a332cab603f26391aa6551bacb6259da",
+  "six_quark_external": {
+    "madgraph_comparison_sha256": "655a93b56db0bb7382a47ad5418e420ed52c719a0231b14fd380ec7bf37d6908",
+    "MadGraph": "PASS",
+    "CalcHEP": "PENDING",
+    "complete_family": "PENDING"
+  }
 }

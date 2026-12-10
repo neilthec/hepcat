@@ -78,7 +78,11 @@ For the six-quark case, v10 passed the same 100,000 signed points in the
 table above. Construction took 175.33 s and 93.68 MB of peak resident
 memory. Its complexity of 144,275 is higher than the 128,235 found on v9.
 Both snapshots record the ordinary constructor's unresolved status. The
-separate six-quark CalcHEP and MadGraph comparisons were pending at this capture.
+six-quark MadGraph comparison passed 100,000 points for each expression,
+with a maximum relative difference of `6.19e-11`. The
+[v9](v9/external.tsv) and [v10](v10/external.tsv) measurements retain the
+individual discrepancies. The independent six-quark CalcHEP comparisons
+were pending at this capture.
 
 For the four-W/Higgs case, MadGraph agreed at all 100,000 points. The
 native-precision CalcHEP comparison exceeded the relative tolerance of
