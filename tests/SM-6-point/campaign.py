@@ -50,6 +50,14 @@ DIAGNOSTICS = ('external-configure.log', 'external-build-calchep.log', 'external
                'calchep-comparison.log', 'madgraph-comparison.log', 'madgraph-comparison.json')
 
 
+def file_digest(path):
+    result = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            result.update(chunk)
+    return result.hexdigest()
+
+
 def dump(path, value):
     with tempfile.NamedTemporaryFile('w', dir=str(path.parent), delete=False) as f:
         json.dump(value, f, indent=2)
@@ -148,13 +156,14 @@ def freeze(work, a):
         shutil.copy2(str(ext), str(work/'external'))
     shutil.copy2(str(a.manifest), str(work/'manifest.tsv'))
     shutil.copy2(__file__, str(work/'campaign.py'))
-    shutil.copy2(Path(__file__).with_name('pool.py'), work/'pool.py')
+    for helper in ('pool.py','revision.py'):
+        shutil.copy2(Path(__file__).with_name(helper), work/helper)
     (work/'sectors').mkdir(exist_ok=True)
     (work/'logs').mkdir(exist_ok=True)
     digests = []
     for f in sorted(list(frozen.rglob('*')) + [work/'native', work/'manifest.tsv'] + ([work/'external'] if ext else [])):
         if f.is_file():
-            digests.append(hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + str(f.relative_to(work)))
+            digests.append(file_digest(f) + '  ' + str(f.relative_to(work)))
     (work/'sha256.txt').write_text('\n'.join(digests) + '\n')
     dump(work/'config.json', dict(revision=revision, source=str(ROOT), environment=env, external=bool(ext),
          cpus=a.cpus, mem=a.mem, partition=a.partition, wall=a.time,
@@ -208,11 +217,11 @@ def external_pass(folder, members):
         if set(seal['native']) != set(members) or not set(EXTERNAL_REPORTS).issubset(seal['reports']):
             return False
         for name, expected in seal['reports'].items():
-            if hashlib.sha256((ext/name).read_bytes()).hexdigest() != expected:
+            if file_digest(ext/name) != expected:
                 return False
         for h, legs in members.items():
             native = folder/'native'/h
-            if not native_pass(native,legs) or hashlib.sha256((native/'amplitude.expr').read_bytes()).hexdigest() != seal['native'][h]:
+            if not native_pass(native,legs) or file_digest(native/'amplitude.expr') != seal['native'][h]:
                 return False
         return True
     except (FileNotFoundError, KeyError, ValueError):
@@ -223,8 +232,8 @@ def seal_external(path, native, members):
     optional = ['calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv']
     files = list(EXTERNAL_REPORTS) + [s for s in optional if (path/s).is_file()]
     dump(path/'receipt-files.json', dict(
-        reports={s:hashlib.sha256((path/s).read_bytes()).hexdigest() for s in files},
-        native={h:hashlib.sha256((native/h/'amplitude.expr').read_bytes()).hexdigest() for h in members}))
+        reports={s:file_digest(path/s) for s in files},
+        native={h:file_digest(native/h/'amplitude.expr') for h in members}))
 
 
 def run_to_log(argv, log, env):
@@ -263,6 +272,14 @@ def external_attempt(work, cfg, plan, family, attempt, native, scratch, env):
     location = dict(node=socket.gethostname(), path=str(private), state='active')
     dump(attempt/'scratch.json', location)
     out = attempt/'external'
+    # These hashes bind an independent job to the actual expressions it read.
+    record = dict(family=family, points=100000, seed=cfg['seed'], directory=str(out),
+                  native={p.name: file_digest(p/'amplitude.expr')
+                          for p in native.iterdir() if (p/'amplitude.expr').is_file()},
+                  manifest=file_digest(work/'sha256.txt'),
+                  external_sha256=file_digest(work/'external'),
+                  slurm_job=os.environ.get('SLURM_JOB_ID'))
+    dump(attempt/'external-input.json',record)
     argv = [work/'external', work/'checkout', work/'manifest.tsv', family, native,
             out, 100000, cfg['seed'], cfg['cpus']]
     rc = run_to_log(argv, attempt/'external.log', dict(env, HEPCAT_TMPDIR=str(private)))
@@ -313,7 +330,7 @@ def external_attempt(work, cfg, plan, family, attempt, native, scratch, env):
     return rc
 
 
-def family_worker(work, cfg, sector, family, plan=1):
+def family_worker(work, cfg, sector, family, plan=1, native_revision=None):
     if halt_reason(work, plan):
         print('Skipping unstarted family after infrastructure halt:', family, flush=True)
         return 1
@@ -327,7 +344,20 @@ def family_worker(work, cfg, sector, family, plan=1):
     with locked(folder/'lock'):
         if external_pass(folder, members):
             return 0
+        # Pin one constructor for the entire locked family. A version activation
+        # affects only workers entering a new family and never replaces the base binary.
+        executable = work/'native'
+        provenance = dict(revision=cfg.get('revision'), source='frozen campaign')
+        selected = work/'active-constructors.json'
+        if native_revision is None and selected.exists():
+            native_revision=read(selected).get(sector)
+        if native_revision:
+            from revision import resolve
+            executable,provenance=resolve(work,native_revision)
         attempt = Path(tempfile.mkdtemp(prefix='attempt-', dir=str(folder)))
+        dump(attempt/'constructor.json',provenance)
+        if (folder/'summary.json').exists():
+            shutil.copy2(folder/'summary.json', attempt/'previous-summary.json')
         if (folder/'external').exists():
             (folder/'external').rename(attempt/'previous-external')
         errors = []
@@ -340,9 +370,10 @@ def family_worker(work, cfg, sector, family, plan=1):
             if not disk_ok(work, cfg):
                 errors.append('Shared disk reserve reached'); break
             output = attempt/helicity
-            argv = [work/'native', work/'checkout', output, 100000, cfg['seed'], cfg['cpus'], *legs]
+            argv = [executable, work/'checkout', output, 100000, cfg['seed'], cfg['cpus'], *legs]
             rc = run_to_log(argv, attempt/(helicity+'.log'), env)
             if rc == 0 and native_pass(output, legs):
+                dump(output/'constructor.json',provenance)
                 output.rename(saved)
             else:
                 errors.append('%s: native exit %s' % (helicity, rc))
@@ -361,6 +392,9 @@ def family_worker(work, cfg, sector, family, plan=1):
                 if rc == 0 and marker(out) == 'EXTERNAL_PASS':
                     seal_external(out,native,members)
                     out.rename(folder/'external')
+                    proof=read(attempt/'external-input.json')
+                    proof['directory']=str(folder/'external')
+                    dump(folder/'external'/'external-input.json',proof)
                     status = 'EXTERNAL_PASS'
                 else:
                     errors.append('External validator exit %s' % rc)

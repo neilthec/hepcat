@@ -98,8 +98,8 @@ def begin(work, cfg, parallel, chunk, fresh=False, retry=False):
         stage=Path(tempfile.mkdtemp(prefix='plan-%d-'%plan,dir=runs))
         for name in ('submissions','outcomes','tools'):
             (stage/name).mkdir()
-        for name in ('pool.py','campaign.py'):
-            shutil.copy2(Path(__file__).parent/name,stage/'tools'/name)
+        for name in ('pool.py','campaign.py','revision.py'):
+            shutil.copy2(Path(__file__).resolve().parent/name,stage/'tools'/name)
         c.dump(stage/'plan.json', planned)
         c.dump(stage/'deferred.json',deferred)
         c.dump(stage/'old-state.json',old)

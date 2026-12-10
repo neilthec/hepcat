@@ -14,6 +14,8 @@ class CampaignTests(unittest.TestCase):
     def test_controlled_failure_cleanup_and_infrastructure_pause(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
+            (work/'sha256.txt').write_text('mock frozen inputs')
+            (work/'external').write_text('mock validator')
             scratch = work/'node-scratch'
             scratch.mkdir()
             unrelated = scratch/'independent-work'
@@ -66,6 +68,8 @@ class CampaignTests(unittest.TestCase):
                        parallel=2, wave_size=3, sectors=None, seed=861811, min_free_gb=0,
                        external=True, environment={}, python='python3')
             work.mkdir()
+            (work/'sha256.txt').write_text('mock frozen inputs')
+            (work/'external').write_text('mock validator')
             (work/'manifest.tsv').write_bytes(manifest.read_bytes())
             (work/'sectors').mkdir()
             inputs = 'Seed 861811\nPoints 100000\nAll-incoming legs '
