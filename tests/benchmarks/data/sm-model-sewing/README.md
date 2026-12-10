@@ -9,23 +9,24 @@ and peak memory within a single snapshot, on the same node and case.
 ## Complete four-point inventory
 
 Both constructors passed all **388 labeled four-point states** on the same
-v8 executable. Each amplitude passed 100,000 signed Feynman comparisons and
-the native physical checks. The [case table](four-point/v8/cases.tsv) gives
+v11 executable. Each amplitude passed 100,000 signed Feynman comparisons and
+the native physical checks. The [case table](four-point/v11/cases.tsv) gives
 the two results for every label, including each signed comparison's maximum
-discrepancy. The [sector table](four-point/v8/sectors.tsv) gives the
+discrepancy. The [sector table](four-point/v11/sectors.tsv) gives the
 distribution across each of the eight SM sectors.
 
 Sewing was faster for 320 cases. The median speedup (ordinary construction
 time divided by sewing time) was 3.18, with 10th and 90th percentiles of
-0.530 and 10.82. The median peak resident memory ratio (sewing divided by
-ordinary) was 1.000, with 10th and 90th percentiles of 0.944 and 1.002.
+0.530 and 10.81. The median peak resident memory ratio (sewing divided by
+ordinary) was 1.000, with 10th and 90th percentiles of 0.943 and 1.002.
 Sewing produced a lower complexity score in 93 cases, the same score in 111,
 and a higher score in 184. Each pair ran with one worker on the same cluster
 node. Percentiles use linear interpolation between paired observations.
 
-The [v8 run record](four-point/v8/reproduction.json) identifies the executable
-and its two batches. Nine charged-fermion/W-pair cases ran first. A fresh job
-ran the other 379 on the same build. For the earlier development history, the
+The [v11 run record](four-point/v11/reproduction.json) identifies the executable
+and cluster jobs. Both methods produced exactly the same complexity score for
+every label as in the [independently measured v8 inventory](four-point/v8/sectors.tsv).
+For the earlier development history, the
 [cumulative case table](four-point/cases.tsv) records the 344 v3, 35 v7 and
 nine v8 pairs that first gave full coverage. The [superseded results](four-point/superseded.tsv)
 retain the earlier discrepancies and first failing seeds.
@@ -34,7 +35,7 @@ To reproduce the single-build sector table from the saved measurements:
 
 ```sh
 python3 tests/benchmarks/sm-sewing-sectors.py \
-  --from-cases tests/benchmarks/data/sm-model-sewing/four-point/v8/cases.tsv \
+  --from-cases tests/benchmarks/data/sm-model-sewing/four-point/v11/cases.tsv \
   --output tests/results/four-point-sector-check
 ```
 
@@ -44,7 +45,7 @@ medians of the signed passing pairs.
 
 ```sh
 python3 tests/benchmarks/plot-sm-sewing.py \
-  tests/benchmarks/data/sm-model-sewing/four-point/v8/cases.tsv \
+  tests/benchmarks/data/sm-model-sewing/four-point/v11/cases.tsv \
   tests/results/model-sewing-comparison/four-point/construction-speed-memory.png
 ```
 
@@ -59,13 +60,14 @@ python3 tests/benchmarks/plot-sm-sewing.py \
 | v7 | All five supplementary gauge controls passed the signed comparison, including four W bosons and two different four-gluon helicity assignments. At the recorded capture time the main pilot had 12 signed sewing passes and two pending runs, four W bosons with a Higgs and three quark pairs. The ordinary constructor remained unresolved for the three quark pairs. |
 | v8 | All nine charged-fermion/W-pair families passed 100,000 signed points. Independent CalcHEP and MadGraph tests of the electron and bottom families passed at 100,000 points each. |
 | v9 | Sewing produced the six-quark amplitude for three distinct flavors in 180.34 s, using 92.90 MB peak resident memory and 121 elementary trees. Its complexity was 128,235. It passed all 18 physical poles and 100,000 signed comparisons, including 12,963 nonzero points. Ordinary construction left the residues unresolved. |
-| v10 | For four W bosons and a Higgs, sewing passed all 16 poles and 100,000 signed comparisons. Keeping each sewn tree's physical pole labels lowered the complexity to 15,080, compared with 25,641 for ordinary construction. Sewing took 51.30 s and used 69.40 MB peak resident memory, compared with 71.82 s and 71.29 MB for ordinary construction. The expanded cubic-vector expression also increased complexity for some four-point examples. The subsequent implementation restores the v8 representation at four points. The complete four-point comparison above uses v8. |
+| v10 | For four W bosons and a Higgs, sewing passed all 16 poles and 100,000 signed comparisons. Keeping each sewn tree's physical pole labels lowered the complexity to 15,080, compared with 25,641 for ordinary construction. Sewing took 51.30 s and used 69.40 MB peak resident memory, compared with 71.82 s and 71.29 MB for ordinary construction. The expanded cubic-vector expression also increased complexity for some four-point examples. The subsequent implementation restores the v8 representation at four points. The complete four-point comparison above uses the restored representation on v11. |
 | v11 | All seven four-point vector controls recovered their v8 complexity scores, including 115 for four W bosons and 53 for two Z and two W bosons. Each passed 100,000 signed comparisons. Both five-point controls and the six-neutrino control also passed. |
 
 For the six-quark case, v10 passed the same 100,000 signed points in the
 table above. Construction took 175.33 s and 93.68 MB of peak resident
 memory. Its complexity of 144,275 is higher than the 128,235 found on v9.
-Both snapshots record the ordinary constructor's unresolved status.
+Both snapshots record the ordinary constructor's unresolved status. The
+separate six-quark CalcHEP and MadGraph comparisons were pending at this capture.
 
 For the four-W/Higgs case, MadGraph agreed at all 100,000 points. The
 native-precision CalcHEP comparison exceeded the relative tolerance of

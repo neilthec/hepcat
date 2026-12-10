@@ -1,0 +1,10 @@
+sector	cases	both_pass	ordinary_pass	ordinary_validation_fail	ordinary_validation_unresolved	ordinary_construction_unresolved	ordinary_timeout	ordinary_other	ordinary_signed_mismatch	sewing_pass	sewing_validation_fail	sewing_validation_unresolved	sewing_construction_unresolved	sewing_timeout	sewing_other	sewing_signed_mismatch	sewing_faster	sewing_simpler	equal_complexity	sewing_more_complex	construction_speedup_pairs	construction_speedup_p10	construction_speedup_p50	construction_speedup_p90	peak_memory_ratio_pairs	peak_memory_ratio_p10	peak_memory_ratio_p50	peak_memory_ratio_p90
+All sectors	388	388	388	0	0	0	0	0	0	388	0	0	0	0	0	0	320	93	111	184	388	0.53000516	3.1836446	10.809039	388	0.9434418	1	1.0015083
+PureHiggs	1	1	1	0	0	0	0	0	0	1	0	0	0	0	0	0	1	0	1	0	1	1.517163	1.517163	1.517163	1	1.0060637	1.0060637	1.0060637
+MassiveElectroweak	6	6	6	0	0	0	0	0	0	6	0	0	0	0	0	0	4	3	2	1	6	0.9426862	1.3348573	3.5830776	6	0.93672955	0.99162649	1.0022704
+ElectroweakPhoton	8	8	8	0	0	0	0	0	0	8	0	0	0	0	0	0	2	0	4	4	8	0.28571442	0.79743322	2.1126979	8	0.99708008	1.0015091	1.0394274
+PureGluon	16	16	16	0	0	0	0	0	0	16	0	0	0	0	0	0	10	0	14	2	16	0.42302001	1.3748031	1.508169	16	1.0022624	1.0030181	1.0041812
+TwoFermionHiggs	51	51	51	0	0	0	0	0	0	51	0	0	0	0	0	0	51	21	12	18	51	1.9166254	2.873369	3.3722598	51	1	1	1.0015083
+TwoFermionElectroweak	114	114	114	0	0	0	0	0	0	114	0	0	0	0	0	0	96	0	33	81	114	0.52345228	5.9793823	15.245709	114	0.9321769	0.97161253	1.0015083
+TwoFermionQCD	84	84	84	0	0	0	0	0	0	84	0	0	0	0	0	0	48	0	12	72	84	0.4196547	1.7011515	15.753117	84	0.96755707	1	1.0015083
+FourFermionElectroweak	108	108	108	0	0	0	0	0	0	108	0	0	0	0	0	0	108	69	33	6	108	1.7025399	3.6659479	5.4503601	108	0.94024751	1	1.0015083

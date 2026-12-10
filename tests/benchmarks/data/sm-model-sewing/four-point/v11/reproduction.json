@@ -1,0 +1,19 @@
+{
+  "cluster_archive": "sm-sewing-265934c.WK07L7bm",
+  "snapshot": "v11",
+  "source_record": "../../v11/reproduction.json",
+  "binary_sha256": "e71f09d2528ce11094a578f37c757b9a2172223f2783dc62af2ea82c3d2ac2df",
+  "slurm_jobs": [
+    50099,
+    50100,
+    50102,
+    50103,
+    50127
+  ],
+  "tables_sha256": {
+    "manifest.tsv": "71a70d3394c60525f710e2cd516a3dfe98c8ce92b863c32e5d693985a20d7762",
+    "measurements.tsv": "ec007c3b11f01ab5b8ec661ec1ee5acc59348ff0330e8c1ce93c97ca71f9a87d",
+    "signed.tsv": "9dac1efe0c63bc826437de0e9bd1d2af03e749525874da9f3a2a4d6171cc80de",
+    "coverage.tsv": "b6b78bd2bb49ece4488e0448f289f29b749ecb6c4da92b89f307fe9077c9b836"
+  }
+}
