@@ -114,6 +114,17 @@ For a symbolic transverse run, set `HEPCAT_TRANSVERSE_OUTPUT` to a new file path
 
 ### Retrying a family with a revised constructor
 
+For an ordinary versus sewing comparison, `recover-timeouts.py` can retry just the method that timed out. Choose `validation` for a completed construction whose signed tests ran out of time, or `construction` for an unfinished formula. Run from the repository root. The new plan and output directory keep the original timing measurements available.
+
+```sh
+python3 tests/SM-6-point/recover-timeouts.py plan --manifest "$manifest" --previous "$comparison" \
+  --phase validation --tickets "$work/validation-retries.tsv"
+python3 tests/SM-6-point/recover-timeouts.py run --root . --binary "$binary" --previous "$comparison" \
+  --tickets "$work/validation-retries.tsv" --ticket 0 --output "$work/retries" --workers 4 --timeout 6600
+```
+
+Each numbered ticket retains the original helicities, phase-space points and seed. The budget in seconds covers the whole retry. A timed-out run may have to regenerate its expression before it can repeat the signed check. To use a corrected constructor, supply its path as `--binary` and the original executable as `--original-binary`. The runner verifies the original model signature and records both input signatures. Use `--exclude-plan` when scheduling more batches to skip tickets already issued. Report timings for different worker counts or revisions separately.
+
 From the factorization checkout on the login node, run the first command to archive the committed C++ sources. Use its full commit ID for the remaining commands. Run the build and the family retry inside Slurm allocations. Both preserve the model files from the original campaign. The retry retains the previous attempt, records the revision and binary digest, and reuses completed comparisons only for the same signed expressions.
 
 ```sh
