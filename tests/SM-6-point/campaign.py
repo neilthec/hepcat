@@ -179,17 +179,19 @@ def marker(path):
         return ''
 
 
-def native_pass(path, legs):
+def native_pass(path, legs, points=100000, expected_seed=None):
     if marker(path) != 'NATIVE_PASS':
         return False
     try:
         inputs = (path/'inputs.txt').read_text().splitlines()
-        if ('All-incoming legs ' + ' '.join(legs) not in inputs or 'Points 100000' not in inputs
+        if ('All-incoming legs ' + ' '.join(legs) not in inputs or f'Points {points}' not in inputs
                 or not (path/'amplitude.expr').stat().st_size):
             return False
         seed = next(line[5:] for line in inputs if line.startswith('Seed '))
+        if expected_seed is not None and seed != str(expected_seed):
+            return False
         rows = (path/'validation.txt').read_text().splitlines()
-        if 'Seed %s, requested points 100000' % seed not in rows:
+        if f'Seed {seed}, requested points {points}' not in rows:
             return False
         data = [r.split('\t') for r in rows if '\t' in r and not r.startswith('Kind\t')]
         for tag in ('Feynman', 'FinalReduction'):
@@ -197,7 +199,7 @@ def native_pass(path, legs):
             # HEPCAT issues a reduction comparison only when the expression changed.
             if tag == 'FinalReduction' and not matches:
                 continue
-            if len(matches) != 1 or matches[0][1:3] != ['PASS', '100000'] or matches[0][4] != '0':
+            if len(matches) != 1 or matches[0][1:3] != ['PASS', str(points)] or matches[0][4] != '0':
                 return False
         return not any('FAIL' in r[:3] or 'UNRESOLVED' in r[:3] for r in data)
     except (FileNotFoundError, StopIteration, IndexError):

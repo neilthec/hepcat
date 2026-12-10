@@ -2,6 +2,51 @@
 
 The inventory contains one family for each distinct multiset of external particles connected by a tree in SM model 1. It keeps flavors and charges explicit. For each family it lists every labeled photon and gluon helicity, including assignments whose amplitude can vanish. One crossing per family specifies the two incoming particles for the numerical checks.
 
+### Compare direct sewing with ordinary construction
+
+`compare-sewing.py` runs both forced methods in separate processes on the same
+node, with identical models, worker counts, phase-space points and seeds.
+Each successful run must pass the native checks and the signed comparison
+against independently generated Feynman amplitudes. CalcHEP and MadGraph
+comparisons use the separate family validator below.
+
+```sh
+work=tests/results/sm-sewing-comparison
+driver=tests/SM-6-point/compare-sewing.py
+python3 "$driver" manifest --scope pilot --output "$work/pilot.tsv"
+python3 "$driver" run --manifest "$work/pilot.tsv" --index 0 \
+  --root . --binary tests/results/sm-six-point/build/hepcat-sm-six-point --output "$work" \
+  --points 100000 --workers 1 --timeout 3600
+python3 "$driver" summarize --output "$work"
+```
+
+Pilot indices 0 to 13 span four, five and six legs. On Slurm,
+`compare-sewing.slurm` runs a chunk of consecutive indices per array task.
+Its header includes a submission example. Use `--scope all --legs 4 5 6` for all
+model-connected families and every labeled massless-vector helicity.
+`run` requires a fresh output directory for each case and method.
+`measurements.tsv` includes failures, unresolved cases and timeouts.
+`ratios.tsv` compares pairs that both passed. Construction time starts after
+loading the models and ends at entry to final validation. Construction peak
+RSS is the operating system's process high-water mark at that point and
+includes the resident models. Overall process peak RSS also covers validation
+and saving the expression. Memory values are bytes.
+
+To compare a signed, successfully constructed family with CalcHEP and
+MadGraph at fresh kinematic points, set the three external-tool variables
+described below and run the family validator on its saved expressions:
+
+```sh
+python3 "$driver" external --manifest "$work/pilot.tsv" --index 11 --root . \
+  --binary tests/results/sm-six-point/build/hepcat-sm-six-validate \
+  --output "$work" --points 100000 --method sewing
+```
+
+Pilot index 11 is the three-neutrino-pair amplitude and index 12 replaces
+the third pair with taus. For a family with external photons or gluons,
+first construct every labeled helicity in the same manifest. CalcHEP tests
+the polarization sum. MadGraph tests the fixed-helicity results and their sum.
+
 From the HEPCAT repository root, generate the manifest, check its coverage against the matched Feynman model, and build the two drivers.
 
 ```sh

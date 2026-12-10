@@ -96,7 +96,7 @@ settings options(int argc, char **argv) {
         std::string arg=argv[i];
         if (arg=="--help") {
             std::cout << "hepcat-sm-five-point [--list | --list-cases | --audit-poles] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
-                         "  [--start-at NAME|ID] [--native-only] [--method auto|ordinary|ordered] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
+                         "  [--start-at NAME|ID] [--native-only] [--method auto|ordinary|ordered|sewing] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
                          "  [--root DIR] [--output DIR] [--retrieve] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
                          "  [--python EXE] [--cmake EXE]\n";
             std::exit(0);
@@ -114,7 +114,8 @@ settings options(int argc, char **argv) {
             if (value=="auto") set_method(reconstruction_method::automatic);
             else if (value=="ordinary") set_method(reconstruction_method::ordinary);
             else if (value=="ordered") set_method(reconstruction_method::ordered);
-            else throw std::invalid_argument("Use --method auto, ordinary or ordered.");
+            else if (value=="sewing") set_method(reconstruction_method::sewing);
+            else throw std::invalid_argument("Use --method auto, ordinary, ordered or sewing.");
         }
         else if (arg=="--root") s.root=value;
         else if (arg=="--output") s.output=value;
@@ -355,7 +356,15 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
                      <<(s.retrieve ? "model retrieval" : process.last_factorization().route)<<std::endl;
             if (!s.retrieve) {
                 const auto& report=process.last_construction();
-                auto name=[](reconstruction_method m) { return m==reconstruction_method::ordered ? "ordered" : "ordinary"; };
+                auto name=[](reconstruction_method m) {
+                    switch (m) {
+                        case reconstruction_method::automatic: return "auto";
+                        case reconstruction_method::ordinary: return "ordinary";
+                        case reconstruction_method::ordered: return "ordered";
+                        case reconstruction_method::sewing: return "sewing";
+                    }
+                    throw std::logic_error("Unknown construction method");
+                };
                 std::cout << "      First method  " << name(report.first_method) << " (" << report.selection_reason << ")\n";
                 if (!report.second_attempt_reason.empty())
                     std::cout << "      Tried both methods  " << report.second_attempt_reason << '\n';

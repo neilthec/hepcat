@@ -38,7 +38,7 @@ def verify_calchep(directory, points, seed):
     return "PRECISION_REPLAY_PASS"
 
 
-def verify_madgraph(directory, points, seed):
+def verify_madgraph(directory, points, seed, leg_count=6):
     config = json.loads((directory / "madevent-config.json").read_text())
     report = json.loads((directory / "madgraph-comparison.json").read_text())
     if "MadGraph helicity validation: PASS" not in (directory / "madgraph-comparison.log").read_text().splitlines():
@@ -46,15 +46,15 @@ def verify_madgraph(directory, points, seed):
     if report["Passed"] is not True or report["Status"] != "PASS" or report["Seed"] != seed:
         raise ValueError("MadGraph comparison failed or used a different seed")
     expected = set(map(tuple, config["HelicityConfigurations"]))
-    if (len(config["Spin2"]) != 6 or len(config["Masses"]) != 6
-            or any(len(h) != 6 for h in expected)):
-        raise ValueError("Invalid six-leg reference configuration")
+    if (len(config["Spin2"]) != leg_count or len(config["Masses"]) != leg_count
+            or any(len(h) != leg_count for h in expected)):
+        raise ValueError(f"Invalid {leg_count}-leg reference configuration")
     indices = [i for i, (spin, mass) in enumerate(zip(config["Spin2"], config["Masses"]))
                if spin == 2 and mass == 0]
     projections = {tuple(h[i] for i in indices) for h in expected}
     if (projections != set(itertools.product((-2, 2), repeat=len(indices)))
             or len(expected) != len(projections)):
-        raise ValueError("Reference configuration is missing a six-leg helicity assignment")
+        raise ValueError(f"Reference configuration is missing a {leg_count}-leg helicity assignment")
     required = {("FixedHelicity", h) for h in expected} | {("PolarizationSum", ())}
     rows = report["Rows"]
     if len(rows) != len(required) or {(r["Kind"], tuple(r["Helicities"])) for r in rows} != required:
@@ -69,14 +69,17 @@ def verify_madgraph(directory, points, seed):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("Usage: verify-external.py EXTERNAL_DIR POINTS SEED")
+    if len(sys.argv) not in (4, 5):
+        sys.exit("Usage: verify-external.py EXTERNAL_DIR POINTS SEED [LEG_COUNT]")
     directory, points, seed = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+    leg_count = int(sys.argv[4]) if len(sys.argv) == 5 else 6
+    if leg_count not in (4, 5, 6):
+        sys.exit("Expected four to six external legs")
     if (directory / "engine-exits.tsv").read_text().splitlines() != [
             "configuration\tcalchep\tmadgraph", "0\t0\t0"]:
         sys.exit("Incomplete external validation")
     calchep = verify_calchep(directory, points, seed)
-    helicities = verify_madgraph(directory, points, seed)
+    helicities = verify_madgraph(directory, points, seed, leg_count)
     print(f"CalcHEP {calchep}, polarization sum at {points} points")
     print(f"MadGraph PASS, {helicities} fixed-helicity comparisons and polarization sum at {points} points each")
     print(f"Seed {seed}")

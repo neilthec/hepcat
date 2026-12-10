@@ -246,6 +246,29 @@ Run from the repository root or pass `--root DIR`. By default the executable loo
 
 For four massive vectors, the final reduction proposes shorter spinor tensors on each physical pole, then fits the remaining local term to the complete amplitude at generic kinematics. A candidate must also agree on 24 independent exact rational samples away from the poles. Colored amplitudes use an exact SU(3) tensor basis. The constructor completes each independent coefficient, recombines them, and validates the full amplitude including color interference. Once the color terms are back together, the four-point reducer factors common products, recognizes exact binomial squares, and tries collecting over existing propagators. It ranks equivalent candidates first by momentum-weighted complexity and then by expression size. This can shorten a printed formula even when the weighted score is already minimal among the candidates.
 
+### Sew model amplitudes directly
+
+Set `options.method = hepcat::reconstruction_method::sewing` before calling
+`amp.construct(options)`. The five-point SM driver accepts `--method sewing`.
+Supply an elementary vertex model and a model of complete lower amplitudes,
+as for ordinary construction. Direct sewing groups model trees sharing a
+physical channel and uses a product of complete lower amplitudes when the
+product covers that group. It contracts the intermediate spin indices and
+sews elementary vertices for the remaining trees, including contact vertices
+and purely bosonic junctions. For example, two neutrino pairs and a tau pair
+can couple to two Z bosons and a Higgs meeting at a ZZh amplitude.
+
+The off-shell continuation of a lower amplitude can affect other residues.
+The constructor checks its candidate and can reopen the elementary trees when
+a packed product fails these checks. The returned expression must pass final
+validation, including a signed comparison when a Feynman model is attached.
+Use `amp.last_construction().final_method` and `amp.last_factorization().route`
+to see what succeeded. The construction report records the numbers of sewn
+block products and elementary trees. Automatic construction can try sewing
+when an eligible reconstruction remains unresolved. See the paired
+[SM sewing comparison](../tests/SM-6-point/README.md) for construction time,
+peak memory, and independent checks on the same signed amplitudes.
+
 ### Run the five-point Standard Model example in C++
 
 For a massive color-singlet Dirac pair radiating four through seven massless

@@ -11,6 +11,27 @@ import campaign
 
 
 class CampaignTests(unittest.TestCase):
+    def test_signed_benchmark_requires_exact_case_points_seed_and_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            legs = ['ne', 'Ne', 'nm', 'Nm']
+            (path/'status').write_text('NATIVE_PASS\n')
+            (path/'amplitude.expr').write_text('fixture\n')
+            (path/'inputs.txt').write_text('All-incoming legs ne Ne nm Nm\nSeed 7\nPoints 10000\n')
+            header = 'Seed 7, requested points 10000\n'
+            feynman = 'Feynman\tPASS\t10000\t10000\t0\n'
+            report = path/'validation.txt'
+            report.write_text(header + feynman)
+            self.assertTrue(campaign.native_pass(path, legs, 10000, 7))
+            self.assertFalse(campaign.native_pass(path, legs, 10000, 8))
+            self.assertFalse(campaign.native_pass(path, list(reversed(legs)), 10000, 7))
+            self.assertFalse(campaign.native_pass(path, legs, 100000, 7))
+            for rows in ['', feynman + feynman, feynman.replace('10000', '9999', 1),
+                         feynman.replace('PASS', 'FAIL'), feynman.rstrip()[:-1] + '1\n',
+                         feynman + 'Physical\tcut\tUNRESOLVED\t0\n']:
+                report.write_text(header + rows)
+                self.assertFalse(campaign.native_pass(path, legs, 10000, 7), rows)
+
     def test_controlled_failure_cleanup_and_infrastructure_pause(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)

@@ -75,7 +75,7 @@ std::string signed_expression(const fs::path& dir, const std::vector<std::string
 }
 
 std::vector<spinas_component> read_family(const model& sm, const fs::path& manifest,
-        const std::string& family, const fs::path& native, std::size_t points) {
+        const std::string& family, const fs::path& native, std::size_t points, std::size_t leg_count) {
     auto stream = input(manifest);
     std::string line;
     std::getline(stream, line);
@@ -92,7 +92,7 @@ std::vector<spinas_component> read_family(const model& sm, const fs::path& manif
         if (fields.size() < 4) throw std::runtime_error("Incomplete manifest row");
         if (fields[1] != family) continue;
         const auto legs = split(fields[3], ',');
-        if (legs.size() != 6) throw std::runtime_error("Expected six all-incoming legs");
+        if (legs.size() != leg_count) throw std::runtime_error("Unexpected external leg count");
         std::vector<std::string> masses, particles;
         std::string helicity;
         for (const auto& leg : legs) {
@@ -145,8 +145,8 @@ void save_reports(const fs::path& project, const fs::path& output) {
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 9) throw std::runtime_error(
-        "Usage: hepcat-sm-six-validate CHECKOUT MANIFEST FAMILY NATIVE_PARENT NEW_EXTERNAL_DIR POINTS SEED WORKERS");
+    if (argc != 9 && argc != 10) throw std::runtime_error(
+        "Usage: hepcat-sm-six-validate CHECKOUT MANIFEST FAMILY NATIVE_PARENT NEW_EXTERNAL_DIR POINTS SEED WORKERS [LEG_COUNT]");
     const auto root = fs::canonical(argv[1]);
     const auto output = fs::absolute(argv[5]);
     external_options options;
@@ -158,7 +158,10 @@ int main(int argc, char** argv) try {
     if (!fs::create_directories(output)) throw std::runtime_error("Output directory already exists: " + output.string());
     write_text(output / "status", "INCOMPLETE\n");
     const model sm(root / "models", 1, "SM");
-    const auto components = read_family(sm, argv[2], argv[3], argv[4], options.points);
+    const std::size_t leg_count = argc == 10 ? number(argv[9]) : 6;
+    if (leg_count < 4 || leg_count > 6)
+        throw std::runtime_error("Expected four to six all-incoming legs");
+    const auto components = read_family(sm, argv[2], argv[3], argv[4], options.points, leg_count);
 
     // The reference models include the same light-fermion masses and Higgs couplings as the construction.
     options.calchep_directory = location("HEPCAT_CALCHEP_DIR", root.parent_path() / "CalcHEP/calchep_3.9.2");
@@ -182,7 +185,7 @@ int main(int argc, char** argv) try {
     }
     options.progress = [](const std::string& stage) { std::cout << stage << std::endl; };
     spinas_export_options writer;
-    writer.name = "sm6";
+    writer.name = "sm" + std::to_string(leg_count);
     writer.spinas_directory = location("HEPCAT_SPINAS_DIR", root.parent_path() / "spinas");
     writer.runtime_directory = options.runtime_directory;
     const auto project = new_project(output);
@@ -205,7 +208,7 @@ int main(int argc, char** argv) try {
     if (!result.passed()) throw std::runtime_error("External comparison incomplete. See " + output.string());
     const auto script = root / "tests/SM-6-point/verify-external.py";
     if (run_external_command({options.python_executable, script.string(), output.string(),
-                              argv[6], argv[7]}, output / "receipt-check.log") != 0)
+                              argv[6], argv[7], std::to_string(leg_count)}, output / "receipt-check.log") != 0)
         throw std::runtime_error("Invalid external receipt. See " + (output / "receipt-check.log").string());
     fs::remove_all(project);
     write_text(output / "status.tmp", "EXTERNAL_PASS\n");
