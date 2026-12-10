@@ -209,6 +209,37 @@ void scalar_exchange_reconstruction() {
     }
     throw std::runtime_error("a five-scalar elementary contact cannot be inferred from residues");
 }
+// Exercise both exclusions in the massless zero theorem. A nonzero cut
+// gives a genuine pole, and an allowed independent contact survives even
+// with an empty inventory of lower amplitudes.
+void massless_locality_controls() {
+    fixture files;
+    files.write("vars1.mdl", "Name|Value|Comment\n======\n");
+    files.write("func1.mdl", "Name|Expression\n======\n");
+    std::string particles;
+    int pdg = 100;
+    for (std::string n : {"a","b","c","d","e","x"})
+        particles += n+"|"+n+"|"+n+"|"+std::to_string(++pdg)+"|0|0|0|1||"+n+"|"+n+"\n";
+    files.write("prtcls1.mdl", particles+"======\n");
+    const std::vector<std::string> legs{"a","b","c","d","e"};
+    for (bool contact : {false,true}) {
+        const std::string rows = contact ? "a|b|c|d|e|1|1\n" : "a|b|x||1|1\nx|c|d|e|1|1\n";
+        files.write("amps1.mdl", "Amplitudes [PhysicalPolesOnly]\n"+rows+"======\n");
+        const model inputs(files.dir,1);
+        amplitude process(legs,inputs,inputs);
+        construct_options options;
+        options.method = reconstruction_method::sewing;
+        options.workers = 1;
+        options.high_energy.energy_bound = contact ? 0 : -1;
+        options.validation.points = 10000;
+        const auto& result = process.construct(options);
+        check(result.str() != "0" && (!contact || result.str() == "1") &&
+              process.factorization_products().empty() == contact &&
+              process.last_factorization().route != "VanishingResiduesAndLocality" &&
+              process.last_construction().validation.passed(), "massless exchange or contact was lost");
+    }
+}
+
 // The dependent coupling K=2g identifies the same double-pole residue from
 // either side. The four initial points per cut cannot determine this polynomial
 // because the mass and therefore the kinematics stay fixed as g varies.
@@ -571,6 +602,7 @@ int main(int argc, char** argv) {
         fixture_tests();
         cubic_current_recognition();
         massive_cubic_recognition();
+        massless_locality_controls();
         scalar_exchange_reconstruction();
         model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");

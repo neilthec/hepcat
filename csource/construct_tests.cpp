@@ -285,6 +285,24 @@ int main(int argc, char **argv) {
             "massless pole-free amplitude with negative energy dimension");
   }
 
+  {
+    const model diagrams(std::filesystem::path(argv[1]).parent_path() / "tests/reference-models/calchep",1,"SM");
+    const std::vector<std::string> single_minus{"G.-","G.+","G.+","G.+","G.+"};
+    amplitude vanishing(single_minus,sm,sm_cuts,diagrams);
+    construct_options direct;
+    direct.method = method::sewing;
+    direct.workers = 1;
+    direct.validation.points = 10000;
+    direct.validation.seed = 719067;
+    const auto& result = vanishing.construct(direct);
+    const auto& report = vanishing.last_construction().validation;
+    require(result.str() == "0" && vanishing.diagrams().empty() &&
+            vanishing.last_factorization().route == "VanishingResiduesAndLocality" && report.passed() &&
+            std::any_of(report.numerical.begin(),report.numerical.end(),[&](const auto& row) {
+              return row.kind == "Feynman" && row.compared == direct.validation.points && row.failures == 0;
+            }), "direct sewing must certify the single-minus tree and compare its signed cancellation");
+  }
+
   // Both chiralities of the nonvanishing five-gluon tree require a
   // simultaneous solution in the independent SU(3) components.
   for (unsigned negative : {2u, 3u}) {

@@ -442,11 +442,41 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     throw std::invalid_argument("Model sewing requires constructive vertex and lower-amplitude models "
                                 "and no manually supplied rows or correction bases");
 
+  // With no model residues, a local tree amplitude of massless states is
+  // a polynomial of nonnegative energy degree. A negative fixed-angle bound
+  // forces that polynomial to vanish. Check declared contacts even when this
+  // route has not generated elementary trees. No numerical zero is inferred.
+  auto construct_pole_free_zero = [&](int bound) {
+    if (!staged.vertices_model_ || !staged.channels_model_ || !staged.channels_generated_ ||
+        !staged.products_.empty() || masses_.size() <= 4 || bound >= 0 ||
+        !factor.correction_basis.empty() || !options.high_energy.correction_basis.empty() ||
+        !std::all_of(masses_.begin(), masses_.end(), [](const auto& m) { return m == "0"; }) ||
+        std::any_of(staged.diagrams_.begin(), staged.diagrams_.end(),
+                    [](const auto& d) { return !d.generated_ || d.shells.empty(); })) return false;
+    for (const auto& v : staged.vertices_model_->vertices())
+      if (v.legs.size() == particles_.size() &&
+          std::is_permutation(v.legs.begin(),v.legs.end(),particles_.begin())) return false;
+    staged.completed_.emplace("0",masses_);
+    staged.report_ = {};
+    staged.report_.route = "VanishingResiduesAndLocality";
+    return true;
+  };
+
   auto direct_sewing = [&]() -> const amp_expression& {
     run("Generate independent lower-point factorization products", [&] {
       staged.generate_factorization_products(options.workers);
     });
     const int bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
+    if (construct_pole_free_zero(bound)) {
+      staged.high_energy_result_ = staged.before_final_reduction_ = staged.completed_;
+      staged.high_energy_report_ = {};
+      staged.high_energy_report_.bound = bound;
+      staged.high_energy_report_.route = staged.report_.route;
+      staged.high_energy_report_.nodes_before_final_reduction = staged.completed_->leaf_count();
+      staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+      report.final_method = method::sewing;
+      return validate_and_publish();
+    }
     std::vector<amplitude_item> individual_poles;
     // The local tensor fitter supports three or more massive vectors at five
     // points. Retain the poles of individual sewn trees for this case only.
@@ -742,24 +772,8 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.reduce(options.workers);
     });
     if (!symmetry_completed) run("Complete factorization", [&] {
-      // With only massless external states, a local polynomial in their spinors
-      // has nonnegative fixed-angle energy degree. If every lower-point product
-      // vanishes, locality and a negative growth bound therefore force zero.
-      // A user-supplied row, a contact vertex, or a different bound retains the
-      // ordinary completion path. The final validation still checks every cut.
       const auto bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));
-      if (vertices_model_ && channels_model_ && staged.channels_generated_ &&
-          staged.products_.empty() && masses_.size() > 4 && bound < 0 &&
-          std::all_of(masses_.begin(), masses_.end(), [](const auto &m) { return m == "0"; }) &&
-          std::all_of(staged.diagrams_.begin(), staged.diagrams_.end(),
-                      [](const auto &d) { return d.generated_ && !d.shells.empty(); }) &&
-          factor.correction_basis.empty() && options.high_energy.correction_basis.empty()) {
-        staged.completed_.emplace("0", masses_);
-        staged.report_ = {};
-        staged.report_.route = "VanishingResiduesAndLocality";
-      } else {
-        staged.complete_factorization(factor);
-      }
+      if (!construct_pole_free_zero(bound)) staged.complete_factorization(factor);
     });
     auto energy = options.high_energy;
     if (!energy.workers)

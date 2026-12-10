@@ -278,6 +278,14 @@ residue, it can fit corrections from its exchange terms and the model's lower
 amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient
 for the sum of exchange trees containing the same lower contact interaction.
 All spin and color components share the fitted coefficients.
+
+There is also a useful exact zero at five points and above. If all external
+particles are massless, all lower factorization products are absent, and
+there is no independent local contact, locality leaves only a polynomial
+in the external spinors. Such a polynomial has nonnegative degree under a
+common rescaling of the momenta. A strictly negative high-energy bound
+therefore fixes the amplitude to zero. One example is the tree amplitude
+with five gluons and one negative helicity.
 For massive five-point vector amplitudes, a complete lower amplitude can
 already contain several trees in the sewn sum. HEPCAT keeps the pole list
 of each elementary tree so it can combine complete lower products on the
