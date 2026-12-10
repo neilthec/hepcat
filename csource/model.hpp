@@ -87,6 +87,7 @@ class model {
     parameter_points parameter_probes(const std::vector<std::string>& active_parameters, unsigned variant) const;
 
   private:
+    friend model add_local_remainder(const model&, const std::vector<std::string>&, const amp_expression&);
     struct data;
     std::shared_ptr<const data> data_;
 };

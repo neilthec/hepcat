@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <iterator>
 #include <numeric>
 #include <set>
@@ -263,11 +264,11 @@ class scalar_support {
   public:
     scalar_support(Algebra &tree, Id denominator)
         : a(tree), pole(denominator), root2(a.parse("Power[2,Rational[1,2]]")) {}
-    ids factors(Id seed, Id target, const std::set<Id> &masses, Id unit) {
+    ids factors(Id seed, Id target, const std::set<Id> &masses, Id unit, int required_order = -1) {
         std::set<monomial> normalized;
         for (Id x : {seed, target})
             for (auto [order, m] : signatures(x)) {
-                if (order != -1)
+                if (order != required_order)
                     continue;
                 int dimension = 0;
                 for (auto [k, e] : m)
@@ -295,6 +296,12 @@ class scalar_support {
         return out;
     }
 };
+
+ids local_scalar_weights(Algebra& a, Id seed, Id target, const std::set<Id>& masses, Id unit) {
+    // The sentinel cannot occur in an amplitude, so all signatures have order zero.
+    scalar_support support(a, std::numeric_limits<Id>::max());
+    return support.factors(seed, target, masses, unit, 0);
+}
 
 struct tensor_solution {
     ids columns;

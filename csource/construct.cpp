@@ -1,5 +1,6 @@
 #include "amplitude.hpp"
 #include "equal_helicity_line.hpp"
+#include "local_completion.hpp"
 #include "generation_plan.hpp"
 #include "reduce.hpp"
 #include "validation_inventory.hpp"
@@ -433,7 +434,44 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     }
   }
 
+  const bool may_learn_local = requested == method::automatic && model_inputs && !custom_inputs &&
+      particles_.size() == 6 && !options.high_energy.energy_bound &&
+      !supplied(staged.diagrams_) && !supplied(staged.products_) &&
+      std::all_of(particles_.begin(), particles_.end(), [&](const auto& leg) {
+        const auto& p = staged.vertices_model_->particle(leg);
+        return p.color == 1 && p.mass != "0" && (p.spin2 == 0 || p.spin2 == 2);
+      }) && std::none_of(staged.vertices_model_->vertices().begin(), staged.vertices_model_->vertices().end(),
+                         [&](const auto& v) {
+        return v.legs.size() == particles_.size() &&
+               std::is_permutation(v.legs.begin(), v.legs.end(), particles_.begin());
+      });
+  bool tried_local = false;
+  auto local_blocks = [&] {
+    if (!may_learn_local || tried_local) return false;
+    tried_local = true;
+    std::optional<amp_expression> candidate;
+    run("Reconstruct from local lower-point remainders", [&] {
+      candidate = reconstruct_local_blocks(staged, *staged.vertices_model_, *staged.channels_model_, factor.workers);
+    });
+    if (!candidate) return false;
+    staged.completed_ = std::move(candidate);
+    staged.before_final_reduction_ = staged.high_energy_result_ = staged.completed_;
+    staged.report_ = {};
+    staged.report_.route = "LocalLowerPointRemainders";
+    staged.report_.channels = staged.products_.size();
+    staged.high_energy_report_ = {};
+    staged.high_energy_report_.route = staged.report_.route;
+    staged.high_energy_report_.bound = 4 - static_cast<int>(particles_.size());
+    staged.high_energy_report_.nodes_before_final_reduction =
+        staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+    return true;
+  };
   auto ordinary = [&] {
+    // Three vector polarizations admit a small local basis (one mixed chain
+    // times an angle-square pair). Try this before the broad diagram fit.
+    if (may_learn_local && std::count_if(particles_.begin(), particles_.end(), [&](const auto& name) {
+          return staged.vertices_model_->particle(name).spin2 == 2;
+        }) == 3 && local_blocks()) return;
     bool symmetry_completed = false;
     if (!options.symmetry_candidates.empty() && staged.vertices_model_ && staged.channels_model_) {
       run("Check constructive symmetry partners", [&] {
@@ -552,6 +590,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   try {
     bad = attempt(decision.first, physical_only);
   } catch (const reconstruction_unresolved& first) {
+    if (decision.first == method::ordinary && local_blocks()) {
+      report.second_attempt_reason = first.what();
+      return validate_and_publish();
+    }
     if (!can_switch) throw;
     report.second_attempt_reason = first.what();
     staged = *this;

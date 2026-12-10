@@ -112,7 +112,17 @@ bool has_lorentz_index(const Algebra& a, Id id) {
 } // namespace
 
 struct model::data {
+    // A construction-local overlay owns its parent for the lifetime of its node IDs.
+    std::shared_ptr<const data> parent;
     Algebra arena;
+    explicit data(std::shared_ptr<const data> source)
+        : parent(std::move(source)), arena(&parent->arena), scope(parent->scope),
+          particles(parent->particles), by_label(parent->by_label), tensor_auxiliaries(parent->tensor_auxiliaries),
+          vertices(parent->vertices), variables(parent->variables), functions(parent->functions),
+          feynman(parent->feynman), maximum_multiplicity(parent->maximum_multiplicity),
+          physical_poles_only(parent->physical_poles_only), prefer_physical_poles(parent->prefer_physical_poles),
+          transverse_boundary_zero(parent->transverse_boundary_zero) {}
+
     std::string scope;
     std::vector<model_particle> particles;
     std::unordered_map<std::string, size_t> by_label;
@@ -316,6 +326,33 @@ std::string model::antiparticle(const std::string& name) const {
     const auto& p = particle(name);
     return p.name == name ? p.antiname : p.name;
 }
+model add_local_remainder(const model& source, const std::vector<std::string>& legs, const amp_expression& local) {
+    auto data = std::make_shared<model::data>(source.data_);
+    auto& a = data->arena;
+    Id correction = validation_detail::import_expression(a, local);
+    for (auto& row : data->vertices) {
+        if (row.legs.size() != legs.size() || !std::is_permutation(legs.begin(), legs.end(), row.legs.begin())) continue;
+        std::vector<bool> used(legs.size());
+        std::vector<Id> labels;
+        for (const auto& leg : legs) {
+            std::size_t j = 0;
+            while (used[j] || row.legs[j] != leg) ++j;
+            used[j] = true;
+            labels.push_back(a.integer(j + 1));
+        }
+        correction = a.add({model_detail::relabel_external(a, correction, labels), a.mul({row.factor, row.expression})});
+        row.expression = correction;
+        row.factor = a.integer(1);
+        model result = source;
+        result.data_ = std::move(data);
+        return result;
+    }
+    data->vertices.push_back({legs, a.integer(1), correction});
+    model result = source;
+    result.data_ = std::move(data);
+    return result;
+}
+
 Id model_detail::relabel_external(Algebra& arena, Id root, const std::vector<Id>& labels) {
     std::unordered_map<Id, Id> memo;
     std::function<Id(Id)> visit = [&](Id id) -> Id {

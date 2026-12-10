@@ -270,6 +270,16 @@ With cyclic references the measured six-point case with two fermion pairs
 and two massless vectors also starts with ordered reconstruction.
 In the five-point SM driver the corresponding option is `--method auto`.
 
+At six points the automatic constructor can learn the pole-free part of a lower
+amplitude. It subtracts the sum of its ordinary constructive sewings from the
+stored lower amplitude, fits the difference in external spinor brackets and
+momentum insertions, and checks the fit at fresh kinematics and model parameters.
+The next multiplicity sews the resulting polynomials. It fixes the final local
+term from the fixed-angle energy bound and checks the signed residues on every
+original channel. This path currently applies to color-singlet massive
+scalars and vectors. Three external vectors give a small enough basis to try
+first. A fit that exhausts its basis leaves the ordinary alternatives available.
+
 To force one method, pass `--method ordinary` or `--method ordered`. In C++:
 
 ```cpp

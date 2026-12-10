@@ -719,24 +719,40 @@ bool transverse_quadratic_channels(Algebra &a, const std::vector<numerator_shell
     return false;
 }
 
-bool equal_at_external_point(const Algebra& a, const std::vector<std::vector<Id>>& pairs,
-                             std::uint64_t sample, const std::map<Id, mpq_class>& fixed) {
-    Parameters parameters(a, sample, fixed);
+namespace {
+template<class Inspect>
+auto on_external_chart(const Algebra& a, std::uint64_t seed, const std::map<Id,Q>& fixed, Inspect inspect) {
+    Parameters parameters(a, seed, fixed);
     std::vector<Q> masses;
-    for (Id mass : a.masses())
-        masses.push_back(parameters.rational(mass));
-    auto frame = make_chart(masses, sample);
-    Evaluation point(a, parameters, frame, sample, 0, nullptr, true);
-    auto value = [&](Id id) -> Scalar {
+    for (Id mass : a.masses()) masses.push_back(parameters.rational(mass));
+    auto frame = make_chart(masses, seed);
+    Evaluation point(a, parameters, frame, seed, 0, nullptr, true);
+    return inspect([&](Id id) -> Scalar {
         const auto& jet = point.get(id);
         if (jet.unknown != exact || (!jet.terms.empty() && (jet.terms.begin()->first != 0 || jet.terms.size() != 1)))
             throw std::logic_error("external-point evaluation produced a nonconstant");
         return jet.terms.empty() ? Scalar{} : jet.terms.begin()->second;
-    };
-    for (const auto& pair : pairs)
-        if (value(pair.at(0)).c != value(pair.at(1)).c)
-            return false;
-    return true;
+    });
+}
+}
+
+std::vector<std::array<Q,4>> external_point_components(const Algebra& a, const std::vector<Id>& roots,
+                                                        std::uint64_t seed, const std::map<Id,Q>& fixed) {
+    return on_external_chart(a, seed, fixed, [&](auto value) {
+        std::vector<std::array<Q,4>> components;
+        components.reserve(roots.size());
+        for (Id id : roots) components.push_back(value(id).c);
+        return components;
+    });
+}
+
+bool equal_at_external_point(const Algebra& a, const std::vector<std::vector<Id>>& pairs,
+                             std::uint64_t sample, const std::map<Id, mpq_class>& fixed) {
+    return on_external_chart(a, sample, fixed, [&](auto value) {
+        for (const auto& pair : pairs)
+            if (value(pair.at(0)).c != value(pair.at(1)).c) return false;
+        return true;
+    });
 }
 
 std::vector<std::vector<mpq_class>> high_energy_chart_rows(const Algebra& algebra,

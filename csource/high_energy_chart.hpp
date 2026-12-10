@@ -1,6 +1,7 @@
 #pragma once
 #include "reduce.hpp"
 #include <map>
+#include <array>
 
 namespace hepcat {
 struct numerator_shell;
@@ -49,6 +50,11 @@ regular_chart_validation regularity_chart(const Algebra&, Id cleared_amplitude,
                                           const std::vector<Id>& probe_denominators, std::size_t sample,
                                           std::size_t pairing,
                                           const std::map<Id, mpq_class>& parameter_values = {});
+
+// Signed values of several expressions on one conserved external chart, in
+// the basis 1, sqrt(2), i, i*sqrt(2). Singular draws are reported to the caller.
+std::vector<std::array<mpq_class, 4>> external_point_components(
+    const Algebra&, const std::vector<Id>&, std::uint64_t, const std::map<Id, mpq_class>&);
 
 // Compare each pair of signed (color-projected) expressions on the same
 // ordinary conserved point, with external masses on shell and generic spins.

@@ -10,6 +10,8 @@ using ids = std::vector<Id>;
 using bindings = std::map<Id, mpq_class>;
 using cut = validation_detail::channel_obligation;
 
+ids local_scalar_weights(Algebra&, Id seed, Id target, const std::set<Id>& masses, Id mass_unit);
+
 struct tensor {
     Id expression;
     int insertions;
