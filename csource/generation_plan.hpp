@@ -26,6 +26,8 @@ struct term {
 struct plan {
     std::vector<term> terms; // coherent internal-species/helicity alternatives
 };
+// For a direct vertex, map each stored slot to the external leg assigned by the diagram planner.
+std::vector<int> direct_vertex_slots(const model&, std::size_t row, const std::vector<std::string>& process);
 std::vector<plan> diagram_plans(const model&, const std::vector<std::string>& process);
 // Cubic on-shell products on maximal cuts. Bound the intermediate current inventory.
 std::vector<plan> maximal_cut_plans(const model&, const std::vector<std::string>& process,

@@ -65,6 +65,13 @@ struct incidence {
     species type;
     int slot;
 };
+// Constructive diagrams use the last matching leg permutation. Feynman
+// models use the first. Apply the same rule to a direct-vertex insertion.
+template<class Source> void order_sources(std::vector<incidence>& legs, bool feynman, Source source) {
+    std::sort(legs.begin(), legs.end(), [&](auto a, auto b) {
+        return feynman ? source(a.slot) < source(b.slot) : source(a.slot) > source(b.slot);
+    });
+}
 class inventory {
   public:
     const model& m;
@@ -450,9 +457,7 @@ class diagram_search {
             const auto& e = built.edges[-1 - leg];
             return 1 + md.ext.size() + (v == e.a ? e.b : e.a);
         };
-        std::sort(legs.begin(), legs.end(), [&](auto a, auto b) {
-            return md.m.is_feynman() ? source(a.slot) < source(b.slot) : source(a.slot) > source(b.slot);
-        });
+        order_sources(legs, md.m.is_feynman(), source);
         built.vertices[v] = md.attach(c.row, legs);
     }
 
@@ -515,6 +520,14 @@ template <class F> void combinations(unsigned n, unsigned k, unsigned start, mas
 }
 } // namespace
 
+std::vector<int> direct_vertex_slots(const model& m, std::size_t row, const std::vector<std::string>& process) {
+    inventory md(m, process, true);
+    std::vector<incidence> external;
+    for (std::size_t i = 0; i < process.size(); ++i)
+        external.push_back({md.ext[i], static_cast<int>(i + 1)});
+    order_sources(external, m.is_feynman(), [](int slot) { return slot; });
+    return md.attach(row, external).slots;
+}
 std::vector<plan> diagram_plans(const model& m, const std::vector<std::string>& process) {
     full_set(process.size());
     inventory md(m, process, true);

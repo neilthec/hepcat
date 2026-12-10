@@ -1,6 +1,7 @@
 #include "model.hpp"
 #include "model_expression.hpp"
 #include "model_orbit.hpp"
+#include "generation_plan.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -330,26 +331,23 @@ model add_local_remainder(const model& source, const std::vector<std::string>& l
     auto data = std::make_shared<model::data>(source.data_);
     auto& a = data->arena;
     Id correction = validation_detail::import_expression(a, local);
-    for (auto& row : data->vertices) {
-        if (row.legs.size() != legs.size() || !std::is_permutation(legs.begin(), legs.end(), row.legs.begin())) continue;
-        std::vector<bool> used(legs.size());
-        std::vector<Id> labels;
-        for (const auto& leg : legs) {
-            std::size_t j = 0;
-            while (used[j] || row.legs[j] != leg) ++j;
-            used[j] = true;
-            labels.push_back(a.integer(j + 1));
-        }
-        correction = a.add({model_detail::relabel_external(a, correction, labels), a.mul({row.factor, row.expression})});
-        row.expression = correction;
-        row.factor = a.integer(1);
-        model result = source;
-        result.data_ = std::move(data);
-        return result;
-    }
-    data->vertices.push_back({legs, a.integer(1), correction});
+    auto match = std::find_if(data->vertices.rbegin(), data->vertices.rend(), [&](const auto& row) {
+        return row.legs.size() == legs.size() && std::is_permutation(legs.begin(), legs.end(), row.legs.begin());
+    });
+    const auto index = match == data->vertices.rend() ? data->vertices.size()
+                                                     : static_cast<std::size_t>(std::distance(match, data->vertices.rend()) - 1);
+    if (index == data->vertices.size()) data->vertices.push_back({legs, a.integer(1), a.integer(0)});
     model result = source;
-    result.data_ = std::move(data);
+    result.data_ = data;
+    // The fit used external labels. Undo the actual diagram placement before
+    // storing the correction in model slots, including permutations of equal
+    // bosons. A contact and its seed can each depend on this choice off shell.
+    const auto external = generation::direct_vertex_slots(result, index, legs);
+    std::vector<Id> slots(legs.size());
+    for (std::size_t j = 0; j < external.size(); ++j) slots.at(external[j] - 1) = a.integer(j + 1);
+    auto& row = data->vertices[index];
+    row.expression = a.add({model_detail::relabel_external(a, correction, slots), a.mul({row.factor, row.expression})});
+    row.factor = a.integer(1);
     return result;
 }
 
