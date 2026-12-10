@@ -9,6 +9,23 @@
   "external_seed": 961813,
   "slurm_jobs": "49744 49745 49746 49747 49748",
   "snapshot": "v5",
+  "captured_utc": "2026-12-10T22:51:21.438115+00:00",
+  "scheduled_pilot_indices": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
   "cluster_archive": "sm-sewing-265934c.WK07L7bm/v5",
   "engine_versions": {
     "CalcHEP": "3.9.2",

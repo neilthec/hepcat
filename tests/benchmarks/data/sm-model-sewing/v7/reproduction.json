@@ -1,0 +1,50 @@
+{
+  "base_commit": "265934c3bf3f64fb1260e2373d900c24d70b8396",
+  "binary_sha256": "f8f9aa9f2698f5afb032d6a7d03ec78a357713d55b74b175a5dca14ae8dcaf4f",
+  "compiler": "g++ (GCC) 12.2.0",
+  "build_type": "Release",
+  "workers": 1,
+  "validation_points": 100000,
+  "seed": 861811,
+  "external_seed": 961813,
+  "slurm_jobs": "49827 49828 49829 49830",
+  "snapshot": "v7",
+  "captured_utc": "2026-12-10T22:51:22.043304+00:00",
+  "scheduled_pilot_indices": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "cluster_archive": "sm-sewing-265934c.WK07L7bm/v7",
+  "engine_versions": {
+    "CalcHEP": "3.9.2",
+    "MadGraph": "3.8.1",
+    "SPINAS_double_static_library_sha256": "7d144a237ba9e2e3ca503ab915c8767e7b359972e03c92dda03bbca5bcee162f"
+  },
+  "supplemental_slurm_jobs": {
+    "build": "49827",
+    "native_pilot": "49828",
+    "gauge_controls": "49829",
+    "regressions": "49830 (10/11, invalid 64-point test input)",
+    "four_point_replays": "49876",
+    "short_WWWWh": "49886",
+    "short_six_quarks": "49887",
+    "replay_5_controller": "49874",
+    "six_inventory_controller": "49875"
+  },
+  "source_commit": "f552e88b813fc6d1612b70c17f7443a09741d4af",
+  "source_delta_sha256": "09248361c8212518338c0dc2f0564f87e4e6d614ec3ba895bf3cd4425e8c4d0a",
+  "source_delta_bytes": 59160,
+  "source_archive_patch_sha256": "f250861f5d410eb83a41f4b5531d6ddebf20b32207c7e5e13bd5ebdbacb60ae3"
+}

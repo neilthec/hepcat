@@ -265,6 +265,11 @@ residue, it can fit corrections from its exchange terms and the model's lower
 amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient
 for the sum of exchange trees containing the same lower contact interaction.
 All spin and color components share the fitted coefficients.
+If a physical channel still fails at the renormalizable energy bound, HEPCAT
+can send the sewn expression and its lower-point residues to factorization
+completion. For four gluons it can solve separately for each independent
+color tensor. The report records this as `+PoleProjection`. This step
+requires the model to have no independent contact vertex for these legs.
 When the poles agree but fixed-angle high-energy behavior fails, the native
 constructor can fit a local contact term for that same sewn expression.
 The factorization report records these steps as `+ResidueCompletion` and

@@ -4,4 +4,4 @@ external legs	cases	method	passed	validation failed	construction unresolved	time
 5	5	ordinary	5	0	0	0	0	0	4	0.575209079	0.969928921
 5	5	sewing	4	0	0	0	1	0	4	0.575209079	0.969928921
 6	4	ordinary	3	0	1	0	0	0	3	0.886093326	0.959402312
-6	4	sewing	3	0	0	0	1	0	3	0.886093326	0.959402312
+6	4	sewing	3	1	0	0	0	0	3	0.886093326	0.959402312

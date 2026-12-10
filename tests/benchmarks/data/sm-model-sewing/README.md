@@ -11,6 +11,8 @@ and peak memory within a single snapshot, on the same node and case.
 | v3 | All 14 pilot cases. Sewing passed 5 of 5 four-point, 2 of 5 five-point, and 3 of 4 six-point cases. The five-point four-W/Higgs case reached the time limit. The six-quark case failed signed validation. Four complete families also passed independent CalcHEP and MadGraph tests at 100,000 points each. |
 | v4 | Repeated the opposite-helicity quark, two-gluon and Higgs case. The separately seeded four-helicity comparison passed both opposite-helicity cases and found signed mismatches for both equal-helicity cases. The other 13 entries in the original pilot manifest were unscheduled in this snapshot. |
 | v5 | Compared all four labeled quark, two-gluon and Higgs helicity assignments again. The signed checks, the CalcHEP sum and all MadGraph helicities and their sum passed at 100,000 points each. The electron-positron, Z and two-Higgs case also passed signed, CalcHEP and MadGraph checks. The supplementary charged-vector/photon/Z controls still record failures in this snapshot. |
+| v6 | The supplementary two-photon/W-pair, photon/Z/W-pair and mixed-helicity four-gluon cases passed the signed comparison after fitting the sewn expression to its physical residues. The four-W case still failed this check. |
+| v7 | All five supplementary gauge controls passed the signed comparison, including four W bosons and two different four-gluon helicity assignments. At the recorded capture time the main pilot had 12 signed sewing passes and two pending runs, four W bosons with a Higgs and three quark pairs. The ordinary constructor remained unresolved for the three quark pairs. |
 
 - `coverage.tsv` separates passes, failures, timeouts and unresolved or
   pending tests for each multiplicity. Its median time and memory ratios use
@@ -28,6 +30,10 @@ and peak memory within a single snapshot, on the same node and case.
   plus the fixed external helicities and their sum in MadGraph. Each row
   identifies the number of points actually compared. External checks require
   a complete family of helicities.
+- Files prefixed `gluon-higgs-`, `single-cut-` and `gauge-` describe
+  supplementary measurements. They use their own labels and remain separate
+  from the main pilot counts. A table containing only its header records no
+  completed measurements of that kind.
 - `reproduction.json` identifies the frozen source, native binary, compiler,
   seeds and cluster jobs. The executable and input fingerprints in the timing
   rows identify the exact pair used in each comparison. The SHA-256 of each

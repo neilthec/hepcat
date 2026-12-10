@@ -1,0 +1,6 @@
+index	case	sector	legs
+1	sm4f_8385563b3b89_none	MassiveElectroweak	W+,W-,W+,W-
+8	sm4f_2b08ec15de4e_+-	ElectroweakPhoton	A.+,A.-,W+,W-
+11	sm4f_3b1d04012d12_+	ElectroweakPhoton	W+,W-,A.+,Z
+18	sm4f_dd2382c19a7c_++--	PureGluon	G.+,G.+,G.-,G.-
+20	sm4f_dd2382c19a7c_+-+-	PureGluon	G.+,G.-,G.+,G.-
