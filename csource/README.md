@@ -260,7 +260,13 @@ can couple to two Z bosons and a Higgs meeting at a ZZh amplitude.
 
 The off-shell continuation of a lower amplitude can affect other residues.
 The constructor checks its candidate and can reopen the elementary trees when
-a packed product fails these checks. The returned expression must pass final
+a packed product fails these checks. When the sewn expression still misses a
+residue, it can fit corrections from its exchange terms and the model's lower
+amplitudes. All spin and color components share the fitted coefficients.
+When the poles agree but fixed-angle high-energy behavior fails, the native
+constructor can fit a local contact term for that same sewn expression.
+The factorization report records these steps as `+ResidueCompletion` and
+`+ContactCompletion`. The returned expression must pass final
 validation, including a signed comparison when a Feynman model is attached.
 Use `amp.last_construction().final_method` and `amp.last_factorization().route`
 to see what succeeded. The construction report records the numbers of sewn

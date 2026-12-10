@@ -17,7 +17,7 @@ python3 "$driver" manifest --scope pilot --output "$work/pilot.tsv"
 python3 "$driver" run --manifest "$work/pilot.tsv" --index 0 \
   --root . --binary tests/results/sm-six-point/build/hepcat-sm-six-point --output "$work" \
   --points 100000 --workers 1 --timeout 3600
-python3 "$driver" summarize --output "$work"
+python3 "$driver" summarize --output "$work" --manifest "$work/pilot.tsv"
 ```
 
 Pilot indices 0 to 13 span four, five and six legs. On Slurm,
@@ -26,7 +26,10 @@ Its header includes a submission example. Use `--scope all --legs 4 5 6` for all
 model-connected families and every labeled massless-vector helicity.
 `run` requires a fresh output directory for each case and method.
 `measurements.tsv` includes failures, unresolved cases and timeouts.
-`ratios.tsv` compares pairs that both passed. Construction time starts after
+`ratios.tsv` compares pairs that both passed. With a manifest,
+`coverage.tsv` counts successful, unsuccessful and missing measurements
+for each method by sector and multiplicity. Its medians use paired,
+successful runs. Construction time starts after
 loading the models and ends at entry to final validation. Construction peak
 RSS is the operating system's process high-water mark at that point and
 includes the resident models. Overall process peak RSS also covers validation
@@ -46,6 +49,15 @@ Pilot index 11 is the three-neutrino-pair amplitude and index 12 replaces
 the third pair with taus. For a family with external photons or gluons,
 first construct every labeled helicity in the same manifest. CalcHEP tests
 the polarization sum. MadGraph tests the fixed-helicity results and their sum.
+
+For a control in every sector, generate a separate full manifest per
+multiplicity, run its paired comparisons, then call `external-sectors.py`
+with `--sector-index` counting from zero in that manifest. Supply the same
+`--root`, `--manifest`, `--binary` and `--output` as for the external
+command above. The script selects the middle complete, signed-passing family
+in each sector's inventory order and records the selection and engine
+outcome under `external-sectors/`. A sector without a complete signed
+family receives an explicit status.
 
 From the HEPCAT repository root, generate the manifest, check its coverage against the matched Feynman model, and build the two drivers.
 

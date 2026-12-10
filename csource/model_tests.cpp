@@ -41,9 +41,9 @@ struct fixture {
     }
 };
 // Six arbitrary scalar species, one allowed partition and no reference model.
-void ordered_scalar_exchange() {
+void scalar_exchange_reconstruction() {
     fixture test;
-    test.write("vars1.mdl", "Name | Value | Comment\nm | 2 | mass\ng | 0.3 | coupling\n======\n");
+    test.write("vars1.mdl", "Name | Value | Comment\nm | 2 | mass\ng | 0.3 | coupling\nk | 0.4 | contact coupling\n======\n");
     test.write("func1.mdl", "Name | Expression\n======\n");
     std::string particles;
     int pdg = 100;
@@ -85,8 +85,37 @@ void ordered_scalar_exchange() {
     check(!audit("Power[Plus[" + good + "," + other + "],-1]").empty(),
           "shifted denominator accepted as a physical channel");
 
-    test.write("amps1.mdl", vertices + "a|b|c|d|e|1|1\n======\n");
+    // These models have the same pole and residue. Only the second model
+    // contains the independent local coupling k. Compare both signed results
+    // with their analytic answers, letting m, g and k vary on the test charts.
+    const std::string g = "ModelParameter[\"g\",\"ScalarTest\",\"Real\"]";
+    const std::string k = "ModelParameter[\"k\",\"ScalarTest\",\"Real\"]";
+    const std::string expected_exchange =
+        "Times[-1,Power[" + g + ",2]," + masses.front() + ",Power[" + good + ",-1]]";
+    auto check_sewing = [&](const model& vertices_model, const std::string& expected, int energy_bound) {
+        amplitude candidate(legs, vertices_model, lower);
+        construct_options direct;
+        direct.workers = 1;
+        direct.method = reconstruction_method::sewing;
+        direct.high_energy.energy_bound = energy_bound;
+        direct.validation.energy_bound = energy_bound;
+        direct.validation.seed = 87653;
+        const auto& result = candidate.construct(direct);
+        identity_check_options signed_check;
+        signed_check.seed = 67177;
+        signed_check.samples = 8;
+        const auto signed_result = result.check_identity(amp_expression(expected, masses), signed_check);
+        check(candidate.last_construction().final_method == reconstruction_method::sewing &&
+                  candidate.last_construction().validation.passed() && signed_result.passed() &&
+                  signed_result.compared == signed_check.samples,
+              "forced scalar sewing disagrees with exchange or independent local term");
+    };
+    check_sewing(lower, expected_exchange, -1);
+
+    test.write("amps1.mdl", vertices + "a|b|c|d|e|k|1\n======\n");
     model with_contact(test.dir, 1, "ScalarTest");
+    // The five-scalar local operator scales as E^0, as specified by the model.
+    check_sewing(with_contact, "Plus[" + expected_exchange + "," + k + "]", 0);
     amplitude contact(legs, with_contact, lower);
     try {
         contact.construct(options);
@@ -456,7 +485,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         fixture_tests();
-        ordered_scalar_exchange();
+        scalar_exchange_reconstruction();
         model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");
         repository_tests(env ? fs::path(env) : fs::path(__FILE__).parent_path().parent_path());

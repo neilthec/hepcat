@@ -1,8 +1,11 @@
 """Run with python3 tests/SM-6-point/campaign_check.py. No scheduler or reference engines required."""
 import argparse
+import csv
 import hashlib
+import json
 import os
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +14,39 @@ import campaign
 
 
 class CampaignTests(unittest.TestCase):
+    def test_archived_measurement_checks_signed_receipt_before_reuse(self):
+        comparison = runpy.run_path(str(Path(__file__).with_name("compare-sewing.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            method = Path(tmp)/"pilot02"/"sewing"
+            native = method/"native"
+            native.mkdir(parents=True)
+            (native/"status").write_text("NATIVE_PASS\n")
+            (native/"inputs.txt").write_text("All-incoming legs ne Ne nm Nm\nSeed 7\nPoints 10000\n")
+            (native/"construction.txt").write_text("Method sewing\n")
+            (native/"amplitude.expr").write_text("fixture\n")
+            report = native/"validation.txt"
+            report.write_text("Seed 7, requested points 10000\nFeynman\tPASS\t10000\t10000\t0\n")
+            receipt = method/"result.json"
+            receipt.write_text(json.dumps(dict(index="0", case="pilot02", sector="pilot", method="sewing",
+                                               final_method="sewing", legs="ne,Ne,nm,Nm",
+                                               seed=7, points=10000, status="PASS")))
+            read = comparison["read_measurement"]
+            self.assertEqual(read(receipt)["status"], "PASS")
+            manifest = Path(tmp)/"manifest.tsv"
+            manifest.write_text("index\tcase\tsector\tlegs\n0\tpilot02\tpilot\tne,Ne,nm,Nm\n"
+                                "1\tpilot03\tpilot\tu,U,C,c\n")
+            comparison["summarize"](argparse.Namespace(output=Path(tmp), manifest=manifest))
+            with (Path(tmp)/"coverage.tsv").open() as stream:
+                total = next(r for r in csv.DictReader(stream, delimiter="\t") if r["sector"] == "All sectors")
+            self.assertEqual([total[k] for k in ("expected cases", "ordinary missing", "sewing pass", "sewing missing",
+                                                  "both pass", "median sewing/ordinary construction time")],
+                             ["2", "2", "1", "1", "0", ""])
+            (native/"construction.txt").write_text("Method ordinary\n")
+            self.assertEqual(read(receipt)["status"], "INVALID_RECEIPT")
+            (native/"construction.txt").write_text("Method sewing\n")
+            report.unlink()
+            self.assertEqual(read(receipt)["status"], "INVALID_RECEIPT")
+
     def test_signed_benchmark_requires_exact_case_points_seed_and_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)

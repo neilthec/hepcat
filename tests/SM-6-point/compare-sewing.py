@@ -8,7 +8,9 @@ import json
 import platform
 import subprocess
 import time
+from collections import defaultdict
 from pathlib import Path
+from statistics import median
 
 from campaign import native_pass
 from inventory import ROOT, inventory
@@ -136,6 +138,20 @@ def run_pair(a):
     return 0 if all(passed) else 1
 
 
+def read_measurement(path):
+    row = json.loads(path.read_text())
+    if row["status"] == "PASS":
+        directory = path.parent
+        method = directory.name
+        native = directory / "native"
+        recorded = properties(native / "construction.txt", {"Method ": "method"})
+        if (row.get("case") != directory.parent.name or row.get("method") != method
+                or row.get("final_method") != method or recorded.get("method") != method
+                or not native_pass(native, row["legs"].split(","), row["points"], row["seed"])):
+            row["status"] = "INVALID_RECEIPT"
+    return row
+
+
 def external_family(a):
     """Replay one whole helicity family using only successful forced-method expressions."""
     target = select_row(a.manifest, a.index)
@@ -153,7 +169,7 @@ def external_family(a):
     sources = []
     for row in members:
         method_dir = a.output / row["case"] / a.method
-        receipt = json.loads((method_dir / "result.json").read_text())
+        receipt = read_measurement(method_dir / "result.json")
         if (receipt["status"] != "PASS" or receipt["final_method"] != a.method
                 or receipt["legs"] != row["legs"] or receipt["points"] < a.points):
             raise ValueError("Missing signed native pass for " + row["case"])
@@ -179,7 +195,7 @@ def external_family(a):
 
 
 def summarize(a):
-    rows = [json.loads(path.read_text()) for path in sorted(a.output.glob("*/*/result.json"))]
+    rows = [read_measurement(path) for path in sorted(a.output.glob("*/*/result.json"))]
     with (a.output / "measurements.tsv").open("w", newline="") as out:
         writer = csv.DictWriter(out, RESULT_FIELDS, delimiter="\t", lineterminator="\n")
         writer.writeheader()
@@ -187,6 +203,7 @@ def summarize(a):
     pairs = {}
     for r in rows:
         pairs.setdefault(r["case"], {})[r["method"]] = r
+    ratios = {}
     with (a.output / "ratios.tsv").open("w", newline="") as out:
         writer = csv.writer(out, delimiter="\t", lineterminator="\n")
         writer.writerow(("case", "legs", "sewing/ordinary construction time",
@@ -201,8 +218,35 @@ def summarize(a):
                 if field in s and field in o and float(o[field]) > 0:
                     return float(s[field]) / float(o[field])
                 return ""
-            writer.writerow((key, s["legs"], ratio("construction_s"), ratio("construction_peak_bytes"),
-                             ratio("construct_and_validate_s")))
+            ratios[key] = tuple(ratio(f) for f in ("construction_s", "construction_peak_bytes", "construct_and_validate_s"))
+            writer.writerow((key, s["legs"], *ratios[key]))
+    if a.manifest:
+        groups = defaultdict(list)
+        with a.manifest.open(newline="") as stream:
+            for case in csv.DictReader(stream, delimiter="\t"):
+                nlegs = len(case["legs"].split(","))
+                pair = pairs.get(case["case"], {})
+                if any(str(r["index"]) != case["index"] or r["legs"] != case["legs"] or r["sector"] != case["sector"]
+                       for r in pair.values()):
+                    raise ValueError("Measurement conflicts with manifest for " + case["case"])
+                for group in ((nlegs, case["sector"]), (nlegs, "All sectors")):
+                    groups[group].append(case["case"])
+        with (a.output / "coverage.tsv").open("w", newline="") as out:
+            writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+            writer.writerow(("legs", "sector", "expected cases", "ordinary pass", "ordinary other", "ordinary missing",
+                             "sewing pass", "sewing other", "sewing missing", "both pass",
+                             "median sewing/ordinary construction time", "median sewing/ordinary construction peak RSS"))
+            for (nlegs, sector), cases in sorted(groups.items()):
+                counts = []
+                for method in ("ordinary", "sewing"):
+                    present = [pairs[c][method]["status"] for c in cases if method in pairs.get(c, {})]
+                    passed = present.count("PASS")
+                    counts.extend((passed, len(present) - passed, len(cases) - len(present)))
+                paired = [ratios[c] for c in cases if c in ratios]
+                def middle(i):
+                    values = [r[i] for r in paired if r[i] != ""]
+                    return median(values) if values else ""
+                writer.writerow((nlegs, sector, len(cases), *counts, len(paired), middle(0), middle(1)))
 
 
 def main():
@@ -235,6 +279,7 @@ def main():
     external.add_argument("--workers", type=int, default=1)
     summary = commands.add_parser("summarize", help="write absolute measurements and successful paired ratios")
     summary.add_argument("--output", type=Path, required=True)
+    summary.add_argument("--manifest", type=Path, help="report sector coverage, including missing cases, and paired medians")
     a = parser.parse_args()
     if a.task == "manifest":
         if len(set(a.legs)) != len(a.legs):
