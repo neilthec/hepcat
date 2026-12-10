@@ -2,6 +2,7 @@
 // Feynman diagrams on real 2 -> n-2 kinematics. Optional arguments after the
 // model directory select a different all-incoming scalar/vector family.
 #include "amplitude.hpp"
+#include "../SM-6-point/expression-archive.hpp"
 #include "high_energy_chart.hpp"
 #include "pole_fit.hpp"
 #include "transverse_expression.hpp"
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <set>
@@ -106,6 +108,22 @@ int main(int argc, char **argv) try {
         ordered_masses.push_back(a.parse(mass));
     a.setKinematics(ordered_masses, {});
     const auto candidate = validation_detail::import_expression(a, *result.expression);
+    if (const char *output = std::getenv("HEPCAT_TRANSVERSE_OUTPUT")) {
+        const std::filesystem::path destination(output), temporary(destination.string() + ".partial");
+        if (std::filesystem::exists(destination) || std::filesystem::exists(temporary))
+            throw std::runtime_error("Expression archive already exists");
+        std::ofstream out(temporary);
+        sm_catalog::write_expression(out, a, {legs, process.external_masses(), candidate});
+        out.close();
+        require(bool(out), "Incomplete expression archive");
+        std::ifstream in(temporary);
+        auto saved = sm_catalog::read_expression(in, a);
+        require(saved.root == candidate && saved.particles == legs &&
+                    saved.masses == process.external_masses(),
+                "Archived expression differs from the constructed expression");
+        std::filesystem::rename(temporary, destination);
+        std::cout << "Saved exact expression graph at " << destination << std::endl;
+    }
     std::set<Id> seen;
     auto check_endpoint = [&](auto &self, Id id) -> void {
         if (!seen.insert(id).second)
