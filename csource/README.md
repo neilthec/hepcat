@@ -258,6 +258,14 @@ sews elementary vertices for the remaining trees, including contact vertices
 and purely bosonic junctions. For example, two neutrino pairs and a tau pair
 can couple to two Z bosons and a Higgs meeting at a ZZh amplitude.
 
+The spin sum depends on the actual cubic spinor amplitudes in the model.
+For example, a minimally coupled fermion pair can exchange a photon with a
+charged vector pair. When one of those vectors is internal, the contraction
+also retains its momentum along the attached current. This term can survive
+for a charged weak current connecting unequal fermion masses. For amplitudes
+with several open Dirac lines, exchanging their antifermion endpoints gives
+the relative Grassmann sign, including when a vertex changes flavor.
+
 The off-shell continuation of a lower amplitude can affect other residues.
 The constructor checks its candidate and can reopen the elementary trees when
 a packed product fails these checks. When the sewn expression still misses a

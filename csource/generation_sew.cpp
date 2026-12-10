@@ -343,12 +343,13 @@ class sewing {
     using vector_slots = std::optional<std::array<int,2>>;
     Id massive_vector_current(std::size_t e, vector_slots left, vector_slots right) {
         const auto& edge = tree.edges[e];
-        struct leg { Id angle, square, momentum; int phase; };
+        struct leg { Id angle, square, momentum; int phase; bool internal; };
         auto port = [&](std::size_t vertex, int slot) {
             int phase = 1;
             const auto ang = leg_spinor(vertex,slot,true,phase);
             const auto sq = leg_spinor(vertex,slot,false,phase);
-            return leg{ang, sq, raw_label(vertex,tree.vertices[vertex].slots[slot]),phase};
+            const int label = tree.vertices[vertex].slots[slot];
+            return leg{ang, sq, raw_label(vertex,label), phase, label < 0};
         };
         auto diff = [&](Id x, Id y) { return a.add({x,a.mul({a.integer(-1),y})}); };
         auto pair = [&](const leg& x,const leg& y) {
@@ -358,15 +359,23 @@ class sewing {
         auto insert = [&](const leg& x,const leg& p) {
             return a.mul({a.integer(x.phase),a.call("SpinorChain",{x.angle,mom(p.momentum),x.square})});
         };
+        const Id half = a.exact(mpq_class(1,2));
+        // At a minimal three-vector vertex each spin dyad multiplies
+        // (2 p_partner + p_self)/2. Its self insertion vanishes for an
+        // external polarization. Off shell it gives a regular contribution
+        // if the attached massive-vector current has a nonzero divergence.
+        auto spin_momentum = [&](const leg& x, const leg& partner) {
+            const Id other = insert(x,partner);
+            return x.internal ? a.add({other,a.mul({half,insert(x,x)})}) : other;
+        };
         auto dot = [&](const leg& x,const leg& y) { return a.call("MomProd",{x.momentum,y.momentum}); };
         auto cross = [&](const leg& i,const leg& j,const leg& k,const leg& l) {
-            return a.mul({pair(i,j),diff(a.mul({insert(k,l),diff(insert(l,i),insert(l,j))}),
-                                        a.mul({insert(l,k),diff(insert(k,i),insert(k,j))}))});
+            return a.mul({pair(i,j),diff(a.mul({spin_momentum(k,l),diff(insert(l,i),insert(l,j))}),
+                                        a.mul({spin_momentum(l,k),diff(insert(k,i),insert(k,j))}))});
         };
         auto last = [&](const leg& i,const leg& j,const leg& k,const leg& l) {
-            return a.mul({insert(i,j),insert(k,l),pair(j,l)});
+            return a.mul({spin_momentum(i,j),spin_momentum(k,l),pair(j,l)});
         };
-        const Id half = a.exact(mpq_class(1,2));
         ids factors;
         if (left && right) {
             const leg i=port(edge.a,(*left)[0]), j=port(edge.a,(*left)[1]);
@@ -393,7 +402,8 @@ class sewing {
                                   a.call("SpinorChain",{square,v.square})});
                 };
                 const Id orbital=a.mul({half,pair(k,l),diff(fermion_momentum(k),fermion_momentum(l))});
-                const Id spin_part=diff(a.mul({insert(k,l),fermion_dyad(l)}),a.mul({insert(l,k),fermion_dyad(k)}));
+                const Id spin_part=diff(a.mul({spin_momentum(k,l),fermion_dyad(l)}),
+                                        a.mul({spin_momentum(l,k),fermion_dyad(k)}));
                 contributions.push_back(a.mul({a.integer(-sign),a.add({orbital,spin_part})}));
             }
             factors = {a.add(std::move(contributions)),a.pow(mass_of(k.momentum),-1)};

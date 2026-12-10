@@ -49,6 +49,25 @@ void counts(const process& legs, const model& vertices, const model& amplitudes,
     require(cs.size() == channels, "incorrect factorization inventory");
 }
 
+void spinor_fermion_pairings(const model& sm) {
+    const auto direct = hepcat::generation::spinor_tree_plans(sm, {"u", "U", "d", "D"});
+    bool saw_neutral = false, saw_charged = false;
+    for (const auto& plan : direct)
+        for (const auto& tree : plan.terms) {
+            const auto& line = tree.edges.at(0);
+            const bool charged = line.particle_a == "W+" || line.particle_a == "W-";
+            require(tree.sign == (charged ? -1 : 1), "relative sign of two distinct Dirac pairings");
+            saw_charged |= charged;
+            saw_neutral |= !charged;
+        }
+    require(saw_charged && saw_neutral, "expected both charged and neutral pairings");
+    const auto crossed = hepcat::generation::spinor_tree_plans(sm, {"u", "c", "C", "U"});
+    require(!crossed.empty(), "missing crossed-flavor trees");
+    for (const auto& plan : crossed)
+        for (const auto& tree : plan.terms)
+            require(tree.sign == -1, "unique crossed neutral pairing must carry its exchange sign");
+}
+
 void raw_feynman_rules(const std::filesystem::path& directory) {
     model sm(directory, 1), qed(directory, 2);
     process hhhh{"h", "h", "h", "h"};
@@ -127,6 +146,7 @@ int main(int argc, char** argv) {
         require(channels.size() == 2, "lost a direct or exchange factorization channel");
         require(channels.front().terms.size() == 2 && channels.back().terms.size() == 2,
                 "lost one orientation of the massless exchanged vector");
+        spinor_fermion_pairings(sm);
         raw_feynman_rules(dir.parent_path() / "tests" / "reference-models" / "calchep");
         std::cout << "Native tree topology checks passed.\n";
     } catch (const std::exception& error) {

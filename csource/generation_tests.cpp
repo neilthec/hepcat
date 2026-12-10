@@ -35,7 +35,8 @@ bool equal_rows(const std::vector<amplitude_item>& a, const std::vector<amplitud
 // Check the reference-free exchange on each massless pole before fitting a
 // local term. Exercise both spin-one pairs and a vector pair joined to fermions.
 void test_massive_vector_current(const model& vertices, const model& channels,
-                                 const std::vector<std::string>& legs, unsigned expected_cuts) {
+                                 const std::vector<std::string>& legs, unsigned expected_cuts,
+                                 const std::string& charged_vector_mass = {}) {
     amplitude process(legs, vertices, channels);
     process.generate_factorization_products(1);
     Algebra a(&vertices.algebra());
@@ -45,19 +46,20 @@ void test_massive_vector_current(const model& vertices, const model& channels,
     const auto cuts = validation_detail::validation_inventory(
         a, process, amp_expression("0", process.external_masses()), false);
     std::vector<Id> diagrams;
-    for (const auto& tree : generation::diagram_plans(vertices, legs))
+    for (const auto& tree : generation::spinor_tree_plans(vertices, legs))
         diagrams.push_back(generation::sew(a, vertices, legs, tree, false, true, true, true, true));
     const Id raw = a.add(std::move(diagrams));
     require(a.format(raw).find("\"Xi\"") == std::string::npos, "uncontracted reference on internal vector");
     factorization_report audit;
     unsigned checked = 0;
-    for (const auto& cut : cuts.channels) if (cut.shell.mass == "0") {
+    for (const auto& cut : cuts.channels) {
+        if (cut.shell.mass != "0" && cut.shell.mass != charged_vector_mass) continue;
         const auto points = pole_fit::model_points(a, vertices, {raw, cut.target}, {311, 347});
         require(!points.empty() && pole_fit::agrees(a, cut, raw, points, 9311, audit),
-                "massive-vector current changes the signed null-vector residue");
+                "massive-vector current changes a signed exchange residue");
         ++checked;
     }
-    require(checked == expected_cuts, "incomplete massless-exchange regression");
+    require(checked == expected_cuts, "incomplete vector-current regression");
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -66,6 +68,9 @@ int main(int argc, char** argv) {
         model qed(models, 3), qf(models, 4), sm(models, 1), sf(models, 2);
         test_massive_vector_current(sm, sf, {"W+", "W-", "W+", "W-"}, 2);
         test_massive_vector_current(sm, sf, {"e", "E", "W+", "W-"}, 2);
+        // The W attached to unequal-mass leptons carries a longitudinal
+        // current off shell. Dropping its self insertion changes the photon cut.
+        test_massive_vector_current(sm, sf, {"e", "E", "W+", "m", "Nm"}, 4, sm.particle("W+").mass);
         std::vector<std::string> three = {"e", "E", "A.+", "A.+", "A.-"};
         amplitude serial(three, qed, qf), parallel(three, qed, qf);
         serial.generate_diagrams(1);
