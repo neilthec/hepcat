@@ -525,11 +525,11 @@ class CalcHEPProcess {
                  const std::vector<int>& allowed_particle_pdgs = std::vector<int>(),
                  int optimization_level = 0,
                  const std::vector<std::string>& independent_mass_parameters = std::vector<std::string>(),
-                 bool omit_debug_symbols = false)
+                 bool omit_debug_symbols = false, bool unitary_gauge = true)
       : lock_(calchep_detail::session_mutex(), std::try_to_lock),
         workspace_(keep_work_files), matrix_element_(NULL), pdgs_(physical_pdgs),
         strong_coupling_(strong_coupling), allowed_pdgs_(allowed_particle_pdgs),
-        optimization_level_(optimization_level) {
+        optimization_level_(optimization_level), unitary_gauge_(unitary_gauge) {
     if (!lock_.owns_lock()) {
       throw std::runtime_error("Another CalcHEP validation session is active; run validators sequentially.");
     }
@@ -693,12 +693,12 @@ class CalcHEPProcess {
     char excluded_output[] = "";
     // The fourth argument filters virtual particles. The fifth instead filters
     // unspecified outgoing states and must not be used for an internal cut.
-    // Unitary gauge; do not add t-channel Breit-Wigner factors.
+    // The validation selects its gauge separately from disabling all widths.
     {
       const std::string compiler_directory = calchep_detail::private_compiler_installation(
           calchepDir, workspace_.path(), optimization_level_, omit_debug_symbols);
       calchep_detail::CompilerInstallation compiler(compiler_directory);
-      matrix_element_ = getMEcode(0, 1, process.data(),
+      matrix_element_ = getMEcode(0, unitary_gauge_ ? 1 : 0, process.data(),
           excluded_names_.empty() ? NULL : excluded.data(), excluded_output, library);
     }
     if (!matrix_element_) {
@@ -817,6 +817,7 @@ class CalcHEPProcess {
   std::vector<std::string> excluded_names_;
   std::vector<CalcHEPParameter> promoted_mass_parameters_;
   int optimization_level_;
+  bool unitary_gauge_;
 };
 
 } // namespace hepcat_spinas

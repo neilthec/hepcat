@@ -42,3 +42,24 @@ python3 tests/SM-6-point/revision.py retry --work "$work" --revision "$revision"
 ```
 
 To use this binary for subsequent jobs in a sector, run `revision.py activate --work "$work" --revision "$revision" --sector MassiveElectroweak`. Already running families keep their pinned constructor. A targeted retry accepts `--native-stage` to record only signed validation first. Separately generated external receipts can then be imported with `revision.py adopt --work "$work" --external-input FILE`. The input record must identify the frozen snapshot, external executable, seed, family and exact expression digests used by the external run. The importer checks the signed amplitudes, verifies all 100,000 comparisons per engine and required precision replays, and saves the source record with the result.
+
+### Independent checks of a numerical transverse reconstruction
+
+For fully massive, color-singlet boson processes whose all-line transverse shift has a vanishing boundary, the numerical evaluator can be checked before an explicit spinor formula is available. Each native phase point is evaluated in three coherent spin states per vector. Inverting their quadratic spinor polynomials gives every individual massive helicity including the longitudinal polarization. The external programs receive the positive-energy crossed momenta. MadGraph checks each helicity and its exhaustive sum. CalcHEP checks the spin sum with its initial average and final identical-particle factors. Both references disable widths.
+
+From the repository root, build the tools and freeze a small independent sample as follows, using an empty output directory.
+
+```sh
+work=tests/results/transverse-check
+build=tests/results/sm-six-point/build
+cmake -S tests/SM-6-point -B "$build" -DCMAKE_BUILD_TYPE=Release -DCALCHEP_ROOT="$HEPCAT_CALCHEP_DIR"
+cmake --build "$build" --parallel 2 --target hepcat-sm-six-predict-transverse hepcat-sm-six-replay-transverse hepcat-sm-six-transverse-ch
+"$build/hepcat-sm-six-predict-transverse" . "$work/frozen" 4 2227 5491 2 W+ W- Z h h h
+python3 tests/SM-6-point/compare-transverse.py . "$work/frozen" "$HEPCAT_MADGRAPH_DIR" "$work/madgraph" \
+  --replay "$build/hepcat-sm-six-replay-transverse"
+"$build/hepcat-sm-six-transverse-ch" "$PWD/tests/reference-models/calchep" "$HEPCAT_CALCHEP_DIR" "$PWD/$work/frozen" "$PWD/$work/reference" feynman
+```
+
+The frozen directory contains the individual squared amplitudes in `fixed.tsv`, positive-energy momenta in `points.tsv`, and the CalcHEP sum in `ch.tsv`. `external-report.json` reports the MadGraph coverage. `spin-sums.csv.gz` gives the normalized constructive sum used with CalcHEP. `external-residuals.tsv` retains the native results when the relative discrepancy exceeds the tolerance. MadGraph can replay its independent generated matrix at 113 bits. Remaining discrepancies are reevaluated with HEPCAT at 160 bits and MadGraph at the same conserved phase point with matched electroweak input precision. The original matrix elements, residuals and seeds remain available.
+
+For a parallel run, `transverse-shard.py` validates a contiguous seed range and retains the compressed spin sums, input hashes and reports. Its `--help` lists the required paths. On Linux, prepare a reusable CalcHEP matrix with the last command above. Inside the new reference directory run `tar -czf sources.tgz sources`, `sha256sum native.so parameters.csv cache.tsv sources.tgz > sha256`, and `echo COMPLETE > READY`. Compare each frozen shard with `python3 tests/SM-6-point/compare-transverse-ch.py . "$HEPCAT_CALCHEP_DIR" "$work/reference" SHARD_DIRECTORY`. It records the raw CalcHEP results for discrepancies and recompiles the same symbolic program with GNU binary128 for precision replay.
