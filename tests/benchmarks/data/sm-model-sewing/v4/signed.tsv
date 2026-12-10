@@ -1,0 +1,29 @@
+case	method	legs	status	seed	compared	nonzero	mismatches	max_abs	max_rel	first_failing_seed	receipt
+pilot01	ordinary	h,h,h,h	PENDING								
+pilot01	sewing	h,h,h,h	PENDING								
+pilot02	ordinary	ne,Ne,nm,Nm	PENDING								
+pilot02	sewing	ne,Ne,nm,Nm	PENDING								
+pilot03	ordinary	u,U,C,c	PENDING								
+pilot03	sewing	u,U,C,c	PENDING								
+pilot04	ordinary	e,E,A.+,A.-	PENDING								
+pilot04	sewing	e,E,A.+,A.-	PENDING								
+pilot05	ordinary	Z,Z,W+,W-	PENDING								
+pilot05	sewing	Z,Z,W+,W-	PENDING								
+pilot06	ordinary	h,h,h,h,h	PENDING								
+pilot06	sewing	h,h,h,h,h	PENDING								
+pilot07	ordinary	ne,Ne,nm,Nm,h	PENDING								
+pilot07	sewing	ne,Ne,nm,Nm,h	PENDING								
+pilot08	ordinary	e,E,Z,h,h	PENDING								
+pilot08	sewing	e,E,Z,h,h	PENDING								
+pilot09	ordinary	u,U,G.+,G.-,h	PASS	861819	100000	22655	0	1.69142477411617843703e-21	2.07160425063688742551e-15		3b3b7dc19fa3203495196e8b3c99e562ad668d9a4970b0e5e401c310fe98c3c3
+pilot09	sewing	u,U,G.+,G.-,h	PASS	861819	100000	22655	0	1.96444674015534949056e-19	1.27340229534136059757e-14		5832c7f079e6c8d63bc71f3989e66f0b609f74b28dad375a2a91a0ac1e58874f
+pilot10	ordinary	W+,W-,W+,W-,h	PENDING								
+pilot10	sewing	W+,W-,W+,W-,h	PENDING								
+pilot11	ordinary	h,h,h,h,h,h	PENDING								
+pilot11	sewing	h,h,h,h,h,h	PENDING								
+pilot12	ordinary	ne,Ne,nm,Nm,nl,Nl	PENDING								
+pilot12	sewing	ne,Ne,nm,Nm,nl,Nl	PENDING								
+pilot13	ordinary	ne,Ne,nm,Nm,l,L	PENDING								
+pilot13	sewing	ne,Ne,nm,Nm,l,L	PENDING								
+pilot14	ordinary	u,U,d,D,s,S	PENDING								
+pilot14	sewing	u,U,d,D,s,S	PENDING								

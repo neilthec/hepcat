@@ -1,0 +1,34 @@
+{
+  "base_commit": "265934c3bf3f64fb1260e2373d900c24d70b8396",
+  "binary_sha256": "5f3dae6dcc9707f72f7198114064260f29a0b88fd720254c1ff56a43effa599a",
+  "compiler": "g++ (GCC) 12.2.0",
+  "build_type": "Release",
+  "workers": 1,
+  "validation_points": 100000,
+  "seed": 861811,
+  "external_seed": 961813,
+  "slurm_jobs": "49660 49661 49662 49663",
+  "snapshot": "v3",
+  "cluster_archive": "sm-sewing-265934c.WK07L7bm/v3",
+  "engine_versions": {
+    "CalcHEP": "3.9.2",
+    "MadGraph": "3.8.1",
+    "SPINAS_double_static_library_sha256": "7d144a237ba9e2e3ca503ab915c8767e7b359972e03c92dda03bbca5bcee162f"
+  },
+  "supplemental_slurm_jobs": {
+    "native_pilot": "49661",
+    "external_six_neutrinos": "49662",
+    "external_neutrino_tau": "49663",
+    "external_four_quarks": "49703",
+    "external_five_Higgs": "49704",
+    "ctest": "49681",
+    "full_inventory_4": "49683",
+    "full_inventory_5": "49684",
+    "hard_WWWWh_10k": "49731",
+    "hard_six_quarks_10k": "49732"
+  },
+  "source_commit": "57a6ce0eb1a6e0f9fe9508f669ed899422ba0c1b",
+  "source_delta_sha256": "175775d278fa79d6b520d6f6d353e450609b60a5cac69abd8127302a941451e3",
+  "source_delta_bytes": 2412,
+  "source_archive_patch_sha256": "ca3c2dd7557aa2e54d01a66b0cdc3f4a239ee484f2c4100f9ff74c6d4c9844e6"
+}

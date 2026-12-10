@@ -1,0 +1,31 @@
+{
+  "base_commit": "265934c3bf3f64fb1260e2373d900c24d70b8396",
+  "binary_sha256": "ab207955d7e597b21977a579b227cea38725b287bdbcba5376590c700f60e41e",
+  "compiler": "g++ (GCC) 12.2.0",
+  "build_type": "Release",
+  "workers": 1,
+  "validation_points": 100000,
+  "seed": 861811,
+  "external_seed": 961813,
+  "slurm_jobs": "49744 49745 49746 49747 49748",
+  "snapshot": "v5",
+  "cluster_archive": "sm-sewing-265934c.WK07L7bm/v5",
+  "engine_versions": {
+    "CalcHEP": "3.9.2",
+    "MadGraph": "3.8.1",
+    "SPINAS_double_static_library_sha256": "7d144a237ba9e2e3ca503ab915c8767e7b359972e03c92dda03bbca5bcee162f"
+  },
+  "supplemental_slurm_jobs": {
+    "build": "49744",
+    "initial_native": "49745",
+    "external_Zhh": "49746",
+    "four_gluon_helicity_labels": "49747",
+    "external_gluon_family": "49748",
+    "additional_single_cut": "49761",
+    "remaining_native": "49769"
+  },
+  "source_commit": "907c205cb975a4c0de422b8ec854339c496b8a32",
+  "source_delta_sha256": "1d5d97861b8d01baee983f57e7cb0fe7d227279b523f460fe49cc1e113fbfbe3",
+  "source_delta_bytes": 24324,
+  "source_archive_patch_sha256": "ab0f79aa93e1fd2f1acc533254220505907663a37a4c2847b700ab88b625a571"
+}

@@ -152,11 +152,13 @@ internal spin indices in lower amplitudes and sews the elementary vertices \
 for any trees those amplitudes do not cover. This includes scalar contact \
 interactions and bosonic junctions such as ZZh. When another channel \
 disagrees, HEPCAT can reopen the contributing trees or fit the missing \
-residue from lower amplitudes. If the residues agree and high-energy behavior \
-still requires a local term, it can complete the same expression at high \
-energy. The construction report identifies the final method and its \
-completion steps. A separately attached Feynman model tests the signed \
-result."}], "TechNoteText"],
+residue from lower amplitudes. For example, in electron-positron annihilation \
+with a Z and two Higgs bosons, HEPCAT fits one coefficient for the sum of \
+exchange trees containing the same lower contact interaction. If the residues \
+agree and high-energy behavior still requires a local term, it can complete \
+the same expression at high energy. The construction report identifies the \
+final method and its completion steps. A separately attached Feynman model \
+tests the signed result."}], "TechNoteText"],
   Cell[TextData[{"The standalone C++ example in examples/QED-construction.cpp \
 constructs a small QED family, checks it, and retrieves a formula from the \
 full QED catalog. Use write_spinas_process to combine labeled helicities into \

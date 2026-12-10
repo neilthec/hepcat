@@ -1,0 +1,5 @@
+index	case	sector	legs	points	seed	workers	host	inputs_sha256	method	final_method	sewing_route	block_products	elementary_trees	status	complexity	construction_s	construction_peak_bytes	validation_s	construct_and_validate_s	process_peak_bytes	elapsed_s	returncode
+11	sm4f_3b1d04012d12_+	ElectroweakPhoton	W+,W-,A.+,Z	100000	861822	1	hpccompute04	f72cde31d408d84dddf63ec9c0a3b44d41feffce250392822ea51e4ee8489359	ordinary	ordinary				PASS	7	1.118250414	43098112	2.515385861	3.634227271	43098112	5.229618	0
+11	sm4f_3b1d04012d12_+	ElectroweakPhoton	W+,W-,A.+,Z	100000	861822	1	hpccompute04	f72cde31d408d84dddf63ec9c0a3b44d41feffce250392822ea51e4ee8489359	sewing					VALIDATION_FAIL		0.083938097	41549824				109.305312	1
+12	sm4f_3b1d04012d12_-	ElectroweakPhoton	W+,W-,A.-,Z	100000	861823	1	hpccompute02	f72cde31d408d84dddf63ec9c0a3b44d41feffce250392822ea51e4ee8489359	ordinary	ordinary				PASS	7	1.190480504	42823680	2.504501903	3.695590866	43339776	5.229425	0
+12	sm4f_3b1d04012d12_-	ElectroweakPhoton	W+,W-,A.-,Z	100000	861823	1	hpccompute02	f72cde31d408d84dddf63ec9c0a3b44d41feffce250392822ea51e4ee8489359	sewing					VALIDATION_FAIL		0.084488472	42737664				108.417678	1

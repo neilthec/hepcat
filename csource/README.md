@@ -262,7 +262,9 @@ The off-shell continuation of a lower amplitude can affect other residues.
 The constructor checks its candidate and can reopen the elementary trees when
 a packed product fails these checks. When the sewn expression still misses a
 residue, it can fit corrections from its exchange terms and the model's lower
-amplitudes. All spin and color components share the fitted coefficients.
+amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient
+for the sum of exchange trees containing the same lower contact interaction.
+All spin and color components share the fitted coefficients.
 When the poles agree but fixed-angle high-energy behavior fails, the native
 constructor can fit a local contact term for that same sewn expression.
 The factorization report records these steps as `+ResidueCompletion` and

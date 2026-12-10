@@ -1,0 +1,5 @@
+index	case	sector	legs
+0	uUGGh_pp	TwoFermionQCD	u,U,G.+,G.+,h
+1	uUGGh_pm	TwoFermionQCD	u,U,G.+,G.-,h
+2	uUGGh_mp	TwoFermionQCD	u,U,G.-,G.+,h
+3	uUGGh_mm	TwoFermionQCD	u,U,G.-,G.-,h
