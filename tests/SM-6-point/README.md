@@ -76,6 +76,10 @@ family receives an explicit status.
 To use these signed six-point amplitudes in an existing production campaign,
 run `adopt-sewing.py --work PRODUCTION --root COMPARISON_CHECKOUT --binary
 COMPARISON_BINARY --manifest COMPARISON.tsv --output PAIRED_RESULTS`.
+For a family completed by timeout retries, also supply
+`--recovery RETRY_BINARY RETRY_DIRECTORY` for each recovery campaign.
+The importer checks the original seed and model signature for each recovered
+helicity and records the binary that produced its validated expression.
 Supply the exact comparison executable and frozen checkout. The importer
 checks the model fingerprints and the 100,000-point signed results for every
 helicity before filling missing production rows under the family's lock.

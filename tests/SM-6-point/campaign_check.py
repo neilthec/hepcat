@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,28 @@ sys.exit(7)
             write("-")
             (source/"validation.txt").write_text("Seed 17, requested points 100000\nFeynman\tFAIL\t100000\t4\t1\n")
             self.assertEqual(adopt(), "INCOMPLETE_SIGNED_FAMILY")
+            write("-")
+            retry_root = Path(tmp) / "recoveries"
+            minus = sources[tuple(members["-"])]
+            retry = retry_root / minus.parent.name / minus.name
+            shutil.copytree(minus, retry)
+            original = campaign.read(minus / "result.json")
+            replay = dict(original, inputs_sha256="revised")
+            campaign.dump(retry / "result.json", replay)
+            history = dict(original, retry_inputs_sha256="revised")
+            campaign.dump(retry / "retry.json", dict(history, seed=18))
+            campaign.dump(minus / "result.json", dict(original, status="TIMEOUT"))
+            def partial():
+                return api["adopt"](work, "sector", "split", members, sources, "inputs", "binary", compare,
+                                    [(retry_root, "revised", "revised binary")])
+            with self.assertRaisesRegex(ValueError, "Retry differs"):
+                partial()
+            self.assertFalse((work / "sectors/sector/split").exists())
+            campaign.dump(retry / "retry.json", history)
+            self.assertEqual(partial(), "ADOPTED")
+            dest_split = work / "sectors/sector/split/native"
+            self.assertEqual(campaign.read(dest_split / "+/constructor.json")["inputs_sha256"], "inputs")
+            self.assertEqual(campaign.read(dest_split / "-/constructor.json")["binary_sha256"], "revised binary")
             write("-")
             self.assertEqual(adopt(), "ADOPTED")
             for sign, legs in members.items():
