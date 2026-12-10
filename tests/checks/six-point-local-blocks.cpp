@@ -1,15 +1,106 @@
 // Explicit six-point integration regression. Compile with the native CMake target
-// check_six_point_local_blocks, then run that target's executable with the models directory.
+// check_six_point_local_blocks, then run it with the models directory.
+// --lower-only checks the two physical photon poles at four points.
+// --higher-blocks also checks independently fitted five-point vector/scalar remainders.
 #include "hepcat.hpp"
+#include "local_completion.hpp"
+#include "generation_plan.hpp"
+#include "generation_sew.hpp"
+#include "pole_fit.hpp"
+#include "high_energy_chart.hpp"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <set>
 #include <vector>
 
+namespace {
+void check_block(const hepcat::model& vertices, const hepcat::model& lower,
+                 const std::vector<std::string>& legs, std::size_t expected_light) {
+    using namespace hepcat;
+    model effective = vertices;
+    std::set<std::vector<std::string>> lower_rows;
+    for (const auto& topology : generation::channel_plans(lower, legs))
+        for (const auto& tree : topology.terms)
+            for (const auto& v : tree.vertices) {
+                const auto& sub = lower.vertices()[v.row].legs;
+                if (sub.size() == 4 && sub.size() < legs.size() &&
+                    std::all_of(sub.begin(), sub.end(), [&](const auto& l) { return vertices.particle(l).mass != "0"; }))
+                    lower_rows.insert(sub);
+            }
+    for (const auto& sub : lower_rows) {
+        auto block = local_completion_detail::lower_block(vertices, lower, effective, sub, 2);
+        if (!block) throw std::runtime_error("Missing four-point input block");
+        effective = add_local_remainder(effective, sub, *block);
+    }
+    auto supplement = local_completion_detail::lower_block(vertices, lower, effective, legs, 2);
+    if (!supplement) throw std::runtime_error("Missing signed lower-point block");
+    amplitude process(legs, vertices, lower);
+    process.generate_factorization_products(2);
+    Algebra a(&effective.algebra());
+    std::vector<Id> masses;
+    for (const auto& m : process.external_masses()) masses.push_back(a.parse(m));
+    a.setKinematics(masses, {});
+    // Reproduce the massive exchange terms independently from the diagram plans.
+    // The supplementary block must account for the two photon channels as well.
+    std::vector<Id> pieces{validation_detail::import_expression(a, *supplement)};
+    for (const auto& topology : generation::diagram_plans(effective, legs)) {
+        for (const auto& term : topology.terms) {
+            if (std::all_of(term.edges.begin(), term.edges.end(), [&](const auto& e) {
+                    return vertices.particle(e.particle_a).mass != "0";
+                })) {
+                generation::plan tree;
+                tree.terms.push_back(term);
+                pieces.push_back(generation::sew(a, effective, legs, tree, false, true, true));
+            }
+        }
+    }
+    const auto completion = amp_expression(a, a.add(pieces), process.external_masses());
+    const auto inventory = validation_detail::validation_inventory(a, process, completion, false);
+    const Id expected = validation_detail::import_expression(a, lower.retrieve_amplitude(legs));
+    auto points = pole_fit::model_points(a, vertices, {inventory.final, expected}, {1021}, true);
+    if (points.empty()) throw std::runtime_error("No independent four-vector test inputs");
+    std::size_t light = 0;
+    factorization_report report;
+    std::vector<numerator_shell> allowed;
+    for (const auto& cut : inventory.channels) {
+        allowed.push_back(cut.shell);
+        if (cut.shell.mass == "0") ++light;
+        if (!pole_fit::agrees(a, cut, inventory.final, points, 98661, report))
+            throw std::runtime_error("Wrong four-vector signed residue");
+    }
+    if (light != expected_light || !validation_detail::nonphysical_factors(a, inventory.final, allowed).empty())
+        throw std::runtime_error("Incorrect physical pole structure");
+    std::size_t draw = 48713;
+    for (const auto& model_point : points) {
+        for (unsigned k = 0; k < 3; ++k) {
+            unsigned trial = 0;
+            for (;; ++trial) {
+                try {
+                    if (!equal_at_external_point(a, {{inventory.final, expected}}, draw++, model_point))
+                        throw std::runtime_error("Wrong signed four-vector amplitude away from the poles");
+                    break;
+                } catch (const residue_singular&) { if (trial == 31) throw; }
+            }
+        }
+    }
+    std::cout << "Signed lower-point block passed all original residues and independent off-pole comparisons.\n";
+}
+}
+
 int main(int argc, char** argv) try {
-    if (argc != 2) throw std::invalid_argument("Pass the constructive models directory");
+    const std::string mode = argc == 3 ? argv[2] : "";
+    if ((argc != 2 && argc != 3) || (!mode.empty() && mode != "--lower-only" && mode != "--higher-blocks"))
+        throw std::invalid_argument("Pass the constructive models directory and optional block test");
     const hepcat::model vertices(argv[1], 1, "SM"), lower(argv[1], 2, "SM");
+    check_block(vertices, lower, {"W+", "W-", "W+", "W-"}, 2);
+    if (mode == "--lower-only") return 0;
+    if (mode == "--higher-blocks") {
+        check_block(vertices, lower, {"W+", "W-", "Z", "Z", "h"}, 0);
+        check_block(vertices, lower, {"W+", "W-", "Z", "Z", "Z"}, 0);
+        return 0;
+    }
     hepcat::amplitude process({"W+", "W-", "Z", "h", "h", "h"}, vertices, lower);
     hepcat::construct_options options;
     options.workers = 2;

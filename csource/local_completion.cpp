@@ -6,6 +6,7 @@
 #include "high_energy_chart.hpp"
 #include "high_energy_contacts.hpp"
 #include "native_fit.hpp"
+#include "modular_fit.hpp"
 #include "pole_fit.hpp"
 #include <algorithm>
 #include <set>
@@ -18,6 +19,7 @@ using legs = std::vector<std::string>;
 using Q = mpq_class;
 using field = std::array<Q, 4>;
 using bindings = pole_fit::bindings;
+constexpr std::size_t max_shapes = 1200;
 struct tensor {
     Id value;
     int dimension;
@@ -37,7 +39,7 @@ std::vector<tensor> shapes(Algebra &a, const std::vector<int> &vectors, int sing
     std::vector<tensor> out;
     std::vector<Id> factors;
     auto build = [&](auto &&self, std::vector<int> free, int remaining) -> void {
-        if (out.size() > 160)
+        if (out.size() >= max_shapes)
             throw residue_unsupported("local polarization basis budget");
         if (free.empty()) {
             if (remaining == 0)
@@ -73,11 +75,82 @@ std::vector<tensor> shapes(Algebra &a, const std::vector<int> &vectors, int sing
     return out;
 }
 
-Id seed_from_blocks(Algebra &a, const model &effective, const legs &particles) {
-    std::vector<Id> terms;
-    for (const auto &plan : generation::diagram_plans(effective, particles))
-        terms.push_back(generation::sew(a, effective, particles, plan, false, true, true));
+// Omit massless vector exchanges from this seed. Sewing two helicity vertices
+// off shell can leave an auxiliary spinor denominator even after summation.
+// The corresponding physical residues are reconstructed separately below.
+Id seed_from_blocks(Algebra &a, const model &effective, const legs &particles, bool &has_light_exchange) {
+    ids terms;
+    for (const auto &plan : generation::diagram_plans(effective, particles)) {
+        generation::plan kept;
+        for (const auto &term : plan.terms) {
+            bool light = std::any_of(term.edges.begin(), term.edges.end(), [&](const auto &edge) {
+                const auto &particle = effective.particle(edge.particle_a);
+                return particle.mass == "0" && particle.spin2 == 2;
+            });
+            has_light_exchange |= light;
+            if (!light) kept.terms.push_back(term);
+        }
+        if (!kept.terms.empty()) terms.push_back(generation::sew(a, effective, particles, kept, false, true, true));
+    }
     return a.add(std::move(terms));
+}
+
+std::vector<tensor> polarization_terms(Algebra &a, const std::vector<int> &vectors, int degree) {
+    auto terms = shapes(a, vectors, degree);
+    if (degree < 2) return terms;
+    auto simpler = shapes(a, vectors, degree - 2);
+    const int last = static_cast<int>(a.masses().size()) - 1;
+    for (int i = 1; i < last; ++i) for (int j = i + 1; j <= last; ++j) {
+        // The mass shell of the last leg fixes one remaining scalar product.
+        if (i == last - 1 && j == last) continue;
+        Id dot = a.call("MomProd", {a.integer(i), a.integer(j)});
+        for (const auto &t : simpler) {
+            if (terms.size() >= max_shapes) throw residue_unsupported("local polarization basis budget");
+            terms.push_back({a.mul({dot, t.value}), t.dimension + 2});
+        }
+    }
+    return terms;
+}
+
+struct physical_seed { Id expression, exchanges; };
+std::optional<physical_seed> restore_light_poles(Algebra &a, Id seed, const model &vertices,
+                                                 const model &lower, const legs &particles,
+                                                 const std::vector<std::string> &labels) {
+    amplitude block(particles, vertices, lower);
+    block.generate_factorization_products(1);
+    auto inventory = validation_detail::validation_inventory(a, block, amp_expression(a, seed, labels), false);
+    ids roots{inventory.final};
+    std::set<Id> masses(a.masses().begin(), a.masses().end());
+    for (const auto &cut : inventory.channels) {
+        masses.insert(a.parse(cut.shell.mass));
+        roots.push_back(cut.target);
+    }
+    auto controls = pole_fit::model_points(a, vertices, roots, {471}, true);
+    if (controls.empty()) return {};
+    pole_fit::parameter_grid training([&](unsigned n) { return pole_fit::model_points(a, vertices, roots, {n}); });
+    std::vector<int> vectors;
+    for (std::size_t j = 0; j < particles.size(); ++j)
+        if (vertices.particle(particles[j]).spin2 == 2) vectors.push_back(j + 1);
+    Id current = inventory.final;
+    ids added;
+    factorization_report report;
+    for (const auto &cut : inventory.channels) {
+        if (cut.shell.mass != "0" || pole_fit::agrees(a, cut, current, controls, 31013, report)) continue;
+        std::vector<pole_fit::tensor> basis;
+        std::optional<Id> matched;
+        for (int degree = vectors.size() % 2; degree <= std::min<int>(4, vectors.size()); degree += 2) {
+            for (const auto &t : polarization_terms(a, vectors, degree))
+                basis.push_back({t.value, t.dimension - static_cast<int>(vectors.size())});
+            if (basis.size() > max_shapes) break;
+            matched = pole_fit::pole_correction(a, cut, current, basis, masses, a.masses().front(),
+                                                static_cast<int>(vectors.size()), training, controls, true, false, report);
+            if (matched) break;
+        }
+        if (!matched) return {};
+        current = a.add({current, *matched});
+        added.push_back(*matched);
+    }
+    return physical_seed{current, a.add(std::move(added))};
 }
 
 bool same(Algebra &a, Id lhs, Id rhs, const pole_fit::samples &points, unsigned offset) {
@@ -104,133 +177,138 @@ bool same(Algebra &a, Id lhs, Id rhs, const pole_fit::samples &points, unsigned 
 // For each model assignment determine the signed coefficient of each tensor
 // before fitting its dependence on masses and couplings. This avoids forming
 // a much larger system on all tensor / scalar pairs simultaneously.
-using coefficients = std::vector<field>;
-std::optional<coefficients> fit_spin(Algebra &a, const ids &roots, const bindings &point, unsigned offset,
-                                     bool boundary) {
+// Use a prime field to propose rational coefficients. The candidate is checked
+// on independent characteristic-zero kinematics before it can become a block.
+using linear_fit = fit_detail::modular_system;
+using word = linear_fit::word;
+using words = std::vector<word>;
+using spin_coefficients = std::array<words, 4>;
+
+std::optional<spin_coefficients> fit_spin(const Algebra &a, const ids &roots, const bindings &point,
+                                          unsigned offset, bool boundary) {
     const auto columns = roots.size() - 1;
-    std::vector<fit_detail::sparse_system> systems(4, fit_detail::sparse_system(columns));
-    auto add = [&](const std::vector<Q> &row, const field &rhs) {
-        for (std::size_t k = 0; k < 4; ++k)
-            if (!systems[k].add(row, 0, rhs[k]))
-                return false;
-        return true;
+    linear_fit system(columns, 4);
+    unsigned stable = 0;
+    auto add = [&](const std::vector<Q> &row, std::size_t first, const field &rhs) {
+        words values;
+        values.reserve(columns + 4);
+        for (std::size_t i = first; i < row.size(); ++i)
+            values.push_back(linear_fit::field(row[i]));
+        for (const auto &v : rhs)
+            values.push_back(linear_fit::field(v));
+        return system.add_row(std::move(values));
     };
-    std::size_t stable = 0, rank = 0;
-    for (unsigned draw = 0; draw < 3 * columns + 32; ++draw) {
+    for (unsigned draw = 0; draw < 3 * columns + 64; ++draw) {
+        auto before = system.rank();
         try {
             if (boundary) {
-                // Polarization tensors are rational on the chart. Separating the
-                // target's four field components also works for sqrt(2) couplings.
-                for (auto row : high_energy_chart_rows(a, roots, 4 - static_cast<int>(a.masses().size()),
-                                                       offset + draw, point)) {
-                    field rhs{};
-                    rhs[0] = row.front();
-                    if (!add(std::vector<Q>(row.begin() + 1, row.end()), rhs))
-                        return {};
+                for (const auto &row : high_energy_chart_rows(a, roots, 4 - static_cast<int>(a.masses().size()),
+                                                             offset + draw, point)) {
+                    if (!add(row, 1, {row.front(), 0, 0, 0})) return {};
                 }
             } else {
                 auto values = external_point_components(a, roots, offset + draw, point);
-                std::vector<Q> row;
-                for (std::size_t i = 1; i < values.size(); ++i)
-                    row.push_back(values[i][0]);
-                if (!add(row, values.front()))
-                    return {};
+                std::vector<Q> rational;
+                for (std::size_t i = 1; i < values.size(); ++i) rational.push_back(values[i][0]);
+                if (!add(rational, 0, values.front())) return {};
             }
         } catch (const residue_singular &) {
             continue;
         }
-        auto next = systems[0].rank();
-        stable = next == rank ? stable + 1 : 0;
-        rank = next;
-        if (stable >= 6 && (rank == columns || draw >= columns + 6)) {
-            coefficients result(columns);
-            for (std::size_t k = 0; k < 4; ++k) {
-                auto q = systems[k].solution();
-                for (std::size_t i = 0; i < columns; ++i)
-                    result[i][k] = q[i];
-            }
+        stable = system.rank() == before ? stable + 1 : 0;
+        if (stable >= 6) {
+            spin_coefficients result;
+            for (std::size_t part = 0; part < 4; ++part) result[part] = system.residues(part);
             return result;
         }
     }
     return {};
 }
 
-std::optional<Id> scalar_coefficient(Algebra &a, const ids &weights, Id unit, int dimension,
-                                     const pole_fit::samples &training, const std::vector<Q> &target,
-                                     Id phase) {
-    using column = std::pair<Id, std::vector<Q>>;
-    std::vector<column> columns;
-    const Id r2 = a.parse("Power[2,Rational[1,2]]"), ii = a.atom("I");
-    const Id phases[]{a.integer(1), r2, ii, a.mul({r2, ii})};
+struct scalar_column {
+    Id scalar;
+    words values;
+};
+using scalar_columns = std::vector<scalar_column>;
+scalar_columns model_columns(Algebra &a, const ids &weights, Id unit, int dimension,
+                             const pole_fit::samples &assignments, const ids &phases) {
+    scalar_columns columns;
     for (Id w : weights) {
         Id scalar = a.mul({w, a.pow(unit, dimension)});
+        words values;
         unsigned component = 4;
-        std::vector<Q> values;
-        for (const auto &assignment : training) {
+        for (const auto &assignment : assignments) {
             chart_detail::Parameters p(a, 0, assignment);
-            const auto value = p.value(scalar);
-            unsigned t = 0;
-            while (t < 4 && value.c[t] == 0)
-                ++t;
-            if (t == 4 || (component != 4 && t != component))
-                break;
-            component = t;
-            values.push_back(value.c[t]);
+            auto value = p.value(scalar);
+            unsigned part = 0;
+            while (part < 4 && value.c[part] == 0) ++part;
+            if (part == 4 || (component != 4 && part != component) ||
+                std::count_if(value.c.begin(), value.c.end(), [](const Q &x) { return x != 0; }) != 1) break;
+            component = part;
+            values.push_back(linear_fit::field(value.c[part]));
         }
-        if (values.size() != training.size())
-            continue;
-        const Q ratio = target.front() / values.front();
-        const Id normalized = a.mul({scalar, phase, a.pow(phases[component], -1)});
-        std::size_t i = 0;
-        while (i < values.size() && target[i] == ratio * values[i])
-            ++i;
-        if (i == values.size())
-            return a.mul({a.exact(ratio), normalized});
-        columns.emplace_back(normalized, std::move(values));
+        if (values.size() == assignments.size() && values.front())
+            columns.push_back({a.mul({scalar, a.pow(phases[component], -1)}), std::move(values)});
     }
-    // A local tensor can receive contributions from more than one propagated
-    // species. Fit the coefficients over independently varied model inputs.
-    std::stable_sort(columns.begin(), columns.end(),
-                     [&](const auto &l, const auto &r) { return a.cost(l.first) < a.cost(r.first); });
-    for (std::size_t i = 0; i < columns.size(); ++i)
+    std::stable_sort(columns.begin(), columns.end(), [&](const auto &l, const auto &r) {
+        return a.cost(l.scalar) < a.cost(r.scalar);
+    });
+    return columns;
+}
+
+std::optional<Id> scalar_coefficient(Algebra &a, const scalar_columns &columns, const words &target) {
+    const auto mul = linear_fit::product;
+    auto sub = [](word x, word y) { return x >= y ? x - y : x + (linear_fit::prime - y); };
+    for (const auto &col : columns) {
+        word ratio = mul(target.front(), linear_fit::inverse(col.values.front()));
+        if (std::equal(col.values.begin(), col.values.end(), target.begin(),
+                       [&](word x, word y) { return mul(x, ratio) == y; }))
+            if (auto q = linear_fit::reconstruct(ratio)) return a.mul({a.exact(*q), col.scalar});
+    }
+    // Search sparse two-weight combinations before the general fit. A shared
+    // spin tensor can carry contributions from different exchanged particles.
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        const auto &x = columns[i].values;
         for (std::size_t j = 0; j < i; ++j) {
-            const auto &x = columns[i].second;
-            const auto &y = columns[j].second;
+            const auto &y = columns[j].values;
             std::size_t b = 1;
-            while (b < x.size() && x[0] * y[b] == x[b] * y[0])
-                ++b;
-            if (b == x.size())
-                continue;
-            const Q det = x[0] * y[b] - x[b] * y[0];
-            const Q u = (target[0] * y[b] - target[b] * y[0]) / det;
-            const Q v = (x[0] * target[b] - x[b] * target[0]) / det;
+            word det = 0;
+            for (; b < x.size(); ++b) {
+                det = sub(mul(x[0], y[b]), mul(x[b], y[0]));
+                if (det) break;
+            }
+            if (!det) continue;
+            const word inv = linear_fit::inverse(det);
+            const word u = mul(sub(mul(target[0], y[b]), mul(target[b], y[0])), inv);
+            const word v = mul(sub(mul(x[0], target[b]), mul(x[b], target[0])), inv);
             std::size_t k = 0;
-            while (k < x.size() && u * x[k] + v * y[k] == target[k])
-                ++k;
-            if (k == x.size())
-                return a.add({a.mul({a.exact(u), columns[i].first}), a.mul({a.exact(v), columns[j].first})});
+            while (k < x.size() && sub(target[k], mul(u, x[k])) == mul(v, y[k])) ++k;
+            if (k == x.size()) {
+                auto left = linear_fit::reconstruct(u), right = linear_fit::reconstruct(v);
+                if (left && right)
+                    return a.add({a.mul({a.exact(*left), columns[i].scalar}),
+                                  a.mul({a.exact(*right), columns[j].scalar})});
+            }
         }
-    fit_detail::sparse_system system(columns.size());
-    for (std::size_t k = 0; k < training.size(); ++k) {
-        std::vector<Q> row;
-        for (auto &col : columns)
-            row.push_back(col.second[k]);
-        if (!system.add(row, 0, target[k]))
-            return {};
     }
-    // Insist on a solution tested at more parameter assignments than its rank.
-    if (system.rank() + 2 > training.size())
-        return {};
+    linear_fit system(columns.size());
+    for (std::size_t k = 0; k < target.size(); ++k) {
+        words row;
+        for (const auto &column : columns) row.push_back(column.values[k]);
+        row.push_back(target[k]);
+        if (!system.add_row(std::move(row))) return {};
+    }
+    if (system.rank() + 2 > target.size()) return {};
+    auto coefficients = system.solution();
+    if (!coefficients) return {};
     ids terms;
-    auto q = system.solution();
-    for (std::size_t i = 0; i < q.size(); ++i)
-        if (q[i] != 0)
-            terms.push_back(a.mul({a.exact(q[i]), columns[i].first}));
+    for (std::size_t i = 0; i < columns.size(); ++i)
+        if ((*coefficients)[i]) terms.push_back(a.mul({a.exact((*coefficients)[i]), columns[i].scalar}));
     return a.add(std::move(terms));
 }
 
 std::optional<Id> fit(Algebra &a, const model &theory, const legs &particles, Id seed, Id target,
-                      bool boundary) {
+                      bool boundary, std::size_t workers) {
     Id zero = a.integer(0), one = a.integer(1);
     const Id deficit = a.add({target, a.mul({a.integer(-1), seed})});
     auto training = pole_fit::model_points(a, theory, {seed, target}, {17, 29, 103});
@@ -264,7 +342,7 @@ std::optional<Id> fit(Algebra &a, const model &theory, const legs &particles, Id
                         weights.push_back(x);
                 }
     const Id r2 = a.parse("Power[2,Rational[1,2]]"), ii = a.atom("I");
-    const Id phases[]{one, r2, ii, a.mul({r2, ii})};
+    const ids phases{one, r2, ii, a.mul({r2, ii})};
     // A fixed-angle bound is applied separately to the real field components.
     Id phase = one;
     if (boundary) {
@@ -284,63 +362,84 @@ std::optional<Id> fit(Algebra &a, const model &theory, const legs &particles, Id
             } catch (const residue_singular &) {
             }
     }
+    pole_fit::parameter_grid grid([&](unsigned index) {
+        return pole_fit::model_points(a, theory, {seed, target}, {215 + 17 * index});
+    });
+    const auto limit = std::clamp<std::size_t>(2 * weights.size() + 3, training.size(), 128);
+    const Id spin_target = a.mul({deficit, a.pow(phase, -1)});
     std::vector<tensor> basis;
     for (int degree = vectors.size() % 2; degree <= static_cast<int>(vectors.size()); degree += 2) {
-        auto more = shapes(a, vectors, degree);
-        if (degree >= 2) {
-            auto simpler = shapes(a, vectors, degree - 2);
-            const int last = static_cast<int>(particles.size()) - 1;
-            for (int i = 1; i < last; ++i)
-                for (int j = i + 1; j <= last; ++j) {
-                    // The shell of the last leg fixes one scalar product among the others.
-                    if (i == last - 1 && j == last)
-                        continue;
-                    Id dot = a.call("MomProd", {a.integer(i), a.integer(j)});
-                    for (auto &t : simpler)
-                        more.push_back({a.mul({dot, t.value}), t.dimension + 2});
-                }
-        }
-        basis.insert(basis.end(), more.begin(), more.end());
-        if (basis.empty() || basis.size() > 160)
-            return {};
-        ids roots{a.mul({deficit, a.pow(phase, -1)})};
-        for (auto &t : basis)
-            roots.push_back(t.value);
-        std::vector<coefficients> fitted;
-        for (auto &p : training) {
-            auto row = fit_spin(a, roots, p, 19531, boundary);
-            if (!row)
-                break;
-            fitted.push_back(std::move(*row));
-        }
-        if (fitted.size() != training.size())
-            continue;
-        ids terms;
-        bool found = true;
-        for (std::size_t i = 0; i < basis.size() && found; ++i)
-            for (std::size_t k = 0; k < 4 && found; ++k) {
-                bool nonzero =
-                    std::any_of(fitted.begin(), fitted.end(), [&](const auto &f) { return f[i][k] != 0; });
-                if (!nonzero)
-                    continue;
-                std::vector<Q> coefficients;
-                for (auto &f : fitted)
-                    coefficients.push_back(f[i][k]);
-                auto w = scalar_coefficient(a, weights, unit,
-                                            4 - static_cast<int>(particles.size()) - basis[i].dimension,
-                                            training, coefficients, a.mul({phase, phases[k]}));
-                found = w.has_value();
-                if (w)
-                    terms.push_back(a.mul({*w, basis[i].value}));
+        auto added = polarization_terms(a, vectors, degree);
+        basis.insert(basis.end(), added.begin(), added.end());
+        if (basis.empty() || basis.size() > max_shapes) return {};
+        // Off-shell extensions need not respect permutations separately. Keep
+        // the ordered tensor directions until the fitted sum has been verified.
+        auto try_basis = [&]() -> std::optional<Id> {
+            ids roots{spin_target};
+            for (const auto &t : basis) roots.push_back(t.value);
+            auto first = fit_spin(a, roots, training.front(), 22501, boundary);
+            if (!first) return {};
+            std::vector<tensor> active;
+            spin_coefficients selected;
+            roots = {spin_target};
+            for (std::size_t i = 0; i < basis.size(); ++i) {
+                if (std::none_of(first->begin(), first->end(), [i](const auto &w) { return w[i]; })) continue;
+                active.push_back(basis[i]);
+                roots.push_back(basis[i].value);
+                for (unsigned k = 0; k < 4; ++k) selected[k].push_back((*first)[k][i]);
             }
-        if (!found)
-            continue;
-        Id local = a.add(std::move(terms));
-        if (!high_energy_local(a, local))
-            continue;
-        if (!boundary && !same(a, a.add({local, seed}), target, controls, 37419))
-            continue;
-        return local;
+            std::vector<spin_coefficients> fitted{std::move(selected)};
+            auto batch = training;
+            while (true) {
+                // The arena, roots and assignments are read-only here. Each worker
+                // builds and discards its own chart and elimination workspace.
+                const auto offset = fitted.size(), remaining = batch.size() - offset;
+                std::vector<std::optional<spin_coefficients>> rows(remaining);
+                const auto nworkers = std::min(std::max<std::size_t>(1, workers), remaining);
+                fit_detail::parallel_indices(remaining, nworkers, [&](std::size_t j) {
+                    rows[j] = fit_spin(a, roots, batch[offset + j], 22501 + 403 * (offset + j), boundary);
+                });
+                for (auto &row : rows) {
+                    if (!row) return {};
+                    fitted.push_back(std::move(*row));
+                }
+                std::map<int, scalar_columns> cache;
+                ids terms;
+                bool complete = true;
+                for (std::size_t i = 0; complete && i < active.size(); ++i) {
+                    int dim = 4 - static_cast<int>(particles.size()) - active[i].dimension;
+                    for (unsigned k = 0; complete && k < 4; ++k) {
+                        words values;
+                        for (const auto &f : fitted) values.push_back(f[k][i]);
+                        if (std::none_of(values.begin(), values.end(), [](word v) { return v; })) continue;
+                        if (!cache.count(dim)) cache.emplace(dim, model_columns(a, weights, unit, dim, batch, phases));
+                        auto weight = scalar_coefficient(a, cache.at(dim), values);
+                        complete = weight.has_value();
+                        if (weight) terms.push_back(a.mul({phase, phases[k], *weight, active[i].value}));
+                    }
+                }
+                if (complete) {
+                    Id local = a.add(std::move(terms)), trial = a.add({seed, local});
+                    if (high_energy_local(a, local)) {
+                        if (!boundary && same(a, trial, target, controls, 37419)) return local;
+                        if (boundary) {
+                            for (unsigned draw = 0; draw < 16; ++draw) {
+                                try {
+                                    if (high_energy_validate_chart(a, trial, 4 - static_cast<int>(particles.size()),
+                                                                   37419 + draw, controls.front(), 1).passes)
+                                        return local;
+                                    break;
+                                } catch (const residue_singular &) {}
+                            }
+                        }
+                    }
+                }
+                if (batch.size() >= limit) return {};
+                auto next = std::min(limit, 2 * batch.size() + 3);
+                while (batch.size() < next) batch.push_back(grid[batch.size() - training.size()]);
+            }
+        };
+        if (auto result = try_basis()) return result;
     }
     return {};
 }
@@ -351,7 +450,68 @@ bool supported(const model &m, const legs &p) {
         return v.color == 1 && v.mass != "0" && (v.spin2 == 0 || v.spin2 == 2);
     });
 }
+// A denominator-free final correction cannot change a simple-pole residue.
+// Reject an incomplete embedding before solving a much larger boundary system.
+bool seed_has_residues(Algebra &a, const model &vertices, const model &lower, const legs &p,
+                       Id seed, const std::vector<std::string> &labels, std::size_t workers) {
+    amplitude probe(p, vertices, lower);
+    probe.generate_factorization_products(workers);
+    auto inventory = validation_detail::validation_inventory(a, probe, amp_expression(a, seed, labels), false);
+    ids roots{inventory.final};
+    for (const auto &cut : inventory.channels) roots.push_back(cut.target);
+    auto points = pole_fit::model_points(a, vertices, roots, {857});
+    if (points.empty()) return false;
+    // A failed exact draw rules out this seed. Full independent original-cut
+    // checks and the high-energy test follow acceptance of the final candidate.
+    for (const auto &cut : inventory.channels) {
+        bool tested = false;
+        for (unsigned retry = 0; retry < 16 && !tested; ++retry) {
+            try {
+                auto values = residue_components(a, cut.shell, {inventory.final, cut.target}, 88791 + retry,
+                                                 points.front());
+                if (values[0] != values[1]) return false;
+                tested = true;
+            } catch (const residue_singular &) {}
+        }
+        if (!tested) return false;
+    }
+    return true;
+}
+
+std::optional<amp_expression> prepare_stage(const model &vertices, const model &lower, const model &effective,
+                                            const legs &p, bool final, std::size_t workers) {
+    Algebra a(&effective.algebra());
+    std::vector<std::string> labels;
+    ids masses;
+    for (auto &l : p) {
+        labels.push_back(vertices.particle(l).mass);
+        masses.push_back(a.parse(labels.back()));
+    }
+    a.setKinematics(masses, {});
+    bool has_light = false;
+    Id seed = seed_from_blocks(a, effective, p, has_light), pole_terms = a.integer(0);
+    if (has_light) {
+        auto restored = restore_light_poles(a, seed, vertices, lower, p, labels);
+        if (!restored) return {};
+        seed = restored->expression;
+        pole_terms = restored->exchanges;
+    }
+    if (final && !seed_has_residues(a, vertices, lower, p, seed, labels, workers)) return {};
+    Id target = final ? a.integer(0) : validation_detail::import_expression(a, lower.retrieve_amplitude(p));
+    auto correction = fit(a, vertices, p, seed, target, final, workers);
+    if (!correction) return {};
+    return amp_expression(a, a.add({final ? seed : pole_terms, *correction}), labels);
+}
 } // namespace
+
+std::optional<amp_expression> local_completion_detail::lower_block(const model &vertices, const model &lower,
+                                                                  const model &effective, const legs &particles,
+                                                                  std::size_t workers) {
+    if (vertices.is_feynman() || lower.is_feynman() || effective.is_feynman() ||
+        particles.size() < 4 || particles.size() > 5 || !supported(vertices, particles))
+        return {};
+    return prepare_stage(vertices, lower, effective, particles, false, workers);
+}
 
 std::optional<amp_expression> reconstruct_local_blocks(amplitude &process, const model &vertices,
                                                        const model &lower, std::size_t workers) {
@@ -371,32 +531,15 @@ std::optional<amp_expression> reconstruct_local_blocks(amplitude &process, const
     };
     collect(collect, external);
     model effective = vertices;
-    auto stage = [&](const legs &p, bool final) -> std::optional<amp_expression> {
-        Algebra a(&effective.algebra());
-        std::vector<std::string> labels;
-        ids masses;
-        for (auto &l : p) {
-            labels.push_back(vertices.particle(l).mass);
-            masses.push_back(a.parse(labels.back()));
-        }
-        a.setKinematics(masses, {});
-        Id seed = seed_from_blocks(a, effective, p), target = a.integer(0);
-        if (!final)
-            target = validation_detail::import_expression(a, lower.retrieve_amplitude(p));
-        auto correction = fit(a, vertices, p, seed, target, final);
-        if (!correction)
-            return {};
-        return amp_expression(a, final ? a.add({seed, *correction}) : *correction, labels);
-    };
     try {
         for (auto &entry : needed) {
-            auto local = stage(entry.second, false);
+            auto local = local_completion_detail::lower_block(vertices, lower, effective, entry.second, workers);
             if (!local)
                 return {};
             if (local->leaf_count() != 1 || local->str() != "0")
                 effective = add_local_remainder(effective, entry.second, *local);
         }
-        auto candidate = stage(external, true);
+        auto candidate = prepare_stage(vertices, lower, effective, external, true, workers);
         if (!candidate)
             return {};
         // The fitted lower remainders were sampled off every internal shell.
