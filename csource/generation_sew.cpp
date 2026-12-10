@@ -250,6 +250,33 @@ class sewing {
         }
         return {};
     }
+    std::optional<Id> transverse_cubic(std::size_t v) {
+        const auto& vertex = tree.vertices[v];
+        const auto& row = mdl.vertices()[vertex.row];
+        auto coefficient = massive_vector_cubic_factor(a,mdl,row);
+        if (!coefficient) return {};
+        // The on-shell SU(2) completeness relations and p1+p2+p3=0
+        // turn this cyclic sum into the certified six bracket triangles.
+        // Every vector now supplies one open angle/square dyad, so its
+        // internal spin sum can retain the full longitudinal contribution.
+        auto bracket = [&](int i, int j, bool angle) {
+            int sign = 1;
+            Id l = leg_spinor(v,i,angle,sign), r = leg_spinor(v,j,angle,sign);
+            return a.mul({a.integer(sign),a.call("SpinorChain",{l,r})});
+        };
+        auto insert = [&](int k, int i) {
+            int sign = 1;
+            Id l = leg_spinor(v,k,true,sign), r = leg_spinor(v,k,false,sign);
+            return a.mul({a.integer(sign),a.call("SpinorChain",{l,mom(raw_label(v,vertex.slots[i])),r})});
+        };
+        ids terms;
+        for (int i=0; i<3; ++i) {
+            const int j=(i+1)%3, k=(i+2)%3;
+            terms.push_back(a.mul({bracket(i,j,true),bracket(i,j,false),
+                a.add({insert(k,i),a.mul({a.integer(-1),insert(k,j)})})}));
+        }
+        return a.mul({*coefficient,a.add(std::move(terms))});
+    }
     Id vertex_value(size_t v) {
         const auto& row = mdl.vertices().at(tree.vertices[v].row);
         std::unordered_map<Id, Id> cache;
@@ -260,8 +287,9 @@ class sewing {
                 [&](Id local) { return kinematic(v, local, cache); });
         } else {
             const Id local = model_detail::expand_leg_orbit(a, row.expression);
-            const auto emission = resolved_emission(v, local, cache);
-            kinematics = emission ? *emission : kinematic(v, local, cache);
+            auto current = shared_frame ? transverse_cubic(v) : std::nullopt;
+            if (!current) current = resolved_emission(v, local, cache);
+            kinematics = current ? *current : kinematic(v, local, cache);
         }
         if (chiral_vertex && *chiral_vertex == v)
             kinematics = a.call("NullChannelBranch", {group(chiral_legs), chiral_kind == 1 ? angle : square, kinematics});

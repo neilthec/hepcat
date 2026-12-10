@@ -1,8 +1,11 @@
 #include "model.hpp"
 #include "amplitude.hpp"
 #include "generation_current.hpp"
+#include "generation_sew.hpp"
+#include "pole_fit.hpp"
 #include "residue.hpp"
 #include "reduce.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -61,6 +64,53 @@ void cubic_current_recognition() {
     check(!corner("b.+|b.+|b.+||g|[12]*[23]*[31]",{1,2,-1}) &&
           !corner("b.+|b.+|b.-||g|MomProd[1,2]*[12]^3/([23]*[31])",{1,2,-1}),
           "minimal vector sewing accepted a higher-derivative coupling");
+}
+
+// Three distinct masses guard the mass opposite each bracket. Compare all
+// coherent spin components with the original cubic on the exchanged pole.
+void massive_cubic_recognition() {
+    fixture files;
+    files.write("vars1.mdl", "Name | Value | Comment\nma|3|mass\nmb|5|mass\nmc|7|mass\n======\n");
+    files.write("func1.mdl", "Name | Expression\n======\n");
+    files.write("prtcls1.mdl", "v|v|v|31|2|ma|0|1||v|v\nw|w|w|32|2|mb|0|1||w|w\n"
+                              "x|x|x|33|2|mc|0|1||x|x\n======\n");
+    const std::string triangles = "mc*<12>*[23]*[31]+mc*[12]*<23>*<31>"
+        "+ma*[12]*<23>*[31]+ma*<12>*[23]*<31>+mb*[12]*[23]*<31>+mb*<12>*<23>*[31]";
+    files.write("amps1.mdl", "P1|P2|P3|P4|Factor|Amplitude/Factor\nv|w|x||1|" + triangles + "\n======\n");
+    model vertices(files.dir,1);
+    Algebra a(&vertices.algebra());
+    const auto& row = vertices.vertices().at(0);
+    check(generation::massive_vector_cubic_factor(a,vertices,row) == a.integer(1),
+          "failed to recognize the minimal cubic with three different masses");
+    auto altered = row;
+    altered.expression = a.mul({a.integer(-3),row.expression});
+    check(generation::massive_vector_cubic_factor(a,vertices,altered) == a.integer(-3),
+          "lost the scalar multiplying the complete spin polynomial");
+    const auto terms = a.node(row.expression).args;
+    altered.expression = a.add({row.expression,terms.front()});
+    check(!generation::massive_vector_cubic_factor(a,vertices,altered),
+          "changed relative cubic coupling incorrectly used the transverse current");
+    const std::vector<std::string> legs{"v","w","w","v"};
+    std::vector<Id> masses;
+    for (const auto& name : legs) masses.push_back(a.parse(vertices.particle(name).mass));
+    a.setKinematics(masses,{});
+    unsigned checked = 0;
+    for (const auto& plan : generation::spinor_tree_plans(vertices,legs)) {
+        const auto& edge = plan.terms.front().edges.at(0);
+        const numerator_shell cut{edge.legs,vertices.particle(edge.particle_a).mass};
+        const auto raw = generation::sew(a,vertices,legs,plan,false,true,true,false);
+        const auto transverse = generation::sew(a,vertices,legs,plan,false,true,true,false,true);
+        const auto points = pole_fit::model_points(a,vertices,{raw,transverse},{931,953});
+        bool nonzero = false;
+        for (const auto& parameters : points) {
+            const auto components = residue_components(a,cut,{raw,transverse},6167,parameters);
+            check(components[0] == components[1], "three-vector cyclic sum changes the signed residue");
+            nonzero |= std::any_of(components[0].begin(),components[0].end(),[](const auto& n){ return n != 0; });
+        }
+        check(nonzero, "zero-only three-vector comparison");
+        ++checked;
+    }
+    check(checked == 2, "incomplete three-vector residue fixture");
 }
 
 // Six arbitrary scalar species, one allowed partition and no reference model.
@@ -509,6 +559,7 @@ int main(int argc, char** argv) {
         }
         fixture_tests();
         cubic_current_recognition();
+        massive_cubic_recognition();
         scalar_exchange_reconstruction();
         model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");

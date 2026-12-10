@@ -7,6 +7,7 @@
 #include "residue.hpp"
 #include "ordered_residues.hpp"
 #include "model_expression.hpp"
+#include "massive_pole_numerators.hpp"
 
 #include <set>
 
@@ -446,11 +447,24 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.generate_factorization_products(options.workers);
     });
     const int bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
+    std::vector<amplitude_item> individual_poles;
+    // The local tensor fitter supports three or more massive vectors at five
+    // points. Retain the poles of individual sewn trees for this case only.
+    bool keep_poles = particles_.size() == 5 && bound == -1 && policy == generation_references::physical;
+    if (keep_poles) {
+      unsigned vectors = 0;
+      for (const auto& name : particles_) {
+        const auto& p = staged.vertices_model_->particle(name);
+        if (p.mass == "0" || p.color != 1 || (p.spin2 != 0 && p.spin2 != 2)) keep_poles = false;
+        vectors += p.spin2 == 2;
+      }
+      keep_poles = keep_poles && vectors >= 3;
+    }
     auto direct = [&](bool blocks, bool mutual_vectors = false) {
       bool constructed = false;
       run(mutual_vectors ? "Sew with a common pair of null-vector reference spinors" :
               (blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices"), [&] {
-        auto seed = staged.sew_model_trees(blocks, report, mutual_vectors);
+        auto seed = staged.sew_model_trees(blocks, report, mutual_vectors, keep_poles ? &individual_poles : nullptr);
         if (!seed) return;
         constructed = true;
         staged.completed_ = std::move(seed);
@@ -509,6 +523,33 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       record("Tested the common external vector frame after " + failure(checks, false));
       run("Check the paired external vector continuation", [&] { checks = check(); });
     }
+    if (!individual_poles.empty() && !failure(checks, false).empty()) {
+      run("Fit local pole numerators with the poles of each sewn tree", [&] {
+        amplitude trial(particles_,*staged.vertices_model_,*staged.channels_model_,policy);
+        trial.products_ = staged.products_;
+        trial.diagrams_ = std::move(individual_poles);
+        trial.channels_generated_ = trial.diagrams_generated_ = true;
+        Algebra tree(&staged.vertices_model_->algebra());
+        tree.setKinematics(staged.completed_->import_masses(tree),{});
+        auto fit_report = staged.report_;
+        auto fit = massive_local_poles(tree,trial,*staged.vertices_model_,fit_report);
+        if (!fit) return;
+        amp_expression candidate(tree,*fit,masses_);
+        auto audit = check_candidate(candidate);
+        if (!failure(audit,false).empty()) return;
+        record("Completed individual sewn poles after " + failure(checks,false));
+        checks = std::move(audit);
+        staged.report_ = std::move(fit_report);
+        staged.report_.route += "+LocalSinglePoleNumerators";
+        staged.completed_ = staged.before_final_reduction_ = std::move(candidate);
+        staged.completed_->reduce_with_factor_passes(1);
+        staged.high_energy_result_ = staged.completed_;
+        staged.high_energy_report_.route = staged.report_.route;
+        staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_->leaf_count();
+        staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+      });
+    }
+    individual_poles.clear(); // Release the per-tree arena before the remaining checks.
     if (!failure(checks, false).empty()) {
       run("Fit missing signed residues of the sewn seed", [&] {
         auto repaired = staged.repair_sewn_residues(*staged.before_final_reduction_, colors, staged.report_);

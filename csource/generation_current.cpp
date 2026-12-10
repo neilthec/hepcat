@@ -10,6 +10,13 @@ std::string short_head(const Node& n) {
     const auto pos = n.head.find_last_of('`');
     return n.head.substr(pos == std::string::npos ? 0 : pos + 1);
 }
+bool model_scalar(const Algebra& a, Id id) {
+    const auto& node = a.node(id);
+    if (!node.compound || node.head == "ModelParameter") return true;
+    if (node.head != "Rational" && node.head != "Plus" && node.head != "Times" && node.head != "Power")
+        return false;
+    return std::all_of(node.args.begin(),node.args.end(),[&](Id child){ return model_scalar(a,child); });
+}
 bool color_head(const std::string& h) {
     return h == "ColorDelta" || h == "ColorGenerator" || h == "ColorStructure" || h == "ColorTrace";
 }
@@ -98,14 +105,7 @@ std::optional<vector_cubic> minimal_vector_corner(const model& source, const gen
         if (p.mass != "0" || p.spin2 != 2) return {};
     }
     const auto& a = source.algebra();
-    auto scalar = [&](auto& self, Id id) -> bool {
-        const auto& node = a.node(id);
-        if (!node.compound || node.head == "ModelParameter") return true;
-        if (node.head != "Rational" && node.head != "Plus" && node.head != "Times" && node.head != "Power")
-            return false;
-        return std::all_of(node.args.begin(),node.args.end(),[&](Id child){ return self(self,child); });
-    };
-    if (!scalar(scalar,row.factor)) return {};
+    if (!model_scalar(a,row.factor)) return {};
     using pair = std::pair<int,int>;
     std::map<pair,int> degrees;
     std::string chirality;
@@ -153,6 +153,74 @@ std::optional<vector_cubic> minimal_vector_corner(const model& source, const gen
     // Restore the oriented word [ij]^3/([jk][ki]) from sorted brackets.
     if ((j>k) != (k>i)) normalization = -normalization;
     return vector_cubic{i-1,j-1,chirality=="\"Angle\"",normalization};
+}
+
+std::optional<Id> massive_vector_cubic_factor(Algebra& a, const model& source, const model_vertex& row) {
+    if (row.legs.size() != 3 || !model_scalar(a,row.factor)) return {};
+    Id polynomial = row.expression;
+    std::vector<Id> prefactor;
+    if (a.node(polynomial).head == "Times") {
+        std::optional<Id> spin_polynomial;
+        for (Id f : a.node(polynomial).args) {
+            if (model_scalar(a,f)) prefactor.push_back(f);
+            else if (!spin_polynomial) spin_polynomial = f;
+            else return {};
+        }
+        if (!spin_polynomial) return {};
+        polynomial = *spin_polynomial;
+    }
+    const auto& sum = a.node(polynomial);
+    if (sum.head != "Plus" || sum.args.size() != 6) return {};
+    std::array<Id,3> masses;
+    for (int slot=0; slot<3; ++slot) {
+        const auto& p = source.particle(row.legs[slot]);
+        if (p.spin2 != 2 || p.mass == "0") return {};
+        masses[slot] = a.parse(p.mass);
+    }
+    // Orient the three edges as 12, 23, 31. A minimal cubic has precisely
+    // the six mixed-chirality triangles. The mass opposite the odd bracket
+    // multiplies the same scalar coefficient in every triangle.
+    std::optional<Id> coefficient;
+    std::array<bool,8> seen{};
+    for (Id term : sum.args) {
+        const auto& product = a.node(term);
+        if (product.head != "Times") return {};
+        int edges = 0, angles = 0, sign = 1;
+        std::vector<Id> scalars;
+        for (Id factor : product.args) {
+            const auto& bracket = a.node(factor);
+            if (bracket.head != "SpinorChain") {
+                if (!model_scalar(a,factor)) return {};
+                scalars.push_back(factor);
+                continue;
+            }
+            if (bracket.args.size() != 2) return {};
+            const auto& l = a.node(bracket.args[0]);
+            const auto& r = a.node(bracket.args[1]);
+            if (l.head != "Spinor" || r.head != "Spinor" || l.args.size() != 3 || r.args.size() != 3 ||
+                l.args[0] != a.atom("\"Spin\"") || l.args[0] != r.args[0] || l.args[1] != r.args[1]) return {};
+            const bool angle = l.args[1] == a.atom("\"Angle\"");
+            if (!angle && l.args[1] != a.atom("\"Square\"")) return {};
+            int i = a.leg(l.args[2])-1, j = a.leg(r.args[2])-1;
+            if (i < 0 || i > 2 || j < 0 || j > 2 || i == j) return {};
+            if (j != (i+1)%3) { std::swap(i,j); sign = -sign; }
+            const int bit = 1 << i;
+            if (edges & bit) return {};
+            edges |= bit;
+            if (angle) angles |= bit;
+        }
+        if (edges != 7 || angles == 0 || angles == 7 || seen[angles]) return {};
+        seen[angles] = true;
+        const bool first = (angles & 1) != 0, second = (angles & 2) != 0, third = (angles & 4) != 0;
+        const int odd_edge = first == second ? 2 : (first == third ? 1 : 0);
+        scalars.push_back(a.integer(sign));
+        scalars.push_back(a.pow(masses[(odd_edge+2)%3],-1));
+        const Id value = a.mul(std::move(scalars));
+        if (coefficient && value != *coefficient) return {};
+        coefficient = value;
+    }
+    prefactor.push_back(*coefficient);
+    return a.mul(std::move(prefactor));
 }
 
 Id relabel_color(Algebra& a, const model& m, const term& t, std::size_t vi, Id expr,

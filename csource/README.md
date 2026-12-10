@@ -249,7 +249,7 @@ For four massive vectors, the final reduction proposes shorter spinor tensors on
 ### Sew model amplitudes directly
 
 Set `options.method = hepcat::reconstruction_method::sewing` before calling
-`amp.construct(options)`. The five-point SM driver accepts `--method sewing`.
+`amp.construct(options)`. Both the four- and five-point SM drivers accept `--method sewing`.
 Supply an elementary vertex model and a model of complete lower amplitudes,
 as for ordinary construction. Direct sewing groups model trees sharing a
 physical channel and uses a product of complete lower amplitudes when the
@@ -273,6 +273,12 @@ residue, it can fit corrections from its exchange terms and the model's lower
 amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient
 for the sum of exchange trees containing the same lower contact interaction.
 All spin and color components share the fitted coefficients.
+For massive five-point vector amplitudes, a complete lower amplitude can
+already contain several trees in the sewn sum. HEPCAT keeps the pole list
+of each elementary tree so it can combine complete lower products on the
+chosen channels with only the complementary trees. Its local numerator
+fit then uses the remaining signed residues. This is recorded as
+`+LocalSinglePoleNumerators`.
 If a physical channel still fails at the renormalizable energy bound, HEPCAT
 can send the sewn expression and its lower-point residues to factorization
 completion. For four gluons it can solve separately for each independent

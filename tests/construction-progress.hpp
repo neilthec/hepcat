@@ -2,7 +2,7 @@
 // reports retain their original identifiers and full numerical detail.
 #pragma once
 
-#include "amp_expression.hpp"
+#include "amplitude.hpp"
 #include "validation.hpp"
 
 #include <filesystem>
@@ -16,6 +16,15 @@
 #include <vector>
 
 namespace notebook_output {
+
+inline hepcat::reconstruction_method method_option(const std::string& value) {
+    using method = hepcat::reconstruction_method;
+    if (value == "auto") return method::automatic;
+    if (value == "ordinary") return method::ordinary;
+    if (value == "ordered") return method::ordered;
+    if (value == "sewing") return method::sewing;
+    throw std::invalid_argument("Use --method auto, ordinary, ordered or sewing.");
+}
 
 inline std::string number(std::size_t value) {
     std::string digits = std::to_string(value);

@@ -88,7 +88,7 @@ struct block_cut {
 // and retain all elementary trees left over, including local vertices and
 // junctions with no internal fermion. This does not assume an Abelian theory.
 std::optional<amp_expression> amplitude::sew_model_trees(bool use_blocks, construction_report& report,
-                                                         bool mutual_vectors) const {
+                                                         bool mutual_vectors, std::vector<amplitude_item>* individual_poles) const {
     const model& vertices = *vertices_model_;
     const model& lower = *channels_model_;
     const auto n = particles_.size();
@@ -222,6 +222,7 @@ std::optional<amp_expression> amplitude::sew_model_trees(bool use_blocks, constr
     };
 
     report.sewing_block_products = report.sewing_elementary_trees = 0;
+    if (individual_poles) individual_poles->clear();
     for (const auto* group : priority) {
         if (std::any_of(group->trees.begin(), group->trees.end(),
                         [&](std::size_t i) { return covered[i]; })) continue;
@@ -242,7 +243,20 @@ std::optional<amp_expression> amplitude::sew_model_trees(bool use_blocks, constr
     for (std::size_t i = 0; i < trees.size(); ++i) {
         if (covered[i] || trees[i].terms.empty()) continue;
         const auto junction = contracted_junctions.find(i);
-        terms.push_back(junction == contracted_junctions.end() ? sew(vertices, trees[i]) : junction->second);
+        const Id term = junction == contracted_junctions.end() ? sew(vertices, trees[i]) : junction->second;
+        terms.push_back(term);
+        if (individual_poles && !report.sewing_block_products) {
+            // Each root shares the output arena. Its explicit pole inventory lets
+            // the local numerator fit exclude trees already present in a full cut.
+            std::vector<numerator_shell> shells;
+            for (const auto& edge : trees[i].terms.front().edges)
+                shells.push_back({cut_of(edge,n).first, vertices.particle(edge.particle_a).mass});
+            amplitude_item item("0",masses_,std::move(shells));
+            item.expression = sum;
+            item.expression.root_ = term;
+            item.reduced_ = true;
+            individual_poles->push_back(std::move(item));
+        }
         ++report.sewing_elementary_trees;
     }
     Id root = destination.add(std::move(terms));

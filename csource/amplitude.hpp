@@ -181,7 +181,8 @@ public:
 private:
     friend class ordered_shift_evaluator;
     friend class precise_ordered_shift_evaluator;
-    std::optional<amp_expression> sew_model_trees(bool use_blocks, construction_report&, bool mutual_vectors) const;
+    std::optional<amp_expression> sew_model_trees(bool use_blocks, construction_report&, bool mutual_vectors,
+                                                  std::vector<amplitude_item>* individual_poles = nullptr) const;
     std::optional<amp_expression> repair_sewn_residues(const amp_expression&, const std::vector<int>&,
                                                        factorization_report&) const;
     void reconstruct_ordered(const construct_options&, int bound, bool physical_only);

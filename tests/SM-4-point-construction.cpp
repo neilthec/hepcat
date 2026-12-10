@@ -7,6 +7,7 @@
 // notebook's 78 families, or run without options to include all flavor assignments.
 // Numerical checks use 100,000 phase-space points by default. Set --points N to
 // choose a different sample size (minimum 10,000).
+// Use --method sewing to force model sewing.
 // Each run prints its directory under tests/results/spinas-output/SM-4-point.
 // In scores.tsv, notebook_weight and notebook_leaves are measured from the
 // corresponding formula in SM model 2. Each family directory contains a readable
@@ -45,6 +46,7 @@ struct notebook_case {
 struct settings {
     fs::path root = fs::current_path(), output, spinas;
     std::string family;
+    reconstruction_method method = reconstruction_method::automatic;
     std::size_t workers = 0;
     bool list = false, construct_only = false, notebook_only = false, require_size = false;
     external_options engines;
@@ -70,6 +72,7 @@ amplitude construct_case(const notebook_case &entry, const model &sm, const mode
     construct_options construction;
     construction.progress = notebook_output::print_stage;
     construction.workers = run.workers;
+    construction.method = run.method;
     construction.validation.points = run.engines.points;
     construction.validation.seed = run.engines.seed;
 
@@ -216,6 +219,7 @@ Choose the calculation
   --family NAME      Run one family, for example sm01_uUCc.
   --notebook-only    Select the 78 families written out in the notebook.
                      The full catalog also includes their flavor and crossing assignments.
+  --method NAME      Choose auto (default), ordinary, ordered, or sewing.
   --require-size     Also require complexity and leaf count within the stored model sizes.
   --construct-only   Run the native checks and the model comparison.
                      The default run also checks CalcHEP and MadGraph.
@@ -255,6 +259,8 @@ Installations
             config.output = v;
         else if (arg == "--family")
             config.family = v;
+        else if (arg == "--method")
+            config.method = notebook_output::method_option(v);
         else if (arg == "--workers")
             config.workers = integer(v);
         else if (arg == "--points")

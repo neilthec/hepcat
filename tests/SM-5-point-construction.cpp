@@ -8,7 +8,7 @@
 // writes a fresh run under tests/results/spinas-output/SM-5-point. A case is saved
 // only after its native amplitude checks pass. The separate family result includes
 // CalcHEP and MadGraph. --native-only runs the signed native checks alone.
-// --method auto (default), ordinary or ordered selects the reconstruction method.
+// --method auto (default), ordinary, ordered or sewing selects the reconstruction method.
 // --retrieve reads a complete five-point amplitude from SM model 2 and runs fresh checks.
 // --audit-poles lists any stored four- or five-point expressions with a nonphysical denominator.
 // The default is one worker and 100,000 phase-space points per numerical comparison.
@@ -110,13 +110,7 @@ settings options(int argc, char **argv) {
         if (arg=="--independent-helicities") { s.independent_helicities=true; continue; }
         if (++i==argc) throw std::invalid_argument("Missing value for "+arg);
         std::string value=argv[i];
-        if (arg=="--method") {
-            if (value=="auto") set_method(reconstruction_method::automatic);
-            else if (value=="ordinary") set_method(reconstruction_method::ordinary);
-            else if (value=="ordered") set_method(reconstruction_method::ordered);
-            else if (value=="sewing") set_method(reconstruction_method::sewing);
-            else throw std::invalid_argument("Use --method auto, ordinary, ordered or sewing.");
-        }
+        if (arg=="--method") set_method(notebook_output::method_option(value));
         else if (arg=="--root") s.root=value;
         else if (arg=="--output") s.output=value;
         else if (arg=="--case") s.case_id=value;
