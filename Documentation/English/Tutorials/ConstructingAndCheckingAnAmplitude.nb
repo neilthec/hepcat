@@ -76,19 +76,21 @@ factorization. Each worker builds one diagram or channel, sums its internal \
 helicities and reduces it before taking the next one. Build the executable \
 using csource/README.md. You can also send existing Mathematica rows to \
 ReduceNativeAmplitude."}], "TechNoteText"],
-  Cell[TextData[{"The C++ library also offers \
-reconstruct_transverse_expression for fully massive, color-singlet scalar and \
-vector amplitudes with at least two external vectors. When the amplitude \
-vanishes at infinity under the chosen transverse shift, its signed \
-factorization products determine a symbolic expression. See csource/README.md \
-for the call and size limits. Check signed values at higher precision when \
-the extra denominators nearly vanish."}], "TechNoteText"],
-  Cell[TextData[{"Each diagram uses its own numerator shells. Each \
-factorization product uses its channel shell. The returned Diagrams and \
-FactorizationProducts entries preserve the input row order. DiagramRemainders \
-and FactorizationRemainders contain the matching off-cut differences, so \
-adding a remainder to its reduced expression recovers the original away from \
-the cut."}], "TechNoteText"],
+  Cell[TextData[{"In C++, reconstruct_transverse_expression takes signed \
+factorization products for five to twelve massive external scalars, fermions \
+or vectors. At least two external fermions or vectors must supply spinors for \
+the transverse shift. The reconstruction retains SU(3) color factors, so it \
+can be used for amplitudes with external quarks. When the amplitude vanishes \
+at infinity under the chosen shift, the residues determine the symbolic \
+expression. The caller must establish this boundary condition. See \
+csource/README.md for the call and size limits. Use higher precision to check \
+signed amplitudes near a zero of an auxiliary denominator."}],
+   "TechNoteText"], Cell[TextData[{"Each diagram uses its own numerator \
+shells. Each factorization product uses its channel shell. The returned \
+Diagrams and FactorizationProducts entries preserve the input row order. \
+DiagramRemainders and FactorizationRemainders contain the matching off-cut \
+differences, so adding a remainder to its reduced expression recovers the \
+original away from the cut."}], "TechNoteText"],
   Cell[TextData[{"Pass that batch to CompleteNativeFactorization to fit the \
 diagram residues to the sewn channel residues. Each cut supplies equations \
 for the same coefficients. The native solver checks the resulting expression \
