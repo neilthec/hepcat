@@ -259,6 +259,11 @@ and purely bosonic junctions. For example, two neutrino pairs and a tau pair
 can couple to two Z bosons and a Higgs meeting at a ZZh amplitude.
 
 The spin sum depends on the actual cubic spinor amplitudes in the model.
+A four-point exchange has a single internal pole, and the code keeps the
+short spinor triangles of a minimal three-massive-vector interaction. At
+higher multiplicity, the same cubic can be written as a cyclic sum of spinor
+products with a momentum insertion to sew several channels in the same tree.
+The code identifies this interaction by its six relative coefficients.
 For example, a minimally coupled fermion pair can exchange a photon with a
 charged vector pair. When one of those vectors is internal, the contraction
 also retains its momentum along the attached current. This term can survive

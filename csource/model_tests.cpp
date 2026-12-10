@@ -73,10 +73,12 @@ void massive_cubic_recognition() {
     files.write("vars1.mdl", "Name | Value | Comment\nma|3|mass\nmb|5|mass\nmc|7|mass\n======\n");
     files.write("func1.mdl", "Name | Expression\n======\n");
     files.write("prtcls1.mdl", "v|v|v|31|2|ma|0|1||v|v\nw|w|w|32|2|mb|0|1||w|w\n"
-                              "x|x|x|33|2|mc|0|1||x|x\n======\n");
+                              "x|x|x|33|2|mc|0|1||x|x\ny|y|y|34|2|mb|0|1||y|y\n"
+                              "a|a|a|35|0|ma|0|1||a|a\ns|s|s|36|0|mc|0|1||s|s\n======\n");
     const std::string triangles = "mc*<12>*[23]*[31]+mc*[12]*<23>*<31>"
         "+ma*[12]*<23>*[31]+ma*<12>*[23]*<31>+mb*[12]*[23]*<31>+mb*<12>*<23>*[31]";
-    files.write("amps1.mdl", "P1|P2|P3|P4|Factor|Amplitude/Factor\nv|w|x||1|" + triangles + "\n======\n");
+    files.write("amps1.mdl", "P1|P2|P3|P4|Factor|Amplitude/Factor\nv|w|x||1|" + triangles +
+                             "\nx|y|a||1|<12>^2\nx|y|a|s|1|<12>^2\n======\n");
     model vertices(files.dir,1);
     Algebra a(&vertices.algebra());
     const auto& row = vertices.vertices().at(0);
@@ -90,27 +92,36 @@ void massive_cubic_recognition() {
     altered.expression = a.add({row.expression,terms.front()});
     check(!generation::massive_vector_cubic_factor(a,vertices,altered),
           "changed relative cubic coupling incorrectly used the transverse current");
-    const std::vector<std::string> legs{"v","w","w","v"};
-    std::vector<Id> masses;
-    for (const auto& name : legs) masses.push_back(a.parse(vertices.particle(name).mass));
-    a.setKinematics(masses,{});
-    unsigned checked = 0;
-    for (const auto& plan : generation::spinor_tree_plans(vertices,legs)) {
+    // The opposite endpoint uses two open angle spinors in both tests.
+    // Its spin sum is identical for the compact and cyclic continuations,
+    // so any structural difference comes exclusively from the cubic.
+    for (bool five_point : {false,true}) {
+        std::vector<std::string> legs{"v","w","y","a"};
+        if (five_point) legs.push_back("s");
+        std::vector<Id> masses;
+        for (const auto& name : legs) masses.push_back(a.parse(vertices.particle(name).mass));
+        a.setKinematics(masses,{});
+        const auto plans = generation::spinor_tree_plans(vertices,legs);
+        check(plans.size() == 1, "expected a single three-vector exchange");
+        const auto& plan = plans.front();
         const auto& edge = plan.terms.front().edges.at(0);
         const numerator_shell cut{edge.legs,vertices.particle(edge.particle_a).mass};
         const auto raw = generation::sew(a,vertices,legs,plan,false,true,true,false);
-        const auto transverse = generation::sew(a,vertices,legs,plan,false,true,true,false,true);
-        const auto points = pole_fit::model_points(a,vertices,{raw,transverse},{931,953});
+        const auto sewn = generation::sew(a,vertices,legs,plan,false,true,true,false,true);
+        if (!five_point) {
+            check(raw == sewn, "four-point sewing should retain the compact spinor triangles");
+            continue;
+        }
+        check(raw != sewn, "five-point sewing did not exercise the cyclic continuation");
+        const auto points = pole_fit::model_points(a,vertices,{raw,sewn},{931,953});
         bool nonzero = false;
         for (const auto& parameters : points) {
-            const auto components = residue_components(a,cut,{raw,transverse},6167,parameters);
+            const auto components = residue_components(a,cut,{raw,sewn},6167,parameters);
             check(components[0] == components[1], "three-vector cyclic sum changes the signed residue");
             nonzero |= std::any_of(components[0].begin(),components[0].end(),[](const auto& n){ return n != 0; });
         }
         check(nonzero, "zero-only three-vector comparison");
-        ++checked;
     }
-    check(checked == 2, "incomplete three-vector residue fixture");
 }
 
 // Six arbitrary scalar species, one allowed partition and no reference model.

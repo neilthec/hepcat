@@ -287,7 +287,11 @@ class sewing {
                 [&](Id local) { return kinematic(v, local, cache); });
         } else {
             const Id local = model_detail::expand_leg_orbit(a, row.expression);
-            auto current = shared_frame ? transverse_cubic(v) : std::nullopt;
+            // A four-point exchange has only one cut. Keeping its on-shell
+            // spinor triangles lets the local completion cancel insertions
+            // before they grow. The cyclic continuation is useful once several
+            // channels can occur in the same tree.
+            auto current = shared_frame && process.size() > 4 ? transverse_cubic(v) : std::nullopt;
             if (!current) current = resolved_emission(v, local, cache);
             kinematics = current ? *current : kinematic(v, local, cache);
         }
