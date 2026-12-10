@@ -76,6 +76,13 @@ factorization. Each worker builds one diagram or channel, sums its internal \
 helicities and reduces it before taking the next one. Build the executable \
 using csource/README.md. You can also send existing Mathematica rows to \
 ReduceNativeAmplitude."}], "TechNoteText"],
+  Cell[TextData[{"The C++ library also offers \
+reconstruct_transverse_expression for fully massive, color-singlet scalar and \
+vector amplitudes with at least two external vectors. When the amplitude \
+vanishes at infinity under the chosen transverse shift, its signed \
+factorization products determine a symbolic expression. See csource/README.md \
+for the call and size limits. Check signed values at higher precision when \
+the extra denominators nearly vanish."}], "TechNoteText"],
   Cell[TextData[{"Each diagram uses its own numerator shells. Each \
 factorization product uses its channel shell. The returned Diagrams and \
 FactorizationProducts entries preserve the input row order. DiagramRemainders \
@@ -135,21 +142,20 @@ time from lower-point amplitudes and requires a vanishing boundary under an \
 all-line transverse shift. The native README explains how a model declares \
 this assumption. Both routes use an attached Feynman model only for the final \
 independent check."}], "TechNoteText"],
-  Cell[TextData[{"The standalone C++ example in \
-examples/QED-construction.cpp constructs a small QED family, checks \
-it, and retrieves a formula from the full QED catalog. Use \
-write_spinas_process to combine labeled helicities into a numerical process. \
-Use write_external_project to generate the CalcHEP and MadEvent integrations. \
-validate_external_project compares the spin-summed squared amplitude with \
-CalcHEP and compares each massless helicity assignment and their sum with \
-MadGraph at the same momenta. Each full comparison uses at least 10,000 \
-phase-space points. The C++ catalog runners accept --workers 2 to run the \
-external comparisons concurrently on the same seeded sample. For a single \
-backend, workers divide larger samples into consecutive ranges. Use --workers \
-1 for serial timings. For large families the generated CMake project compiles \
-the helicity functions in groups. Set compilation_unit_bytes in the C++ \
-export options to adjust the group size, or set it to zero to compile \
-process.cpp as one file. Build and run instructions are in \
+  Cell[TextData[{"The standalone C++ example in examples/QED-construction.cpp \
+constructs a small QED family, checks it, and retrieves a formula from the \
+full QED catalog. Use write_spinas_process to combine labeled helicities into \
+a numerical process. Use write_external_project to generate the CalcHEP and \
+MadEvent integrations. validate_external_project compares the spin-summed \
+squared amplitude with CalcHEP and compares each massless helicity assignment \
+and their sum with MadGraph at the same momenta. Each full comparison uses at \
+least 10,000 phase-space points. The C++ catalog runners accept --workers 2 \
+to run the external comparisons concurrently on the same seeded sample. For a \
+single backend, workers divide larger samples into consecutive ranges. Use \
+--workers 1 for serial timings. For large families the generated CMake \
+project compiles the helicity functions in groups. Set compilation_unit_bytes \
+in the C++ export options to adjust the group size, or set it to zero to \
+compile process.cpp as one file. Build and run instructions are in \
 csource/README.md."}], "TechNoteText"],
   Cell[TextData[{"Generate and reduce the QED diagrams and channel products \
 directly from model files. Adjust the paths to your checkout."}],

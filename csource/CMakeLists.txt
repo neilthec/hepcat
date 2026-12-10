@@ -16,6 +16,7 @@ add_library(hepcat_reduce
     validation_precision_chart.cpp validation_precision_parameters.cpp
     collect.cpp permutation_sum.cpp presentation.cpp algebra.cpp amp_expression.cpp plain_text.cpp mathematica.cpp
     identities.cpp identity_check.cpp kinematics.cpp spinor.cpp vector_basis.cpp vector_compact.cpp)
+target_sources(hepcat_reduce PRIVATE transverse_expression.cpp)
 target_compile_features(hepcat_reduce PUBLIC cxx_std_17)
 target_include_directories(hepcat_reduce PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(hepcat_reduce SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
@@ -86,6 +87,10 @@ if(BUILD_TESTING)
     target_include_directories(test_general_diagram_preparation SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_general_diagram_preparation PRIVATE hepcat_reduce)
     add_test(NAME general_diagram_preparation COMMAND test_general_diagram_preparation "${HEPCAT_TEST_MODELS}")
+    add_executable(test_transverse_expression ../tests/checks/transverse-expression.cpp)
+    target_include_directories(test_transverse_expression SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_transverse_expression PRIVATE hepcat_reduce)
+    add_test(NAME transverse_expression COMMAND test_transverse_expression "${HEPCAT_TEST_MODELS}")
     add_executable(test_transverse_residue_chart ../tests/checks/transverse-residue-chart.cpp)
     target_include_directories(test_transverse_residue_chart SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_transverse_residue_chart PRIVATE hepcat_reduce)

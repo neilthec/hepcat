@@ -331,6 +331,30 @@ six-point test runner `hepcat-sm-six-transverse` freezes predictions before
 computing a separate signed Feynman reference. Its output retains raw
 discrepancies when an independent high-precision reference replay is needed.
 
+To obtain an ordinary symbolic `amp_expression` for the same boundary assumption,
+include [transverse_expression.hpp](transverse_expression.hpp). First generate the
+signed lower-point products. Then request the transverse expression explicitly.
+
+```cpp
+process.generate_factorization_products(2);
+hepcat::transverse_expression_options options;
+options.vanishing_boundary = true;
+auto trial = hepcat::reconstruct_transverse_expression(process, vertices, options);
+```
+
+This experimental representation accepts five to twelve massive, color-singlet
+scalar or vector legs, including at least two vectors. Scalar shifts borrow an
+external vector spinor. The routine reduces each cut numerator modulo its shifted
+propagator and sums the constant remainders divided by the physical propagators.
+Its algebraic divisions can introduce removable denominators depending on the
+external spin states. Evaluate the result on generic coherent spins and check
+precision when these denominators nearly vanish. The returned expression shares
+repeated subexpressions. Inspect `trial.unique_nodes` and `trial.expanded_nodes`
+before printing it. If a size bound is reached or a regular shift cannot be
+witnessed, `trial.expression` is empty and `trial.detail` gives the reason.
+The witness checks the division denominators. Signed amplitude validation and
+establishing the physical boundary condition are separate checks.
+
 The ordered construction from lower-point amplitudes follows Chen, Liu and Mahbub.
 It starts with zero. On each physical cut it fits the signed difference between the sewn
 lower-point product and the current residue. The correction can use the current propagator
