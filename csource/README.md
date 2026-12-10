@@ -297,6 +297,30 @@ for undeclared multiplicities, independent elementary contacts, explicit
 correction inputs and unsupported reference policies. Eight and nine legs
 retain the ordinary default pending direct comparisons.
 
+For a fully massive color-singlet process with a known vanishing transverse
+boundary, `ordered_shift_evaluator` evaluates the signed amplitude directly
+from its lower-point channel products. It freezes those products and the model
+parameters once. Give each call a conserved on-shell phase-space point, with
+the same coherent spin state on its angle and square spinors. The return value
+is a complex amplitude for those external states. A second direction and a
+second reference choice provide independent consistency checks. This numerical
+interface also accepts complex on-shell momentum matrices via
+`transverse_spin_point`. For example, given an existing `amplitude process`
+and a `validation::point p`:
+
+```cpp
+hepcat::ordered_shift_evaluator evaluate(process);
+const auto signed_amplitude = evaluate(p, 581);
+```
+
+Each quadratic channel pole contributes the value at zero of the linear
+interpolant of its sewn numerator at the two roots, divided by the original
+propagator. The zero-boundary assumption is supplied by the caller. Checking
+different directions cannot establish a missing local contact term. The
+six-point test runner `hepcat-sm-six-transverse` freezes predictions before
+computing a separate signed Feynman reference. Its output retains raw
+discrepancies when an independent high-precision reference replay is needed.
+
 The ordered construction from lower-point amplitudes follows Chen, Liu and Mahbub.
 It starts with zero. On each physical cut it fits the signed difference between the sewn
 lower-point product and the current residue. The correction can use the current propagator

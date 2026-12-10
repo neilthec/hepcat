@@ -1,0 +1,35 @@
+#pragma once
+
+#include "validation_numeric.hpp"
+
+namespace hepcat {
+class amplitude;
+
+// (p^0+p^3,p^1-i p^2,p^1+i p^2,p^0-p^3), in all-incoming conventions.
+// Angles and squares are the two spinor endpoints with the SAME upper
+// little-group polarization on each leg. For a scalar supply any nonzero
+// coherent spinor pair for that momentum; it determines only the deformation.
+struct transverse_spin_point {
+    std::vector<std::array<validation::complex, 4>> momenta;
+    std::vector<validation::spinor> angles, squares;
+    std::uint64_t reference_seed = 0;
+};
+
+// All-line transverse recursion for fully massive, color-singlet amplitudes.
+// The caller must establish that the amplitude has zero boundary for this
+// deformation. An additive local interaction cannot be recovered from cuts.
+// Construction freezes the signed lower amplitudes and the numerical couplings
+// and retains no reference to the process. Const evaluations are thread-safe.
+// A singular auxiliary direction throws residue_singular for caller replay.
+class ordered_shift_evaluator {
+    struct program;
+    std::shared_ptr<const program> compiled_;
+
+public:
+    explicit ordered_shift_evaluator(amplitude &, const validation::parameters &overrides = {},
+                                     std::size_t workers = 1);
+    std::size_t channels() const;
+    validation::complex operator()(const validation::point &, std::uint64_t direction_seed) const;
+    validation::complex operator()(const transverse_spin_point &, std::uint64_t direction_seed) const;
+};
+} // namespace hepcat

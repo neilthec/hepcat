@@ -178,6 +178,7 @@ public:
     std::size_t last_worker_count() const { return last_workers_; }
 
 private:
+    friend class ordered_shift_evaluator;
     void reconstruct_ordered(const construct_options&, int bound, bool physical_only);
     void compact_four_point_fermion_poles(const high_energy_options&);
     bool can_complete_local_energy(const amp_expression&, std::size_t workers) const;

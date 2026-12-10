@@ -613,6 +613,65 @@ std::optional<int> termwise_ceiling(const Algebra& a, Id root, Evaluation& chart
 }
 } // namespace
 
+namespace {
+Q determinant(const Matrix& m) { return m.a*m.d-m.b*m.c; }
+Matrix scaled_matrix(const Matrix& m, const Q& x) { return {m.a*x,m.b*x,m.c*x,m.d*x}; }
+std::pair<std::vector<Matrix>,std::vector<Matrix>> transverse_motion(
+    const std::vector<Frame>& frames, std::size_t direction, const std::vector<int>& fixed_chiralities) {
+    const auto n = frames.size();
+    std::vector<Matrix> p, q;
+    std::vector<Q> weights(n);
+    Generator draw{std::mt19937_64(mix(direction))};
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto &f = frames[i];
+        p.push_back(outer(f.l, f.r) + outer(f.b, f.h));
+        if (f.mass) {
+            const auto u = add(f.l, scale(f.b, f.spin * f.mass / wedge(f.l, f.b)));
+            const auto v = add(scale(f.h, -f.mass / wedge(f.r, f.h)), scale(f.r, f.spin));
+            q.push_back(outer(u, v));
+        } else {
+            if (fixed_chiralities.empty()) throw residue_unsupported("massless transverse chart needs a chirality");
+            // At this chart point p=|l>([r|+x[h|). Hold the spinor
+            // carrying the helicity weight fixed and shift its partner.
+            const auto square = add(f.r, scale(f.h, f.x));
+            q.push_back(fixed_chiralities[i] >= 0 ? outer(f.l, draw.vector())
+                                                 : outer(draw.vector(), square));
+        }
+        if (i >= 4)
+            weights[i] = draw.integer();
+    }
+    fit_detail::sparse_system conservation(4);
+    for (auto component : {&Matrix::a, &Matrix::b, &Matrix::c, &Matrix::d}) {
+        std::vector<Q> row;
+        Q rhs = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i < 4)
+                row.push_back(q[i].*component);
+            else
+                rhs -= weights[i] * (q[i].*component);
+        }
+        if (!conservation.add(row, 0, rhs))
+            throw residue_singular("dependent transverse directions");
+    }
+    if (conservation.rank() != 4)
+        throw residue_singular("nongeneric transverse weights");
+    const auto leading = conservation.solution();
+    std::copy(leading.begin(), leading.end(), weights.begin());
+    if (std::find(weights.begin(), weights.end(), 0) != weights.end())
+        throw residue_singular("nongeneric transverse weights");
+    Matrix sum{};
+    for (std::size_t i = 0; i < n; ++i) {
+        q[i] = scaled_matrix(q[i], weights[i]);
+        sum = sum + q[i];
+        if (determinant(p[i] + q[i]) != determinant(p[i]) || determinant(q[i]) != 0)
+            throw std::logic_error("invalid transverse spinor direction");
+    }
+    if (sum.a || sum.b || sum.c || sum.d)
+        throw std::logic_error("nonconserving transverse shift");
+    return {std::move(p),std::move(q)};
+}
+} // namespace
+
 // At u=1 the chart has P=l r^T+b h^T. For a coherent spin coordinate t,
 // u_i=l+t m b/<l b>, v_i=-m h/[r h]+t r. The dyad u_i v_i^T is null
 // and transverse to P_i. Adding it to P_i preserves the two coherent
@@ -627,63 +686,12 @@ bool transverse_quadratic_channels(Algebra &a, const std::vector<numerator_shell
     std::vector<Q> masses;
     for (Id mass : a.masses())
         masses.push_back(parameters.rational(mass));
-    const auto det = [](const Matrix &m) -> Q { return m.a * m.d - m.b * m.c; };
-    const auto scaled = [](const Matrix &m, const Q &v) -> Matrix {
-        return {v * m.a, v * m.b, v * m.c, v * m.d};
-    };
+    if (fixed_chiralities.empty() && std::find(masses.begin(),masses.end(),0)!=masses.end())
+        return false;
     for (unsigned sample = 221; sample < 253; ++sample)
         try {
             const auto frames = make_chart(masses, sample);
-            const auto n = frames.size();
-            std::vector<Matrix> p, q;
-            std::vector<Q> weights(n);
-            Generator draw{std::mt19937_64(mix(sample))};
-            for (std::size_t i = 0; i < n; ++i) {
-                const auto &f = frames[i];
-                p.push_back(outer(f.l, f.r) + outer(f.b, f.h));
-                if (f.mass) {
-                    const auto u = add(f.l, scale(f.b, f.spin * f.mass / wedge(f.l, f.b)));
-                    const auto v = add(scale(f.h, -f.mass / wedge(f.r, f.h)), scale(f.r, f.spin));
-                    q.push_back(outer(u, v));
-                } else {
-                    if (fixed_chiralities.empty()) return false;
-                    // At this chart point p=|l>([r|+x[h|). Hold the spinor
-                    // carrying the helicity weight fixed and shift its partner.
-                    const auto square = add(f.r, scale(f.h, f.x));
-                    q.push_back(fixed_chiralities[i] >= 0 ? outer(f.l, draw.vector())
-                                                         : outer(draw.vector(), square));
-                }
-                if (i >= 4)
-                    weights[i] = draw.integer();
-            }
-            fit_detail::sparse_system conservation(4);
-            for (auto component : {&Matrix::a, &Matrix::b, &Matrix::c, &Matrix::d}) {
-                std::vector<Q> row;
-                Q rhs = 0;
-                for (std::size_t i = 0; i < n; ++i) {
-                    if (i < 4)
-                        row.push_back(q[i].*component);
-                    else
-                        rhs -= weights[i] * (q[i].*component);
-                }
-                if (!conservation.add(row, 0, rhs))
-                    throw residue_singular("dependent transverse directions");
-            }
-            if (conservation.rank() != 4)
-                continue;
-            const auto leading = conservation.solution();
-            std::copy(leading.begin(), leading.end(), weights.begin());
-            if (std::find(weights.begin(), weights.end(), 0) != weights.end())
-                continue;
-            Matrix sum{};
-            for (std::size_t i = 0; i < n; ++i) {
-                q[i] = scaled(q[i], weights[i]);
-                sum = sum + q[i];
-                if (det(p[i] + q[i]) != det(p[i]) || det(q[i]) != 0)
-                    throw std::logic_error("invalid transverse spinor direction");
-            }
-            if (sum.a || sum.b || sum.c || sum.d)
-                throw std::logic_error("nonconserving transverse shift");
+            auto [p,q] = transverse_motion(frames, sample, fixed_chiralities);
             // Nonzero leading coefficients, discriminants and resultants at one
             // rational point witness generic simple, distinct, quadratic poles.
             // No channel's deformation roots are evaluated.
@@ -695,7 +703,7 @@ bool transverse_quadratic_channels(Algebra &a, const std::vector<numerator_shell
                     slope = slope + q.at(leg - 1);
                 }
                 const Q m = parameters.rational(a.parse(cut.mass));
-                const Q c = det(base) - m * m, h = det(slope), b = det(base + slope) - det(base) - h;
+                const Q c = determinant(base) - m * m, h = determinant(slope), b = determinant(base + slope) - determinant(base) - h;
                 if (!h || !c || b * b == 4 * h * c)
                     throw residue_singular("degenerate quadratic channel");
                 for (const auto &old : poles) {
@@ -820,6 +828,66 @@ energy_chart_validation high_energy_validate_chart(const Algebra& algebra, Id ex
     }
     throw residue_unsupported("unable to certify the requested Laurent powers within the series budget");
 }
+namespace {
+class chart_rational_expression {
+    using fraction = polynomial_field::fraction;
+    const Algebra& a;
+    Evaluation& ev;
+    const polynomial_field& field;
+    std::map<Id,fraction> memo;
+public:
+    chart_rational_expression(const Algebra& a, Evaluation& ev, const polynomial_field& field)
+        : a(a),ev(ev),field(field) {}
+    const fraction& operator()(Id id) {
+        if (auto it = memo.find(id); it != memo.end())
+            return it->second;
+        const auto& n = a.node(id);
+        fraction value;
+        Q exp;
+        if (n.head == "Times" || n.head == "Plus") {
+            bool sum = n.head == "Plus";
+            if (!sum)
+                value.num = {1};
+            for (auto arg : n.args)
+                value = sum ? field.add(value, (*this)(arg)) : field.multiply(value, (*this)(arg));
+        } else if (n.head == "Power" && n.args.size() == 2 && a.number(n.args[1], exp) &&
+                   exp.get_den() == 1 && exp.get_num().fits_slong_p() &&
+                   a.node(n.args[0]).head != "Mom") {
+            value = field.pow((*this)(n.args[0]), exp.get_num().get_si());
+        } else {
+            // Re-express Mom[...]^(2 k) as its polynomial invariant to the
+            // power k. Inverse powers must pass through the GCD operation.
+            if (n.head == "Power" && n.args.size() == 2 && a.node(n.args[0]).head == "Mom" &&
+                a.number(n.args[1], exp) && exp.get_den() == 1 && exp.get_num().fits_slong_p()) {
+                long exponent = exp.get_num().get_si();
+                if (exponent % 2)
+                    throw residue_unsupported("odd momentum power in regularity test");
+                const auto& j = ev.invariant(n.args[0]);
+                if (j.unknown != exact)
+                    throw MoreTerms{};
+                for (const auto& [i, c] : j.terms) {
+                    value.num.resize(i + 1);
+                    value.num[i] = field.coefficient(c);
+                }
+                value = field.pow(field.reduced(std::move(value.num), {1}), exponent / 2);
+            } else {
+                const auto& j = ev.get(id);
+                if (j.unknown != exact)
+                    throw MoreTerms{};
+                for (const auto& [i, c] : j.terms) {
+                    if (i < 0)
+                        throw residue_unsupported("nonpolynomial chart primitive");
+                    value.num.resize(i + 1);
+                    value.num[i] = field.coefficient(c);
+                }
+                value = field.reduced(std::move(value.num), {1});
+            }
+        }
+        return memo.emplace(id, std::move(value)).first->second;
+    }
+};
+} // namespace
+
 regular_chart_validation regularity_chart(const Algebra& a, Id cleared, const std::vector<Id>& probes,
                                           std::size_t sample, std::size_t pairing,
                                           const std::map<Id, Q>& fixed) {
@@ -834,57 +902,9 @@ regular_chart_validation regularity_chart(const Algebra& a, Id cleared, const st
     // by exact polynomial division in a sampled finite field; nested rational
     // continuations would otherwise produce very long GMP Laurent tails.
     polynomial_field field(pairing + 4 * mix(sample));
-    using fraction = polynomial_field::fraction;
     for (int width = 8; width <= 256; width *= 2) {
         Evaluation ev(a, parameters, frame, sample, width, &shears);
-        std::map<Id, fraction> memo;
-        std::function<const fraction&(Id)> evaluate = [&](Id id) -> const fraction& {
-            if (auto it = memo.find(id); it != memo.end())
-                return it->second;
-            const auto& n = a.node(id);
-            fraction value;
-            Q exp;
-            if (n.head == "Times" || n.head == "Plus") {
-                bool sum = n.head == "Plus";
-                if (!sum)
-                    value.num = {1};
-                for (auto arg : n.args)
-                    value = sum ? field.add(value, evaluate(arg)) : field.multiply(value, evaluate(arg));
-            } else if (n.head == "Power" && n.args.size() == 2 && a.number(n.args[1], exp) &&
-                       exp.get_den() == 1 && exp.get_num().fits_slong_p() &&
-                       a.node(n.args[0]).head != "Mom") {
-                value = field.pow(evaluate(n.args[0]), exp.get_num().get_si());
-            } else {
-                // Re-express Mom[...]^(2 k) as its polynomial invariant to the
-                // power k. Inverse powers must pass through the GCD operation.
-                if (n.head == "Power" && n.args.size() == 2 && a.node(n.args[0]).head == "Mom" &&
-                    a.number(n.args[1], exp) && exp.get_den() == 1 && exp.get_num().fits_slong_p()) {
-                    long exponent = exp.get_num().get_si();
-                    if (exponent % 2)
-                        throw residue_unsupported("odd momentum power in regularity test");
-                    const auto& j = ev.invariant(n.args[0]);
-                    if (j.unknown != exact)
-                        throw MoreTerms{};
-                    for (const auto& [i, c] : j.terms) {
-                        value.num.resize(i + 1);
-                        value.num[i] = field.coefficient(c);
-                    }
-                    value = field.pow(field.reduced(std::move(value.num), {1}), exponent / 2);
-                } else {
-                    const auto& j = ev.get(id);
-                    if (j.unknown != exact)
-                        throw MoreTerms{};
-                    for (const auto& [i, c] : j.terms) {
-                        if (i < 0)
-                            throw residue_unsupported("nonpolynomial chart primitive");
-                        value.num.resize(i + 1);
-                        value.num[i] = field.coefficient(c);
-                    }
-                    value = field.reduced(std::move(value.num), {1});
-                }
-            }
-            return memo.emplace(id, std::move(value)).first->second;
-        };
+        chart_rational_expression evaluate(a,ev,field);
         try {
             regular_chart_validation result{evaluate(cleared).den.size() == 1, {}};
             for (Id id : probes) {
@@ -896,5 +916,43 @@ regular_chart_validation regularity_chart(const Algebra& a, Id cleared, const st
         }
     }
     throw residue_unsupported("regularity primitive exceeds the polynomial chart budget");
+}
+
+std::vector<std::uint64_t> transverse_residue_chart(const Algebra& a,
+    const std::vector<std::pair<Id, Id>>& channels, const std::vector<Id>& probes,
+    std::size_t sample, std::size_t direction, const std::map<Id,Q>& fixed, std::size_t field_seed) {
+    Parameters parameters(a,sample,fixed);
+    std::vector<Q> masses;
+    for (Id m : a.masses()) masses.push_back(parameters.rational(m));
+    if (masses.size()<5 || std::find(masses.begin(),masses.end(),0)!=masses.end())
+        throw residue_unsupported("transverse residue chart requires five or more massive legs");
+    const auto frames = make_chart(masses,sample);
+    auto [p,q] = transverse_motion(frames,direction,{});
+    std::vector<shear> shift, identity(frames.size());
+    for(std::size_t i=0;i<frames.size();++i) {
+        const Q m2=masses[i]*masses[i];
+        const Matrix inverse{p[i].d/m2,-p[i].b/m2,-p[i].c/m2,p[i].a/m2};
+        shift.push_back({product(q[i],inverse),{}});
+    }
+    const polynomial_field field(field_seed);
+    for(int width=8;width<=256;width*=2) try {
+        Evaluation ev(a,parameters,frames,sample,width,&shift);
+        chart_rational_expression along(a,ev,field);
+        std::vector<std::uint64_t> result(1);
+        for (auto [d,target]:channels)
+            result[0]=(result[0]+field.quadratic_residue(along(target),along(d)))%field.modulus();
+        if (!probes.empty()) {
+            Evaluation at_origin(a,parameters,frames,sample,width,&identity);
+            chart_rational_expression fixed_point(a,at_origin,field);
+            for(Id id:probes) {
+                const auto& v=fixed_point(id);
+                if(v.den!=std::vector<std::uint64_t>{1} || v.num.size()>1)
+                    throw std::logic_error("unshifted probe varies along the identity deformation");
+                result.push_back(v.num.empty()?0:v.num.front());
+            }
+        }
+        return result;
+    }catch(const MoreTerms&) {}
+    throw residue_unsupported("transverse primitive exceeds the polynomial chart budget");
 }
 } // namespace hepcat

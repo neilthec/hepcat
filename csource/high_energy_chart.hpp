@@ -11,6 +11,16 @@ bool transverse_quadratic_channels(Algebra&, const std::vector<numerator_shell>&
                                    const std::map<Id,mpq_class>& parameter_values,
                                    const std::vector<int>& fixed_chiralities = {});
 
+// Numerical all-line recursion in a prime field on a conserved massive chart.
+// Each pair is (PropDen, signed complete lower product including that pole).
+// Only the first entry of the returned vector is a reconstruction. Later entries
+// are independently supplied expressions evaluated at the unshifted point.
+// Select a second direction to check the assumption of a vanishing boundary.
+std::vector<std::uint64_t> transverse_residue_chart(
+    const Algebra&, const std::vector<std::pair<Id,Id>>& signed_channels,
+    const std::vector<Id>& unshifted_probes, std::size_t sample, std::size_t direction,
+    const std::map<Id,mpq_class>& parameter_values, std::size_t field = 0);
+
 // Rows contain the coefficients of powers above E^energy_bound, one column
 // per expression. Kinematics and normalized coherent spin states vary with
 // the sample index. Entries are exact rationals in independent field components.

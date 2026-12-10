@@ -9,7 +9,7 @@ find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
-    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
+    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
@@ -85,6 +85,10 @@ if(BUILD_TESTING)
     target_include_directories(test_general_diagram_preparation SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_general_diagram_preparation PRIVATE hepcat_reduce)
     add_test(NAME general_diagram_preparation COMMAND test_general_diagram_preparation "${HEPCAT_TEST_MODELS}")
+    add_executable(test_transverse_residue_chart ../tests/checks/transverse-residue-chart.cpp)
+    target_include_directories(test_transverse_residue_chart SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_transverse_residue_chart PRIVATE hepcat_reduce)
+    add_test(NAME transverse_residue_chart COMMAND test_transverse_residue_chart)
     add_executable(test_packed_channel_expression ../tests/checks/packed-channel-expression.cpp)
     target_include_directories(test_packed_channel_expression SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_packed_channel_expression PRIVATE hepcat_reduce)

@@ -110,6 +110,29 @@ class polynomial_field {
         word norm = inverse(den.back());
         return {scaled(std::move(num), norm), scaled(std::move(den), norm)};
     }
+    word modulus() const { return prime; }
+
+    // For F = N/D with a simple quadratic pole D(z), return the sum of the
+    // two contributions to F(0). Reduce D*F in the quadratic quotient. This
+    // also handles a numerator that vanishes at just one of the two roots.
+    word quadratic_residue(const fraction& target, const fraction& pole) const {
+        const auto& d = pole.num;
+        if (pole.den != poly{1} || d.size() != 3 || !d[0] ||
+            mul(d[1],d[1]) == mul(4,mul(d[0],d[2])))
+            throw residue_singular("expected a distinct pair of transverse poles away from the origin");
+        const auto value = multiply(target,pole);
+        auto n = divide(value.num,d).second, g = divide(value.den,d).second;
+        n.resize(2);
+        g.resize(2);
+        const auto leading = inverse(d[2]);
+        const auto m0 = (prime-mul(d[0],leading))%prime, m1 = (prime-mul(d[1],leading))%prime;
+        const auto t = (g[0]+mul(g[1],m1))%prime;
+        const auto determinant = (mul(g[0],t)+prime-mul(m0,mul(g[1],g[1])))%prime;
+        if (!determinant) throw residue_singular("multiple or coincident transverse poles");
+        const auto numerator = (mul(n[0],t)+prime-mul(m0,mul(n[1],g[1])))%prime;
+        return mul(numerator,inverse(mul(determinant,d[0])));
+    }
+
     fraction add(const fraction& a, const fraction& b) const {
         if (a.den == b.den)
             return reduced(sum(a.num, b.num), a.den);
