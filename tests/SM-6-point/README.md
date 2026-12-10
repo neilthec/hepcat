@@ -59,6 +59,16 @@ in each sector's inventory order and records the selection and engine
 outcome under `external-sectors/`. A sector without a complete signed
 family receives an explicit status.
 
+To use these signed six-point amplitudes in an existing production campaign,
+run `adopt-sewing.py --work PRODUCTION --root COMPARISON_CHECKOUT --binary
+COMPARISON_BINARY --manifest COMPARISON.tsv --output PAIRED_RESULTS`.
+Supply the exact comparison executable and frozen checkout. The importer
+checks the model fingerprints and the 100,000-point signed results for every
+helicity before filling missing production rows under the family's lock.
+Existing passing production results take precedence. Add `--external` to
+run the production CalcHEP and MadGraph checks on the assembled family.
+Use `--sector` or `--family` to limit the import.
+
 From the HEPCAT repository root, generate the manifest, check its coverage against the matched Feynman model, and build the two drivers.
 
 ```sh

@@ -46,7 +46,10 @@ if [[ -n ${HEPCAT_CASE_VMEM_MB:-} ]]; then
     ulimit -v "$(( HEPCAT_CASE_VMEM_MB * 1024 ))"
 fi
 exit_code=0
-for (( index=first; index<limit; ++index )); do
+# A replay manifest may have gaps. Keep the original indices so both the
+# phase-space seed and the method order agree with the initial comparison.
+while read -r index; do
+    if [[ ! $index =~ ^[0-9]+$ ]]; then echo "Invalid case index" >&2; exit 2; fi
     if ! "${HEPCAT_PYTHON:-python3}" "$root/tests/SM-6-point/compare-sewing.py" run \
         --root "$root" --binary "$binary" --manifest "$manifest" --index "$index" \
         --output "$output" --points "${HEPCAT_POINTS:-100000}" --seed "${HEPCAT_SEED:-861811}" \
@@ -54,5 +57,5 @@ for (( index=first; index<limit; ++index )); do
         # Each pair leaves both raw receipts; keep testing subsequent pairs.
         exit_code=1
     fi
-done
+done < <(awk -F '\t' -v start="$first" -v stop="$limit" 'NR >= start+2 && NR < stop+2 {print $1}' "$manifest")
 exit "$exit_code"

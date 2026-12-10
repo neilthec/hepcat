@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,83 @@ import campaign
 
 
 class CampaignTests(unittest.TestCase):
+    def test_import_only_complete_signed_family_and_keep_existing_passes(self):
+        api = runpy.run_path(str(Path(__file__).with_name("adopt-sewing.py")))
+        compare = api["comparator"]()
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)/"production"
+            comparison = Path(tmp)/"comparison"
+            members = {sign: ["ne", "Ne", "nm", "Nm", "Z", "A." + sign] for sign in "+-"}
+            sources = {tuple(legs): comparison / ("case" + sign) / "sewing" for sign, legs in members.items()}
+            def write(sign):
+                legs = members[sign]
+                target = sources[tuple(legs)]
+                native = target/"native"
+                native.mkdir(parents=True, exist_ok=True)
+                (native/"inputs.txt").write_text("All-incoming legs " + " ".join(legs) + "\nSeed 17\nPoints 100000\n")
+                (native/"validation.txt").write_text("Seed 17, requested points 100000\nFeynman\tPASS\t100000\t4\t0\n")
+                (native/"construction.txt").write_text("Method sewing\n")
+                (native/"amplitude.expr").write_text("signed expression " + sign)
+                (native/"status").write_text("NATIVE_PASS\n")
+                campaign.dump(target/"result.json", dict(case="case"+sign, method="sewing", final_method="sewing",
+                    seed=17, points=100000, status="PASS", legs=",".join(legs), inputs_sha256="inputs",
+                    native_receipt_sha256=compare.native_receipt_digest(native)))
+            def adopt(signature="inputs"):
+                return api["adopt"](work, "sector", "family", members, sources, signature, "binary", compare)
+            dest = work/"sectors/sector/family"
+            write("+")
+            self.assertEqual(adopt(), "AWAITING_SIGNED_FAMILY")
+            self.assertFalse(dest.exists())
+            write("-")
+            with self.assertRaisesRegex(ValueError, "Mismatched frozen inputs"):
+                adopt("different model or binary")
+            source = sources[tuple(members["-"])]/"native"
+            (source/"amplitude.expr").write_text("swapped expression")
+            self.assertEqual(adopt(), "INCOMPLETE_SIGNED_FAMILY")
+            self.assertFalse(dest.exists())
+            write("-")
+            (source/"validation.txt").write_text("Seed 17, requested points 100000\nFeynman\tFAIL\t100000\t4\t1\n")
+            self.assertEqual(adopt(), "INCOMPLETE_SIGNED_FAMILY")
+            write("-")
+            self.assertEqual(adopt(), "ADOPTED")
+            for sign, legs in members.items():
+                slot = dest/"native"/sign
+                self.assertTrue(campaign.native_pass(slot, legs, 100000, 17))
+                self.assertEqual((slot/"amplitude.expr").read_text(), "signed expression " + sign)
+                self.assertEqual(campaign.read(slot/"constructor.json")["native_receipt_sha256"],
+                                 compare.native_receipt_digest(slot))
+            self.assertFalse((dest/"external").exists())
+            self.assertEqual(adopt(), "NATIVE_ALREADY_PRESENT")
+            # An independent previously passing helicity stays in place when a
+            # missing partner has to be restored.
+            (dest/"native/+/amplitude.expr").write_text("existing validated result")
+            (dest/"native/-/status").write_text("UNRESOLVED")
+            self.assertEqual(adopt(), "ADOPTED")
+            self.assertEqual((dest/"native/+/amplitude.expr").read_text(), "existing validated result")
+            external = dest/"external"
+            external.mkdir()
+            for name in campaign.EXTERNAL_REPORTS:
+                (external/name).write_text("already validated")
+            (external/"status").write_text("EXTERNAL_PASS")
+            campaign.seal_external(external, dest/"native", members)
+            self.assertEqual(adopt(), "EXTERNAL_ALREADY_PASSED")
+
+    def test_import_rejects_different_frozen_model(self):
+        api = runpy.run_path(str(Path(__file__).with_name("adopt-sewing.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            w, src = Path(tmp)/"production", Path(tmp)/"comparison"
+            mdl = Path("models/amps1.mdl")
+            for folder, text in ((w/"checkout", "production SM"), (src, "different SM")):
+                (folder/mdl).parent.mkdir(parents=True)
+                (folder/mdl).write_text(text)
+            (w/"manifest.tsv").write_text("frozen manifest")
+            paths = ("manifest.tsv", "checkout/models/amps1.mdl")
+            (w/"sha256.txt").write_text("".join(campaign.file_digest(w/p) + "  " + p + "\n" for p in paths))
+            args = ["adopt-sewing.py", "--work", str(w), "--root", str(src), "--binary", "unused",
+                    "--output", "unused", "--manifest", "unused"]
+            with patch.object(sys, "argv", args), self.assertRaisesRegex(ValueError, "Comparison model differs"):
+                api["main"]()
+
     def test_archived_measurement_checks_signed_receipt_before_reuse(self):
         comparison = runpy.run_path(str(Path(__file__).with_name("compare-sewing.py")))
         with tempfile.TemporaryDirectory() as tmp:

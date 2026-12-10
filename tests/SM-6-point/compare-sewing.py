@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from campaign import native_pass
+from campaign import file_digest, native_pass
 from inventory import ROOT, inventory
 
 
@@ -24,7 +24,7 @@ PILOT = (
     "h,h,h,h,h,h", "ne,Ne,nm,Nm,nl,Nl", "ne,Ne,nm,Nm,l,L", "u,U,d,D,s,S",
 )
 MANIFEST_FIELDS = ("index", "case", "sector", "legs")
-RESULT_FIELDS = ("index", "case", "sector", "legs", "points", "seed", "workers", "host", "inputs_sha256",
+RESULT_FIELDS = ("index", "case", "sector", "legs", "points", "seed", "workers", "host", "inputs_sha256", "native_receipt_sha256",
                  "method", "final_method", "sewing_route", "block_products", "elementary_trees",
                  "status", "complexity", "construction_s", "construction_peak_bytes",
                  "validation_s", "construct_and_validate_s", "process_peak_bytes", "elapsed_s", "returncode")
@@ -50,6 +50,24 @@ def write_manifest(a):
         writer.writerow(MANIFEST_FIELDS)
         for n, case in enumerate(cases(a.root, a.scope, a.legs)):
             writer.writerow((n, *case))
+
+
+def write_replay_manifest(a):
+    with a.manifest.open(newline="") as src, a.output.open("x", newline="") as dest:
+        writer = csv.DictWriter(dest, MANIFEST_FIELDS, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        for row in csv.DictReader(src, delimiter="\t"):
+            for method in ("ordinary", "sewing"):
+                receipt = a.previous / row["case"] / method / "result.json"
+                if not receipt.is_file():
+                    break
+                result = read_measurement(receipt)
+                if (result["status"] != "PASS" or result["legs"] != row["legs"]
+                        or str(result["index"]) != row["index"] or result["method"] != method):
+                    break
+            else:
+                continue
+            writer.writerow(row)
 
 
 def select_row(path, index):
@@ -122,6 +140,8 @@ def run_method(a, case, method, signature):
         "Total seconds ": "construct_and_validate_s", "Process peak RSS (bytes) ": "process_peak_bytes"}))
     if row["status"] == "PASS" and row.get("final_method") != method:
         row["status"] = "INVALID_RECEIPT"
+    if row["status"] == "PASS":
+        row["native_receipt_sha256"] = native_receipt_digest(native)
     pending = receipt.with_suffix(".tmp")
     pending.write_text(json.dumps(row, indent=2) + "\n")
     pending.replace(receipt)
@@ -138,6 +158,13 @@ def run_pair(a):
     return 0 if all(passed) else 1
 
 
+def native_receipt_digest(native):
+    digest = hashlib.sha256()
+    for name in ("inputs.txt", "construction.txt", "amplitude.expr", "validation.txt", "status"):
+        digest.update(name.encode() + b"\0" + file_digest(native / name).encode())
+    return digest.hexdigest()
+
+
 def read_measurement(path):
     row = json.loads(path.read_text())
     if row["status"] == "PASS":
@@ -148,6 +175,8 @@ def read_measurement(path):
         if (row.get("case") != directory.parent.name or row.get("method") != method
                 or row.get("final_method") != method or recorded.get("method") != method
                 or not native_pass(native, row["legs"].split(","), row["points"], row["seed"])):
+            row["status"] = "INVALID_RECEIPT"
+        elif row.get("native_receipt_sha256") and row["native_receipt_sha256"] != native_receipt_digest(native):
             row["status"] = "INVALID_RECEIPT"
     return row
 
@@ -257,6 +286,9 @@ def main():
     manifest.add_argument("--scope", choices=("pilot", "all"), default="pilot")
     manifest.add_argument("--legs", nargs="+", type=int, choices=(4, 5, 6), default=[4, 5, 6])
     manifest.add_argument("--output", type=Path, required=True)
+    replay = commands.add_parser("replay-manifest", help="select every previously incomplete pair, keeping its seed")
+    for name in ("previous", "manifest", "output"):
+        replay.add_argument("--" + name, type=Path, required=True)
     run = commands.add_parser("run", help="run one pair in a new case directory")
     run.add_argument("--root", type=Path, default=ROOT)
     run.add_argument("--binary", type=Path, required=True)
@@ -285,6 +317,8 @@ def main():
         if len(set(a.legs)) != len(a.legs):
             parser.error("Repeated multiplicity")
         write_manifest(a)
+    elif a.task == "replay-manifest":
+        write_replay_manifest(a)
     elif a.task in ("run", "external"):
         if a.points < 10000 or min(a.seed, a.workers, getattr(a, "timeout", 1)) < 1 or a.index < 0:
             parser.error("Supply at least 10000 points, a nonnegative index, and positive seed/workers/timeout")
