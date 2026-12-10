@@ -148,6 +148,7 @@ def freeze(work, a):
         shutil.copy2(str(ext), str(work/'external'))
     shutil.copy2(str(a.manifest), str(work/'manifest.tsv'))
     shutil.copy2(__file__, str(work/'campaign.py'))
+    shutil.copy2(Path(__file__).with_name('pool.py'), work/'pool.py')
     (work/'sectors').mkdir(exist_ok=True)
     (work/'logs').mkdir(exist_ok=True)
     digests = []
@@ -477,6 +478,8 @@ def main():
     p.add_argument('--retry-incomplete',action='store_true')
     p.add_argument('--sector',action='append')
     p.add_argument('--parallel',type=int,default=4)
+    p.add_argument('--pool',action='store_true',help='Share work across sectors with a global concurrency cap')
+    p.add_argument('--chunk',type=int,default=8,help='Queued tasks per pool lane')
     p.add_argument('--wave-size',type=int,default=16)
     p.add_argument('--cpus',type=int,default=2)
     p.add_argument('--mem',default='8G')
@@ -497,6 +500,10 @@ def main():
     cfg=read(w/'config.json')
     if a.action=='status':
         status(w,cfg); return 0
+    if a.action=='start' and a.pool:
+        import pool
+        pool.begin(w,cfg,a.parallel,a.chunk,fresh=True)
+        return 0
     if a.action=='worker':
         sector,families=read(w/('plan-%s.json'%a.plan))[a.index]
         return family_worker(w,cfg,sector,families[int(os.environ['SLURM_ARRAY_TASK_ID'])],a.plan)
@@ -505,6 +512,14 @@ def main():
             new_plan(w,cfg,1); return 0
         state=read(w/'state.json')
         plan,index=state['plan'],state['index']
+        if state.get('mode')=='pool':
+            if a.action=='advance':
+                return 0
+            if a.retry_incomplete or a.external:
+                p.error('Use pool.py retry after all active jobs finish, or start a separate campaign for a revised binary.')
+            import pool
+            pool.resume(w,cfg)
+            return 0
         if a.action=='advance':
             if a.plan==plan and a.index==index and not state.get('done'):
                 queue(w,cfg,plan,index+1,state)
