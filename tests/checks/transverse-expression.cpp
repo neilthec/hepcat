@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 using namespace hepcat;
@@ -105,7 +106,17 @@ int main(int argc, char **argv) try {
         ordered_masses.push_back(a.parse(mass));
     a.setKinematics(ordered_masses, {});
     const auto candidate = validation_detail::import_expression(a, *result.expression);
-    if (argc == 2) {
+    std::set<Id> seen;
+    auto check_endpoint = [&](auto &self, Id id) -> void {
+        if (!seen.insert(id).second)
+            return;
+        const auto &node = a.node(id);
+        require(node.head != "Transported" && node.head != "\"Xi\"", "internal spinor in final expression");
+        for (Id child : node.args)
+            self(self, child);
+    };
+    check_endpoint(check_endpoint, candidate);
+    if (legs.size() == 5) {
         auto inventory = validation_detail::validation_inventory(
             a, process, amp_expression("0", process.external_masses()), false);
         std::vector<std::pair<Id, Id>> cuts;

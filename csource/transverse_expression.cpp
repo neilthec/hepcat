@@ -536,7 +536,10 @@ transverse_expression_result reconstruct_transverse_expression(const amplitude &
             }
             shift.budget();
         }
-        auto bindings = pole_fit::model_points(a, vertices, roots, {1009}).at(0);
+        const auto parameter_points = pole_fit::model_points(a, vertices, roots, {1009});
+        if (parameter_points.empty())
+            throw unavailable("Model parameters have no supported exact regularity point");
+        const auto &bindings = parameter_points.front();
         for (unsigned sample = 995; sample < 1007 && !result.regularity_witnesses; ++sample)
             try {
                 if (equal_at_external_point(a, witnesses, sample, bindings))
