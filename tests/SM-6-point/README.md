@@ -22,7 +22,21 @@ python3 "$driver" summarize --output "$work" --manifest "$work/pilot.tsv"
 
 Pilot indices 0 to 13 span four, five and six legs. On Slurm,
 `compare-sewing.slurm` runs a chunk of consecutive indices per array task.
-Its header includes a submission example. Use `--scope all --legs 4 5 6` for all
+Its header includes a submission example.
+
+By default `--timeout` covers construction and signed validation together.
+For expensive validation, `--timeout 900 --validation-timeout 3600` allows
+900 seconds for construction, then a fresh hour from the native
+`before-validation.txt` marker for the signed checks. Pass the validation
+seconds as the optional seventh argument to the Slurm script. Allocate
+enough Slurm wall time for both methods in every row. A timed-out receipt
+includes its phase, elapsed time and the child's exit status. It also retains
+the construction time and peak memory when validation had started.
+Use one worker for comparable speed and memory measurements. A multiworker
+retry can finish an expensive validation sooner. Keep that result in a
+separate output directory and compare timing within the same worker count.
+
+Use `--scope all --legs 4 5 6` for all
 model-connected families and every labeled massless-vector helicity.
 `run` requires a fresh output directory for each case and method.
 `measurements.tsv` includes failures, unresolved cases and timeouts.

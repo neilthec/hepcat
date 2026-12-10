@@ -27,7 +27,8 @@ MANIFEST_FIELDS = ("index", "case", "sector", "legs")
 RESULT_FIELDS = ("index", "case", "sector", "legs", "points", "seed", "workers", "host", "inputs_sha256", "native_receipt_sha256",
                  "method", "final_method", "sewing_route", "block_products", "elementary_trees",
                  "status", "complexity", "construction_s", "construction_peak_bytes",
-                 "validation_s", "construct_and_validate_s", "process_peak_bytes", "elapsed_s", "returncode")
+                 "validation_s", "construct_and_validate_s", "process_peak_bytes", "elapsed_s", "returncode",
+                 "timeout_s", "validation_timeout_s", "failed_phase")
 
 
 def cases(root, scope, counts):
@@ -103,35 +104,79 @@ def input_signature(root, binary):
     return digest.hexdigest()
 
 
+def timed_child(command, log, boundary, timeout, validation_timeout):
+    """Give construction and validation separate clocks when requested."""
+    with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as child:
+        phase = "construction"
+        try:
+            if validation_timeout is None:
+                return child.wait(timeout=timeout), None
+            last_absent = time.monotonic()
+            deadline = last_absent + timeout
+            while True:
+                now = time.monotonic()
+                try:
+                    mtime = boundary.stat().st_mtime
+                except FileNotFoundError:
+                    last_absent = now
+                else:
+                    # Bound any filesystem clock skew to the last polling
+                    # interval. Count time already spent validating within it.
+                    transition = max(last_absent, now - max(0, time.time() - mtime))
+                    if transition > deadline:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    phase = "validation"
+                    return child.wait(timeout=max(0, transition + validation_timeout - now)), None
+                remaining = deadline - now
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    return child.wait(timeout=min(0.25, remaining, validation_timeout)), None
+                except subprocess.TimeoutExpired:
+                    pass
+        except subprocess.TimeoutExpired:
+            child.kill()
+            if validation_timeout is None and boundary.exists():
+                phase = "validation"
+            return child.wait(), phase
+        except BaseException:
+            child.kill()
+            raise
+
+
 def run_method(a, case, method, signature):
     output = a.output / case["case"] / method
     output.mkdir(parents=True, exist_ok=False)
     receipt, native = output / "result.json", output / "native"
     seed = a.seed + int(case["index"])
+    validation_timeout = getattr(a, "validation_timeout", None)
     row = dict(case, points=a.points, seed=seed, workers=a.workers, method=method,
+               timeout_s=a.timeout, validation_timeout_s=validation_timeout,
                status="INCOMPLETE", host=platform.node(), inputs_sha256=signature)
     command = [str(a.binary.resolve()), str(a.root.resolve()), str(native.resolve()), str(a.points),
                str(seed), str(a.workers), "--method", method, *case["legs"].split(",")]
     start = time.monotonic()
+    boundary = native / "before-validation.txt"
     with (output / "run.log").open("w") as log:
-        try:
-            child = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=a.timeout)
-            status = native / "status"
-            marker = status.read_text().strip() if status.exists() else ""
-            row["returncode"] = child.returncode
-            if child.returncode == 0 and marker == "NATIVE_PASS":
-                row["status"] = ("PASS" if native_pass(native, case["legs"].split(","), a.points, seed)
-                                 else "INVALID_RECEIPT")
-            elif marker in {"VALIDATION_FAIL", "VALIDATION_UNRESOLVED", "CONSTRUCTION_UNRESOLVED"}:
-                row["status"] = marker
-            else:
-                row["status"] = "ERROR"
-        except subprocess.TimeoutExpired:
-            row["status"] = "TIMEOUT"
+        code, timed_out_phase = timed_child(command, log, boundary, a.timeout, validation_timeout)
+    row["returncode"] = code
+    status = native / "status"
+    marker = status.read_text().strip() if status.exists() else ""
+    if timed_out_phase:
+        row["status"] = "TIMEOUT"
+    elif code == 0 and marker == "NATIVE_PASS":
+        row["status"] = ("PASS" if native_pass(native, case["legs"].split(","), a.points, seed)
+                         else "INVALID_RECEIPT")
+    elif marker in {"VALIDATION_FAIL", "VALIDATION_UNRESOLVED", "CONSTRUCTION_UNRESOLVED"}:
+        row["status"] = marker
+    else:
+        row["status"] = "ERROR"
+    if row["status"] != "PASS":
+        row["failed_phase"] = timed_out_phase or ("validation" if boundary.exists() else "construction")
     row["elapsed_s"] = round(time.monotonic() - start, 6)
     if input_signature(a.root, a.binary) != signature:
         raise RuntimeError("Benchmark executable or models changed during the run")
-    row.update(properties(native / "before-validation.txt", {
+    row.update(properties(boundary, {
         "Construction seconds ": "construction_s", "Construction peak RSS (bytes) ": "construction_peak_bytes"}))
     row.update(properties(native / "construction.txt", {
         "Method ": "final_method", "Expression complexity ": "complexity", "Validate\t": "validation_s",
@@ -140,6 +185,7 @@ def run_method(a, case, method, signature):
         "Total seconds ": "construct_and_validate_s", "Process peak RSS (bytes) ": "process_peak_bytes"}))
     if row["status"] == "PASS" and row.get("final_method") != method:
         row["status"] = "INVALID_RECEIPT"
+        row["failed_phase"] = "validation"
     if row["status"] == "PASS":
         row["native_receipt_sha256"] = native_receipt_digest(native)
     pending = receipt.with_suffix(".tmp")
@@ -298,7 +344,8 @@ def main():
     run.add_argument("--points", type=int, default=100000)
     run.add_argument("--seed", type=int, default=861811)
     run.add_argument("--workers", type=int, default=1)
-    run.add_argument("--timeout", type=int, default=3600, help="seconds per method")
+    run.add_argument("--timeout", type=int, default=3600, help="seconds per method, or for construction when --validation-timeout is set")
+    run.add_argument("--validation-timeout", type=int, help="separate seconds for signed validation once construction finishes")
     external = commands.add_parser("external", help="validate a complete, previously sewn family with CalcHEP and MadGraph")
     external.add_argument("--root", type=Path, default=ROOT)
     external.add_argument("--binary", type=Path, required=True, help="hepcat-sm-six-validate executable")
@@ -320,6 +367,8 @@ def main():
     elif a.task == "replay-manifest":
         write_replay_manifest(a)
     elif a.task in ("run", "external"):
+        if a.task == "run" and a.validation_timeout is not None and a.validation_timeout <= 0:
+            parser.error("--validation-timeout must be positive")
         if a.points < 10000 or min(a.seed, a.workers, getattr(a, "timeout", 1)) < 1 or a.index < 0:
             parser.error("Supply at least 10000 points, a nonnegative index, and positive seed/workers/timeout")
         return run_pair(a) if a.task == "run" else external_family(a)

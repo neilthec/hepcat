@@ -15,6 +15,45 @@ import campaign
 
 
 class CampaignTests(unittest.TestCase):
+    def test_comparison_phase_timeouts_and_exit_status(self):
+        comparison = runpy.run_path(str(Path(__file__).with_name("compare-sewing.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            child = root/"native-test"
+            child.write_text(f"#!{sys.executable}\n" + """
+from pathlib import Path
+import sys, time
+out = Path(sys.argv[2])
+out.mkdir()
+mode = sys.argv[-1]
+if mode == 'construction-stall':
+    time.sleep(10)
+(out / 'before-validation.txt').write_text('Construction seconds 0.01\\nConstruction peak RSS (bytes) 4096\\n')
+time.sleep(10 if mode == 'validation-stall' else 0.7)
+(out / 'status').write_text('VALIDATION_UNRESOLVED\\n')
+sys.exit(7)
+""")
+            child.chmod(0o755)
+            sig = comparison["input_signature"](root, child)
+            for name, leg, budget, validation, outcome, phase in (
+                    ("construction", "construction-stall", .35, 1, "TIMEOUT", "construction"),
+                    ("validation", "validation-stall", 1, .15, "TIMEOUT", "validation"),
+                    ("separate", "native-failure", .35, 1.5, "VALIDATION_UNRESOLVED", "validation"),
+                    ("combined", "native-failure", .35, None, "TIMEOUT", "validation")):
+                with self.subTest(name=name):
+                    args = argparse.Namespace(root=root, binary=child, output=root/name, points=10000,
+                                              seed=7, workers=1, timeout=budget, validation_timeout=validation)
+                    case = {"case":"row", "sector":"pilot", "index":0, "legs":leg}
+                    self.assertFalse(comparison["run_method"](args, case, "sewing", sig))
+                    row = json.loads((args.output/"row"/"sewing"/"result.json").read_text())
+                    self.assertEqual((row["status"], row["failed_phase"]), (outcome, phase))
+                    self.assertEqual(row.get("construction_peak_bytes"), "4096" if phase == "validation" else None)
+                    self.assertGreater(row["elapsed_s"], 0)
+                    if outcome == "TIMEOUT":
+                        self.assertLess(row["returncode"], 0)
+                    else:
+                        self.assertEqual(row["returncode"], 7)
+
     def test_import_only_complete_signed_family_and_keep_existing_passes(self):
         api = runpy.run_path(str(Path(__file__).with_name("adopt-sewing.py")))
         compare = api["comparator"]()
