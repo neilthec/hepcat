@@ -119,8 +119,14 @@ int main(int argc, char **argv) try {
             feynman_to_spinors(algebra, validation_detail::import_expression(algebra, row.expression))));
     const auto parameters = model_parameters(rules);
     const auto precise_parameters = precise_model_parameters(rules);
-    const expression_evaluator reference(algebra, algebra.add(diagrams), parameters, {}, &precise_parameters);
-    std::size_t replays = 0;
+    std::vector<int> reps;
+    for (auto &leg : legs) {
+        const auto &v = vertices.particle(leg);
+        reps.push_back(v.color == 3 && leg == v.antiname ? -3 : v.color);
+    }
+    const expression_evaluator reference(algebra, algebra.add(diagrams), parameters, reps,
+                                         &precise_parameters);
+    std::size_t replays = 0, nonzero = 0;
     real worst_native = 0, worst_final = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const auto seed = first_seed + i;
@@ -144,10 +150,12 @@ int main(int argc, char **argv) try {
                       << ", independent " << expected << ", relative " << error << '\n';
             return 2;
         }
+        if (std::abs(expected) > 0)
+            ++nonzero;
         worst_final = std::max(worst_final, error);
     }
-    std::cout << "PASS signed " << count << ", maximum raw " << worst_native << ", precision replays "
-              << replays << ", maximum after replay " << worst_final << std::endl;
+    std::cout << "PASS signed " << count << ", nonzero " << nonzero << ", maximum raw " << worst_native
+              << ", precision replays " << replays << ", maximum after replay " << worst_final << std::endl;
     return 0;
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

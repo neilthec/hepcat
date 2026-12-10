@@ -3,6 +3,7 @@
 #include "high_energy_chart.hpp"
 #include "pole_fit.hpp"
 #include "validation_inventory.hpp"
+#include "validation_color_polynomial.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -24,7 +25,7 @@ class transverse_shift {
     Algebra &a;
     Id zero, one, minus_one, half, angle_type, square_type;
     std::vector<Id> angle_end, square_end, weights;
-    std::vector<int> vector_legs;
+    std::vector<int> spinor_legs;
     std::map<Id, int> transported;
     std::map<Id, ids> cache;
     std::set<Id> inverse_denominators;
@@ -43,15 +44,15 @@ class transverse_shift {
           options(limits) {
         const int variant = static_cast<int>(options.shift_variant % 31);
         for (int i = 0; i < int(spins.size()); ++i)
-            if (spins[i] == 2)
-                vector_legs.push_back(i + 1);
+            if (spins[i] == 1 || spins[i] == 2)
+                spinor_legs.push_back(i + 1);
             else if (spins[i] != 0)
-                throw unavailable("Only spin 0/1");
-        if (vector_legs.size() < 2)
-            throw unavailable("need at least two distinct vector anchors");
+                throw unavailable("Only massive spins zero, one half and one are supported");
+        if (spinor_legs.size() < 2)
+            throw unavailable("need at least two distinct external spinor anchors");
         int k = 0;
         for (int i = 0; i < int(spins.size()); ++i) {
-            int l = spins[i] ? i + 1 : vector_legs[((k++) + variant) % vector_legs.size()];
+            int l = spins[i] ? i + 1 : spinor_legs[((k++) + variant) % spinor_legs.size()];
             angle_end.push_back(spin(angle_type, l));
             square_end.push_back(spins[i] ? spin(square_type, l) : a.call("Transported", {a.integer(i + 1)}));
             if (!spins[i])
@@ -93,7 +94,7 @@ class transverse_shift {
             uint64_t seed = 14695981039346656037ULL;
             for (unsigned char c : text)
                 seed = (seed ^ c) * 1099511628211ULL;
-            const int leg = vector_legs[(seed + options.shift_variant) % vector_legs.size()];
+            const int leg = spinor_legs[(seed + options.shift_variant) % spinor_legs.size()];
             return spin(ch, leg);
         }
         if (n.args.size() == 5 && a.node(n.args[0]).head == "\"Spin\"" &&
@@ -116,7 +117,7 @@ class transverse_shift {
             throw unavailable("Expected a coherent massive spinor endpoint: " + a.format(e));
         int leg = a.leg(n.args[2]);
         if (leg < 1 || size_t(leg) > weights.size() || transported.count(square_end[leg - 1]))
-            throw unavailable("Expected an external vector spinor");
+            throw unavailable("Expected a nonscalar external spinor");
         return n.args[1] == angle_type;
     }
     Id chain(ids q) {
@@ -277,7 +278,8 @@ class transverse_shift {
                 t.insert(t.end(), leg.begin(), leg.end());
             }
             val = invariant(x, t);
-        } else if (n.head != "Mass" && !leg_independent_scalar(a, x))
+        } else if (n.head != "Mass" && !validation_detail::color_head(validation_detail::short_head(n)) &&
+                   !leg_independent_scalar(a, x))
             throw unavailable("Unsupported shifted primitive: " + n.head);
         return cache.emplace(x, std::move(val)).first->second;
     }
@@ -462,12 +464,14 @@ transverse_expression_result reconstruct_transverse_expression(const amplitude &
         std::vector<int> spins;
         for (auto &leg : process.particles()) {
             const auto &p = vertices.particle(leg);
-            if (p.mass == "0" || p.color != 1 || (p.spin2 != 0 && p.spin2 != 2))
-                throw unavailable("Supported states are massive color singlet scalars and vectors");
+            if (p.mass == "0" || p.spin2 < 0 || p.spin2 > 2 ||
+                (p.color != 1 && std::abs(p.color) != 3 && p.color != 8))
+                throw unavailable("Supported external states are fully massive with spin at most one and "
+                                  "SU(3) color singlet, triplet, antitriplet or octet");
             spins.push_back(p.spin2);
         }
-        if (std::count(spins.begin(), spins.end(), 2) < 2)
-            throw unavailable("At least two external vector anchors are required");
+        if (std::count_if(spins.begin(), spins.end(), [](int spin) { return spin != 0; }) < 2)
+            throw unavailable("At least two external spinor anchors are required");
         for (const auto &vertex : vertices.vertices())
             if (vertex.legs.size() == spins.size() &&
                 std::is_permutation(vertex.legs.begin(), vertex.legs.end(), process.particles().begin()))

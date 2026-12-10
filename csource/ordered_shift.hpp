@@ -9,13 +9,14 @@ class amplitude;
 // Angles and squares are the two spinor endpoints with the SAME upper
 // little-group polarization on each leg. For a scalar supply any nonzero
 // coherent spinor pair for that momentum; it determines only the deformation.
+// color_seed selects the same external SU(3) assignment as validation::point.
 struct transverse_spin_point {
     std::vector<std::array<validation::complex, 4>> momenta;
     std::vector<validation::spinor> angles, squares;
-    std::uint64_t reference_seed = 0;
+    std::uint64_t reference_seed = 0, color_seed = 0;
 };
 
-// All-line transverse recursion for fully massive, color-singlet amplitudes.
+// All-line transverse recursion for fully massive amplitudes with spin at most one.
 // The caller must establish that the amplitude has zero boundary for this
 // deformation. An additive local interaction cannot be recovered from cuts.
 // Construction freezes the signed lower amplitudes and the numerical couplings

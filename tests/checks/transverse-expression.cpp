@@ -6,6 +6,7 @@
 #include "high_energy_chart.hpp"
 #include "pole_fit.hpp"
 #include "transverse_expression.hpp"
+#include "ordered_shift.hpp"
 #include "validation_feynman.hpp"
 #include "validation_inventory.hpp"
 #include "validation_numeric.hpp"
@@ -72,7 +73,7 @@ int main(int argc, char **argv) try {
             "missing lower products accepted");
     amplitude massless({"W+", "W-", "A.+", "h", "h"}, vertices, lower);
     const auto rejected = reconstruct_transverse_expression(massless, vertices, options);
-    require(!rejected.expression && rejected.detail.find("massive color singlet") != std::string::npos,
+    require(!rejected.expression && rejected.detail.find("fully massive") != std::string::npos,
             "massless input accepted or wrong failure reason");
     if (argc == 2) {
         const auto contact = reconstruct_transverse_expression(process, lower, options);
@@ -134,7 +135,13 @@ int main(int argc, char **argv) try {
             self(self, child);
     };
     check_endpoint(check_endpoint, candidate);
-    if (legs.size() == 5) {
+    std::vector<int> colors;
+    for (const auto &leg : legs) {
+        const auto &v = vertices.particle(leg);
+        colors.push_back(v.color == 3 && leg == v.antiname ? -3 : v.color);
+    }
+    const bool singlet = std::all_of(colors.begin(), colors.end(), [](int c) { return c == 1; });
+    if (legs.size() == 5 && singlet) {
         auto inventory = validation_detail::validation_inventory(
             a, process, amp_expression("0", process.external_masses()), false);
         std::vector<std::pair<Id, Id>> cuts;
@@ -153,12 +160,15 @@ int main(int argc, char **argv) try {
                     "symbolic expression disagreed with the finite-field residue sum");
         }
     }
-    // Only now attach the independent Feynman benchmark.
+    std::optional<precise_ordered_shift_evaluator> color_control;
+    if (!singlet)
+        color_control.emplace(process, validation::parameters{}, 2);
+    // Both reconstructions are complete before attaching the independent benchmark.
     const auto target = reference(a, process, path);
     const auto pars = validation::model_parameters(vertices);
     const auto exact = validation::precise_model_parameters(vertices);
-    validation::expression_evaluator symbolic(a, candidate, pars, {}, &exact),
-        independent(a, target, pars, {}, &exact);
+    validation::expression_evaluator symbolic(a, candidate, pars, colors, &exact),
+        independent(a, target, pars, colors, &exact);
     std::vector<validation::real> masses;
     std::vector<validation::precision::scalar> exact_masses;
     for (const auto &mass : process.external_masses()) {
@@ -167,20 +177,35 @@ int main(int argc, char **argv) try {
         exact_masses.push_back(validation::precise_scalar(a, m, exact).x);
     }
     long double max_native = 0, max_replay = 0;
-    for (unsigned seed = 77539; seed < 77551; ++seed) {
+    unsigned nonzero = 0, tested = 0;
+    for (unsigned seed = 77539; nonzero < 12 && tested < 512; ++seed) {
+        ++tested;
         const auto point = validation::sample_point(masses, seed);
         const auto x = symbolic(point), y = independent(point);
-        require(std::abs(y) > 0, "test benchmark vanished");
-        max_native = std::max(max_native, std::abs(x - y) / std::max(std::abs(x), std::abs(y)));
+        const auto native_scale = std::max(std::abs(x), std::abs(y));
+        if (native_scale)
+            max_native = std::max(max_native, std::abs(x - y) / native_scale);
         const auto precise = validation::precision::reconstruct(point, exact_masses);
         const auto u = symbolic.precise(point, precise), v = independent.precise(point, precise);
-        auto relative =
-            validation::precision::narrow_real((u - v).magnitude() / std::max(u.magnitude(), v.magnitude()));
+        auto scale = std::max(u.magnitude(), v.magnitude());
+        if (color_control) {
+            const auto independent_shift = (*color_control)(precise, 877);
+            const auto discrepancy = (independent_shift - u).magnitude();
+            require(discrepancy <= scale * validation::precision::wide_real(1e-24L),
+                    "Numerical and symbolic colored residues disagreed");
+        }
+        if (scale == 0)
+            continue;
+        if (v.magnitude() != 0)
+            ++nonzero;
+        auto relative = validation::precision::narrow_real((u - v).magnitude() / scale);
         max_replay = std::max(relative, max_replay);
         require(relative < 1e-24L, "independent signed physical-point precision comparison failed");
     }
-    std::cout << "12 signed physical points, max relative discrepancy: native " << max_native << ", 160-bit "
-              << max_replay << '\n';
+    require(nonzero == 12, "Insufficient nonzero coherent color assignments");
+    std::cout << tested << " signed physical points (" << nonzero
+              << " nonzero), max relative discrepancy: native " << max_native << ", 160-bit " << max_replay
+              << '\n';
     return 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

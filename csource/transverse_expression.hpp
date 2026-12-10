@@ -6,11 +6,11 @@ namespace hepcat {
 class amplitude;
 class model;
 
-// An explicit trial for a fully massive, color-singlet sector with at least two
-// vector legs. The supplied lower-point amplitudes must be complete. The caller
-// must establish constructibility of this polarization shift for the theory.
-// The returned DAG can contain removable poles in shift parameters and coherent
-// spinors. Its expanded print form and physical helicity projection can be large.
+// An explicit trial for a fully massive scalar, fermion or vector sector with at least
+// two nonscalar legs. Exact external color tensors are retained. The supplied lower-point amplitudes must be
+// complete. The caller must establish constructibility of this polarization shift for the theory. The
+// returned DAG can contain removable poles in shift parameters and coherent spinors. Its expanded print form
+// and physical helicity projection can be large.
 struct transverse_expression_options {
     bool vanishing_boundary = false;
     std::size_t max_arena_nodes = 500000;

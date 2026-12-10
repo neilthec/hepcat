@@ -3,6 +3,7 @@
 #include "validation_precision_parameters.hpp"
 #include "residue.hpp"
 #include "validation_inventory.hpp"
+#include "validation_color_polynomial.hpp"
 #include <algorithm>
 #include <limits>
 #include <numeric>
@@ -85,12 +86,17 @@ struct native_math {
     static C scalar(const Algebra &a, Id id, const validation::parameters &p) {
         return validation::evaluate_scalar(a, id, p);
     }
+    static C color(const validation::expression_evaluator &e, std::uint64_t seed) {
+        validation::point p;
+        p.color_seed = seed;
+        return e(p);
+    }
 };
 struct wide_spin_point {
     using C = validation::precision::number;
     std::vector<std::array<C, 4>> momenta;
     std::vector<validation::precision::vector> angles, squares;
-    std::uint64_t reference_seed = 0;
+    std::uint64_t reference_seed = 0, color_seed = 0;
 };
 struct wide_math {
     using C = validation::precision::number;
@@ -120,6 +126,13 @@ struct wide_math {
     }
     static C scalar(const Algebra &a, Id id, const validation::wide_parameters &p) {
         return validation::precise_scalar(a, id, p);
+    }
+    static C color(const validation::expression_evaluator &e, std::uint64_t seed) {
+        validation::point p;
+        p.color_seed = seed;
+        validation::precision::phase_point w;
+        w.color_seed = seed;
+        return e.precise(p, w);
     }
 };
 
@@ -415,12 +428,16 @@ template <class Math> class recursion {
         }
     };
 
+    struct component {
+        std::size_t color;
+        numerator_program coefficient;
+    };
     struct channel {
         momentum partition;
         C mass;
-        numerator_program coefficient;
+        std::vector<component> parts;
     };
-
+    std::vector<validation::expression_evaluator> color_tensors;
     std::vector<channel> cuts;
 
 public:
@@ -441,11 +458,16 @@ public:
 
         Algebra a;
         ids mass_ids;
+        std::vector<int> representations;
         for (std::size_t i = 0; i < process.particles().size(); ++i) {
             const auto &particle = vertices.particle(process.particles()[i]);
-            if (particle.color != 1 || particle.mass == "0" || particle.spin2 < 0 || particle.spin2 > 2)
-                throw residue_unsupported("numerical transverse reconstruction currently requires massive "
-                                          "color-singlet legs of spin at most one");
+            if (particle.mass == "0" || particle.spin2 < 0 || particle.spin2 > 2 ||
+                (particle.color != 1 && std::abs(particle.color) != 3 && particle.color != 8))
+                throw residue_unsupported(
+                    "numerical transverse reconstruction currently requires fully massive "
+                    "legs of spin at most one and supported colors");
+            representations.push_back(
+                particle.color == 3 && process.particles()[i] == particle.antiname ? -3 : particle.color);
             const Id mass = a.parse(process.external_masses()[i]);
             mass_ids.push_back(mass);
             auto m = Math::scalar(a, mass, values);
@@ -462,6 +484,16 @@ public:
         process.generate_factorization_products(workers);
         const auto inventory = validation_detail::validation_inventory(
             a, process, amp_expression("0", process.external_masses()), false);
+        // A transverse deformation moves spinors and momenta only. Contract the
+        // entire color tensor at the same external colors on both roots.
+        std::map<Id, std::size_t> tensors;
+        validation_detail::color_polynomial colors(a);
+        auto weight = [&](Id tensor) {
+            const auto [it, fresh] = tensors.emplace(tensor, color_tensors.size() + 1);
+            if (fresh)
+                color_tensors.emplace_back(a, tensor, validation::parameters{}, representations);
+            return it->second;
+        };
         for (const auto &c : inventory.channels) {
             if (!c.supplied || c.target == a.integer(0))
                 continue;
@@ -470,8 +502,21 @@ public:
                 legs.emplace_back(j - 1, Math::number(1));
             const Id pole = canonical_propagator(a, c.propagator);
             auto num = numerator(a, c.target, pole);
-            cuts.push_back({std::move(legs), Math::scalar(a, a.parse(c.shell.mass), values),
-                            numerator_program(a, num, values)});
+            channel cut{std::move(legs), Math::scalar(a, a.parse(c.shell.mass), values), {}};
+            if (!colors.contains_color(num))
+                cut.parts.push_back({0, numerator_program(a, num, values)});
+            else {
+                std::map<Id, ids> pieces;
+                for (auto &t : colors.split(num))
+                    pieces[a.mul(t.tensors)].push_back(a.mul(t.coefficients));
+                for (auto &[tensor, terms] : pieces) {
+                    auto coefficient = a.add(std::move(terms));
+                    if (coefficient != a.integer(0))
+                        cut.parts.push_back({tensor == a.integer(1) ? 0 : weight(tensor),
+                                             numerator_program(a, coefficient, values)});
+                }
+            }
+            cuts.push_back(std::move(cut));
         }
     }
     C evaluate(const Point &point, std::uint64_t direction) const {
@@ -501,6 +546,12 @@ public:
         if (cuts.empty())
             return {};
         const auto slope = transverse(point, direction);
+        std::vector<C> color_weights;
+        if (!color_tensors.empty()) {
+            color_weights.push_back(Math::number(1));
+            for (const auto &tensor : color_tensors)
+                color_weights.push_back(Math::color(tensor, point.color_seed));
+        }
         auto moved = base;
         C result{};
         for (const auto &cut : cuts) {
@@ -519,7 +570,16 @@ public:
             auto numerator_at = [&](C z) {
                 for (std::size_t i = 0; i < n; ++i)
                     moved[i] = plus(base[i], scaled(slope[i], z));
-                return cut.coefficient(point, moved);
+                if (cut.parts.size() == 1 && !cut.parts[0].color)
+                    return cut.parts[0].coefficient(point, moved);
+                C value{};
+                for (const auto &term : cut.parts) {
+                    if (!term.color)
+                        value += term.coefficient(point, moved);
+                    else if (Math::abs(color_weights[term.color]) != 0)
+                        value += color_weights[term.color] * term.coefficient(point, moved);
+                }
+                return value;
             };
             const C first = numerator_at(z1), second = numerator_at(z2);
             // The residue pair is the interpolated N(0)/D(0), where N(z1) and
@@ -569,6 +629,7 @@ validation::complex ordered_shift_evaluator::operator()(const validation::point 
             throw std::invalid_argument("point and model masses differ");
     transverse_spin_point complex_point;
     complex_point.reference_seed = point.reference_seed;
+    complex_point.color_seed = point.color_seed;
     complex_point.angles = point.angles;
     complex_point.squares = point.squares;
     for (const auto &p : point.momenta)
@@ -590,6 +651,7 @@ wide_spin_point precise_momenta(const validation::precision::phase_point &phase)
     using validation::precision::number;
     wide_spin_point point;
     point.reference_seed = phase.reference_seed;
+    point.color_seed = phase.color_seed;
     point.momenta.reserve(phase.momenta.size());
     for (const auto &p : phase.momenta)
         point.momenta.push_back(

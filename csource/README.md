@@ -307,7 +307,7 @@ for undeclared multiplicities, independent elementary contacts, explicit
 correction inputs and unsupported reference policies. Eight and nine legs
 retain the ordinary default pending direct comparisons.
 
-For a fully massive color-singlet process with a known vanishing transverse
+For a fully massive process with a known vanishing transverse
 boundary, `ordered_shift_evaluator` evaluates the signed amplitude directly
 from its lower-point channel products. It freezes those products and the model
 parameters once. Give each call a conserved on-shell phase-space point, with
@@ -349,9 +349,10 @@ options.vanishing_boundary = true;
 auto trial = hepcat::reconstruct_transverse_expression(process, vertices, options);
 ```
 
-This experimental representation accepts five to twelve massive, color-singlet
-scalar or vector legs, including at least two vectors. Scalar shifts borrow an
-external vector spinor. The routine reduces each cut numerator modulo its shifted
+This experimental representation accepts five to twelve massive scalar, fermion
+or vector legs, including at least two nonscalar legs. A scalar shift borrows an
+external spinor. Color tensors remain exact in the symbolic expression. The
+numerical evaluator contracts them coherently for the supplied external colors. The routine reduces each cut numerator modulo its shifted
 propagator and sums the constant remainders divided by the physical propagators.
 Its algebraic divisions can introduce removable denominators depending on the
 external spin states. Evaluate the result on generic coherent spins and check
