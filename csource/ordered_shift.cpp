@@ -584,24 +584,39 @@ validation::complex ordered_shift_evaluator::operator()(const transverse_spin_po
 const std::vector<validation::precision::scalar> &precise_ordered_shift_evaluator::masses() const {
     return compiled_->masses;
 }
+
+namespace {
+wide_spin_point precise_momenta(const validation::precision::phase_point &phase) {
+    using validation::precision::number;
+    wide_spin_point point;
+    point.reference_seed = phase.reference_seed;
+    point.momenta.reserve(phase.momenta.size());
+    for (const auto &p : phase.momenta)
+        point.momenta.push_back(
+            {number(p[0] + p[3]), number(p[1], -p[2]), number(p[1], p[2]), number(p[0] - p[3])});
+    return point;
+}
+} // namespace
+validation::precision::number
+precise_ordered_shift_evaluator::operator()(const validation::precision::phase_point &phase,
+                                            std::uint64_t direction) const {
+    auto point = precise_momenta(phase);
+    point.angles = phase.angles;
+    point.squares = phase.squares;
+    return compiled_->evaluate(point, direction);
+}
 validation::precision::number
 precise_ordered_shift_evaluator::operator()(const validation::precision::phase_point &phase,
                                             const std::vector<validation::precision::vector> &spin,
                                             std::uint64_t direction) const {
-    using validation::precision::number;
     const auto n = compiled_->masses.size();
     if (phase.momenta.size() != n || phase.angle_basis.size() != n || phase.square_basis.size() != n ||
         spin.size() != n)
         throw std::invalid_argument("expected one precise physical momentum and little-group pair per leg");
-    wide_spin_point point;
-    point.reference_seed = phase.reference_seed;
-    point.momenta.reserve(n);
+    auto point = precise_momenta(phase);
     point.angles.resize(n);
     point.squares.resize(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const auto &p = phase.momenta[i];
-        point.momenta.push_back(
-            {number(p[0] + p[3]), number(p[1], -p[2]), number(p[1], p[2]), number(p[0] - p[3])});
         for (int k = 0; k < 2; ++k) {
             point.angles[i][k] =
                 spin[i][0] * phase.angle_basis[i][0][k] + spin[i][1] * phase.angle_basis[i][1][k];

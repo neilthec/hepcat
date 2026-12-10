@@ -44,6 +44,9 @@ public:
     explicit precise_ordered_shift_evaluator(amplitude &, const validation::parameters &overrides = {},
                                              std::size_t workers = 1);
     const std::vector<validation::precision::scalar> &masses() const;
+    // Evaluate the coherent spinors already supplied by the reconstructed phase point.
+    validation::precision::number operator()(const validation::precision::phase_point&,
+                                             std::uint64_t direction_seed) const;
     validation::precision::number
     operator()(const validation::precision::phase_point &,
                const std::vector<validation::precision::vector> &little_group_coefficients,
