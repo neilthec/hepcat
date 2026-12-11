@@ -3,6 +3,7 @@
 #include "pole_fit.hpp"
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 
 using namespace hepcat;
@@ -61,11 +62,65 @@ void test_massive_vector_current(const model& vertices, const model& channels,
     }
     require(checked == expected_cuts, "incomplete vector-current regression");
 }
+// Two lower three-vector amplitudes leave a local polynomial unfixed.
+// Removing their common line must preserve both exchanges to the fermions,
+// including the coherent helicity sum and the identical-fermion signs.
+void test_vector_contacts(const model& sm) {
+    const std::vector<std::string> legs{"b", "B", "Z", "W-", "t", "B"};
+    Algebra a(&sm.algebra());
+    std::vector<Id> masses;
+    for (const auto& name : legs) masses.push_back(a.parse(sm.particle(name).mass));
+    a.setKinematics(masses, {});
+    bool massive = false, paired = false;
+    for (const auto& plan : generation::spinor_tree_plans(sm, legs)) {
+        const auto basis = generation::vector_contact_basis(a, sm, legs, plan);
+        if (basis.empty()) continue;
+        require(basis.size() == 3, "four vector currents should have three pairings");
+        if (plan.terms.size() == 1) massive = true;
+        else {
+            paired = true;
+            auto incomplete = plan;
+            incomplete.terms.pop_back();
+            require(generation::vector_contact_basis(a, sm, legs, incomplete).empty(),
+                    "a missing helicity cannot provide a complete vector current");
+        }
+        for (Id term : basis) {
+            const auto text = a.format(term);
+            require(text.find("\"Upper\"") == std::string::npos && text.find("\"Lower\"") == std::string::npos &&
+                    text.find("\"Xi\"") == std::string::npos, "vector contact has an open internal spin");
+            require(text.find("ColorDelta") != std::string::npos, "current lost its color tensor");
+            // A spin sum can distribute a pole across several summands.
+            // Inspect distinct inverse propagators, including their momentum labels.
+            std::set<Id> poles;
+            auto visit = [&](auto&& self, Id id) -> void {
+                const auto& n = a.node(id);
+                if (n.head == "Power" && a.node(n.args[0]).head == "PropDen") {
+                    require(a.node(n.args[1]).head == "-1", "expected a simple exchange pole");
+                    poles.insert(n.args[0]);
+                }
+                for (Id child : n.args) self(self, child);
+            };
+            visit(visit, term);
+            require(poles.size() == 2, "must retain the two outer poles only");
+            for (Id pole : poles) {
+                const auto& momentum = a.node(a.node(pole).args.at(0));
+                const auto& labels = a.node(momentum.args.at(0)).args;
+                std::set<int> pair;
+                for (Id id : labels) pair.insert(a.leg(id));
+                require(pair == std::set<int>{1,2} || pair == std::set<int>{1,6} ||
+                        pair == std::set<int>{1,3,4,6} || pair == std::set<int>{1,2,3,4},
+                        "a contact retained the bridge instead of a fermion exchange channel");
+            }
+        }
+    }
+    require(massive && paired, "missing a massive or helicity-summed vector correction");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
         const std::filesystem::path models = argc > 1 ? argv[1] : "models";
         model qed(models, 3), qf(models, 4), sm(models, 1), sf(models, 2);
+        test_vector_contacts(sm);
         test_massive_vector_current(sm, sf, {"W+", "W-", "W+", "W-"}, 2);
         test_massive_vector_current(sm, sf, {"e", "E", "W+", "W-"}, 2);
         // The W attached to unequal-mass leptons carries a longitudinal

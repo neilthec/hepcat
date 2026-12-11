@@ -629,8 +629,16 @@ std::optional<amp_expression> amplitude::repair_sewn_residues(const amp_expressi
     // Try the complete exchange trees containing each model contact before
     // separating the spinor monomials. Crossings of the same vertices must
     // share a coefficient. A local vertex of the target itself is never varied.
-    if (particles_.size() >= 5 && std::any_of(vertices_model_->vertices().begin(),
-            vertices_model_->vertices().end(), [](const auto& v) { return v.legs.size() >= 4; })) {
+    auto vector_cubic = [&](const model_vertex& row) {
+        return row.legs.size() == 3 && std::all_of(row.legs.begin(), row.legs.end(), [&](const auto& name) {
+            const auto& p = vertices_model_->particle(name);
+            return p.spin2 == 2 && p.color == 1;
+        });
+    };
+    const auto& rows = vertices_model_->vertices();
+    if (particles_.size() >= 5 && std::any_of(rows.begin(), rows.end(), [&](const auto& row) {
+            return row.legs.size() >= 4 || vector_cubic(row);
+        })) {
         auto trees = generation::spinor_tree_plans(*vertices_model_, particles_);
         generation::resolve_diagram_colors(trees, *vertices_model_, particles_);
         std::map<std::vector<std::size_t>, std::vector<const generation::plan*>> contact_trees;
@@ -669,6 +677,35 @@ std::optional<amp_expression> amplitude::repair_sewn_residues(const amp_expressi
             if (auto repaired = fit()) return repaired;
         } catch (const std::invalid_argument&) {
             // The lower contact is rational in its internal little-group spinors.
+        } catch (const residue_unsupported&) {}
+        // Two vector cubics can stand for a complete lower amplitude
+        // only up to a local term. Its coefficients need not be present
+        // in the elementary model. Fit them from the *parent* cuts, with
+        // the actual couplings, color tensors and signed fermion crossings.
+        const auto previous = directions.size();
+        for (const auto& tree : trees) {
+            if (tree.terms.empty()) continue;
+            const auto& vertices = tree.terms.front().vertices;
+            if (std::count_if(vertices.begin(), vertices.end(), [&](const auto& v) {
+                    return vector_cubic(rows[v.row]);
+                }) < 2) continue;
+            try {
+                Algebra scratch(&vertices_model_->algebra());
+                scratch.setKinematics(seed.import_masses(scratch), {});
+                for (Id id : generation::vector_contact_basis(scratch, *vertices_model_, particles_, tree)) {
+                    const auto term = amp_expression(scratch, id, masses_).import_into(a);
+                    if (term != zero && seen.insert(term).second) directions.push_back(term);
+                }
+            } catch (const std::invalid_argument&) {
+                // A nonminimal or rational vertex may have no polynomial current.
+            } catch (const residue_unsupported&) {}
+            if (directions.size() > max_directions) break;
+        }
+        if (directions.size() > previous && directions.size() <= max_directions) try {
+            if (auto repaired = fit()) {
+                report.route += "+VectorContact";
+                return repaired;
+            }
         } catch (const residue_unsupported&) {}
         directions.clear();
         seen.clear();

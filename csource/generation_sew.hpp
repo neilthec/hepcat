@@ -6,6 +6,8 @@
 namespace hepcat::generation {
 // Four massless vector legs, before relabeling to external and internal slots.
 Id four_null_pole_form(Algebra&, Id expression, int internal_slot);
+// Exchange terms induced by a local four-vector numerator inside a larger tree.
+std::vector<Id> vector_contact_basis(Algebra&, const model&, const std::vector<std::string>&, const plan&);
 // A minimal cubic spin-one vertex attached to three certified vector currents.
 std::optional<Id> sew_vector_junction(Algebra&, const model&, const std::vector<std::string>&, const plan&);
 // The supplied worker arena extends the immutable model expression tree.
