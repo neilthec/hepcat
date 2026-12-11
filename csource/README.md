@@ -396,11 +396,34 @@ momentum insertions as well as products of angle and square brackets.
 The two internal helicities describe one exchange and have to be combined
 before adding its contact.
 
+A useful second example is the gluon self-interaction. The two spinor
+ends previously supplied by a quark pair can instead come from an
+external gluon, or from a smaller gluon tree. For example, write a
+dyad as $|a_i\rangle[b_i|$ with its scalar coefficient kept separately.
+The cyclic cubic contraction contains
+$$
+\sum_{(i,j,k)\,\mathrm{cyclic}}
+\langle a_i a_j\rangle[b_i b_j]\,
+\langle a_k|(P_i-P_j)|b_k] .
+$$
+The model supplies its coupling and antisymmetric color factor. Leaving
+one slot open gives the spinor expression that attaches to the next cubic.
+For two adjacent cubics there is also a local difference between the two
+crossed spinor pairings. Its coefficient is fitted to the *complete
+four-gluon amplitude* using independent color projections. In the
+normalization of this code the SM gives $-2$. The coefficient is measured
+at four points in a reference choice that exposes the local term.
+Every higher-point tree uses that same coefficient. An external gluon's
+reference must be consistent across all the terms in its amplitude.
+This treatment includes the color interference and introduces no spinor
+for an off-shell momentum.
+
 The prototype in `sewing_blocks.cpp` constructs a candidate with these
 fixed coefficients. It reads no five- or six-point expressions during this
 step. Standard construction still generates the channel products for
 validation. Starting at six legs, if the earlier sewing attempts leave
-an incomplete result with at least two color-singlet massive vectors,
+an incomplete result with at least two color-singlet massive vectors or
+an external massless adjoint vector,
 the constructor can try this candidate before fitting the parent residues.
 A successful reconstruction is marked `FourPointMatchedSewing`.
 The existing checks and the requested pole preference still apply.
@@ -426,10 +449,11 @@ Feynman comparisons test the result independently.
 The optional catalog scan compares **direct sewing alone** with every
 stored five-point SM row on exact external samples, with independent color
 projections. It exits unsuccessfully if any comparison remains open.
-In the initial scan 1,260 of 1,418 stored rows agreed, including all
-960 rows without external gluons. Of the 458 rows with gluons, 300 agreed,
-116 differed and 42 lacked regular comparison charts. The scan excludes
-the four vanishing five-gluon helicity classes omitted from the model.
+The electroweak matching alone passed 1,260 of the 1,418 stored rows.
+After including the gluon self-interaction, all 1,418 passed, including
+all 458 rows with external gluons. The driver also checks the four
+vanishing five-gluon helicity classes omitted from the model. Two give
+the literal zero, and the other two cancel at the sampled kinematics.
 These are sampled results. They do not establish closure at arbitrary
 multiplicity or replace the independent validation of a completed amplitude.
 

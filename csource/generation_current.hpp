@@ -9,6 +9,7 @@ struct vector_cubic {
     bool angle;
     mpq_class normalization;
 };
+std::optional<vector_cubic> minimal_vector_cubic(const model&, const vertex&);
 std::optional<vector_cubic> minimal_vector_corner(const model&, const vertex&, const std::vector<int>& null_pair);
 // Scalar multiplying the minimal cyclic massive three-vector current, when
 // all six signed angle/square triangles in the model have its mass weights.

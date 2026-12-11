@@ -710,10 +710,13 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     // Keep the previous routes for successful seeds and unsupported models.
     if (!failure(checks, false).empty() && particles_.size() >= 6 &&
         policy == generation_references::physical &&
-        std::count_if(particles_.begin(), particles_.end(), [&](const auto& name) {
-          const auto& p = staged.vertices_model_->particle(name);
-          return p.spin2 == 2 && p.color == 1 && p.mass != "0";
-        }) >= 2) {
+        (std::count_if(particles_.begin(), particles_.end(), [&](const auto& name) {
+           const auto& p = staged.vertices_model_->particle(name);
+           return p.spin2 == 2 && p.color == 1 && p.mass != "0";
+         }) >= 2 || std::any_of(particles_.begin(), particles_.end(), [&](const auto& name) {
+           const auto& p = staged.vertices_model_->particle(name);
+           return p.spin2 == 2 && p.color == 8 && p.mass == "0";
+         }))) {
       run("Sew with local terms determined at four points", [&] {
         try {
           auto matched = generation::match_vector_blocks(*staged.vertices_model_, *staged.channels_model_);

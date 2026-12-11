@@ -4,6 +4,7 @@
 #include "high_energy_chart.hpp"
 #include "native_fit.hpp"
 #include "pole_fit.hpp"
+#include "validation_color.hpp"
 
 #include <algorithm>
 #include <array>
@@ -23,6 +24,82 @@ legs set_masses(Algebra& a, const model& m, const legs& external) {
     }
     a.setKinematics(masses, {});
     return names;
+}
+
+// Two antisymmetric cubic spinor currents leave one local pairing
+// difference on their common bridge. Determine its weight with and
+// without that difference at exact model and kinematic points, then test fresh points.
+std::optional<mpq_class> match_adjoint(const model& m, const model& lower, const legs& p) {
+    const auto& species = m.particle(p.front()).name;
+    if (!std::all_of(p.begin(), p.end(), [&](const auto& name) {
+            return m.particle(name).name == species;
+        })) return {};
+    // The signed helicity sum represents one minimal gauge interaction.
+    // A chiral deformation, an additional independent interaction or
+    // nonconjugate couplings need a different continuation.
+    std::array<std::optional<std::pair<Id,mpq_class>>,2> helicities;
+    for (std::size_t index=0; index<m.vertices().size(); ++index) {
+        const auto& v=m.vertices()[index];
+        if (v.legs.size()!=3 || !std::all_of(v.legs.begin(),v.legs.end(),
+            [&](const auto& name){ return m.particle(name).name==species; })) continue;
+        if (v.pending_constructive_derivation) return {};
+        auto cubic=minimal_vector_cubic(m, vertex{index,{1,2,3}});
+        if (!cubic || helicities[cubic->angle]) return {};
+        const bool repeated_positive = v.legs[cubic->first_slot]==species;
+        if (repeated_positive==cubic->angle ||
+            (v.legs[cubic->second_slot]==species)!=repeated_positive ||
+            (v.legs[3-cubic->first_slot-cubic->second_slot]==species)==repeated_positive) return {};
+        helicities[cubic->angle]=std::make_pair(v.factor,cubic->normalization);
+    }
+    if (!helicities[0] || !helicities[1] || *helicities[0]!=*helicities[1]) return {};
+    Algebra a(&m.algebra());
+    set_masses(a, m, p);
+    const auto trees = spinor_tree_plans(m, p);
+    if (trees.empty()) return {};
+    ids exchange, unit;
+    for (const auto& tree : trees) {
+        auto bare = sew_adjoint_tree(a, m, p, tree, species, 0);
+        auto plus = sew_adjoint_tree(a, m, p, tree, species, 1);
+        if (!bare || !plus) return {};
+        exchange.push_back(*bare);
+        unit.push_back(*plus);
+    }
+    const Id target = validation_detail::import_expression(a, lower.retrieve_amplitude(p));
+    const Id base = a.add(std::move(exchange));
+    const Id local = a.add({a.add(std::move(unit)), a.mul({a.integer(-1), base})});
+    const ids roots{target, base, local};
+    const std::vector<int> colors(4,8);
+    validation_detail::fundamental_color_projections projection(a, colors);
+    const auto components = projection.independent_components(roots);
+    if (components.empty()) return {};
+    std::optional<mpq_class> coefficient;
+    for (bool control : {false, true}) {
+        const auto parameters = pole_fit::model_points(a, m, roots,
+            control ? std::vector<unsigned>{267,279} : std::vector<unsigned>{231,243}, control);
+        if (parameters.empty()) return {};
+        bool measured = false;
+        for (const auto& point : parameters) {
+            unsigned accepted = 0;
+            for (unsigned j=0; j<24 && accepted<4; ++j) try {
+                for (const auto& row : components) {
+                    const auto data = external_point_components(a, row, (control ? 4745 : 8363)+j, point);
+                    for (unsigned k=0; k<4; ++k) {
+                        const mpq_class delta = data[0][k]-data[1][k];
+                        const mpq_class& basis = data[2][k];
+                        if (basis != 0) {
+                            if (!coefficient && !control) coefficient = delta/basis;
+                            measured = true;
+                        }
+                        if (coefficient ? *coefficient*basis != delta : delta != 0) return {};
+                    }
+                }
+                ++accepted;
+            } catch (const residue_singular&) {}
+            if (accepted < 4) return {};
+        }
+        if (!coefficient || !measured) return {};
+    }
+    return coefficient;
 }
 
 // Learn C4 = A4 - sum(exchanges) - existing contacts. Use a local basis,
@@ -150,10 +227,20 @@ std::optional<matched_vertices> match_vector_blocks(const model& m, const model&
     if (m.is_feynman() || lower.is_feynman() || m.parameter_scope() != lower.parameter_scope()) return {};
     if (std::any_of(m.vertices().begin(), m.vertices().end(),
                     [](const auto& v) { return v.legs.size() > 4; })) return {};
-    matched_vertices result{m, 0, {}};
+    matched_vertices result{m, 0, {}, {}};
     std::set<legs> seen;
     for (const auto& row : lower.vertices()) {
         if (row.legs.size() != 4 || row.pending_constructive_derivation) continue;
+        const auto& first=m.particle(row.legs.front());
+        if (first.color==8 && first.mass=="0" && first.spin2==2) {
+            if (!result.adjoint_contacts.count(first.name)) {
+                if (auto coefficient=match_adjoint(m,lower,row.legs)) {
+                    result.adjoint_contacts.emplace(first.name,*coefficient);
+                    ++result.corrections;
+                }
+            }
+            continue;
+        }
         unsigned vectors = 0, light = 0;
         bool supported = true;
         for (const auto& leg : row.legs) {
@@ -182,7 +269,6 @@ amp_expression sew_matched_trees(const matched_vertices& blocks, const legs& p, 
     if (m.is_feynman() || p.size() < 5)
         throw std::invalid_argument("Expected a matched constructive model and five or more legs");
     auto plans = spinor_tree_plans(m, p);
-    resolve_diagram_colors(plans, m, p);
     Algebra destination;
     auto names = set_masses(destination, m, p);
     ids terms;
@@ -190,9 +276,25 @@ amp_expression sew_matched_trees(const matched_vertices& blocks, const legs& p, 
         if (tree.terms.empty()) continue;
         Algebra scratch(&m.algebra());
         set_masses(scratch, m, p);
-        const auto value = sew(scratch, m, p, tree, false, true, true, true, true);
-        const amp_expression term(scratch, attach_open_contact(scratch, blocks, p, tree, value), names);
-        terms.push_back(validation_detail::import_expression(destination, term));
+        std::optional<Id> junction;
+        // An adjoint helicity sum can carry different signed orientations
+        // of the same color tensor. Sew its physical current before splitting.
+        for (const auto& [species,contact] : blocks.adjoint_contacts) {
+            junction=sew_adjoint_tree(scratch,m,p,tree,species,contact);
+            if (junction) break;
+        }
+        if (junction) {
+            const amp_expression term(scratch, *junction, names);
+            terms.push_back(validation_detail::import_expression(destination, term));
+            continue;
+        }
+        std::vector<plan> group{tree};
+        resolve_diagram_colors(group, m, p);
+        for (auto& separated : group) {
+            const auto value = sew(scratch, m, p, separated, false, true, true, true, true);
+            const amp_expression term(scratch, attach_open_contact(scratch, blocks, p, separated, value), names);
+            terms.push_back(validation_detail::import_expression(destination, term));
+        }
     }
     tree_count = terms.size();
     return amp_expression(destination, destination.add(std::move(terms)), names);

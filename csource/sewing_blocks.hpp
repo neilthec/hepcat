@@ -14,6 +14,7 @@ struct matched_vertices {
     // Keep a polarization slot open until the external reference frame or
     // the two spinors of the adjoining charged current have been selected.
     std::map<std::vector<std::string>, std::array<mpq_class,3>> open_contacts;
+    std::map<std::string,mpq_class> adjoint_contacts;
 };
 std::optional<matched_vertices> match_vector_blocks(const model& elementary, const model& four_point);
 

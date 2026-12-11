@@ -12,6 +12,9 @@ Id sew_four_point_current(Algebra&, const model&, const std::vector<std::string>
 std::vector<Id> vector_contact_basis(Algebra&, const model&, const std::vector<std::string>&, const plan&,
                                      bool replace_references = true, bool physical_references = true,
                                      std::vector<std::size_t>* bridges = nullptr);
+// Contract a connected tree of minimal adjoint currents before splitting colors.
+std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector<std::string>& p,
+                                  const plan& row, const std::string& species, const mpq_class& contact);
 // A minimal cubic spin-one vertex attached to three certified vector currents.
 std::optional<Id> sew_vector_junction(Algebra&, const model&, const std::vector<std::string>&, const plan&);
 // The supplied worker arena extends the immutable model expression tree.

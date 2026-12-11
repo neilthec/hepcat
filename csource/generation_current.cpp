@@ -99,6 +99,11 @@ std::optional<vector_cubic> minimal_vector_corner(const model& source, const gen
     } else if (light.size() != 2 || internal != 1 ||
                std::find(vertex.slots.begin(),vertex.slots.end(),light[0]) == vertex.slots.end() ||
                std::find(vertex.slots.begin(),vertex.slots.end(),light[1]) == vertex.slots.end()) return {};
+    return minimal_vector_cubic(source, vertex);
+}
+
+std::optional<vector_cubic> minimal_vector_cubic(const model& source, const generation::vertex& vertex) {
+    if (vertex.slots.size() != 3) return {};
     const auto& row = source.vertices()[vertex.row];
     for (const auto& name : row.legs) {
         const auto& p = source.particle(name);

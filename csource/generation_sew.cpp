@@ -703,6 +703,7 @@ class sewing {
     }
 
   public:
+    bool standard_port(std::size_t v, std::size_t i) { return standard_current(v,i); }
     void match_four_point_frame() { match_current = true; }
     sewing(Algebra& arena, const model& m, const std::vector<std::string>& p, const term& t, bool ch,
            bool refs, bool phys, bool emission)
@@ -961,6 +962,157 @@ class sewing {
         }
         return {};
     }
+    // A basis element is either |a>[b| or the intermediate momentum
+    // whose contraction with |a>[b| is <a|P|b]. No spinor is assigned
+    // to a momentum away from its mass shell.
+    struct source { Id angle, square, momentum, weight; };
+    using current = std::vector<source>;
+    // Cyclic order is taken from the three-point bracket monomial. Reversing
+    // it also reverses the adjoint color tensor.
+    struct port_set {
+        std::array<int,3> port;
+        mpq_class normalization;
+    };
+    std::optional<Id> gauge_tree(const std::string& species, const mpq_class& contact) {
+        std::map<std::size_t,port_set> nodes;
+        std::vector<bool> used(tree.vertices.size());
+        shared_frame = true;
+        ids factors;
+        for(std::size_t v=0; v<tree.vertices.size(); ++v) {
+            const auto& vert=tree.vertices[v];
+            const auto& row=mdl.vertices()[vert.row];
+            if (vert.slots.size()!=3 || !std::all_of(row.legs.begin(),row.legs.end(),
+                [&](const auto& l){return mdl.particle(l).name == species;})) continue;
+            const auto c=minimal_vector_cubic(mdl,vert);
+            if(!c) return {};
+            int i=c->first_slot,j=c->second_slot,k=3-i-j;
+            nodes[v]={{vert.slots[i],vert.slots[j],vert.slots[k]},c->normalization};
+        }
+        if(nodes.empty())return {};
+        std::size_t root=0;
+        int anchor=0;
+        auto adjacent=[&](std::size_t v,int s){
+            const auto& e=tree.edges.at(-s-1);
+            return e.a==v?e.b:e.a;
+        };
+        for(const auto& [v,node]:nodes) {
+            used[v]=true;
+            factors.push_back(a.exact(-node.normalization/2));
+            for(int s:node.port){
+                if(s<0) {
+                    auto other=adjacent(v,s);
+                    if(nodes.count(other))continue;
+                    if(!standard_current(other,-s-1))return {};
+                    used[other]=true;
+                }
+                root=v;anchor=s;
+            }
+        }
+        if(!anchor)return {};
+        for (std::size_t i=0; i<edges.size(); ++i) {
+            const auto& e=tree.edges[i];
+            if (!edges[i].massive && !nodes.count(e.a) && !nodes.count(e.b)) return {};
+            if (edges[i].massive && edges[i].spin>1) return {};
+        }
+        auto momentum=[&](std::size_t v,int slot){
+            return source{zero,zero,raw_label(v,slot),one};
+        };
+        auto contract=[&](const source& u,const source& w){
+            const auto p=u.momentum, q=w.momentum;
+            Id pair;
+            // With <ij>[ij] = -2 p_i.p_j for null momenta, the pairing
+            // of two insertion sources is -2 P.Q.
+            if (p!=zero && q!=zero) pair=a.mul({a.integer(-2),a.call("MomProd",{p,q})});
+            else if (p!=zero) pair=a.call("SpinorChain",{w.angle,mom(p),w.square});
+            else if (q!=zero) pair=a.call("SpinorChain",{u.angle,mom(q),u.square});
+            else pair=a.mul({a.call("SpinorChain",{u.angle,w.angle}),a.call("SpinorChain",{u.square,w.square})});
+            return a.mul({u.weight,w.weight,pair});
+        };
+        auto dot=[&](const current& left,const current& right) {
+            ids values;
+            for (const auto& l:left)for(const auto& r:right)values.push_back(contract(l,r));
+            return a.add(std::move(values));
+        };
+        auto port_current=[&](std::size_t v,int slot) {
+            current result;
+            if(slot>0) {
+                const Id q=a.integer(slot);
+                const bool plus=mdl.particle(process[slot-1]).name==process[slot-1];
+                const Id ref=external_spinor(q,xi,plus),ph=external_spinor(q,helicity,!plus);
+                result.push_back({plus?ref:ph,plus?ph:ref,zero,
+                    a.pow(a.call("SpinorChain",{ref,external_spinor(q,helicity,plus)}),-1)});
+            }else{
+                auto f=adjacent(v,slot);
+                for(int i : {0,1}) {
+                    int sign=1;
+                    Id left=leg_spinor(f,i,true,sign),right=leg_spinor(f,1-i,false,sign);
+                    result.push_back({left,right,zero,a.integer(sign)});
+                }
+            }
+            return result;
+        };
+        auto ordered=[&](std::size_t v,int slot){
+            const auto& p=nodes.at(v).port;
+            for(unsigned i=0;i<3;++i)if(p[i]==slot)return std::array<int,2>{p[(i+1)%3],p[(i+2)%3]};
+            throw std::logic_error("missing adjoint port");
+        };
+        auto add=[&](current& c,const current& x,Id coeff) {
+            for(auto u:x) {
+                u.weight=a.mul({u.weight,coeff});
+                c.push_back(u);
+            }
+        };
+        auto diff=[&](Id x, Id y){return a.add({x,a.mul({a.integer(-1),y})});};
+        std::map<std::pair<std::size_t,int>,current> partial;
+        auto grow=[&](auto& self,std::size_t v,int parent)->const current& {
+            const auto key=std::make_pair(v,parent);
+            if(partial.count(key))return partial.at(key);
+            const auto [x,y]=ordered(v,parent);
+            auto branch=[&](std::size_t at,int s)->current{
+                return s<0 && nodes.count(adjacent(at,s)) ? self(self,adjacent(at,s),s) : port_current(at,s);
+            };
+            const auto left=branch(v,x),right=branch(v,y);
+            const current px{momentum(v,x)},py{momentum(v,y)},pp{momentum(v,parent)};
+            auto& out=partial[key];
+            Id lr=dot(left,right);
+            add(out,px,lr);
+            add(out,py,a.mul({a.integer(-1),lr}));
+            add(out,right,diff(dot(py,left),dot(pp,left)));
+            add(out,left,diff(dot(pp,right),dot(px,right)));
+            // Contract the local four-point pairing across a single bridge.
+            // Its inverse propagator cancels that bridge alone. At the next
+            // step this port is already consumed, so only disjoint contacts
+            // can occur together.
+            if(contact!=0) for(int s:{x,y}) {
+                if(s>=0||!nodes.count(adjacent(v,s)))continue;
+                const auto child=adjacent(v,s);
+                const auto [u,w]=ordered(child,s);
+                const auto l=branch(child,u),r=branch(child,w);
+                const auto& spectator=s==x?right:left;
+                const Id local=a.mul({a.exact(s==x?-contact:contact),den(edges[-s-1])});
+                add(out,l,a.mul({local,dot(r,spectator)}));
+                add(out,r,a.mul({a.integer(-1),local,dot(l,spectator)}));
+            }
+            return out;
+        };
+        const auto& result=grow(grow,root,anchor);
+        if(partial.size()!=nodes.size())return {};
+        factors.push_back(replace_stored_references(dot(result,port_current(root,anchor))));
+        for(std::size_t v=0;v<tree.vertices.size();++v) {
+            if(!used[v]) {factors.push_back(vertex_value(v));continue;}
+            std::unordered_map<Id,Id> cache;
+            factors.push_back(kinematic(v,mdl.vertices()[tree.vertices[v].row].factor,cache));
+            factors.push_back(vertex_color(a,mdl,tree,v,process));
+        }
+        for(auto& e:edges) factors.push_back(a.pow(den(e),-1));
+        factors.push_back(a.integer(tree.edges.size()%2?-tree.sign:tree.sign));
+        Id value=a.mul(std::move(factors));
+        for(const auto& e:edges) {
+            if(e.massive&&e.spin>0)value=sew_spin(a,value,e.aligned,e.mass,e.spin);
+        }
+        return value;
+    }
+
     std::optional<current_junction> junction() {
         for (std::size_t v=0; v<tree.vertices.size(); ++v) {
             const auto& vertex=tree.vertices[v];
@@ -1110,6 +1262,50 @@ std::vector<Id> vector_contact_basis(Algebra& a, const model& m, const std::vect
         out.insert(out.end(), terms.begin(), terms.end());
     }
     return out;
+}
+
+std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector<std::string>& p,
+                                  const plan& row, const std::string& species, const mpq_class& contact) {
+    if (row.terms.empty()) return {};
+    const auto& base = row.terms.front();
+    // The helicity assignments must describe one topology with the same
+    // couplings and the same spectator vertices. A current sums its internal
+    // states once, before color orientations are separated.
+    for (const auto& term : row.terms) {
+        if (term.vertices.size()!=base.vertices.size() || term.edges.size()!=base.edges.size() ||
+            term.sign!=base.sign) return {};
+        for (std::size_t k=0; k<term.edges.size(); ++k) {
+            const auto& left=base.edges[k];
+            const auto& right=term.edges[k];
+            if (left.legs!=right.legs || left.a!=right.a || left.b!=right.b ||
+                m.particle(left.particle_a).name!=m.particle(right.particle_a).name) return {};
+        }
+        for (std::size_t i=0; i<term.vertices.size(); ++i) {
+            const auto& ref=base.vertices[i];
+            const auto& vertex=term.vertices[i];
+            const auto& actual=m.vertices()[vertex.row];
+            if (actual.pending_constructive_derivation) return {};
+            if (ref.row==vertex.row && ref.slots==vertex.slots) continue;
+            const auto& source=m.vertices()[ref.row];
+            if (source.factor!=actual.factor || source.legs.size()!=3 || actual.legs.size()!=3 ||
+                !std::is_permutation(ref.slots.begin(),ref.slots.end(),vertex.slots.begin(),vertex.slots.end()))
+                return {};
+            for (unsigned j=0; j<3; ++j)
+                if (actual.legs[j]!=source.legs[j] && (m.particle(actual.legs[j]).name!=species ||
+                    m.particle(source.legs[j]).name!=species)) return {};
+            if (m.particle(source.legs.front()).name==species) {
+                const auto left=minimal_vector_cubic(m, ref), right=minimal_vector_cubic(m,vertex);
+                if (!left || !right || left->normalization!=right->normalization) return {};
+            } else {
+                if (ref.slots!=vertex.slots || vertex.slots[2]>=0 ||
+                    !sewing(a,m,p,term,false,true,true,true).standard_port(i,-vertex.slots[2]-1)) return {};
+            }
+        }
+    }
+    // On four null legs a cyclic reference frame exposes the contact coefficient.
+    // Use the same physical references as all remaining trees at higher points.
+    sewing work(a,m,p,base,false,true,p.size()!=4,true);
+    return work.gauge_tree(species,contact);
 }
 
 std::optional<Id> sew_vector_junction(Algebra& a,const model& m,const std::vector<std::string>& process,const plan& row) {

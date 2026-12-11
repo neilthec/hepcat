@@ -8,6 +8,7 @@
 #include "sewing_blocks.hpp"
 #include "validation_color.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -24,7 +25,9 @@ generation::matched_vertices calibrate(const std::filesystem::path& dir, const m
     auto matched = generation::match_vector_blocks(elementary, four);
     if (!matched) throw std::runtime_error("No four-point vector blocks matched");
     std::cout << "Matched " << matched->corrections << " local terms at four points, including "
-              << matched->open_contacts.size() << " with open massless polarizations.\n";
+              << matched->open_contacts.size() << " with open electroweak polarizations.\n";
+    for (const auto& [family,weight] : matched->adjoint_contacts)
+        std::cout << "Four-point adjoint contact for " << family << " has relative weight " << weight << ".\n";
     return std::move(*matched);
 }
 
@@ -43,6 +46,9 @@ void compare(const generation::matched_vertices& blocks, const model& reference,
     a.setKinematics(masses, {});
     const Id f = validation_detail::import_expression(a, candidate);
     const Id g = validation_detail::import_expression(a, target);
+    // A vanishing tree inventory gives the literal zero for the all-alike
+    // five-gluon helicities. A constant equality needs no kinematic chart.
+    if (f == g) return;
     validation_detail::fundamental_color_projections projection(a, colors);
     const auto pairs = projection.independent_components({f, g});
     const auto points = pole_fit::model_points(a, blocks.vertices, {f,g}, {175,187});
@@ -114,7 +120,9 @@ int main(int argc, char** argv) try {
     if (argc == 2) {
         for (const auto& p : std::vector<legs>{{"W+","W-","Z","Z","h"}, {"W+","W-","W+","W-","h"},
              {"W+","W-","W+","W-","Z"}, {"e","E","W+","W-","Z"}, {"W+","W-","A.+","Z","h"},
-             {"W+","W-","A.-","Z","h"}, {"A.+","A.-","A.-","W+","W-"}, {"A.+","A.+","A.-","W+","W-"}})
+             {"W+","W-","A.-","Z","h"}, {"A.+","A.-","A.-","W+","W-"}, {"A.+","A.+","A.-","W+","W-"},
+             {"u","U","d","D","G.+"}, {"u","U","G.+","G.-","h"}, {"u","U","G.+","G.-","G.-"},
+             {"G.+","G.+","G.+","G.-","G.-"}})
             compare(blocks, reference, p);
         std::cout << "Signed four-point continuation tests passed.\n";
         return 0;
@@ -137,7 +145,21 @@ int main(int argc, char** argv) try {
         }
     }
     std::cout << passes << " stored rows passed, " << misses << " unresolved.\n";
-    return misses || !passes;
+    unsigned zeros = 0;
+    for (unsigned minus : {0u,1u,4u,5u}) {
+        legs p(5,"G.+");
+        std::fill_n(p.begin(),minus,"G.-");
+        try {
+            if (reference.retrieve_amplitude(p).str() != "0")
+                throw std::runtime_error("expected an absent zero row");
+            compare(blocks,reference,p);
+            ++zeros;
+        } catch (const std::exception& e) {
+            std::cout << "Zero class " << minus << " negative helicities unresolved: " << e.what() << '\n';
+        }
+    }
+    std::cout << zeros << "/4 omitted zero helicity classes passed.\n";
+    return misses || !passes || zeros!=4;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
