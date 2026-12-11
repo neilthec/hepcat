@@ -54,6 +54,20 @@ helicity assignment and the sum. Use `direct-campaign.py summary` and
 `direct-external.py status` with `--work` pointing at the campaign directory
 to inspect the separate outcomes.
 
+To recheck a failed family after a compiled exporter fix, build the new
+`hepcat-sm-six-validate` separately. On a compute node run
+
+```sh
+python3 tests/SM-6-point/direct-external.py retry --work "$work" --family "$family" \
+  --validator "$new_build/hepcat-sm-six-validate" --workers 2
+```
+
+The retry uses the original saved expressions, seed, runtime templates,
+models and checks. Other workers keep using their original executable.
+The retry records the new binary's checksum and keeps the original reports.
+Only a fully verified pass replaces the failed outcome. Use a new campaign
+if the fix requires different runtime templates or models.
+
 To test which rows this prescription needs, enable CMake testing and run
 
 ```sh

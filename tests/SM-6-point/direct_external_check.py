@@ -1,6 +1,7 @@
 """Check direct-family input provenance and queue behavior, without external engines."""
 import importlib
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -112,6 +113,62 @@ class DirectFamily(unittest.TestCase):
             self.assertTrue(acquired)
             self.assertFalse(self.finish())
         self.assertTrue((self.queue/'ready/pair').exists())
+
+    def test_validator_retry_keeps_hold_until_verified(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        path = self.queue/'outcomes/pair'
+        with patch.object(c,'external_attempt',return_value=1):
+            self.assertTrue(self.finish())
+        failed = c.read(path)
+        attempt = self.work/failed['attempt']
+        validator = self.work/'new-validate'
+        validator.write_text('rebuilt validator')
+        validator.chmod(0o755)
+        (self.work/'sha256.txt').write_text('original manifest')
+
+        def retry():
+            return runner.run_family(self.work,self.queue,self.folder,self.members,
+                                     self.cfg,self.work,validator=validator)
+
+        def verify_command(argv, log, env):
+            self.assertEqual(argv[0],validator)
+            self.assertEqual(argv[-3:],[100000,101,1])
+            self.assertEqual(c.read(path),failed)
+            self.assertFalse((self.queue/'ready/pair').exists())
+            return self.good_engine(self.work,self.cfg,'direct','pair',log.parent,argv[4],self.work,env)
+
+        with patch.object(c,'run_to_log',return_value=1):
+            self.assertFalse(retry())
+        self.assertEqual(c.read(path),failed)
+        with patch.object(c,'run_to_log',side_effect=verify_command):
+            self.assertTrue(retry())
+        passed = c.read(path)
+        self.assertTrue(c.external_pass(self.folder,self.members))
+        self.assertEqual(passed['retry_of'],failed['attempt'])
+        self.assertEqual(passed['validator_sha256'],c.file_digest(validator))
+        self.assertEqual(c.read(attempt/'direct-external.json'),failed)
+        self.assertEqual(passed['expression_sha256'],failed['expression_sha256'])
+        with self.assertRaises(ValueError):
+            retry()
+        self.assertEqual(c.read(path),passed)
+
+    def test_retry_refuses_changed_graph(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        with patch.object(c,'external_attempt',return_value=1):
+            self.finish()
+        path = self.queue/'outcomes/pair'
+        failed = c.read(path)
+        with (self.folder/'native/+/amplitude.expr').open('ab') as graph:
+            graph.write(b'changed')
+        with patch.object(c,'external_attempt') as engine:
+            self.assertFalse(runner.run_family(self.work,self.queue,self.folder,self.members,
+                                               self.cfg,self.work,validator=Path(sys.executable)))
+            engine.assert_not_called()
+        self.assertEqual(c.read(path),failed)
 
     def test_missing_engine_keeps_other_engine_receipt(self):
         def absent(*args):

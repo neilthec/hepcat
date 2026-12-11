@@ -13,6 +13,8 @@ An interrupted family can be retried from its exact immutable inputs. A failed
 engine comparison is retained for inspection. To retry it after a diagnosed
 fix, use 'retry --work WORK --family FAMILY' and rerun a worker. Corrected
 native expressions in newly promoted attempt directories are detected on scan.
+For a new exporter build, add '--validator PATH' to retry to check that family
+immediately. The live workers keep their original binary and inputs.
 """
 import argparse
 from collections import Counter
@@ -128,20 +130,29 @@ def refresh(work, path, catalog, interval):
         return end.exists()
 
 
-def run_family(work, path, folder, members, cfg, scratch):
+def run_family(work, path, folder, members, cfg, scratch, *, validator=None):
     family = folder.name
     queue_entry = path/'ready'/family
     # Keep the family locked while either engine is running. A Slurm time
     # limit or node failure releases the lock and leaves the queue entry.
     with try_lock(path/'locks'/family) as acquired:
-        if not acquired or not queue_entry.exists():
+        if not acquired or (validator is None and not queue_entry.exists()):
             return False
         sources = family_sources(folder,members,work)
+        previous = path/'outcomes'/family
+        if validator is not None:
+            # A retry must not expose this family to the original worker pool.
+            # Keep the current outcome until independent verification succeeds.
+            prior = c.read(previous) if previous.is_file() else {}
+            if (not sources or prior.get('status') in (None, 'EXTERNAL_PASS')
+                    or prior.get('sources') != sources or prior.get('seed') != cfg['seed']
+                    or prior.get('points') != POINTS or not prior.get('expression_sha256')):
+                raise ValueError('Retry requires a failed outcome with the same native inputs and seed')
+            validator = c.executable(validator)
         if not sources:
             queue_entry.unlink()
             return True
-        previous = path/'outcomes'/family
-        if previous.exists() and c.read(previous)['sources'] == sources:
+        if validator is None and previous.exists() and c.read(previous)['sources'] == sources:
             queue_entry.unlink()
             return True
         attempt = Path(tempfile.mkdtemp(dir=folder,prefix='external-attempt-'))
@@ -153,7 +164,7 @@ def run_family(work, path, folder, members, cfg, scratch):
         env.update(cfg['environment'])
         env['HEPCAT_TMPDIR'] = str(scratch)
         link = folder/'external'
-        if link.is_symlink():
+        if validator is None and link.is_symlink():
             # Previous attempts remain in place. The public link must refer
             # only to the currently promoted native expressions.
             link.unlink()
@@ -164,7 +175,18 @@ def run_family(work, path, folder, members, cfg, scratch):
                 hashes[label] = read_direct(target, members[label])
                 (frozen/label).symlink_to(target)
             record['expression_sha256'] = hashes
-            rc = c.external_attempt(work,cfg,'direct',family,attempt,frozen,scratch,env)
+            if validator is None:
+                rc = c.external_attempt(work,cfg,'direct',family,attempt,frozen,scratch,env)
+            else:
+                record.update(retry_of=prior['attempt'], validator=str(validator),
+                              validator_sha256=c.file_digest(validator))
+                if hashes != prior['expression_sha256']:
+                    raise ValueError('Frozen expression changed since the failed attempt')
+                rc = c.external_attempt(work,cfg,'direct',family,attempt,frozen,scratch,env,
+                                        validator=validator)
+                if (c.file_digest(validator) != record['validator_sha256']
+                        or c.read(attempt/'external-input.json')['external_sha256'] != record['validator_sha256']):
+                    raise ValueError('Validator changed during retry')
             record['exit_code'] = rc
             out = attempt/'external'
             record['engines'] = engine_outcomes(work,out,cfg['seed'])
@@ -191,9 +213,11 @@ def run_family(work, path, folder, members, cfg, scratch):
         except (OSError, ValueError, KeyError, RuntimeError) as e:
             record.update(status='EXTERNAL_ERROR', error=str(e))
         c.dump(attempt/'direct-external.json',record)
-        c.dump(previous, record)
-        queue_entry.unlink()
         print(f"{family}: {record['status']} ({attempt.name})", flush=True)
+        if validator is not None and record['status'] != 'EXTERNAL_PASS':
+            return False
+        c.dump(previous, record)
+        queue_entry.unlink(missing_ok=True)
         return True
 
 
@@ -208,6 +232,16 @@ def run(a, work, catalog, path):
         raise ValueError('External workers exceed the allocated CPUs')
     scratch = Path(os.getenv('HEPCAT_TMPDIR') or os.getenv('SLURM_TMPDIR') or tempfile.gettempdir()).resolve()
     families = {family: (sector,members) for (sector,family),members in catalog.items()}
+    if a.validator is not None:
+        if (work/'STOP').exists() or (work/'NO_EXTERNAL').exists():
+            raise RuntimeError('External checks paused')
+        if not c.disk_ok(work,cfg) or not c.disk_ok(scratch,cfg):
+            raise RuntimeError('Shared or node storage reserve reached')
+        sector,members = families[a.family]
+        if not run_family(work,path,work/'sectors'/sector/a.family,members,cfg,scratch,
+                          validator=a.validator):
+            raise SystemExit('Family busy or validation incomplete. Previous outcome retained.')
+        return
     random_order = random.Random(os.getenv('SLURM_JOB_ID') or os.getpid())
     while not ((work/'STOP').exists() or (work/'NO_EXTERNAL').exists()):
         if not c.disk_ok(work,cfg) or not c.disk_ok(scratch,cfg):
@@ -267,13 +301,16 @@ def main():
     p.add_argument('--lane', type=int, help='Optional scheduler lane identifier')
     p.add_argument('--once', action='store_true', help='Process at most one eligible family')
     p.add_argument('--family', help='Family with an unresolved external attempt to retry')
+    p.add_argument('--validator', type=Path, help='Retry immediately with this rebuilt family validator')
     a = p.parse_args()
     if min(a.workers,a.poll_seconds)<1:
         p.error('Workers and poll interval must be positive')
     work = a.work.resolve()
     catalog = c.inventory(work/'manifest.tsv')
     path = state_dir(work)
-    if a.action=='run':
+    if a.validator is not None and (a.action!='retry' or a.family not in {f for _,f in catalog}):
+        p.error('--validator requires retry and an existing --family')
+    if a.action=='run' or a.validator is not None:
         run(a,work,catalog,path)
     elif a.action=='status':
         print(status(work, catalog, path))

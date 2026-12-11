@@ -267,7 +267,8 @@ def halt_reason(work, plan):
     return ''
 
 
-def external_attempt(work, cfg, plan, family, attempt, native, scratch, env):
+def external_attempt(work, cfg, plan, family, attempt, native, scratch, env, *, validator=None):
+    binary = work/'external' if validator is None else executable(validator)
     # Only remove the private directory created below. Never sweep /tmp, nor
     # trust a path supplied by an external report when deciding what to erase.
     private = Path(tempfile.mkdtemp(prefix='hepcat-sm6-job-', dir=str(scratch)))
@@ -279,10 +280,10 @@ def external_attempt(work, cfg, plan, family, attempt, native, scratch, env):
                   native={p.name: file_digest(p/'amplitude.expr')
                           for p in native.iterdir() if (p/'amplitude.expr').is_file()},
                   manifest=file_digest(work/'sha256.txt'),
-                  external_sha256=file_digest(work/'external'),
+                  external_sha256=file_digest(binary),
                   slurm_job=os.environ.get('SLURM_JOB_ID'))
     dump(attempt/'external-input.json',record)
-    argv = [work/'external', work/'checkout', work/'manifest.tsv', family, native,
+    argv = [binary, work/'checkout', work/'manifest.tsv', family, native,
             out, 100000, cfg['seed'], cfg['cpus']]
     rc = run_to_log(argv, attempt/'external.log', dict(env, HEPCAT_TMPDIR=str(private)))
     out.mkdir(exist_ok=True)
