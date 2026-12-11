@@ -76,6 +76,15 @@ int main() {
             "a direct shifted sum must count equal state contributions independently");
     require(shifted_channel_continuations(a, {{own, full}}, 4, 5).empty(), "cut independent of shifted pair");
     require(shifted_channel_continuations(a, {{own, full}}, 1, 4).empty(), "massive shift");
+    // Partial lifts are useful as an ansatz, but silently omitting an
+    // unsupported moving source would give an incomplete contour.
+    const std::vector<std::pair<numerator_shell,Id>> incomplete{{own,full},{own,h3}};
+    require(shifted_channel_continuations(a,incomplete,3,4) == shifted &&
+            complete_null_contour(a,incomplete,3,4).empty(), "partial null contour accepted");
+    require(complete_null_contour(a,{{own,full},{{{1,2},"0"},h3}},3,4) == shifted,
+            "stationary source incorrectly blocked the contour");
+    require(complete_null_contour(a,{{own,full},{own,full}},3,4) == repeated,
+            "complete contour lost a repeated coherent contribution");
     // On either mixed shift the selected pole is reached with z = 0 on
     // its own cut. Include both spinors of the massive leg and a momentum
     // insertion. A missing moving channel invalidates the whole contour sum.

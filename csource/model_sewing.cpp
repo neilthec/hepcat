@@ -1,5 +1,7 @@
 #include "amplitude.hpp"
 #include "generation_current.hpp"
+#include "continuations.hpp"
+#include "validation_inventory.hpp"
 #include "generation_plan.hpp"
 #include "generation_sew.hpp"
 #include "generation_spin.hpp"
@@ -78,7 +80,7 @@ Id physical_null_pair(Algebra& a, Id root, int i, int j) {
 struct block_cut {
     std::vector<std::size_t> channels, trees;
     std::set<std::string> channel_species, tree_species;
-    bool complete = true;
+    bool complete = true, null_vector = false;
     int spin2 = 0;
     bool competes = false;
     double work_per_tree = 0;
@@ -211,6 +213,133 @@ bool rank_competing_cuts(std::vector<block_cut*>& priority, std::size_t tree_cou
 }
 } // namespace
 
+// A balanced massless-vector exchange joins two complete lower amplitudes.
+// A corner made entirely of gauge bosons is particularly expensive to open.
+// Prefer one coherent shift across such a cut, preserving its color sum.
+amplitude::null_block_plan amplitude::plan_null_blocks(const std::vector<generation::plan>& plans) const {
+    const auto& lower = *channels_model_;
+    const auto& legs = particles_;
+    null_block_plan out;
+    const auto n = legs.size();
+    if (n < 6 || references_ == generation_references::keep) return out;
+    std::vector<int> negative, positive;
+    std::vector<bool> vectors(n);
+    for (std::size_t k = 0; k < n; ++k) {
+        const auto& p = lower.particle(legs[k]);
+        vectors[k] = p.spin2 == 2 && p.mass == "0";
+        if (!vectors[k] || legs[k].size() < 3) continue;
+        const auto suffix = legs[k].substr(legs[k].size()-2);
+        if (suffix == ".-") negative.push_back(k+1);
+        if (suffix == ".+") positive.push_back(k+1);
+    }
+    std::vector<const std::vector<int>*> cuts;
+    for (const auto& plan : plans) {
+        if (plan.terms.empty()) continue;
+        const auto& edge = plan.terms.front().edges.front();
+        if (std::min(edge.legs.size(), n-edge.legs.size()) != n/2) continue;
+        const auto& p = lower.particle(edge.particle_a);
+        if (p.spin2 != 2 || p.mass != "0") {
+            out.other_blocks = true;
+            continue;
+        }
+        out.available = true;
+        bool left = true, right = true;
+        for (std::size_t k = 0; k < n; ++k) {
+            if (vectors[k]) continue;
+            if (std::find(edge.legs.begin(),edge.legs.end(),int(k+1)) != edge.legs.end()) left = false;
+            else right = false;
+        }
+        out.vector_corner |= left || right;
+        cuts.push_back(&edge.legs);
+    }
+    for (int i : negative) for (int j : positive) {
+        for (const auto* side : cuts) {
+            auto contains = [&](int k) { return std::find(side->begin(),side->end(),k) != side->end(); };
+            if (contains(i) == contains(j)) continue;
+            out.square = i;
+            out.angle = j;
+            return out;
+        }
+    }
+    return out;
+}
+
+// Keep the full signed lower products (including preparation remainders).
+// A single shift acts on all colors, helicities and moving poles together.
+// The caller checks the result against the untouched inventory, including
+// every stationary channel and every model-zero residue.
+std::optional<amplitude::sewn_contour> amplitude::sew_vector_contour(
+        const null_block_plan& shift, const std::vector<generation::plan>& plans) const {
+    Algebra a;
+    amp_expression zero("0",masses_);
+    a.setKinematics(zero.import_masses(a),{});
+    const auto inventory = validation_detail::validation_inventory(a,*this,zero,false);
+    std::vector<std::pair<numerator_shell,Id>> sources;
+    for (const auto& cut : inventory.channels)
+        if (cut.supplied && cut.target != a.integer(0)) sources.emplace_back(cut.shell,cut.target);
+    auto sum = [&]() -> std::optional<sewn_contour> {
+        auto terms = complete_null_contour(a,sources,shift.square,shift.angle);
+        const auto count = terms.size();
+        if (!count) return {};
+        return sewn_contour{amp_expression(a,a.add(std::move(terms)),masses_),count,false};
+    };
+    auto raw = sum();
+    if (!raw || plans.empty() || particles_.size() != 6 || !shift.vector_corner) return raw;
+
+    // Four-point identities can remove inverse internal brackets before
+    // contraction. A shell's target includes *all* species of the same
+    // mass. Never replace it with one member of a degenerate exchange.
+    const auto& lower = *channels_model_;
+    bool changed = false;
+    for (auto& source : sources) {
+        const auto& side = source.first.legs;
+        auto has = [&](int k) { return std::find(side.begin(),side.end(),k) != side.end(); };
+        if (source.first.mass != "0" || side.size() != 3 || has(shift.square) == has(shift.angle)) continue;
+        const generation::plan* match = nullptr;
+        for (const auto& plan : plans) {
+            if (plan.terms.empty()) continue;
+            const auto& edge = plan.terms.front().edges.front();
+            if (edge.legs != side || lower.particle(edge.particle_a).mass != "0") continue;
+            if (match) { match = nullptr; break; }
+            match = &plan;
+        }
+        if (!match || lower.particle(match->terms.front().edges.front().particle_a).spin2 != 2) continue;
+        try {
+            Algebra tree(&lower.algebra());
+            tree.setKinematics(zero.import_masses(tree),{});
+            const Id root = generation::sew(tree,lower,particles_,*match,false,true,
+                                             references_ == generation_references::physical,true,true);
+            const Id alternative = amp_expression(tree,root,masses_).import_into(a);
+            if (alternative == a.integer(0) || a.cost(alternative) >= a.cost(source.second)) continue;
+            // Compare just the changed contribution, after the shift. The
+            // full sum may be far beyond the polynomial expansion budget.
+            const auto original = complete_null_contour(a,{source},shift.square,shift.angle);
+            const auto reduced = complete_null_contour(a,{{source.first,alternative}},shift.square,shift.angle);
+            if (original.size() != 1 || reduced.size() != 1 || a.cost(reduced[0]) >= a.cost(original[0])) continue;
+            if (reported_expression_complexity(a,reduced[0]) > reported_expression_complexity(a,original[0])) continue;
+            source.second = alternative;
+            changed = true;
+        } catch (const std::length_error&) {
+            // An optional size comparison cannot disqualify the raw product.
+        } catch (const std::overflow_error&) {
+            // The original product remains available even for huge scores.
+        } catch (const std::invalid_argument&) {
+            // A lower expression can be rational in the intermediate spinors.
+        } catch (const residue_unsupported&) {
+            // Its original on-shell product is still usable on the contour.
+        }
+    }
+    if (changed) {
+        auto shorter = sum();
+        if (shorter && shorter->products == raw->products &&
+            shorter->expression.leaf_count() < raw->expression.leaf_count()) {
+            shorter->compact = true;
+            return shorter;
+        }
+    }
+    return raw;
+}
+
 // Partition the model's tree topologies before forming spin polynomials. A
 // complete pair of lower amplitudes already sums the trees on both sides of
 // its cut. Use that product once, substitute nothing on intersecting groups,
@@ -218,10 +347,11 @@ bool rank_competing_cuts(std::vector<block_cut*>& priority, std::size_t tree_cou
 // junctions with no internal fermion. This does not assume an Abelian theory.
 std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation::plan> channels, construction_report& report,
                                                          bool mutual_vectors, std::vector<amplitude_item>* individual_poles,
-                                                         block_order order, bool& changed_cover) const {
+                                                         block_order order, sewing_selection& selection) const {
     const model& vertices = *vertices_model_;
     const model& lower = *channels_model_;
     const auto n = particles_.size();
+    selection = {};
     std::vector<int> light;
     if (mutual_vectors) {
         for (std::size_t k = 0; k < n; ++k)
@@ -243,7 +373,10 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
         const auto count = edge.legs.size();
         if (std::min(count, n - count) != n / 2) return true;
         const auto& p = lower.particle(edge.particle_a);
-        return p.mass == "0" && p.spin2 == 2;
+        // A three-point null corner has separate complex branches. Only
+        // combine two complete amplitudes with at least four legs each.
+        return p.mass == "0" && p.spin2 == 2 &&
+            (n < 6 || order != block_order::with_null_vectors || references_ == generation_references::keep);
     }), channels.end());
     amp_expression sum("0", masses_);
     Algebra& destination = *sum.arena_;
@@ -298,6 +431,7 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
                 })) continue;
             auto& group = groups[key];
             group.spin2 = particle.spin2;
+            group.null_vector = particle.mass == "0" && particle.spin2 == 2;
             group.channels.push_back(i);
             for (const auto& t : terms) group.channel_species.insert(incoming_species(t.edges.front(), n));
         }
@@ -326,10 +460,18 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
     }
 
     std::vector<block_cut*> priority;
-    for (auto& entry : groups)
-        if (entry.second.complete && !entry.second.trees.empty() &&
-            entry.second.channel_species == entry.second.tree_species)
-            priority.push_back(&entry.second);
+    for (auto& [key, group] : groups) {
+        if (!group.complete || group.trees.empty()) continue;
+        // The lower model omits identically zero helicity amplitudes.
+        // A null cut can therefore have one surviving product even when
+        // elementary trees exist for both polarizations. Group the entire
+        // cut once. A cut with no product never enters this inventory.
+        if (group.null_vector) {
+            if (!std::includes(group.tree_species.begin(),group.tree_species.end(),
+                               group.channel_species.begin(),group.channel_species.end())) continue;
+        } else if (group.channel_species != group.tree_species) continue;
+        priority.push_back(&group);
+    }
     std::stable_sort(priority.begin(), priority.end(), [](const auto* l, const auto* r) {
         // A sewn Dirac or Weyl index is linear. Other things equal, contract
         // that index before opening a vector polarization. Prefer larger
@@ -338,9 +480,9 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
         return l->trees.size() > r->trees.size();
     });
 
-    changed_cover = order != block_order::coverage && n % 2 &&
-        rank_competing_cuts(priority,trees.size(),lower,channels,order == block_order::complete_currents);
-    if (order == block_order::alternative && !changed_cover) return {};
+    selection.changed_cover = order != block_order::coverage && n % 2 &&
+        rank_competing_cuts(priority,trees.size(),lower,channels,order != block_order::alternative);
+    if (order == block_order::alternative && !selection.changed_cover) return {};
 
     std::vector<Id> terms;
     std::vector<bool> covered(trees.size());
@@ -373,6 +515,10 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
         terms.insert(terms.end(), products.begin(), products.end());
         for (const auto i : group->trees) covered[i] = true;
         report.sewing_block_products += products.size();
+        if (group->null_vector) {
+            selection.null_products += products.size();
+            selection.null_trees += group->trees.size();
+        }
     }
     for (std::size_t i = 0; i < trees.size(); ++i) {
         if (covered[i] || trees[i].terms.empty()) continue;

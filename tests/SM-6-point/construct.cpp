@@ -21,6 +21,7 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 
 namespace fs = std::filesystem;
@@ -147,9 +148,19 @@ int main(int argc, char** argv) try {
         std::ostringstream stats;
         stats << std::setprecision(12) << "Method " << method_name(construction.final_method)
               << "\nFirst method " << method_name(construction.first_method)
-              << "\nSecond attempt " << construction.second_attempt_reason
-              << "\nExpression complexity " << result.complexity()
-              << "\nExpression leaves " << result.leaf_count() << "\nTotal seconds " << construction.total_seconds << '\n';
+              << "\nSecond attempt " << construction.second_attempt_reason;
+        // A very large factored amplitude can pass every check while its
+        // expanded score is too costly to compute. Leave the numeric field
+        // absent in this case so downstream comparisons see a missing score.
+        try {
+            const auto score = result.complexity();
+            stats << "\nExpression complexity " << score;
+        } catch (const std::length_error& e) {
+            stats << "\nComplexity unavailable: " << e.what();
+        } catch (const std::overflow_error& e) {
+            stats << "\nComplexity unavailable: " << e.what();
+        }
+        stats << "\nExpression leaves " << result.leaf_count() << "\nTotal seconds " << construction.total_seconds << '\n';
         if (construction.final_method == reconstruction_method::sewing)
             stats << "Sewing route " << process.last_factorization().route
                   << "\nSewn block products " << construction.sewing_block_products

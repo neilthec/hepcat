@@ -492,7 +492,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       }
       keep_poles = keep_poles && vectors >= 3;
     }
-    bool changed_cover = false;
+    sewing_selection selection;
     auto direct = [&](bool blocks, bool mutual_vectors = false, block_order order = block_order::coverage) {
       bool constructed = false;
       run(mutual_vectors ? "Sew with a common pair of null-vector reference spinors" :
@@ -500,7 +500,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
                (blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices")), [&] {
         // Consume the immutable topology once. Elementary retries have no lower blocks.
         auto seed = staged.sew_model_trees(std::exchange(channel_plans, {}), report, mutual_vectors,
-                                           keep_poles ? &individual_poles : nullptr,order,changed_cover);
+                                           keep_poles ? &individual_poles : nullptr,order,selection);
         if (!seed) return;
         constructed = true;
         staged.completed_ = std::move(seed);
@@ -524,7 +524,8 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.high_energy_result_ = staged.completed_;
       staged.report_ = {};
       staged.report_.route = blocks && report.sewing_block_products ? "ModelBlockSewing" : "ModelVertexSewing";
-      if (changed_cover) staged.report_.route += "/SpinContractionOrder";
+      if (selection.changed_cover) staged.report_.route += "/SpinContractionOrder";
+      if (selection.null_products) staged.report_.route += "/MasslessVectorBlocks";
       if (mutual_vectors) staged.report_.route += "/MutualVectorReferences";
       if (compacted) staged.report_.route += "+SingleSpinorNumerator";
       staged.report_.channels = staged.products_.size();
@@ -535,7 +536,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
       return true;
     };
-    direct(true,false,block_order::complete_currents);
+
     std::vector<int> colors;
     for (const auto& leg : particles_) {
       const auto& p = staged.vertices_model_->particle(leg);
@@ -564,10 +565,68 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     // Only construction-model checks enter any choice below. The independent
     // Feynman model or a saved reference first enters after these steps.
     std::vector<builtin_check> checks;
+    const auto nulls = staged.plan_null_blocks(channel_plans);
+    const bool pole_reconstruction = !staged.products_.empty() && bound == 4 - int(particles_.size()) &&
+        std::none_of(staged.vertices_model_->vertices().begin(), staged.vertices_model_->vertices().end(),
+            [&](const auto& vertex) {
+              return vertex.legs.size() == particles_.size() &&
+                  std::is_permutation(vertex.legs.begin(), vertex.legs.end(), particles_.begin());
+            });
+    auto contour = [&] {
+      if (!nulls.square || physical_only || !pole_reconstruction) return false;
+      std::optional<sewn_contour> candidate;
+      run("Sew all moving channels with one massless-vector shift", [&] {
+        candidate = staged.sew_vector_contour(nulls,channel_plans);
+      });
+      while (candidate) {
+        std::vector<builtin_check> audit;
+        run("Check all residues, locality and high-energy behavior of the shifted sum",
+            [&] { audit = check_candidate(candidate->expression); });
+        const auto why = failure(audit,true);
+        if (!audit.empty() && why.empty()) {
+          checks = std::move(audit);
+          break;
+        }
+        record("Discarded the massless-vector contour: " + (audit.empty() ? "no checks" : why));
+        if (!candidate->compact) return false;
+        run("Retry with the original signed products", [&] {
+          candidate = staged.sew_vector_contour(nulls,{});
+        });
+      }
+      if (!candidate) return false;
+      staged.completed_ = staged.before_final_reduction_ = staged.high_energy_result_ = std::move(candidate->expression);
+      staged.report_ = {};
+      staged.report_.route = "ModelBlockSewing/MasslessVectorContour";
+      if (candidate->compact) staged.report_.route += "+FourPointReduction";
+      staged.report_.channels = staged.products_.size();
+      staged.high_energy_report_ = {};
+      staged.high_energy_report_.route = staged.report_.route;
+      staged.high_energy_report_.bound = bound;
+      staged.high_energy_report_.nodes_before_final_reduction =
+          staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+      report.sewing_block_products = candidate->products;
+      report.sewing_elementary_trees = 0;
+      return true;
+    };
+    if (nulls.vector_corner && contour()) {
+      report.final_method = method::sewing;
+      return validate_and_publish();
+    }
+    const bool try_blocks_first = nulls.available && (!nulls.other_blocks || nulls.vector_corner);
+    direct(true,false,try_blocks_first ? block_order::with_null_vectors : block_order::complete_currents);
     run("Check the continuation of the sewn amplitudes", [&] { checks = check(); });
-    // Distinct balanced cuts at even multiplicity cannot intersect in one
-    // tree. Only retry when a different grouping could repair a failed cut.
-    if (changed_cover && !failure(checks,true).empty()) {
+    if (selection.null_products && options.progress) {
+      options.progress("Massless-vector products: " + std::to_string(selection.null_products) +
+                       ", elementary trees covered: " + std::to_string(selection.null_trees));
+    }
+    if (selection.null_products && (!failure(checks,true).empty() || (physical_only && !check_poles().empty()))) {
+      const auto why = failure(checks,true);
+      record("Reopened massless-vector blocks after " + (why.empty() ? "a nonphysical denominator" : why));
+      channel_plans = generation::channel_plans(*staged.channels_model_,particles_);
+      direct(true,false,block_order::complete_currents);
+      run("Check the original sewn continuation", [&] { checks = check(); });
+    }
+    if (selection.changed_cover && !failure(checks,true).empty()) {
       record("Retried the usual complete-block order after " + failure(checks,true));
       channel_plans = generation::channel_plans(*staged.channels_model_,particles_);
       direct(true);
@@ -642,13 +701,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     // residue is correct. Give the existing factorization solver just the
     // sewn seed and its independently generated cuts. Never generate another
     // set of diagrams here. A free contact allowed by the model must be kept.
-    if (!failure(checks, false).empty() && !staged.products_.empty() &&
-        bound == 4 - static_cast<int>(particles_.size()) &&
-        std::none_of(staged.vertices_model_->vertices().begin(), staged.vertices_model_->vertices().end(),
-            [&](const auto& vertex) {
-              return vertex.legs.size() == particles_.size() &&
-                  std::is_permutation(vertex.legs.begin(), vertex.legs.end(), particles_.begin());
-            })) {
+    if (!failure(checks, false).empty() && pole_reconstruction) {
       run("Project the sewn seed onto its physical factorization channels", [&] {
         amplitude trial = staged;
         amplitude_item input("0", masses_, {});
@@ -678,6 +731,9 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         }
       });
     }
+    // A projection for mixed matter currents can be considerably shorter
+    // than a shift. Preserve that route whenever it succeeds.
+    if (!nulls.vector_corner && !failure(checks,false).empty()) contour();
     if (failure(checks, false).empty() && !failure(checks, true).empty()) {
       record("Local contact required by " + failure(checks, true));
       run("Complete the high-energy behavior of the sewn seed", [&] {

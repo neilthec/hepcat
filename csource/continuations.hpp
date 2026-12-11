@@ -20,6 +20,10 @@ std::vector<Id> channel_continuations(Algebra&, Id sewn_amplitude, const numerat
 std::vector<Id>
 shifted_channel_continuations(Algebra&, const std::vector<std::pair<numerator_shell, Id>>& signed_full_sources,
                               int square_leg, int angle_leg);
+// A contour needs every moving nonzero residue. An unsupported lift
+// invalidates the whole sum, even if other channels were available.
+std::vector<Id> complete_null_contour(Algebra&, const std::vector<std::pair<numerator_shell,Id>>&,
+                                      int square_leg, int angle_leg);
 // Shift along a null direction orthogonal to a light and a massive momentum.
 // Transport the massive external spinors with their original spin labels.
 std::vector<Id> massive_shifted_channel_continuations(

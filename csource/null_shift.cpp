@@ -332,11 +332,9 @@ class null_shift {
         return a.mul({a.pow(prop, -1), transform(state)});
     }
 };
-} // namespace
 
-std::vector<Id> shifted_channel_continuations(Algebra& a,
-                                              const std::vector<std::pair<numerator_shell, Id>>& sources,
-                                              int square_leg, int angle_leg) {
+std::vector<Id> lift_channels(Algebra& a, const std::vector<std::pair<numerator_shell, Id>>& sources,
+                              int square_leg, int angle_leg, bool require_all) {
     if (square_leg == angle_leg || square_leg < 1 || angle_leg < 1 ||
         unsigned(std::max(square_leg, angle_leg)) > a.masses().size() ||
         a.masses()[square_leg - 1] != a.integer(0) || a.masses()[angle_leg - 1] != a.integer(0))
@@ -344,13 +342,28 @@ std::vector<Id> shifted_channel_continuations(Algebra& a,
     null_shift shift(a, square_leg, angle_leg);
     std::vector<Id> result;
     for (const auto& source : sources) {
+        const auto& side = source.first.legs;
+        auto contains = [&](int leg) { return std::find(side.begin(), side.end(), leg) != side.end(); };
+        if (contains(square_leg) == contains(angle_leg) || source.second == a.integer(0)) continue;
         try {
             Id value = shift.lift(source.first, source.second);
             if (value != a.integer(0)) result.push_back(value);
-        } catch (const unavailable&) { /* Try another supported channel. */
+        } catch (const unavailable&) {
+            if (require_all) return {};
         }
     }
     return result;
+}
+} // namespace
+
+std::vector<Id> shifted_channel_continuations(Algebra& a,
+        const std::vector<std::pair<numerator_shell, Id>>& sources, int square_leg, int angle_leg) {
+    return lift_channels(a, sources, square_leg, angle_leg, false);
+}
+
+std::vector<Id> complete_null_contour(Algebra& a,
+        const std::vector<std::pair<numerator_shell, Id>>& sources, int square_leg, int angle_leg) {
+    return lift_channels(a, sources, square_leg, angle_leg, true);
 }
 
 std::vector<Id> massive_shifted_channel_continuations(Algebra& a,

@@ -296,6 +296,41 @@ trees. A change of block order is identified by `/SpinContractionOrder` in
 the factorization report. The lower-channel topologies used in this step are
 also used to generate the independent on-shell residue targets.
 
+#### Sewing across a massless vector
+
+Starting at six points, a balanced cut can join two complete amplitudes
+with at least four legs each. HEPCAT sums the allowed internal helicities
+before replacing the trees on that cut. One helicity can vanish. If both
+vanish, there is no product to substitute. The direct continuation
+(`/MasslessVectorBlocks`) must also reproduce the residues on the other
+cuts. If it fails, HEPCAT reopens the blocks.
+
+When one side consists entirely of massless vectors, HEPCAT first tries
+a common shift of a negative-helicity vector and a positive-helicity vector
+on opposite sides of a cut. For example, in `c,C,G.-,G.-,G.+,G.-` it shifts
+`[3|` to `[3| + z [5|` and `|5>` to `|5> - z |3>`. For each moving pole,
+the two lower amplitudes are sewn at the value of `z` that puts this pole
+on shell. The propagator outside that product uses the original momenta.
+The sum includes every nonzero moving channel and retains the color tensors.
+If any required product cannot be continued, HEPCAT rejects the sum.
+
+The report calls this route `/MasslessVectorContour`. The block count gives
+the number of nonzero shifted products. Some poles stay fixed under the shift.
+Their residues still have to agree, together with all the moving residues,
+the cancellation of additional poles, reference independence and the
+fixed-angle energy bound. These are sampled checks. The constructor skips
+this route for an explicit contact interaction of the requested multiplicity,
+a nonstandard energy bound, retained references or strictly physical poles.
+Mixed matter processes keep their existing completion first.
+
+For two four-point blocks, `+FourPointReduction` means that an on-shell
+four-vector identity shortened the shifted product before the final sum.
+For example, the numerator can be displayed as `[12]^2 <34>^2` over a
+physical invariant. The original lower amplitudes still supply the residue
+checks. A failed check restores the original products for another trial.
+
+#### Completing the sewn amplitude
+
 When the sewn expression still misses a
 residue, it can fit corrections from its exchange terms and the model's lower
 amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient

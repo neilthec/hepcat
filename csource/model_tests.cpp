@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "model_expression.hpp"
 #include "amplitude.hpp"
 #include "generation_current.hpp"
 #include "generation_sew.hpp"
@@ -245,6 +246,48 @@ void competing_scalar_cuts() {
           process.last_construction().validation.passed() && signed_result.passed() &&
           signed_result.compared == probe.samples,"alternative complete cut lost a physical pole or its sign");
 }
+// Four distinct scalars and two different external vectors. One or both
+// internal helicities survive. P = p1+p2+p3, and the second state sews to
+// [3|p1 P p4|6>^2. The whole exchange must occur once, with its signed pole.
+void complete_null_exchange() {
+    fixture files;
+    files.write("vars1.mdl", "Name|Value|Comment\n======\n");
+    files.write("func1.mdl", "Name|Expression\n======\n");
+    std::string particles;
+    int pdg = 200;
+    for (std::string leg : {"a","b","c","d"})
+        particles += leg+"|"+leg+"|"+leg+"|"+std::to_string(++pdg)+"|0|0|0|1||"+leg+"|"+leg+"\n";
+    for (std::string leg : {"v","w","x"})
+        particles += leg+"|"+leg+".+|"+leg+".-|"+std::to_string(++pdg)+"|2|0|0|1||"+leg+"|"+leg+"\n";
+    files.write("prtcls1.mdl",particles+"======\n");
+    for (bool both : {false,true}) {
+        std::string rows = "a|b|v.+|x.+|1|[34]^2\nc|d|w.-|x.-|1|<34>^2\n";
+        if (both) rows += "a|b|v.+|x.-|1|[314>^2\nc|d|w.-|x.+|1|<314]^2\n";
+        files.write("amps1.mdl","Amplitudes [PhysicalPolesOnly]\n"+rows+"======\n");
+        model inputs(files.dir,1);
+        amplitude process({"a","b","v.+","c","d","w.-"},inputs,inputs);
+        construct_options opts;
+        opts.workers = 1;
+        opts.method = reconstruction_method::sewing;
+        opts.high_energy.energy_bound = both ? 6 : 2;
+        const auto& result = process.construct(opts);
+        Algebra a;
+        a.setKinematics(std::vector<Id>(6,a.integer(0)),{});
+        const auto expression = both ? "-([3,(1+2+3),6>^2+[3,1,(1+2+3),4,6>^2)/s123"
+                                     : "-[3,(1+2+3),6>^2/s123";
+        const auto expected = model_detail::parse_expression(a,expression,a.atom("test"),std::vector<bool>(6,false));
+        identity_check_options probe;
+        probe.seed = 33857;
+        probe.samples = 16;
+        auto signed_result = result.check_identity(amp_expression(a,expected,process.external_masses()),probe);
+        check(process.last_factorization().route == "ModelBlockSewing/MasslessVectorBlocks" &&
+              process.last_construction().sewing_block_products == 1 &&
+              process.last_construction().sewing_elementary_trees == 0 &&
+              process.last_construction().validation.passed() && signed_result.passed() &&
+              signed_result.compared == probe.samples,"incorrect signed complete massless-vector exchange");
+    }
+}
+
 // Exercise both exclusions in the massless zero theorem. A nonzero cut
 // gives a genuine pole, and an allowed independent contact survives even
 // with an empty inventory of lower amplitudes.
@@ -641,6 +684,7 @@ int main(int argc, char** argv) {
         massless_locality_controls();
         scalar_exchange_reconstruction();
         competing_scalar_cuts();
+        complete_null_exchange();
         model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");
         repository_tests(env ? fs::path(env) : fs::path(__FILE__).parent_path().parent_path());
