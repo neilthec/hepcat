@@ -87,7 +87,7 @@ struct block_cut {
 // its cut. Use that product once, substitute nothing on intersecting groups,
 // and retain all elementary trees left over, including local vertices and
 // junctions with no internal fermion. This does not assume an Abelian theory.
-std::optional<amp_expression> amplitude::sew_model_trees(bool use_blocks, construction_report& report,
+std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation::plan> channels, construction_report& report,
                                                          bool mutual_vectors, std::vector<amplitude_item>* individual_poles) const {
     const model& vertices = *vertices_model_;
     const model& lower = *channels_model_;
@@ -145,12 +145,9 @@ std::optional<amp_expression> amplitude::sew_model_trees(bool use_blocks, constr
             plan.terms.erase(zero,plan.terms.end());
         }
         if (!found) return {};
-        use_blocks = false;
     }
     std::map<cut_key, block_cut> groups;
-    std::vector<generation::plan> channels;
-    if (use_blocks && n >= 5) {
-        channels = generation::channel_plans(lower, particles_);
+    if (!mutual_vectors && !channels.empty()) {
         for (std::size_t i = 0; i < channels.size(); ++i) {
             const auto& terms = channels[i].terms;
             if (terms.empty()) continue;

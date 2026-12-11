@@ -148,6 +148,17 @@ int main(int argc, char **argv) {
     require(report.validation.passed() && report.final_method == method::sewing &&
             (legs.size() == 4 ? report.sewing_elementary_trees != 0 : report.sewing_block_products != 0),
             "model sewing must retain scalar contacts, share external references, and combine lower blocks");
+    if (legs.size() == 5) {
+      amplitude prepared(legs, sm, sm_cuts);
+      prepared.generate_factorization_products(2);
+      const auto target_count = prepared.factorization_products().size();
+      amplitude copy = prepared;
+      copy.construct(settings);
+      require(target_count > 0 && copy.factorization_products().size() == target_count &&
+              copy.last_construction().sewing_block_products == report.sewing_block_products &&
+              copy.final_amplitude().str() == sewn.final_amplitude().str(),
+              "pre-generated signed targets must sew the same lower blocks as one-pass construction");
+    }
   }
   // Two helicity representatives exercise the vanishing and nonzero minimal
   // three-vector corners and retain their physical pair pole.

@@ -13,6 +13,7 @@
 #include <utility>
 
 namespace hepcat {
+namespace generation { struct plan; }
 
 struct factorization_options {
     std::size_t workers = 0;
@@ -181,7 +182,9 @@ public:
 private:
     friend class ordered_shift_evaluator;
     friend class precise_ordered_shift_evaluator;
-    std::optional<amp_expression> sew_model_trees(bool use_blocks, construction_report&, bool mutual_vectors,
+    std::vector<generation::plan> generate_sewing_products(std::size_t workers);
+    std::optional<amp_expression> sew_model_trees(std::vector<generation::plan> channels,
+                                                  construction_report&, bool mutual_vectors,
                                                   std::vector<amplitude_item>* individual_poles = nullptr) const;
     std::optional<amp_expression> repair_sewn_residues(const amp_expression&, const std::vector<int>&,
                                                        factorization_report&) const;
@@ -194,7 +197,8 @@ private:
     validation_report validate_impl(amp_expression candidate, const amp_expression* original,
                                     const validation_options&, const amp_expression* reference = nullptr);
     amplitude& generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers,
-                             bool search = true, bool resolve_emission = false);
+                             bool search = true, bool resolve_emission = false,
+                             const std::vector<generation::plan>* channel_plans = nullptr);
     void bind_model_parameters(Algebra&, std::uint32_t seed, high_energy_options&, bool include_targets = false) const;
     void bind_model_parameters(Algebra&, std::uint32_t seed, high_energy_options&, bool include_targets, unsigned first_variant) const;
     std::vector<std::string> masses_, particles_;

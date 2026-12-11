@@ -118,7 +118,21 @@ amplitude& amplitude::generate(std::size_t workers) {
     return generate_rows(true, channels_model_.has_value(), feynman_model_.has_value(), workers);
 }
 
-amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers, bool search, bool resolve_emission) {
+// Return the lower-channel topology to the initial block-sewing pass. The signed
+// residues and the off-shell blocks still use separate spin contractions.
+std::vector<generation::plan> amplitude::generate_sewing_products(std::size_t workers) {
+    if (particles_.size() < 5) {
+        generate_factorization_products(workers);
+        return {};
+    }
+    auto plans = generation::channel_plans(*channels_model_, particles_);
+    generate_rows(false, true, false, workers, true, false, &plans);
+    return plans;
+}
+
+amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers,
+                                    bool search, bool resolve_emission,
+                                    const std::vector<generation::plan>* channel_plans) {
     if (!vertices_model_) throw std::logic_error("supply particles and a model to generate amplitude rows");
     if (products && !channels_model_)
         throw std::logic_error("supply a factorization model to generate channels");
@@ -134,8 +148,9 @@ amplitude& amplitude::generate_rows(bool diagrams, bool products, bool feynman, 
         diagrams ? generation::diagram_plans(*vertices_model_, particles_) : std::vector<generation::plan>{};
     if (diagrams && !vertices_model_->is_feynman())
         generation::resolve_diagram_colors(dp, *vertices_model_, particles_);
-    auto cp =
-        products ? generation::channel_plans(*channels_model_, particles_) : std::vector<generation::plan>{};
+    std::vector<generation::plan> local_channels;
+    if (products && !channel_plans) local_channels = generation::channel_plans(*channels_model_, particles_);
+    const auto& cp = products && channel_plans ? *channel_plans : local_channels;
     auto fp = feynman ? generation::diagram_plans(*feynman_model_, particles_) : std::vector<generation::plan>{};
     const auto first_feynman = dp.size() + cp.size();
     std::vector<std::string> feynman_masses;

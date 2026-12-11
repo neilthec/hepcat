@@ -463,11 +463,13 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   };
 
   auto direct_sewing = [&]() -> const amp_expression& {
+    std::vector<generation::plan> channel_plans;
     run("Generate independent lower-point factorization products", [&] {
-      staged.generate_factorization_products(options.workers);
+      channel_plans = staged.generate_sewing_products(options.workers);
     });
     const int bound = options.high_energy.energy_bound.value_or(4 - static_cast<int>(masses_.size()));
     if (construct_pole_free_zero(bound)) {
+      channel_plans = std::vector<generation::plan>{};
       staged.high_energy_result_ = staged.before_final_reduction_ = staged.completed_;
       staged.high_energy_report_ = {};
       staged.high_energy_report_.bound = bound;
@@ -494,7 +496,9 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       bool constructed = false;
       run(mutual_vectors ? "Sew with a common pair of null-vector reference spinors" :
               (blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices"), [&] {
-        auto seed = staged.sew_model_trees(blocks, report, mutual_vectors, keep_poles ? &individual_poles : nullptr);
+        // Consume the immutable topology once. Elementary retries have no lower blocks.
+        auto seed = staged.sew_model_trees(std::exchange(channel_plans, {}), report, mutual_vectors,
+                                           keep_poles ? &individual_poles : nullptr);
         if (!seed) return;
         constructed = true;
         staged.completed_ = std::move(seed);
