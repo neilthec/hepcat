@@ -15,6 +15,8 @@ namespace sm_six {
 namespace fs = std::filesystem;
 using namespace hepcat;
 
+inline constexpr unsigned screen_points = 256;
+
 struct direct_options {
     fs::path seeds, source;
     std::vector<std::string> legs;
@@ -148,7 +150,7 @@ inline int audit_direct(const fs::path& root, const fs::path& output, const dire
         // as validation. It needs no factorization model.
         amplitude audit(run.legs,cubics);
         audit.set_feynman_model(reference);
-        options.points = 8;
+        options.points = screen_points;
         const auto signed_row = audit.screen_feynman(candidate,options);
         validation_report screen;
         screen.seed = *options.seed;
@@ -159,7 +161,7 @@ inline int audit_direct(const fs::path& root, const fs::path& output, const dire
                             signed_row.compared == options.points && !signed_row.failures;
         const std::string status = passed ? "SCREEN_AGREES" :
             (signed_row.status == check_outcome::fail ? "SCREEN_MISMATCH" : "SCREEN_UNRESOLVED");
-        direct_status(output,status,status+"\nEight signed samples");
+        direct_status(output,status,status+"\nSigned samples "+std::to_string(signed_row.compared));
         std::cout << status << std::endl;
         return passed ? 0 : 1;
     }
@@ -207,7 +209,7 @@ inline int run_direct(const fs::path& root, const fs::path& output, const constr
         inputs << "All-incoming legs";
         for (const auto& leg : run.legs) inputs << ' ' << leg;
         inputs << "\nCheckout " << root << "\nRestricted sewing seeds " << run.seeds
-               << "\nSeed " << *settings.validation.seed << "\nPoints " << (run.screen ? 8 : settings.validation.points)
+               << "\nSeed " << *settings.validation.seed << "\nPoints " << (run.screen ? screen_points : settings.validation.points)
                << "\nWorkers " << settings.workers << "\nRequested method direct\n";
         if (!run.source.empty()) inputs << "Frozen source " << run.source << '\n';
         write_text(output/"inputs.txt",inputs.str());

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check model isolation and signed five-point controls for the nine SM sewing inputs."""
+"""Check model isolation and signed five- and six-point controls for the nine SM sewing inputs."""
 import argparse
 from collections import Counter
 import json
@@ -33,6 +33,10 @@ def omission_controls(restricted, root, binary):
         print(f"Omitted {','.join(quartet)}. Checking {','.join(witness)}.", flush=True)
         subprocess.run([str(binary), str(root), "--seed-models", str(restricted),
                         "--omission-control", *witness], check=True)
+        six = (*witness, "G.-" if quartet[0]=="G.+" else "h")
+        print(f"Checking {','.join(six)} with the same omission.", flush=True)
+        subprocess.run([str(binary), str(root), "--seed-models", str(restricted),
+                        "--omission-control", *six], check=True)
 
 
 def check(root, binary=None, omit=False):

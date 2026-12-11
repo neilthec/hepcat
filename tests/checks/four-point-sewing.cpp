@@ -12,6 +12,7 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 
 namespace {
@@ -65,6 +66,40 @@ void compare(const generation::matched_vertices& blocks, const model& reference,
             ++accepted;
         } catch (const residue_singular&) {}
         if (accepted < 2) throw std::runtime_error("singular charts");
+    }
+}
+
+void check_gauge_subtrees(const std::filesystem::path& root, const model& elementary,
+                          const generation::matched_vertices& blocks) {
+    std::size_t trees = 0;
+    for (const auto& lone : {"G.+", "G.-"}) {
+        legs p(6, std::string(lone) == "G.+" ? "G.-" : "G.+");
+        p[2] = lone;
+        if (generation::sew_matched_trees(blocks, p, trees).str() != "0")
+            throw std::runtime_error("Expected exact zero for a single unlike gauge helicity");
+    }
+    // Include separated gluon subtrees, an independent vector exchange,
+    // two simultaneous contacts, and two contacts sharing a photon.
+    const model reference(root / "tests/reference-models/calchep", 1, "Feynman");
+    for (const auto& p : std::vector<legs>{
+            {"c","C","G.+","G.+","G.-","G.-"},
+            {"e","E","G.+","G.-","b","B"},
+            {"t","B","Z","G.+","G.-","W-"},
+            {"A.-","A.+","A.+","A.-","W+","W-"},
+            {"d","D","A.+","A.-","W+","W-"},
+            {"Z","Z","W+","W+","W-","W-"}}) {
+        const auto candidate = generation::sew_matched_trees(blocks, p, trees);
+        amplitude audit(p, elementary);
+        audit.set_feynman_model(reference);
+        validation_options options;
+        options.seed = 961835;
+        options.points = 64;
+        options.workers = 1;
+        const auto row = audit.screen_feynman(candidate, options);
+        if (row.status != check_outcome::pass || row.compared != options.points ||
+            !row.nonzero || row.failures)
+            throw std::runtime_error("Independent subtree signed check failed for " +
+                                     std::accumulate(p.begin(),p.end(),std::string{}) + " " + row.detail);
     }
 }
 
@@ -125,9 +160,26 @@ int main(int argc, char** argv) try {
     }
     const model elementary(inputs, 1, "SM", 4);
     const auto blocks = calibrate(inputs, elementary);
-    if (restricted && args.size()==6 && args.front()=="--omission-control") {
+    if (restricted && (args.size()==6 || args.size()==7) && args.front()=="--omission-control") {
         if (blocks.corrections != 8)
             throw std::runtime_error("Expected eight four-point matches in the omission test");
+        if (args.size() == 7) {
+            const legs p(args.begin()+1,args.end());
+            std::size_t trees = 0;
+            const auto candidate = generation::sew_matched_trees(blocks,p,trees);
+            amplitude audit(p,elementary);
+            audit.set_feynman_model(model(root/"tests/reference-models/calchep",1,"Feynman"));
+            validation_options options;
+            options.workers = 1;
+            options.points = 64;
+            options.seed = 34231;
+            const auto row = audit.screen_feynman(candidate,options);
+            if (row.status != check_outcome::fail || !row.failures || !row.first_failure_seed)
+                throw std::runtime_error("No six-point signed counterexample established: " + row.detail);
+            std::cout << "First six-point mismatch at draw " << *row.first_failure_seed
+                      << ", mismatches " << row.failures << '/' << row.compared << '\n';
+            return 0;
+        }
         const model reference(root / "models", 2, "SM", 5);
         try {
             compare(blocks, reference, legs(args.begin()+1,args.end()));
@@ -150,6 +202,7 @@ int main(int argc, char** argv) try {
              {"u","U","d","D","G.+"}, {"u","U","G.+","G.-","h"}, {"u","U","G.+","G.-","G.-"},
              {"G.+","G.+","G.+","G.-","G.-"}})
             compare(blocks, reference, p);
+        check_gauge_subtrees(root, elementary, blocks);
         std::cout << "Signed four-point continuation tests passed.\n";
         return 0;
     }

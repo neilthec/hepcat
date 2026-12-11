@@ -14,6 +14,14 @@ trees. The two photon helicities of the Z channel are separate inputs.
 The elementary quartics and the five-point amplitudes are absent from the
 two construction files.
 
+At six points a tree can contain two separate four-point interactions.
+For every set of internal lines whose endpoints do not overlap, replace each
+chosen pair of cubic vertices by its matched local term. Remove one propagator
+per replacement. If the two local terms share a photon, keep their spinor
+indices open until the photon spin sum connects them. A fermion line can
+also join two gluon subtrees. Each subtree needs its own complete helicity
+sum before the fermion spins are contracted.
+
 From the repository root, run a six-Higgs example using fresh output paths.
 
 ```sh
@@ -32,7 +40,7 @@ before opening any validation model. The second checks that expression
 against the physical residues (including five-point inputs), high-energy and
 reference tests and the signed Feynman amplitude. Neither invocation calls
 six-point completion. Use `--screen-frozen` in place of `--audit-frozen` to
-look for a counterexample at eight points. Only a full audit can earn
+look for a counterexample at 256 points. Only a full audit can earn
 `NATIVE_PASS`.
 
 For a cluster run, `direct-campaign.py init` records the manifest, model and
@@ -45,6 +53,21 @@ CalcHEP checks the polarization sum. MadGraph checks each photon and gluon
 helicity assignment and the sum. Use `direct-campaign.py summary` and
 `direct-external.py status` with `--work` pointing at the campaign directory
 to inspect the separate outcomes.
+
+To test which rows this prescription needs, enable CMake testing and run
+
+```sh
+cmake --build "$work/build" --target test_four_point_sewing
+python3 tests/SM-6-point/sewing_seeds_check.py --root . \
+  --binary "$work/build/native/test_four_point_sewing" --omit-each
+```
+
+Each trial removes one row from a temporary model. It appends one and
+then two Higgs bosons to the omitted process, or a positive and then a
+negative gluon for the four-gluon input. The five-point control looks for
+a signed difference from model 2. The six-point control requires a signed
+counterexample from the independent Feynman calculation. These tests measure
+the dependence on each row with the present helicity and matching conventions.
 
 ### Compare sewing with ordinary construction
 

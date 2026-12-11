@@ -4,6 +4,7 @@
 #include "generation_spin.hpp"
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <set>
@@ -780,16 +781,28 @@ class sewing {
     // between two derivative cubics. It still has poles on the attached
     // currents. Remove *only* the bridge and span the three pairings of
     // the four dyads. The parent residues determine their coefficients.
-    ids vector_contacts(std::size_t bridge_index) {
+    struct dyad { Id angle, square; int sign; std::optional<Id> momentum{}, weight{}; };
+    using contact_weights = std::map<std::size_t, std::array<mpq_class, 3>>;
+    struct contact_tensor {
+        std::set<std::size_t> vertices, joined_null;
+        ids pairings;
+        bool external_null;
+        std::vector<dyad> open;
+        std::set<std::size_t> bridges;
+    };
+    std::optional<contact_tensor> uncontracted_contact(std::size_t bridge_index,
+            const contact_weights& selected = {}, std::optional<std::size_t> incoming = {}) {
         const auto& line = edges[bridge_index];
         if (line.spin != 2) return {};
         const auto& bridge = tree.edges[bridge_index];
         shared_frame = true;
-        struct dyad { Id angle, square; int sign; std::optional<Id> momentum{}, weight{}; };
         std::vector<std::vector<dyad>> ports;
+        std::optional<std::size_t> open_slot;
+        std::set<std::size_t> bridges{bridge_index};
         bool external_null = false;
         std::set<std::size_t> used{bridge.a, bridge.b};
-        ids weight{a.integer(tree.sign)};
+        std::set<std::size_t> joined_null;
+        ids weight;
         // Each massive leg of a normalized cubic supplies one inverse mass.
         // A removed massive bridge has no remaining wavefunctions.
         if (line.massive) weight.push_back(a.pow(line.mass, 2));
@@ -841,6 +854,29 @@ class sewing {
                     const auto index = std::size_t(-slot - 1);
                     const auto& edge = tree.edges[index];
                     const auto f = edge.a == v ? edge.b : edge.a;
+                    joined_null.insert(index);
+                    // At a shared massless line, both ends can themselves
+                    // be four-point contacts. Leave the child dyad open
+                    // and contract it with its parent before any spin sum.
+                    if (index == incoming) {
+                        open_slot = ports.size()-1;
+                        continue;
+                    }
+                    bool connected = false;
+                    for (const auto& entry : selected) {
+                        const auto& other = tree.edges[entry.first];
+                        if (other.a != f && other.b != f) continue;
+                        auto child = uncontracted_contact(entry.first, selected, index);
+                        if (!child) return {};
+                        connected = true;
+                        port = std::move(child->open);
+                        used.insert(child->vertices.begin(), child->vertices.end());
+                        joined_null.insert(child->joined_null.begin(), child->joined_null.end());
+                        bridges.insert(child->bridges.begin(), child->bridges.end());
+                        external_null = external_null || child->external_null;
+                        break;
+                    }
+                    if (connected) continue;
                     if (auto slots=vector_ports(f,index)) {
                         // Contract the remaining dyad of the current into the four-vector vertex.
                         used.insert(f);
@@ -884,15 +920,6 @@ class sewing {
                 }
             }
         }
-        for (std::size_t i = 0; i < edges.size(); ++i) {
-            if (i == bridge_index) continue;
-            const auto& edge = tree.edges[i];
-            if (!edges[i].massive && edges[i].spin != 0 &&
-                !(used.count(edge.a) && used.count(edge.b))) return {};
-            weight.push_back(a.pow(den(edges[i]), -1));
-        }
-        for (std::size_t v = 0; v < tree.vertices.size(); ++v)
-            if (!used.count(v)) weight.push_back(vertex_value(v));
         auto pair = [&](int i, int j) {
             ids terms;
             for (const auto& p : ports[i]) for (const auto& q : ports[j]) {
@@ -907,17 +934,127 @@ class sewing {
         };
         const Id common = a.mul(std::move(weight));
         ids results;
-        for (auto pairs : {std::array<int, 3>{1, 2, 3}, {2, 3, 1}, {3, 1, 2}}) {
-            Id out = a.mul({common, pair(0, pairs[0]), pair(pairs[1], pairs[2])});
-            for (std::size_t i = 0; i < edges.size(); ++i) {
-                if (i == bridge_index || !edges[i].massive) continue;
-                const auto& e = edges[i];
-                if (e.spin == 2) out = sew_vector_current(a, out, e.aligned, e.mass, den(e));
-                else if (e.spin > 0) out = sew_spin(a, out, e.aligned, e.mass, e.spin);
+        std::vector<dyad> open;
+        constexpr std::array<int,4> pairings[] = {{0,1,2,3}, {0,2,3,1}, {0,3,1,2}};
+        for (int i = 0; i < 3; ++i) {
+            const auto& order = pairings[i];
+            if (!open_slot) {
+                results.push_back(a.mul({common, pair(0,order[1]), pair(order[2],order[3])}));
+                continue;
             }
-            results.push_back(external_null && cyclic ? replace_stored_references(out) : out);
+            const auto coefficient = selected.at(bridge_index)[i];
+            if (coefficient == 0) continue;
+            const auto slot = std::find(order.begin(),order.end(),*open_slot)-order.begin();
+            const auto closed = slot < 2 ? 2 : 0;
+            const Id scale = a.mul({common, a.exact(coefficient), pair(order[closed],order[closed+1])});
+            // The dyad paired with the parent line remains open. The
+            // other two ports have already been contracted into scale.
+            const auto partner = slot % 2 == 0 ? slot+1 : slot-1;
+            for (auto term : ports[order[partner]]) {
+                term.weight = a.mul({scale, term.weight.value_or(one)});
+                open.push_back(term);
+            }
+        }
+        return contact_tensor{std::move(used), std::move(joined_null),
+                              std::move(results), external_null, std::move(open), std::move(bridges)};
+    }
+
+    // Keep each local tensor's spin slots open until every disjoint local
+    // insertion in this tree has been chosen. Contract the common internal
+    // line only once. This includes trees with two quartics at six points.
+    std::optional<Id> contract_contacts(const std::vector<contact_tensor>& contacts,
+                                        ids factors, const std::vector<std::size_t>& paired) {
+        std::set<std::size_t> used, removed, joined;
+        bool references = false;
+        factors.push_back(a.integer(tree.sign));
+        for (const auto& tensor : contacts) {
+            for (auto v : tensor.vertices) if (!used.insert(v).second) return {};
+            removed.insert(tensor.bridges.begin(),tensor.bridges.end());
+            joined.insert(tensor.joined_null.begin(),tensor.joined_null.end());
+            references = references || tensor.external_null;
+        }
+        for (auto e : paired) {
+            if (removed.count(e) || joined.count(e)) continue;
+            const auto& edge = tree.edges[e];
+            if (used.count(edge.a) || used.count(edge.b)) return {};
+            used.insert(edge.a);
+            used.insert(edge.b);
+            joined.insert(e);
+            const auto left = vector_ports(edge.a, e), right = vector_ports(edge.b, e);
+            factors.push_back(left || right ? massive_vector_current(e, left, right) : fermion_current(e));
+        }
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            if (removed.count(i)) continue;
+            if (!edges[i].massive && edges[i].spin == 2 && !joined.count(i)) return {};
+            factors.push_back(a.pow(den(edges[i]),-1));
+        }
+        for (std::size_t v = 0; v < tree.vertices.size(); ++v)
+            if (!used.count(v)) factors.push_back(vertex_value(v));
+        Id out = a.mul(std::move(factors));
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            if (removed.count(i)) continue;
+            const auto& e = edges[i];
+            if (e.massive && e.spin == 2) out = sew_vector_current(a, out, e.aligned, e.mass, den(e));
+            else if (e.massive && e.spin > 0) out = sew_spin(a, out, e.aligned, e.mass, e.spin);
+            else if (!e.massive && e.spin == 1) out = sew_weyl_current(a, out, e.aligned, light, cyclic);
+        }
+        return references && cyclic ? replace_stored_references(out) : out;
+    }
+    ids vector_contacts(std::size_t i, const std::vector<std::size_t>& paired) {
+        auto tensor = uncontracted_contact(i);
+        if (!tensor) return {};
+        std::vector<contact_tensor> contacts;
+        contacts.push_back(std::move(*tensor));
+        ids results;
+        for (auto p : contacts.front().pairings) {
+            auto value = contract_contacts(contacts, {p}, paired);
+            if (!value) return {};
+            results.push_back(*value);
         }
         return results;
+    }
+    Id weighted_contacts(const contact_weights& selected, const std::vector<std::size_t>& paired) {
+        contact_weights chosen;
+        std::set<std::size_t> endpoints;
+        ids terms;
+        auto emit = [&]() {
+            std::vector<contact_tensor> components;
+            std::set<std::size_t> contracted;
+            ids factors;
+            for (const auto& [index, weights] : chosen) {
+                if (contracted.count(index)) continue;
+                auto t = uncontracted_contact(index, chosen);
+                if (!t) throw std::invalid_argument("Unresolved open vector attachment");
+                contracted.insert(t->bridges.begin(), t->bridges.end());
+                ids pairings;
+                for (int i = 0; i < 3; ++i)
+                    if (weights[i] != 0) pairings.push_back(a.mul({a.exact(weights[i]), t->pairings[i]}));
+                factors.push_back(a.add(std::move(pairings)));
+                components.push_back(std::move(*t));
+            }
+            auto term = contract_contacts(components, std::move(factors), paired);
+            if (!term) throw std::invalid_argument("Unresolved current attached to matched contact");
+            const int sign = (edges.size()-chosen.size())%2 ? -1 : 1;
+            terms.push_back(a.mul({a.integer(sign), *term}));
+        };
+        // Enumerate nonempty matchings, counting each pair of compatible
+        // local corrections once. Overlapping bridges share a cubic vertex.
+        auto match = [&](auto& self, auto first) -> void {
+            for (auto i = first; i != selected.end(); ++i) {
+                const auto& edge = tree.edges[i->first];
+                if (endpoints.count(edge.a) || endpoints.count(edge.b)) continue;
+                chosen.insert(*i);
+                endpoints.insert(edge.a);
+                endpoints.insert(edge.b);
+                emit();
+                self(self, std::next(i));
+                chosen.erase(i->first);
+                endpoints.erase(edge.a);
+                endpoints.erase(edge.b);
+            }
+        };
+        match(match, selected.begin());
+        return a.add(std::move(terms));
     }
     int chirality(std::size_t v) {
         const auto& row = mdl.vertices()[tree.vertices[v].row];
@@ -973,7 +1110,8 @@ class sewing {
         std::array<int,3> port;
         mpq_class normalization;
     };
-    std::optional<Id> gauge_tree(const std::string& species, const mpq_class& contact) {
+    std::optional<Id> gauge_tree(const std::string& species, const mpq_class& contact,
+                                 const std::vector<std::size_t>& paired) {
         std::map<std::size_t,port_set> nodes;
         std::vector<bool> used(tree.vertices.size());
         shared_frame = true;
@@ -989,8 +1127,18 @@ class sewing {
             nodes[v]={{vert.slots[i],vert.slots[j],vert.slots[k]},c->normalization};
         }
         if(nodes.empty())return {};
-        std::size_t root=0;
-        int anchor=0;
+        // With only minimal gauge cubics, a shared angle (or square)
+        // reference makes all external dyads mutually orthogonal. If a
+        // single helicity differs, choose that leg as the common reference
+        // for the other legs. Each current remains in the span of the
+        // external dyads, so the final contraction vanishes identically.
+        if (process.size() > 4 && nodes.size() == tree.vertices.size()) {
+            const std::size_t plus = std::count(process.begin(), process.end(), species);
+            if (std::min(plus, process.size()-plus) < 2) return zero;
+        }
+        // Preserve the previous rooting of a single component by starting
+        // with the last terminal port in the original vertex order.
+        std::map<std::size_t,int,std::greater<std::size_t>> anchors;
         auto adjacent=[&](std::size_t v,int s){
             const auto& e=tree.edges.at(-s-1);
             return e.a==v?e.b:e.a;
@@ -1005,14 +1153,24 @@ class sewing {
                     if(!standard_current(other,-s-1))return {};
                     used[other]=true;
                 }
-                root=v;anchor=s;
+                anchors[v]=s;
             }
         }
-        if(!anchor)return {};
-        for (std::size_t i=0; i<edges.size(); ++i) {
-            const auto& e=tree.edges[i];
-            if (!edges[i].massive && !nodes.count(e.a) && !nodes.count(e.b)) return {};
-            if (edges[i].massive && edges[i].spin>1) return {};
+        // A second null exchange may join two of the matter vertices
+        // outside the gauge subtree. Its complete helicity sum supplies
+        // both vertex factors and both colors, exactly once.
+        std::vector<bool> contracted(tree.vertices.size());
+        for (auto i : paired) {
+            const auto& edge = tree.edges[i];
+            if (used[edge.a] || used[edge.b] || contracted[edge.a] || contracted[edge.b]) return {};
+            contracted[edge.a] = contracted[edge.b] = true;
+            const auto left = vector_ports(edge.a,i), right = vector_ports(edge.b,i);
+            factors.push_back(left || right ? massive_vector_current(i,left,right) : fermion_current(i));
+        }
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            const auto& edge = tree.edges[i];
+            if (!edges[i].massive && edges[i].spin == 2 && !nodes.count(edge.a) &&
+                !nodes.count(edge.b) && !std::binary_search(paired.begin(),paired.end(),i)) return {};
         }
         auto momentum=[&](std::size_t v,int slot){
             return source{zero,zero,raw_label(v,slot),one};
@@ -1064,9 +1222,11 @@ class sewing {
         };
         auto diff=[&](Id x, Id y){return a.add({x,a.mul({a.integer(-1),y})});};
         std::map<std::pair<std::size_t,int>,current> partial;
+        std::set<std::size_t> covered;
         auto grow=[&](auto& self,std::size_t v,int parent)->const current& {
             const auto key=std::make_pair(v,parent);
             if(partial.count(key))return partial.at(key);
+            covered.insert(v);
             const auto [x,y]=ordered(v,parent);
             auto branch=[&](std::size_t at,int s)->current{
                 return s<0 && nodes.count(adjacent(at,s)) ? self(self,adjacent(at,s),s) : port_current(at,s);
@@ -1095,10 +1255,16 @@ class sewing {
             }
             return out;
         };
-        const auto& result=grow(grow,root,anchor);
-        if(partial.size()!=nodes.size())return {};
-        factors.push_back(replace_stored_references(dot(result,port_current(root,anchor))));
+        // A matter line may connect several disconnected gauge subtrees.
+        // Complete each one's internal helicity sum before sewing that line.
+        for (const auto& [root,anchor] : anchors) {
+            if (covered.count(root)) continue;
+            const auto& result=grow(grow,root,anchor);
+            factors.push_back(replace_stored_references(dot(result,port_current(root,anchor))));
+        }
+        if(covered.size()!=nodes.size())return {};
         for(std::size_t v=0;v<tree.vertices.size();++v) {
+            if (contracted[v]) continue;
             if(!used[v]) {factors.push_back(vertex_value(v));continue;}
             std::unordered_map<Id,Id> cache;
             factors.push_back(kinematic(v,mdl.vertices()[tree.vertices[v].row].factor,cache));
@@ -1108,7 +1274,12 @@ class sewing {
         factors.push_back(a.integer(tree.edges.size()%2?-tree.sign:tree.sign));
         Id value=a.mul(std::move(factors));
         for(const auto& e:edges) {
-            if(e.massive&&e.spin>0)value=sew_spin(a,value,e.aligned,e.mass,e.spin);
+            if (e.massive && e.spin == 2)
+                value = sew_vector_current(a,value,e.aligned,e.mass,den(e));
+            else if (e.massive && e.spin > 0)
+                value = sew_spin(a,value,e.aligned,e.mass,e.spin);
+            else if (!e.massive && e.spin == 1)
+                value = sew_weyl_current(a,value,e.aligned,light,cyclic);
         }
         return value;
     }
@@ -1257,17 +1428,51 @@ std::vector<Id> vector_contact_basis(Algebra& a, const model& m, const std::vect
             std::find(paired.begin(), paired.end(), i) == paired.end()) return {};
     }
     for (std::size_t i = 0; i < tree.edges.size(); ++i) {
-        auto terms = work.vector_contacts(i);
+        auto terms = work.vector_contacts(i, paired);
         if (bridges && !terms.empty()) bridges->push_back(i);
         out.insert(out.end(), terms.begin(), terms.end());
     }
     return out;
 }
 
+Id matched_vector_contacts(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row,
+                           const std::map<std::size_t, std::array<mpq_class,3>>& selected) {
+    sewing work(a, m, p, row.terms.front(), false, true, true, true);
+    const auto paired = work.currents(true);
+    if (paired.empty() ? row.terms.size() != 1 : !work.matched_currents(row, paired, true))
+        throw std::invalid_argument("Unresolved helicity assignments on a matched contact tree");
+    return work.weighted_contacts(selected, paired);
+}
+
 std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector<std::string>& p,
                                   const plan& row, const std::string& species, const mpq_class& contact) {
     if (row.terms.empty()) return {};
     const auto& base = row.terms.front();
+    const auto is_node = [&](const vertex& v) {
+        const auto& legs = m.vertices()[v.row].legs;
+        return legs.size() == 3 && std::all_of(legs.begin(),legs.end(),
+            [&](const auto& leg){ return m.particle(leg).name == species; });
+    };
+    if (std::none_of(base.vertices.begin(),base.vertices.end(),is_node)) return {};
+    sewing work(a,m,p,base,false,true,p.size()!=4,true);
+    const auto paired = work.currents(true);
+    // Check every spectator helicity sum independently at fixed helicities
+    // on the gauge subtree. Only then can the subtree use one representative
+    // of each group without counting the spectator couplings twice.
+    std::map<std::vector<std::string>,plan> groups;
+    if (!paired.empty()) {
+        for (const auto& t : row.terms) {
+            if (t.edges.size() != base.edges.size()) return {};
+            std::vector<std::string> key;
+            for (std::size_t i = 0; i < t.edges.size(); ++i)
+                if (!std::binary_search(paired.begin(),paired.end(),i)) key.push_back(t.edges[i].particle_a);
+            groups[key].terms.push_back(t);
+        }
+        for (const auto& [key,group] : groups) {
+            sewing peer(a,m,p,group.terms.front(),false,true,p.size()!=4,true);
+            if (!peer.matched_currents(group,paired,true)) return {};
+        }
+    }
     // The helicity assignments must describe one topology with the same
     // couplings and the same spectator vertices. A current sums its internal
     // states once, before color orientations are separated.
@@ -1286,6 +1491,12 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
             const auto& actual=m.vertices()[vertex.row];
             if (actual.pending_constructive_derivation) return {};
             if (ref.row==vertex.row && ref.slots==vertex.slots) continue;
+            if (std::any_of(paired.begin(),paired.end(),[&](auto k) {
+                    return i==base.edges[k].a || i==base.edges[k].b;
+                })) {
+                if (ref.slots!=vertex.slots || m.vertices()[ref.row].factor!=actual.factor) return {};
+                continue;
+            }
             const auto& source=m.vertices()[ref.row];
             if (source.factor!=actual.factor || source.legs.size()!=3 || actual.legs.size()!=3 ||
                 !std::is_permutation(ref.slots.begin(),ref.slots.end(),vertex.slots.begin(),vertex.slots.end()))
@@ -1304,8 +1515,7 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
     }
     // On four null legs a cyclic reference frame exposes the contact coefficient.
     // Use the same physical references as all remaining trees at higher points.
-    sewing work(a,m,p,base,false,true,p.size()!=4,true);
-    return work.gauge_tree(species,contact);
+    return work.gauge_tree(species,contact,paired);
 }
 
 std::optional<Id> sew_vector_junction(Algebra& a,const model& m,const std::vector<std::string>& process,const plan& row) {

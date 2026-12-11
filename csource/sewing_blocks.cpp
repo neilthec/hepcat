@@ -249,20 +249,7 @@ Id attach_open_contact(Algebra& a, const matched_vertices& blocks, const legs& p
         }
     }
     if (selected.empty()) return base;
-    std::vector<std::size_t> bridges;
-    const auto basis = vector_contact_basis(a, m, p, tree, true, true, &bridges);
-    // sew() contributes one minus sign per remaining exchange.
-    const int sign = (t.edges.size()-1) % 2 ? -1 : 1;
-    ids terms{base};
-    for (std::size_t k = 0; k < bridges.size(); ++k) {
-        auto i = selected.find(bridges[k]);
-        if (i == selected.end()) continue;
-        for (unsigned j = 0; j < 3; ++j)
-            if (i->second[j] != 0) terms.push_back(a.mul({a.exact(sign*i->second[j]), basis.at(3*k+j)}));
-        selected.erase(i);
-    }
-    if (!selected.empty()) throw std::invalid_argument("Unresolved open vector attachment");
-    return a.add(std::move(terms));
+    return a.add({base, matched_vector_contacts(a, m, p, tree, selected)});
 }
 } // namespace
 
