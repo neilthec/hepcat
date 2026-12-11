@@ -472,10 +472,31 @@ struct compiler {
             coefficients[i] += incoming(p.project, i) ? weight : -weight;
         }
     }
-    std::string vector(const std::vector<Id>& labels) const {
+    // set_momenta checks conservation. A squared channel may use the
+    // complementary subset, which avoids extra sums and subtractions
+    // before subtracting the internal mass squared near a pole. Undo
+    // crossing when testing for a subset. Never change signed insertions.
+    void shorten_propagator(std::vector<mpq_class>& weights) const {
+        std::size_t used = 0;
+        int orientation = 0;
+        for (std::size_t i = 0; i < weights.size(); ++i) {
+            if (weights[i] == 0) continue;
+            if (abs(weights[i]) != 1) return;
+            const int sign = (weights[i] > 0) == incoming(p.project, i) ? 1 : -1;
+            if (orientation && orientation != sign) return;
+            orientation = sign;
+            ++used;
+        }
+        const auto other = weights.size() - used;
+        if (other < 2 || other >= used) return;
+        for (std::size_t i = 0; i < weights.size(); ++i)
+            weights[i] = weights[i] == 0 ? (incoming(p.project, i) ? 1 : -1) : 0;
+    }
+    std::string vector(const std::vector<Id>& labels, bool propagator = false) const {
         std::vector<mpq_class> weights(perm.size());
         for (Id l : labels)
             momentum(l, weights);
+        if (propagator && p.optimized) shorten_propagator(weights);
         ints signed_labels;
         for (size_t i = 0; i < weights.size(); ++i) {
             auto w = weights[i];
@@ -779,7 +800,7 @@ struct compiler {
             std::string w = n.args.size() == 2 ? ""
                                                : " + (widths_enabled ? cdouble(0, 1) * " + mass + " * " +
                                                      scalar.emit_raw(n.args[2], slots) + " : cdouble(0, 0))";
-            const auto channel = vector({n.args[0]});
+            const auto channel = vector({n.args[0]}, true);
             return p.cache("hepcat_spinas::mass2(" + channel + ") - " + mass + " * " + mass + w,
                            p.optimized ? "" : "pDen_" + channel);
         }

@@ -70,6 +70,35 @@ void check_color_export(const fs::path& directory, const model& sm, spinas_expor
         code.find("std::norm(basis0 + basis1)") == std::string::npos)
         throw std::runtime_error("Expected two kinematic coefficients and their coherent color sum");
 }
+void check_propagator_sums(const fs::path& directory, const model& sm, spinas_export_options options) {
+    // Nonstandard beams. The first two channels admit shorter subsets,
+    // despite opposite overall signs. Preserve ties, differences,
+    // repeated indices, signed insertions and the width contribution.
+    options.name = "short_channel";
+    options.incoming = {1, 4};
+    const std::vector<std::string> legs(6, "h"), masses(6, sm.particle("h").mass);
+    const std::string expression =
+        "Times[PropDen[Mom[Multiparticle[1,2,3,6]],125,2],"
+        "PropDen[Times[-1,Mom[Multiparticle[1,2,4,5]]],7],"
+        "PropDen[Mom[Multiparticle[2,3,6]],4],"
+        "PropDen[Plus[Mom[Multiparticle[1,2,4]],Times[-1,Mom[6]]],5],"
+        "PropDen[Mom[Multiparticle[1,1,2,3,5]],6],"
+        "SpinorTrace[Mom[Multiparticle[1,2,4,6]],Mom[2]]]";
+    write_spinas_process(directory, sm, {{legs, amp_expression(expression, masses)}}, options);
+    std::ifstream generated(directory / "process.cpp");
+    const std::string code{std::istreambuf_iterator<char>(generated), {}};
+    if (code.find("momenta, {-4, 5}") == std::string::npos ||
+        code.find("momenta, {-1, 2, -3, -6}") != std::string::npos ||
+        code.find("momenta, {-3, -6}") == std::string::npos ||
+        code.find("momenta, {1, -2, 4, -5}") != std::string::npos ||
+        code.find("momenta, {-1, 2, -4, -6}") == std::string::npos ||
+        code.find("momenta, {2, -3, -6}") == std::string::npos ||
+        code.find("momenta, {-1, 2, -4, 6}") == std::string::npos ||
+        code.find("momenta, {-1, -1, 2, -3, 5}") == std::string::npos ||
+        code.find("widths_enabled ? cdouble(0, 1)") == std::string::npos)
+        throw std::runtime_error("Invalid complementary propagator or width");
+}
+
 void check_open_currents() {
     Algebra tree;
     for (bool probe_on_left : {false, true}) {
@@ -171,6 +200,7 @@ int main(int argc, char** argv) {
             std::regex_search(readable_code, std::regex(R"(chains\[|invariants\[|\bv[0-9]+\b)")))
             throw std::runtime_error("readable eeAA must use named SPINAS products and direct formulas");
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
+        check_propagator_sums(directory / "short-channel", model(argv[1], 1), opts);
         auto subset = family;
         subset.pop_back();
         try {
