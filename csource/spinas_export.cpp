@@ -136,6 +136,8 @@ struct plan {
     std::map<std::string, std::string> readable_momenta, readable_matrices;
     std::vector<std::string> functions;
     std::vector<std::string> dispatch, color_sums, color_amps;
+    std::string color_tables;
+    std::map<size_t,size_t> color_functions;
     strings spin_declarations, spin_sums;
     bool has_spin_schedule = false;
     bool has_polynomial_tables = false;
@@ -1031,6 +1033,200 @@ export_color_basis color_basis_for_export(Algebra& tree, Id root, const ints& di
     return {std::move(amplitudes), std::move(profiles), false};
 }
 
+// Many labeled helicities share exactly the same external color space.
+// Normalize only the order of the three slots of f, retaining its sign.
+// This bounds the tensor inventory by unoriented trees when the same
+// internal color labels appear in opposite orders in other helicities.
+Id orient_structures(Algebra& a, const std::vector<Id>& tensors, std::vector<Id> factors) {
+    int sign = 1;
+    for (auto t : tensors) {
+        const auto& node = a.node(t);
+        if (head(node) == "ColorStructure" && node.args.size() == 3) {
+            auto slots = node.args;
+            for (size_t i = 0; i < 3; ++i)
+                for (size_t j = i + 1; j < 3; ++j)
+                    if (slots[i] > slots[j]) {
+                        std::swap(slots[i], slots[j]);
+                        sign = -sign;
+                    }
+            t = a.call(node.head, slots);
+        }
+        factors.push_back(t);
+    }
+    if (sign < 0) factors.push_back(a.integer(-1));
+    return a.mul(std::move(factors));
+}
+
+// For external colors c, the amplitude is w_c.b. Reduce the positive
+// quadratic form sum_c metric_c |w_c.b|^2 over the Gaussian rationals.
+// Completing each square keeps the numerical result a sum of norms.
+std::string shared_color_code(Algebra& a, const validation_detail::projected_colors& colors) {
+    using number = validation_detail::color_number;
+    const size_t n = colors.components.front().size();
+    std::vector<std::vector<number>> gram(n, std::vector<number>(n));
+    // Preserve rational factors until the generated scalar arithmetic,
+    // including wider precision builds and complex mixed-color bases.
+    const auto scalar = [](const number& z) {
+        if (z.imag() == 0) return compiler::rational(z.real());
+        return "cdouble(" + compiler::rational(z.real()) + ", " + compiler::rational(z.imag()) + ")";
+    };
+    chart_detail::Parameters parameters(a, 0);
+    std::map<Id,size_t> index;
+    strings weights;
+    std::ostringstream out;
+    out << "namespace {\nstatic constexpr unsigned color_profiles[] = {";
+    for (size_t i = 0; i < colors.assignment_component.size(); ++i) {
+        if (i % 32 == 0) out << "\n    ";
+        out << colors.assignment_component[i] << ',';
+    }
+    out << "\n};\nstatic constexpr unsigned color_entries[][" << n << "] = {\n";
+    for (size_t r = 0; r < colors.components.size(); ++r) {
+        out << "    {";
+        std::vector<number> row;
+        for (auto id : colors.components[r]) {
+            auto [it, inserted] = index.emplace(id, weights.size());
+            out << it->second << ',';
+            const auto& c = parameters.value(id).c;
+            if (c[1] || c[3]) throw std::logic_error("unexpected irrational SU(3) weight");
+            row.emplace_back(c[0], c[2]);
+            if (inserted) weights.push_back(scalar(row.back()));
+        }
+        out << "},\n";
+        for (size_t i = 0; i < n; ++i) {
+            if (row[i] == number{}) continue;
+            const auto weight = colors.summed_metric[r] * std::conj(row[i]);
+            for (size_t j = i; j < n; ++j)
+                if (row[j] != number{}) gram[i][j] += weight * row[j];
+        }
+    }
+    out << "};\nstatic const cdouble color_weights[] = {" << join(weights, ", ") << "};\n"
+        << "static cdouble fixed_color(unsigned assignment, const std::array<cdouble," << n << ">& b) {\n"
+        << "    const auto& row = color_entries[color_profiles[assignment]];\n"
+        << "    cdouble result{};\n"
+        << "    for (unsigned j = 0; j < " << n << "; ++j) {\n"
+        << "        const auto& w = color_weights[row[j]];\n"
+        << "        if (w != cdouble{}) result += w * b[j];\n"
+        << "    }\n    return result;\n}\n"
+        << "static ldouble summed_color(const std::array<cdouble," << n << ">& b) {\n"
+        << "    ldouble result = 0;\n";
+    for (size_t i = 0; i < n; ++i) {
+        const auto pivot = gram[i][i].real();
+        if (pivot <= 0 || gram[i][i].imag() != 0)
+            throw std::logic_error("Expected a positive color metric in the independent basis");
+        out << "    result += " << compiler::rational(pivot) << " * std::norm(b[" << i << "]";
+        for (size_t j = i + 1; j < n; ++j) {
+            if (gram[i][j] == number{}) continue;
+            const number multiple = gram[i][j] / pivot;
+            out << "\n        + " << scalar(multiple) << " * b[" << j << "]";
+            for (size_t k = j; k < n; ++k)
+                gram[j][k] -= std::conj(multiple) * gram[i][k];
+        }
+        out << ");\n";
+    }
+    out << "    return result;\n}\n} // namespace\n";
+    return out.str();
+}
+
+// Emit each shared product and sum once for this helicity, in dependency
+// order. Only leaf values (spinor chains, propagators and scalar factors)
+// use the ordinary compiler. A common node can have different spin slots.
+void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
+                        const std::vector<Id>& roots, const std::string& branch) {
+    const auto number = p.functions.size();
+    const auto name = p.component_name(number);
+    const auto rank = roots.size();
+    compiler gen{tree, p, perm, false, {}, {}};
+    std::map<std::pair<Id,ints>,std::pair<int,ints>> seen;
+    strings leaves;
+    std::vector<int> program;
+    int operations = 0;
+    auto compile = [&](auto& self, Id id, ints& slots) -> int {
+        const auto key = std::make_pair(id, slots);
+        if (auto i = seen.find(key); i != seen.end()) {
+            slots = i->second.second;
+            return i->second.first;
+        }
+        const auto& node = tree.node(id);
+        const bool sum = node.head == "Plus";
+        int result;
+        if (!node.args.empty() && (sum || node.head == "Times")) {
+            std::vector<int> inputs;
+            const auto before = slots;
+            std::optional<ints> degree;
+            for (auto operand : node.args) {
+                if (sum) slots = before;
+                inputs.push_back(self(self, operand, slots));
+                if (sum && degree && slots != *degree)
+                    throw std::invalid_argument("inconsistent massive spin weights in color program");
+                degree = slots;
+            }
+            program.push_back((sum ? 1 : -1) * static_cast<int>(inputs.size()));
+            program.insert(program.end(), inputs.begin(), inputs.end());
+            result = operations++;
+        } else {
+            gen.dependency = compiler::independent;
+            leaves.push_back(gen.emit(id, slots));
+            result = -static_cast<int>(leaves.size());
+        }
+        seen.emplace(key, std::make_pair(result, slots));
+        return result;
+    };
+    strings values;
+    for (auto root : roots) {
+        ints slots(perm.size());
+        const int index = compile(compile, root, slots);
+        for (size_t j = 0; j < perm.size(); ++j)
+            if (root != tree.integer(0) && p.legs[j].massive && slots[j] != p.project.spin2[j])
+                throw std::invalid_argument("invalid massive spin degree in color program");
+        values.push_back(std::string(sign < 0 ? "-" : "") + "value(" + std::to_string(index) + ")");
+    }
+    std::ostringstream out;
+    out << "std::array<cdouble," << rank << "> " << p.project.name << "::" << name
+        << "(const Spins& spins) const {\n"
+           "    if (!ready) throw std::logic_error(\"Call set_momenta before amp.\");\n"
+           "    Indices indices{};\n";
+    for (size_t j = 0; j < perm.size(); ++j)
+        if (p.legs[j].massive && p.project.spin2[j] == 1)
+            out << "    hepcat_spinas::check_spin(1, spins[" << j << "]);\n"
+                << "    indices[" << j << "][0] = spins[" << j << "];\n";
+    for (size_t j = 0; j < gen.expressions.size(); ++j)
+        out << "    const cdouble v" << j << " = " << gen.expressions[j] << ";\n";
+    out << "    const cdouble leaves[] = {\n        " << join(leaves,",\n        ") << "};\n"
+        << "    std::vector<cdouble> results(" << operations << ");\n"
+           "    const auto value = [&](int i){return i < 0 ? leaves[-1-i] : results[i];};\n";
+    if (operations) {
+        out << "    static constexpr int program[] = {";
+        for (size_t i = 0; i < program.size(); ++i) {
+            if (i % 24 == 0) out << "\n        ";
+            out << program[i] << ',';
+        }
+        out << "\n    };\n"
+               "    const int* op = program;\n"
+               "    for (auto& result : results) {\n"
+               "        const int count = *op++;\n"
+               "        result = value(*op++);\n"
+               "        if (count > 0) {\n"
+               "            for (int j=1; j<count; ++j) result += value(*op++);\n"
+               "        } else {\n"
+               "            for (int j=1; j< -count; ++j) result *= value(*op++);\n"
+               "        }\n"
+               "    }\n";
+    }
+    out << "    return {" << join(values,", ") << "};\n}";
+    p.color_functions.emplace(number, rank);
+    p.functions.push_back(out.str());
+    strings strides;
+    size_t stride = 1;
+    for (size_t i = 0; i < perm.size(); ++i) {
+        if (p.project.color_dimensions[i] > 1)
+            strides.push_back(std::to_string(stride) + " * colors[" + std::to_string(perm[i]) + "]");
+        stride *= p.project.color_dimensions[i];
+    }
+    p.color_amps.push_back("    " + branch + "return normalization * fixed_color(" +
+                           join(strides, " + ") + ", " + name + "(spins));");
+    p.color_sums.push_back("    " + branch + "return summed_color(" + name + "(spins));");
+}
+
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
     const auto& names = family.front().particles;
     const size_t n = names.size();
@@ -1044,6 +1240,13 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     std::vector<source> sources;
     std::set<ints> provided;
     std::map<Id, export_color_basis> projected;
+    const auto& dimensions = p.project.color_dimensions;
+    // Small color spaces, readable code and symmetric higher-spin slots
+    // continue through the existing unrolled emitter. Above 32K assignments
+    // duplicating the fixed-color table for each helicity is very costly.
+    const double assignments = std::accumulate(dimensions.begin(), dimensions.end(), 1., std::multiplies<>{});
+    const bool shared = p.optimized && p.colored && !p.has_higher_spin && assignments > 32768;
+    std::vector<Id> roots, normalized;
     for (auto& row : family) {
         if (row.expression.particle_count() != n || row.particles.size() != n)
             throw std::invalid_argument("helicity family has inconsistent external leg count");
@@ -1061,9 +1264,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
         sources.push_back({root, spins});
         if (!projected.count(root)) {
             validation_detail::color_polynomial colors(tree);
+            std::vector<Id> oriented;
             if (p.colored && root != tree.integer(0)) {
                 // A stripped kinematic coefficient cannot be promoted to a full color amplitude.
-                for (const auto& term : colors.split(root)) {
+                for (auto& term : colors.split(root)) {
                     std::set<int> external;
                     for (auto t : term.tensors)
                         for (auto idx : tree.node(t).args) {
@@ -1075,9 +1279,33 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                         if (p.project.color_dimensions[i] > 1 && !external.count(i + 1))
                             throw std::invalid_argument("incomplete external color tensor on leg " +
                                                         std::to_string(i + 1));
+                    if (shared)
+                        oriented.push_back(orient_structures(tree, term.tensors, std::move(term.coefficients)));
                 }
             }
-            projected.emplace(root, color_basis_for_export(tree, root, p.project.color_dimensions, p.colored));
+            if (oriented.empty()) {
+                projected.emplace(root, color_basis_for_export(tree, root, dimensions, p.colored));
+            } else {
+                projected.try_emplace(root);
+                roots.push_back(root);
+                normalized.push_back(tree.add(std::move(oriented)));
+            }
+        }
+    }
+    if (!roots.empty()) {
+        auto basis = decompose_color(tree, dimensions, normalized);
+        if (!basis.tensors.empty()) {
+            validation_detail::fundamental_color_projections project(tree, dimensions);
+            p.color_tables = shared_color_code(tree, project.components(basis.tensors));
+        }
+        for (size_t i = 0; i < roots.size(); ++i) {
+            auto& result = projected.at(roots[i]);
+            if (basis.tensors.empty()) {
+                result = color_basis_for_export(tree, roots[i], dimensions, p.colored);
+                continue;
+            }
+            result.factored = true;
+            for (const auto& coefficient : basis.coefficients) result.amplitudes.push_back(coefficient[i]);
         }
     }
     std::map<Id, spinas_detail::current_catalog> open_sums;
@@ -1140,6 +1368,14 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 if (!p.legs[i].massive && p.project.spin2[i])
                     conditions.push_back("spins[" + std::to_string(i) + "] == " + std::to_string(target[i]));
             const auto branch = conditions.empty() ? std::string{} : "if (" + join(conditions, " && ") + ") ";
+            if (basis.factored && !p.color_tables.empty()) {
+                emit_color_program(p, tree, perm, sign, basis.amplitudes, branch);
+                p.project.helicities.push_back(target);
+                if (std::all_of(basis.amplitudes.begin(),basis.amplitudes.end(),
+                               [&](auto id){return id == tree.integer(0);}))
+                    p.project.exact_zero_helicities.push_back(target);
+                return;
+            }
             strings contributions, members;
             bool zero = true;
             for (size_t ci = 0; ci < basis.amplitudes.size(); ++ci) {
@@ -1362,9 +1598,13 @@ std::string header(const plan& p) {
             << "    static constexpr bool checks_conditioning = "
             << (p.conditioned_components.empty() ? "false" : "true") << ";\n";
     for (const auto& decl : p.spin_declarations) out << decl << "\n";
-    for (size_t i = 0; i < p.functions.size(); ++i)
-        out << (p.conditioned_components.count(i) ? "    template<class Scalar> Scalar " : "    cdouble ")
-            << p.component_name(i) << "(const Indices&) const;\n";
+    for (size_t i = 0; i < p.functions.size(); ++i) {
+        if (auto c = p.color_functions.find(i); c != p.color_functions.end())
+            out << "    std::array<cdouble," << c->second << "> " << p.component_name(i) << "(const Spins&) const;\n";
+        else
+            out << (p.conditioned_components.count(i) ? "    template<class Scalar> Scalar " : "    cdouble ")
+                << p.component_name(i) << "(const Indices&) const;\n";
+    }
     out << "};\n} // namespace hepcat_generated\n";
     return out.str();
 }
@@ -1416,7 +1656,7 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
             << "    if (values.size() < count) values.resize(count);\n    return values.data();\n}\n";
     const std::string core = units.empty() ? "" : "#if !defined(HEPCAT_PROCESS_UNIT) || HEPCAT_PROCESS_UNIT == 0\n";
     const std::string end = units.empty() ? "" : "#endif\n";
-    out << core << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
+    out << core << p.color_tables << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
         << name << "::" << name << "(const Parameters& values) { set_parameters(values); }\n\n";
     if (!p.readable_products.empty())
         out << "// Spinor products point to the particles owned by each process object.\n"

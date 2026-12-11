@@ -99,6 +99,32 @@ void check_propagator_sums(const fs::path& directory, const model& sm, spinas_ex
         throw std::runtime_error("Invalid complementary propagator or width");
 }
 
+// A product of four structure constants is the color part of a six-leg
+// cubic tree. Reversing one ordered triple reverses the entire tensor.
+void check_shared_color_program(const fs::path& directory, const model& sm, spinas_export_options options) {
+    options.name = "shared_colors";
+    const std::vector<std::string> masses(6, "0");
+    const std::string left = "ColorStructure[ColorIndex[1],ColorIndex[2],a]";
+    const std::string reversed = "ColorStructure[ColorIndex[2],ColorIndex[1],a]";
+    const std::string right = "ColorStructure[ColorIndex[3],ColorIndex[4],b],"
+                              "ColorStructure[ColorIndex[5],ColorIndex[6],c],ColorStructure[a,b,c]";
+    const auto zero = "Times[Plus[" + left + "," + reversed + "]," + right + "]";
+    const auto nonzero = "Times[" + left + "," + right + ",MomProd[1,2]]";
+    const std::vector<std::string> like(6, "G.+");
+    auto mixed = like;
+    mixed.back() = "G.-";
+    options.fixed_helicities = {{0,2},{1,2},{2,2},{3,2},{4,2}};
+    const auto project = write_spinas_process(directory, sm,
+        {{like, amp_expression(zero, masses)}, {mixed, amp_expression(nonzero, masses)}}, options);
+    if (project.helicities.size() != 2 ||
+        project.exact_zero_helicities != std::vector<std::vector<int>>{{2,2,2,2,2,2}})
+        throw std::runtime_error("Color orientation or symbolic zero lost in shared projection");
+    std::ifstream generated(directory / "process.cpp");
+    const std::string code{std::istreambuf_iterator<char>(generated), {}};
+    if (code.find("summed_color(") == std::string::npos || code.find("fixed_color(") == std::string::npos)
+        throw std::runtime_error("Expected both shared color lookups");
+}
+
 void check_open_currents() {
     Algebra tree;
     for (bool probe_on_left : {false, true}) {
@@ -200,6 +226,7 @@ int main(int argc, char** argv) {
             std::regex_search(readable_code, std::regex(R"(chains\[|invariants\[|\bv[0-9]+\b)")))
             throw std::runtime_error("readable eeAA must use named SPINAS products and direct formulas");
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
+        check_shared_color_program(directory / "shared-colors", model(argv[1], 1), opts);
         check_propagator_sums(directory / "short-channel", model(argv[1], 1), opts);
         auto subset = family;
         subset.pop_back();
