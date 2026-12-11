@@ -217,6 +217,31 @@ int main() {
     const auto generic = residue_components(a, cut, {tangent, a.pow(invariant, -1)}, charts.back().first, {{m, 1}});
     require(generic[0][0] == 0 && generic[1][0] == 1, "a genuine implicit pole must retain its residue");
 
+    // Visit the implicit cut pole first. A later accidental zero can make
+    // its product look like a double pole, or add a false simple residue
+    // that agrees on both transverse paths.
+    const Id implicit = a.pow(invariant, -1);
+    const Id crossed = a.raw("Times", {implicit, a.pow(extra, -1)}, true);
+    const Id tangential = a.raw("Plus", {implicit, tangent}, true);
+    for (Id expr : {crossed, tangential}) {
+        bool retry = false;
+        try {
+            residue_components(a, cut, {expr}, charts.front().first, {{m, 1}});
+        } catch (const residue_singular&) {
+            retry = true;
+        }
+        require(retry, "an implicit cut pole hid a second divisor");
+    }
+    const auto separated = residue_components(a, cut, {crossed, tangential}, charts.back().first, {{m, 1}});
+    require(separated[0] == sibling[0] && separated[1] == generic[1], "incorrect residue after separating divisors");
+    bool double_sibling = false;
+    try {
+        residue_components(a, cut, {pole(a.pow(invariant, -2), extra)}, charts.back().first, {{m, 1}});
+    } catch (const residue_unsupported&) {
+        double_sibling = true;
+    }
+    require(double_sibling, "a generic double pole must still fail after separating a second divisor");
+
     bool intrinsic_double = false;
     try {
         residue_components(a, cut, {a.pow(invariant, -2)}, charts.front().first, {{m, 1}});

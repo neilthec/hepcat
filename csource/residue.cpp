@@ -895,7 +895,8 @@ public:
       out.normalize();
       return out;
   }
-  series expand(Id id) {
+  template<class Check>
+  series expand(Id id, const Check& check) {
       if (auto it = coefficients.find(id); it != coefficients.end()) return it->second;
       const auto &n = a.node(id);
       series out;
@@ -903,13 +904,17 @@ public:
           bool product = n.head == "Times";
           if (product) out.c.push_back(Scalar(Q(1)));
           for (Id child : n.args)
-              out = combine(out, expand(child), product);
+              out = combine(out, expand(child, check), product);
       } else if (n.head == "Power" && n.args.size() == 2 && a.node(n.args[0]).head != "Mom") {
           Q k;
           if (a.number(n.args[1], k) && k.get_den() == 1 && abs(k) <= 1024) {
               long exponent = k.get_num().get_si();
-              auto base = expand(n.args[0]);
+              auto base = expand(n.args[0], check);
               if (exponent < 0) {
+                  // The initial on-cut evaluation stopped at the first zero.
+                  // Other implicit divisors can intersect that pole only here.
+                  if (base.start > 0 && a.node(n.args[0]).head != "PropDen")
+                      check(n.args[0]);
                   base = reciprocal(base);
                   exponent = -exponent;
               }
@@ -929,8 +934,9 @@ public:
   }
 
 public:
-  Scalar laurent_residue(Id id) {
-      const auto value = expand(id);
+  template<class Check>
+  Scalar laurent_residue(Id id, const Check& check) {
+      const auto value = expand(id, check);
       if (value.zero() || value.start >= 0) return {};
       if (value.c.empty() || value.start < -1)
           throw residue_unsupported("higher-order pole or insufficient cut series");
@@ -958,6 +964,29 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
     Chart chart(channel.legs, std::move(masses), params.rational(mass), sample);
     bool checked_intersections = false;
     std::set<Id> checked_denominators;
+    // Both transverse deformations can stay on an accidental second
+    // divisor, giving the same incorrect simple residue. A nonzero
+    // witness on this branch separates it from an implicit cut pole.
+    // Keep the masses and couplings fixed and share the witness test
+    // across color projections at this point.
+    auto check_denominator = [&](Id base) {
+        if (checked_denominators.count(base)) return;
+        for (unsigned retry = 1, regular = 0; retry <= 64 && regular < 3; ++retry) {
+            bool separate;
+            try {
+                Chart sibling(chart.cut, chart.masses, chart.internalMass, sample + 4 * retry);
+                Evaluator probe(local, params, sibling, mass);
+                const auto& v = probe.get(base);
+                ++regular;
+                separate = v.order == 0 && !v.coefficient.zero();
+            } catch (const residue_singular&) {
+                continue;
+            }
+            if (separate)
+                throw residue_singular("additional denominator vanishes at this cut sample");
+        }
+        checked_denominators.insert(base);
+    };
     using limit_type = std::optional<double_cut_limit>;
     auto measure = [&](Id id, Evaluator& evaluator, limit_type& limit, limit_type& second) -> Scalar {
         if (evaluator.internalWeight(id) != 0)
@@ -978,9 +1007,9 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
                     // Resolve apparent extra powers in the displayed formula. A
                     // genuine higher pole or an unknown Laurent tail must fail.
                     const auto residue = double_cut_limit(local, params, chart, mass, 16, false, terms)
-                        .laurent_residue(id);
+                        .laurent_residue(id, check_denominator);
                     double_cut_limit alternate(local, params, chart, mass, 16, true, terms);
-                    if (residue.c != alternate.laurent_residue(id).c)
+                    if (residue.c != alternate.laurent_residue(id, check_denominator).c)
                         throw residue_singular("path-dependent cut limit");
                     return residue;
                 }
@@ -1008,33 +1037,12 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
                     check(check, root);
                 checked_intersections = true;
             }
-            // Both transverse deformations can stay on an accidental second
-            // divisor, giving the same incorrect simple residue. A nonzero
-            // witness on this branch separates it from an implicit cut pole.
-            // Keep the masses and couplings fixed and share the witness test
-            // across color projections at this point.
-            const auto* zero = dynamic_cast<const vanishing_cut_denominator*>(&error);
-            if (zero && !checked_denominators.count(zero->base)) {
-                for (unsigned retry = 1, regular = 0; retry <= 64 && regular < 3; ++retry) {
-                    bool separate;
-                    try {
-                        Chart sibling(chart.cut, chart.masses, chart.internalMass, sample + 4 * retry);
-                        Evaluator probe(local, params, sibling, mass);
-                        const auto& v = probe.get(zero->base);
-                        ++regular;
-                        separate = v.order == 0 && !v.coefficient.zero();
-                    } catch (const residue_singular&) {
-                        continue;
-                    }
-                    if (separate)
-                        throw residue_singular("additional denominator vanishes at this cut sample");
-                }
-                checked_denominators.insert(zero->base);
-            }
+            if (const auto* zero = dynamic_cast<const vanishing_cut_denominator*>(&error))
+                check_denominator(zero->base);
             if (!limit) limit.emplace(local, params, chart, mass, 16);
             if (!second) second.emplace(local, params, chart, mass, 16, true);
-            auto first = limit->laurent_residue(id);
-            if (first.c != second->laurent_residue(id).c)
+            auto first = limit->laurent_residue(id, check_denominator);
+            if (first.c != second->laurent_residue(id, check_denominator).c)
                 throw residue_singular("path-dependent cut limit");
             return first;
         }
