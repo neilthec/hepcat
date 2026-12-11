@@ -1,4 +1,5 @@
 #include "amplitude.hpp"
+#include "bose_contour.hpp"
 #include "model_expression.hpp"
 
 #include <algorithm>
@@ -123,6 +124,38 @@ int main(int argc, char **argv) {
   // Five massless vectors with a single opposite helicity have cubic
   // diagrams, including unphysical individual poles, but no nonzero cuts.
   const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
+  {
+    // Relabel a shorter lower-block contour, with all three kinds of
+    // external slots represented. The shifted legs must stay fixed.
+    const std::vector<std::string> legs{"c","C","G.+","G.-","G.+","G.-"};
+    const auto pair = construction_detail::bose_spectators(sm,legs,4,3);
+    require(pair && *pair == construction_detail::spectator_pair{4,5}, "wrong Bose spectators");
+    require(!construction_detail::bose_spectators(sm,{"c","C","G.+","G.-","A.+","G.-"},4,3) &&
+            !construction_detail::bose_spectators(sm,{"c","C","G.+","G.-","G.+","G.+"},4,3),
+            "cannot exchange different fields, equal helicities or shifted legs");
+    const std::vector<std::string> masses6{"m","m","0","0","0","0"};
+    const std::string target = R"(Times[ColorIndex[5],SpinorChain[Spinor["Helicity","Square",5],Mom[Multiparticle[1,6]],Spinor["Helicity","Angle",4]]])";
+    const amp_expression original("Times[2,MomProd[3,4],Power[PropDen[Mom[Multiparticle[3,4]],0],-1],"+target+"]",masses6);
+    const amp_expression partner(R"(Times[ColorIndex[6],SpinorChain[Spinor["Helicity","Square",6],Mom[Multiparticle[1,5]],Spinor["Helicity","Angle",4]]])",masses6);
+    const auto image = construction_detail::shorter_bose_image(original,partner,*pair,masses6);
+    Algebra check;
+    require(image && validation_detail::import_expression(check,*image) == check.parse(target) &&
+            !construction_detail::shorter_bose_image(partner,original,*pair,masses6),
+            "Bose transport must restore all target labels and retain the smaller contour");
+    const amp_expression simple("Plus[a,b,c,d,e,f]", masses6), costly("MomProd[5,6]", masses6);
+    require(costly.leaf_count() < simple.leaf_count() && costly.complexity() > simple.complexity() &&
+            !construction_detail::shorter_bose_image(simple,costly,*pair,masses6),
+            "fewer leaves cannot justify a higher momentum-weighted score");
+    const amp_expression dot("MomProd[1,1]", masses6), mass_squared("Power[m,2]", masses6);
+    require(dot.leaf_count() == mass_squared.leaf_count() &&
+            construction_detail::shorter_bose_image(dot,mass_squared,*pair,masses6) &&
+            !construction_detail::shorter_bose_image(mass_squared,mass_squared,*pair,masses6),
+            "equal leaf counts need a strict score improvement");
+    const auto photons = construction_detail::bose_spectators(
+        sm,{"e","E","A.+","A.-","A.-","A.+","A.+"},4,3);
+    require(photons && *photons == construction_detail::spectator_pair{4,5},
+            "Bose spectator choice must not be tied to a field or multiplicity");
+  }
   using method = reconstruction_method;
   // Four scalar legs require the model contact as well as the pole trees.
   // The mixed photon orderings must share a reference at general kinematics.

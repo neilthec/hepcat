@@ -1,4 +1,5 @@
 #include "amplitude.hpp"
+#include "bose_contour.hpp"
 #include "equal_helicity_line.hpp"
 #include "local_completion.hpp"
 #include "generation_plan.hpp"
@@ -578,6 +579,33 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       run("Sew all moving channels with one massless-vector shift", [&] {
         candidate = staged.sew_vector_contour(nulls,channel_plans);
       });
+      // Try one spectator exchange if the vector corner was left unreduced.
+      // A compact first choice skips both regeneration and rescoring.
+      bool exchanged = false;
+      if (candidate && !candidate->compact && nulls.vector_corner) {
+        const auto swap = construction_detail::bose_spectators(
+            *staged.channels_model_, particles_, nulls.square, nulls.angle);
+        if (swap) run("Compare an equivalent ordering of the unshifted vectors", [&] {
+          auto legs = particles_;
+          std::swap(legs[swap->first], legs[swap->second]);
+          try {
+            amplitude alternate(legs, *staged.vertices_model_, *staged.channels_model_, policy);
+            const auto plans = alternate.generate_sewing_products(options.workers);
+            const auto trial = alternate.sew_vector_contour(nulls, plans);
+            if (!trial || trial->products != candidate->products) return;
+            auto image = construction_detail::shorter_bose_image(
+                candidate->expression, trial->expression, *swap, masses_);
+            if (!image) return;
+            candidate->expression = std::move(*image);
+            candidate->compact = trial->compact;
+            exchanged = true;
+          } catch (const std::bad_alloc&) {
+            throw;
+          } catch (const std::exception& error) {
+            record(std::string("Skipped the alternative vector ordering: ") + error.what());
+          }
+        });
+      }
       while (candidate) {
         std::vector<builtin_check> audit;
         run("Check all residues, locality and high-energy behavior of the shifted sum",
@@ -588,7 +616,8 @@ const amp_expression &amplitude::construct(const construct_options &options) {
           break;
         }
         record("Discarded the massless-vector contour: " + (audit.empty() ? "no checks" : why));
-        if (!candidate->compact) return false;
+        if (!candidate->compact && !exchanged) return false;
+        exchanged = false;
         run("Retry with the original signed products", [&] {
           candidate = staged.sew_vector_contour(nulls,{});
         });
@@ -598,6 +627,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.report_ = {};
       staged.report_.route = "ModelBlockSewing/MasslessVectorContour";
       if (candidate->compact) staged.report_.route += "+FourPointReduction";
+      if (exchanged) staged.report_.route += "+BoseExchange";
       staged.report_.channels = staged.products_.size();
       staged.high_energy_report_ = {};
       staged.high_energy_report_.route = staged.report_.route;
