@@ -125,6 +125,16 @@ int main(int argc, char **argv) {
   // diagrams, including unphysical individual poles, but no nonzero cuts.
   const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
   {
+    using construction_detail::radiation_pair;
+    require(radiation_pair(sm, {"ne","E","A.+","Z","W-","h"}) == std::pair{1,3} &&
+            radiation_pair(sm, {"ne","E","A.-","Z","W-","h"}) == std::pair{3,1} &&
+            radiation_pair(sm, {"b","B","A.+","G.+","b","B"}) == std::pair{4,3} &&
+            radiation_pair(sm, {"Z","A.-","Z","A.+","W+","W-"}) == std::pair{2,4},
+            "keep the physical vector spinor fixed in a two-null-leg continuation");
+    require(!radiation_pair(sm, {"ne","Ne","W+","W-","Z","h"}) &&
+            !radiation_pair(sm, {"ne","Ne","A.+","W+","W-","h"}) &&
+            !radiation_pair(sm, {"e","E","A.+","Z","Z","h"}),
+            "radiation fallback needs exactly two massless legs including a vector");
     // Relabel a shorter lower-block contour, with all three kinds of
     // external slots represented. The shifted legs must stay fixed.
     const std::vector<std::string> legs{"c","C","G.+","G.-","G.+","G.-"};

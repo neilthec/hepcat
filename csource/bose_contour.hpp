@@ -4,6 +4,29 @@
 #include "model_expression.hpp"
 
 namespace hepcat::construction_detail {
+// With exactly two null legs there is only one pair to try. Keep the
+// first vector's physical spinor fixed: shift its square spinor for
+// negative helicity and its angle spinor for positive helicity.
+inline std::optional<std::pair<int,int>> radiation_pair(const model& vertices,
+        const std::vector<std::string>& legs) {
+    int first = 0, second = 0;
+    for (std::size_t i = 0; i < legs.size(); ++i) {
+        if (vertices.particle(legs[i]).mass != "0") continue;
+        if (second) return {};
+        if (!first) first = int(i + 1);
+        else second = int(i + 1);
+    }
+    if (!second) return {};
+    for (int leg : {first, second}) {
+        const auto& name = legs[leg-1];
+        if (vertices.particle(name).spin2 != 2 || name.size() < 3 || name[name.size()-2] != '.') continue;
+        const int other = leg == first ? second : first;
+        if (name.back() == '-') return std::pair{leg, other};
+        if (name.back() == '+') return std::pair{other, leg};
+    }
+    return {};
+}
+
 // Fix both shifted legs. Reordering two spectators of the same field can
 // expose another factorization of a lower block without a new shift.
 using spectator_pair = std::pair<std::size_t, std::size_t>;

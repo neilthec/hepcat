@@ -573,25 +573,25 @@ const amp_expression &amplitude::construct(const construct_options &options) {
               return vertex.legs.size() == particles_.size() &&
                   std::is_permutation(vertex.legs.begin(), vertex.legs.end(), particles_.begin());
             });
-    auto contour = [&] {
-      if (!nulls.square || physical_only || !pole_reconstruction) return false;
+    auto contour = [&](const null_block_plan& shift) {
+      if (!shift.square || physical_only || !pole_reconstruction) return false;
       std::optional<sewn_contour> candidate;
       run("Sew all moving channels with one massless-vector shift", [&] {
-        candidate = staged.sew_vector_contour(nulls,channel_plans);
+        candidate = staged.sew_vector_contour(shift,channel_plans);
       });
       // Try one spectator exchange if the vector corner was left unreduced.
       // A compact first choice skips both regeneration and rescoring.
       bool exchanged = false;
-      if (candidate && !candidate->compact && nulls.vector_corner) {
+      if (candidate && !candidate->compact && shift.vector_corner) {
         const auto swap = construction_detail::bose_spectators(
-            *staged.channels_model_, particles_, nulls.square, nulls.angle);
+            *staged.channels_model_, particles_, shift.square, shift.angle);
         if (swap) run("Compare an equivalent ordering of the unshifted vectors", [&] {
           auto legs = particles_;
           std::swap(legs[swap->first], legs[swap->second]);
           try {
             amplitude alternate(legs, *staged.vertices_model_, *staged.channels_model_, policy);
             const auto plans = alternate.generate_sewing_products(options.workers);
-            const auto trial = alternate.sew_vector_contour(nulls, plans);
+            const auto trial = alternate.sew_vector_contour(shift, plans);
             if (!trial || trial->products != candidate->products) return;
             auto image = construction_detail::shorter_bose_image(
                 candidate->expression, trial->expression, *swap, masses_);
@@ -619,7 +619,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         if (!candidate->compact && !exchanged) return false;
         exchanged = false;
         run("Retry with the original signed products", [&] {
-          candidate = staged.sew_vector_contour(nulls,{});
+          candidate = staged.sew_vector_contour(shift,{});
         });
       }
       if (!candidate) return false;
@@ -638,7 +638,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       report.sewing_elementary_trees = 0;
       return true;
     };
-    if (nulls.vector_corner && contour()) {
+    if (nulls.vector_corner && contour(nulls)) {
       report.final_method = method::sewing;
       return validate_and_publish();
     }
@@ -724,6 +724,20 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
       });
     }
+    // A unique null pair can support a complete contour even without
+    // a balanced vector cut. Try it only after the direct and repaired
+    // seeds have failed, before widening the ordinary pole fit.
+    bool tried_planned_pair = false;
+    if (!failure(checks, false).empty() && pole_reconstruction && !physical_only &&
+        policy != generation_references::keep && particles_.size() >= 6 && !nulls.vector_corner) {
+      if (auto pair = construction_detail::radiation_pair(*staged.vertices_model_, particles_)) {
+        null_block_plan shift;
+        shift.square = pair->first;
+        shift.angle = pair->second;
+        tried_planned_pair = shift.square == nulls.square && shift.angle == nulls.angle;
+        contour(shift);
+      }
+    }
     // A reference continuation can introduce a pole even when each model
     // residue is correct. Give the existing factorization solver just the
     // sewn seed and its independently generated cuts. Never generate another
@@ -760,7 +774,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     }
     // A projection for mixed matter currents can be considerably shorter
     // than a shift. Preserve that route whenever it succeeds.
-    if (!nulls.vector_corner && !failure(checks,false).empty()) contour();
+    if (!tried_planned_pair && !nulls.vector_corner && !failure(checks,false).empty()) contour(nulls);
     if (failure(checks, false).empty() && !failure(checks, true).empty()) {
       record("Local contact required by " + failure(checks, true));
       run("Complete the high-energy behavior of the sewn seed", [&] {

@@ -162,7 +162,7 @@ class null_shift {
         Id value = a.call("SpinorChain", std::move(word));
         return reverse ? a.mul({minus_one, value}) : value;
     }
-    Id shifted_chain(const std::vector<Id>& w) {
+    Id shifted_chain(const std::vector<Id>& w, std::size_t fixed_tail = 0) {
         if (w.size() < 2) throw unavailable{};
         std::vector<Id> sum;
         // Each rank-one insertion splits the current chain into two brackets.
@@ -171,7 +171,7 @@ class null_shift {
                 std::vector<std::pair<Id, std::vector<Id>>> terms{{a.mul({l.first, r.first}), {l.second}}};
                 for (std::size_t i = 1; i + 1 < w.size(); ++i) {
                     if (a.node(w[i]).head != "Mom") throw unavailable{};
-                    int sign = eta(legs(w[i]));
+                    int sign = i + 1 + fixed_tail < w.size() ? eta(legs(w[i])) : 0;
                     auto size = terms.size();
                     if (sign != 0 && size >= 256) throw unavailable{};
                     for (std::size_t j = 0; j < size; ++j) {
@@ -194,6 +194,26 @@ class null_shift {
             }
         return a.add(std::move(sum));
     }
+    // A shifted momentum is a rank-one dyad. Open the cyclic trace at
+    // the first shifted insertion in each term. Its position fixes which
+    // chirality starts the open word. The already visited momenta form
+    // the fixed tail, so no cross term is counted twice.
+    Id shifted_trace(Id x) {
+        const auto& word = a.node(x).args;
+        if (word.size() % 2) throw unavailable{};
+        std::vector<Id> terms{x};
+        for (std::size_t i = 0; i < word.size(); ++i) {
+            if (a.node(word[i]).head != "Mom") throw unavailable{};
+            const int sign = eta(legs(word[i]));
+            if (!sign) continue;
+            std::vector<Id> open{i % 2 ? left : right};
+            open.insert(open.end(), word.begin() + i + 1, word.end());
+            open.insert(open.end(), word.begin(), word.begin() + i);
+            open.push_back(i % 2 ? right : left);
+            terms.push_back(a.mul({root, a.integer(sign), shifted_chain(open, i)}));
+        }
+        return a.add(std::move(terms));
+    }
     Id transform(Id x) {
         if (auto it = memo.find(x); it != memo.end()) return it->second;
         const auto& v = a.node(x);
@@ -207,6 +227,8 @@ class null_shift {
             result = v.args[1] == surviving ? transform(v.args[2]) : zero;
         } else if (v.head == "SpinorChain")
             result = shifted_chain(v.args);
+        else if (v.head == "SpinorTrace")
+            result = shifted_trace(x);
         else if (v.head == "PropDen" && v.args.size() == 2) {
             auto ls = legs(v.args[0]);
             result = a.add({x, a.mul({root, a.integer(eta(ls)), slope(ls)})});

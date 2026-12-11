@@ -85,6 +85,39 @@ int main() {
             "stationary source incorrectly blocked the contour");
     require(complete_null_contour(a,{{own,full},{own,full}},3,4) == repeated,
             "complete contour lost a repeated coherent contribution");
+    // Check the trace away from the pole, where the shift is nonzero.
+    // Opening the trace at the fixed null momentum p5 is independent of
+    // opening it at the shifted insertion. Include both chiralities and
+    // a moving multiparticle momentum that occurs twice.
+    {
+        const auto p = a.parse("Mom[Multiparticle[3,5]]");
+        const auto k = a.parse("Mom[5]"), q = a.parse("Mom[1]");
+        const auto l = a.parse(R"(Spinor["Helicity","Angle",5])");
+        const auto r = a.parse(R"(Spinor["Helicity","Square",5])");
+        const std::vector<std::string> masses{"m","m","0","0","0"};
+        identity_check_options probe;
+        probe.seed = 862179;
+        probe.samples = 32;
+        const auto t = a.parse("Mom[3]");
+        for (bool barred : {false, true}) for (Id last : {p, t}) {
+            const Id closed = a.call("SpinorTrace", barred ? std::vector<Id>{last, k, p, q}
+                                                          : std::vector<Id>{k, p, q, last});
+            const Id open = barred ? chain({l, p, q, last, r}) : chain({r, p, q, last, l});
+            const std::vector<std::pair<numerator_shell, Id>> sources{
+                {own, a.mul({closed, inv(prop)})}, {own, a.mul({open, inv(prop)})}};
+            auto compare = [&](const std::vector<Id>& pair) {
+                require(pair.size() == 2 && amp_expression(a, pair[0], masses)
+                    .check_identity(amp_expression(a, pair[1], masses), probe).passed(),
+                    "a shifted trace lost its orientation or a repeated-momentum term");
+            };
+            compare(complete_null_contour(a, sources, 3, 4));
+            for (bool square : {false, true})
+                compare(massive_shifted_channel_continuations(a, sources, 3, 2, square));
+        }
+        auto odd = a.mul({a.call("SpinorTrace", {p, q, k}), inv(prop)});
+        require(complete_null_contour(a, {{own, full}, {own, odd}}, 3, 4).empty(),
+                "unsupported trace must invalidate the entire contour");
+    }
     // On either mixed shift the selected pole is reached with z = 0 on
     // its own cut. Include both spinors of the massive leg and a momentum
     // insertion. A missing moving channel invalidates the whole contour sum.
