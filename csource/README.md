@@ -54,6 +54,14 @@ For identical fermions, `signed_permutation_form()` returns a summand, symmetric
 
 `complexity()` scores the full elementary expression. `permutation_summand_complexity()` gives the score inside the displayed sum, or an empty optional when there is no compact permutation form. The QED C++ notebook reports both scores and checks its historical thresholds against the elementary score.
 
+For large products, `complexity()` can score the expanded expression without
+storing every term at once. It puts the powers of each factor in a common
+order and combines equal monomials across all summands with exact rational
+arithmetic. Terms whose coefficients cancel contribute zero. This changes
+only how the score is computed. The stored expression stays factored.
+If the remaining work exceeds the scoring limits, the function still
+reports a resource limit instead of estimating a score from the leaf count.
+
 For a certified signed sum, the reducer can also combine terms related by a Bose exchange, a Fermi exchange or a simultaneous line reversal. It may apply the identity inside a product when the exchange leaves the other factors invariant. It keeps a rewrite only when the summand has fewer leaves and its weighted complexity is at least as good.
 
 The Wolfram export preserves each model parameter's name, scope and type. To

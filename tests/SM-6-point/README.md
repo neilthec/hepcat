@@ -21,10 +21,14 @@ tests/results/sm-six-point/build/hepcat-sm-six-point . tests/results/charm-four-
 The constructor can sew the complete lower amplitudes using a common
 massless-vector shift. Look for `/MasslessVectorContour` in
 `construction.txt`. The saved `amplitude.expr` contains the full expression.
-If expanding it to compute the complexity would exceed the scoring budget,
-the report records the reason and the expression's leaf count. The numeric
-score stays blank in the comparison table. Only a completed construction
-with all the required signed checks can receive `NATIVE_PASS`.
+The driver calls `result.complexity()` on the saved result. When a final
+product is too large to expand in memory, the scorer can merge its terms
+in order, combining equal monomials across the whole sum before assigning
+their weights. For example, [the alternating gluon case](../benchmarks/data/sm-model-sewing/massless-vectors/README.md#alternating-gluon-helicities)
+scores 46,390,878. If the input polynomials or the work required still
+exceed the limits, the report records the reason and leaf count, and the
+numeric score stays blank. Only a completed construction with all the
+required signed checks can receive `NATIVE_PASS`.
 
 For a paired comparison, run both constructors on the same manifest entry.
 

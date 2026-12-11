@@ -1288,10 +1288,16 @@ class ProductScore {
         Id x = a.integer(1), y = x;
         const auto& n = a.node(id);
         if (n.head == "Times") {
-            // Grow the narrower side, collecting equal powers as we go.
-            for (auto child : n.args) {
+            // Assign the widest factors first. Keep a large input sum on
+            // its own when the remaining factors make a smaller polynomial.
+            Terms factors;
+            for (auto child : n.args) factors.push_back(expand.run(child));
+            std::stable_sort(factors.begin(), factors.end(), [&](Id u, Id v) {
+                return width(u) > width(v);
+            });
+            for (auto factor : factors) {
                 if (width(x) > width(y)) std::swap(x, y);
-                x = expand.product(x, expand.run(child));
+                x = expand.product(x, factor);
             }
         } else x = expand.run(id);
         const auto* p = &terms(x);
