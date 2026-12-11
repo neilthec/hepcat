@@ -69,6 +69,12 @@ auto result = hepcat::model_detail::relabel_external(a, root, slots);
 
 Applying the exchange twice recovers the original expression after sorting the arguments of commutative sums and products. In the target ordering, job 51676 passed all 25 physical poles (14,400 samples), spurious-pole cancellation, the fixed-angle high-energy bound and the reference check. The independent signed comparison at seed 863795 passed 100,000 points with 24,135 nonzero values, no precision replays and a maximum relative difference of 4.50 × 10⁻¹³. This test used a separate candidate and left the directly constructed expression in the family run.
 
+## All sixteen gluon helicity assignments for a charm pair
+
+The [four-gluon results](charm-helicities.tsv) give the score and expression hash for each directly constructed assignment. The signed comparison passed 100,000 points per assignment, with 386,175 nonzero values across the 1,600,000 comparisons. The largest relative difference was 9.08 × 10⁻¹³. None required a precision replay. Two assignments share a seed, so the comparison count includes repeated phase-space points.
+
+The rows labeled `continuation-sewing` used `570d9d6`. The `+-+-` row uses the original p5 expression with its independently replayed score. The `+---` row used the corrected residue check in `5f595de`. At the original failing sample, a second denominator vanished on the charm pole in legs 2 and 4. It was nonzero at another point on the same branch with the same masses and couplings. The validator now detects this coincidence before accepting a Laurent coefficient and takes a replacement sample. The rerun at seed 863788 passed all 25 physical poles.
+
 ## A quark-pair control with two photons
 
 For `u,U,A.+,A.-,d,D`, the direct shifted sum and the earlier projection both passed the same 100,000 signed points, including 18,679 nonzero samples. Neither needed a precision replay. The maximum relative discrepancies were 4.52 × 10⁻¹⁵ and 4.44 × 10⁻¹⁵, respectively.
