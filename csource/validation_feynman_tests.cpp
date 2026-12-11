@@ -60,6 +60,25 @@ void contraction_tests() {
             "the summed momentum of a fermion current");
     rejects([&] { convert("Times[" + current + ",Plus[LorentzMomentum[Mom[3],i],LorentzMomentum[Mom[4],j]]]"); },
             "merged momenta with different Lorentz indices");
+    // Seventeen independent symmetric polarizations would multiply out to
+    // 2^17 choices merely because the diagram also has a fermion chain.
+    const std::string left =
+        "DiracChain[FermionBar[1,0,\"L\"],DiracWord[DiracGamma[i]],FermionKet[2,0,\"L\"]]";
+    std::vector<Id> mixed{a.parse(left), a.parse("LorentzMetric[i,j]"),
+                          a.parse("PolarizationVector[3,j,0,1]")};
+    auto attached = convert("Times[" + left + ",PolarizationVector[3,i,0,1]]");
+    require(feynman_to_spinors(a, a.mul(mixed)) == attached,
+            "metric on a polarization meeting a fermion current");
+    std::vector<Id> expected{attached};
+    for (int leg = 4; leg <= 20; ++leg) {
+        const auto index = a.atom("mu" + std::to_string(leg));
+        auto e = a.call("PolarizationVector", {a.integer(leg), index, a.atom("m"), a.atom("Automatic")});
+        auto p = a.call("LorentzMomentum", {a.call("Mom", {a.integer(2)}), index});
+        mixed.insert(mixed.end(), {e, p});
+        expected.push_back(feynman_to_spinors(a, a.mul({e, p})));
+    }
+    require(feynman_to_spinors(a, a.mul(mixed)) == a.mul(expected),
+            "independent vectors in a diagram with a fermion current");
     // The bound still applies when two momentum sums must be distributed
     // to form scalar products, even though they each have only one index.
     std::vector<Id> large_sum;

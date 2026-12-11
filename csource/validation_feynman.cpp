@@ -486,6 +486,10 @@ class conversion {
                     if (m.kind == matrix_kind::sigma && m.arg == mu)
                         m.arg = nu;
         }
+        // First contract tensor pairs, even when a different part of this
+        // diagram contains a fermion chain. Only a polarization meeting a
+        // gamma matrix needs to branch into its individual spin choices.
+        std::vector<tensor> open;
         while (!t.tensors.empty()) {
             auto p = t.tensors.back();
             t.tensors.pop_back();
@@ -494,6 +498,10 @@ class conversion {
             if (i != t.tensors.end()) {
                 t.scalars.push_back(vector_dot(*i, p));
                 t.tensors.erase(i);
+                continue;
+            }
+            if (p.kind == tensor_kind::polarization) {
+                open.push_back(p);
                 continue;
             }
             bool found = false;
@@ -507,6 +515,22 @@ class conversion {
             if (!found)
                 fail("uncontracted Lorentz momentum");
         }
+        if (open.empty())
+            return finish_chains(std::move(t));
+        terms choices;
+        choices.push_back(std::move(t));
+        for (const auto& field : open) {
+            // A metric may have relabeled this leg during contraction.
+            auto args = a.node(field.first).args;
+            args[1] = field.second;
+            choices = product(choices, polarization(a.node(a.call("PolarizationVector", std::move(args)))));
+        }
+        std::vector<Id> out;
+        for (auto& choice : choices)
+            out.push_back(finish_chains(std::move(choice)));
+        return a.add(std::move(out));
+    }
+    Id finish_chains(term t) {
         int sign = 1;
         for (;;) {
             std::map<Id, location> seen;
@@ -539,18 +563,8 @@ class conversion {
     Id run(Id expression) {
         if (!contains_tensor(expression))
             return expression;
-        std::map<Id, bool> dirac;
-        auto has_dirac = [&](auto&& self, Id id) -> bool {
-            if (auto it = dirac.find(id); it != dirac.end())
-                return it->second;
-            const auto& n = a.node(id);
-            return dirac[id] =
-                       local(n) == "DiracChain" ||
-                       std::any_of(n.args.begin(), n.args.end(), [&](Id child) { return self(self, child); });
-        };
-        const bool keep_vectors = !has_dirac(has_dirac, expression);
         std::vector<Id> converted;
-        for (auto& t : expansion(expression, keep_vectors))
+        for (auto& t : expansion(expression, true))
             converted.push_back(contract(std::move(t)));
         return a.add(std::move(converted));
     }
