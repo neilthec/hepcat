@@ -36,6 +36,8 @@ For `c,C,G.+,G.-,G.+,G.-`, the constructor retained 14 moving products. The resu
 
 The p5 expression passed all 25 physical-pole checks and all 100,000 signed comparisons, including 24,135 nonzero samples. The maximum relative discrepancy was 3.97 × 10⁻¹³, with no precision replays. On four cores, construction took 273.96 s at a peak of 119.13 MB. The complete run took 866.60 s at a peak of 139.64 MB. The p6 construction profile on the same node produced a byte-identical expression in 83.67 s at a peak of 125.46 MB. Only p5 ran the complete signed comparison for this pair of revisions.
 
+An isolated replay of the saved alternating-helicity expression (job 51217) also exceeded the scoring budget with the limits raised to 524,288 monomials and 16,000,000 products, four times their usual values. The replay took 0.70 s and peaked at 26.8 MB. These limits apply to expanding the expression for its score. Construction and validation use the stored, factored expression.
+
 ## A quark-pair control with two photons
 
 For `u,U,A.+,A.-,d,D`, the direct shifted sum and the earlier projection both passed the same 100,000 signed points, including 18,679 nonzero samples. Neither needed a precision replay. The maximum relative discrepancies were 4.52 × 10⁻¹⁵ and 4.44 × 10⁻¹⁵, respectively.
