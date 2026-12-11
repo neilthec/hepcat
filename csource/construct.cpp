@@ -3,6 +3,7 @@
 #include "equal_helicity_line.hpp"
 #include "local_completion.hpp"
 #include "generation_plan.hpp"
+#include "sewing_blocks.hpp"
 #include "reduce.hpp"
 #include "validation_inventory.hpp"
 #include "residue.hpp"
@@ -300,9 +301,9 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   if (!factor.workers)
     factor.workers = options.workers;
 
-  auto check_poles = [&]() -> std::string {
+  auto check_poles = [&](const amp_expression* proposal = nullptr) -> std::string {
     if ((!physical_only && !prefer_physical) || staged.masses_.size() < 4) return {};
-    const auto& final = staged.final_amplitude();
+    const auto& final = proposal ? *proposal : staged.final_amplitude();
     Algebra a;
     a.setKinematics(final.import_masses(a), {});
     std::vector<numerator_shell> allowed;
@@ -704,6 +705,49 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       });
     }
     individual_poles.clear(); // Release the per-tree arena before the remaining checks.
+    // A local four-point difference becomes a pole when another current
+    // attaches. Match it once at four points, before fitting parent residues.
+    // Keep the previous routes for successful seeds and unsupported models.
+    if (!failure(checks, false).empty() && particles_.size() >= 6 &&
+        policy == generation_references::physical &&
+        std::count_if(particles_.begin(), particles_.end(), [&](const auto& name) {
+          const auto& p = staged.vertices_model_->particle(name);
+          return p.spin2 == 2 && p.color == 1 && p.mass != "0";
+        }) >= 2) {
+      run("Sew with local terms determined at four points", [&] {
+        try {
+          auto matched = generation::match_vector_blocks(*staged.vertices_model_, *staged.channels_model_);
+          if (!matched) return;
+          std::size_t trees = 0;
+          auto candidate = generation::sew_matched_trees(*matched, particles_, trees);
+          if (!trees || candidate.leaf_count() <= 1) return;
+          const auto raw = candidate;
+          candidate.reduce_with_factor_passes(1);
+          auto audit = check_candidate(candidate);
+          if (audit.empty() || !failure(audit, true).empty()) return;
+          if (physical_only && !check_poles(&candidate).empty()) return;
+          record("Replaced an incomplete seed with four-point matched trees");
+          checks = std::move(audit);
+          staged.completed_ = std::move(candidate);
+          staged.before_final_reduction_ = raw;
+          staged.high_energy_result_ = staged.completed_;
+          staged.report_ = {};
+          staged.report_.route = "FourPointMatchedSewing";
+          staged.report_.channels = staged.products_.size();
+          staged.high_energy_report_ = {};
+          staged.high_energy_report_.route = staged.report_.route;
+          staged.high_energy_report_.bound = bound;
+          staged.high_energy_report_.nodes_before_final_reduction = raw.leaf_count();
+          staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+          report.sewing_elementary_trees = trees;
+          report.sewing_block_products = 0;
+        } catch (const std::bad_alloc&) {
+          throw;
+        } catch (const std::exception& error) {
+          record(std::string("Skipped four-point matching: ") + error.what());
+        }
+      });
+    }
     if (!failure(checks, false).empty()) {
       run("Fit missing signed residues of the sewn seed", [&] {
         auto fit_report = staged.report_;

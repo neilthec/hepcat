@@ -322,6 +322,15 @@ on shell. The propagator outside that product uses the original momenta.
 The sum includes every nonzero moving channel and retains the color tensors.
 If any required product cannot be continued, HEPCAT rejects the sum.
 
+A pure massless-vector amplitude can have nonzero three-point times
+five-point products even when every four-point times four-point product
+vanishes. In this situation the shift can use a three-point corner.
+Each chiral three-point amplitude contributes only on its own complex
+branch. In checking the pole, an unrelated bracket may accidentally
+vanish on one sample. HEPCAT compares that denominator on other points
+of the same branch before treating the sample as exceptional. A genuine
+higher-order pole remains an error.
+
 The report calls this route `/MasslessVectorContour`. The block count gives
 the number of nonzero shifted products. Some poles stay fixed under the shift.
 Their residues still have to agree, together with all the moving residues,
@@ -345,6 +354,84 @@ It keeps the alternative only if it has no more leaves, improves the
 complexity or breaks a tie with fewer leaves, and passes the checks for
 the original ordering. The report marks this choice with `+BoseExchange`.
 A successful four-point reduction skips this extra construction.
+
+#### Sewing from three- and four-point inputs
+
+Consider the two ways of building the four-vector amplitude. First sew the
+elementary interactions, including any elementary contact already in the
+model. Then compare this sum with the complete four-point amplitude. Define
+
+$$
+C_4 = \mathcal A_4 -
+      \left(\sum_\text{exchanges}\mathcal A_{\text{sewn}}+
+                         \mathcal A_{\text{elementary contact}}\right).
+$$
+
+Only the difference can be added as a new interaction. Inserting the full
+four-point amplitude alongside the exchanges would count its poles twice.
+The choice of continuation matters. A change proportional to
+$P^2-m^2$ in a numerator cancels an exchange denominator and changes
+$C_4$ even though the residue stays the same. We use the same continued
+three-vector amplitude at the matching point and on all attached lines.
+
+For example, each of the four vector legs can supply one angle spinor
+and one square spinor. With the legs in their vertex order, the three
+local pairings are
+
+$$
+\langle12\rangle[12]\langle34\rangle[34],\quad
+\langle13\rangle[13]\langle24\rangle[24],\quad
+\langle14\rangle[14]\langle23\rangle[23].
+$$
+
+The model supplies the couplings and mass factors. We fit rational
+coefficients to the **signed four-point amplitude** at several conserved
+kinematic points, then test fresh points and model parameters. A contact
+with two vectors and two scalars can also have a coefficient in the
+elementary model that needs to change in this continuation. Matching
+changes only a working copy. An external photon contributes its polarization
+spinors. An exchanged photon can instead end on a fermion pair or a
+charged massive-vector pair. In the latter case the spin sum includes
+momentum insertions as well as products of angle and square brackets.
+The two internal helicities describe one exchange and have to be combined
+before adding its contact.
+
+The prototype in `sewing_blocks.cpp` constructs a candidate with these
+fixed coefficients. It reads no five- or six-point expressions during this
+step. Standard construction still generates the channel products for
+validation. Starting at six legs, if the earlier sewing attempts leave
+an incomplete result with at least two color-singlet massive vectors,
+the constructor can try this candidate before fitting the parent residues.
+A successful reconstruction is marked `FourPointMatchedSewing`.
+The existing checks and the requested pole preference still apply.
+
+Run this experiment from the repository root with the native test build.
+
+```sh
+build=tests/results/native-reduce-build
+cmake -S csource -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build "$build" --target test_four_point_sewing
+"$build/test_four_point_sewing" .
+"$build/test_four_point_sewing" . --validate W+ W- h h h h h
+"$build/test_four_point_sewing" . --catalog
+```
+
+The seven-point example builds the candidate first. Its 21 two-leg
+cuts need a three-point times a six-point amplitude and its 35 three-leg
+cuts need a four-point times a five-point amplitude. The test supplies the
+two required six-point amplitudes by the same sewing procedure after
+construction. These 56 residue checks test consistency. The 100,000 signed
+Feynman comparisons test the result independently.
+
+The optional catalog scan compares **direct sewing alone** with every
+stored five-point SM row on exact external samples, with independent color
+projections. It exits unsuccessfully if any comparison remains open.
+In the initial scan 1,260 of 1,418 stored rows agreed, including all
+960 rows without external gluons. Of the 458 rows with gluons, 300 agreed,
+116 differed and 42 lacked regular comparison charts. The scan excludes
+the four vanishing five-gluon helicity classes omitted from the model.
+These are sampled results. They do not establish closure at arbitrary
+multiplicity or replace the independent validation of a completed amplitude.
 
 #### Completing the sewn amplitude
 

@@ -1,0 +1,144 @@
+// Build with cmake --build BUILD --target test_four_point_sewing
+// From the HEPCAT root, run BUILD/test_four_point_sewing . [--catalog]
+// For a signed comparison use BUILD/test_four_point_sewing . --validate W+ W- h h h h h
+// The direct candidate is frozen before any higher-point comparison data are used.
+#include "hepcat.hpp"
+#include "high_energy_chart.hpp"
+#include "pole_fit.hpp"
+#include "sewing_blocks.hpp"
+#include "validation_color.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+using namespace hepcat;
+using legs = std::vector<std::string>;
+
+// The constructor here has access only to the elementary model and to
+// complete four-point rows. Both readers enforce the cutoff independently.
+generation::matched_vertices calibrate(const std::filesystem::path& dir, const model& elementary) {
+    const model four(dir, 2, "SM", 4);
+    auto matched = generation::match_vector_blocks(elementary, four);
+    if (!matched) throw std::runtime_error("No four-point vector blocks matched");
+    std::cout << "Matched " << matched->corrections << " local terms at four points, including "
+              << matched->open_contacts.size() << " with open massless polarizations.\n";
+    return std::move(*matched);
+}
+
+void compare(const generation::matched_vertices& blocks, const model& reference, const legs& process) {
+    std::size_t trees = 0;
+    const auto candidate = generation::sew_matched_trees(blocks, process, trees);
+    const auto target = reference.retrieve_amplitude(process);
+    Algebra a;
+    std::vector<Id> masses;
+    std::vector<int> colors;
+    for (const auto& name : process) {
+        const auto& p = reference.particle(name);
+        masses.push_back(a.parse(p.mass));
+        colors.push_back(p.color == 3 && name == p.antiname ? -3 : p.color);
+    }
+    a.setKinematics(masses, {});
+    const Id f = validation_detail::import_expression(a, candidate);
+    const Id g = validation_detail::import_expression(a, target);
+    validation_detail::fundamental_color_projections projection(a, colors);
+    const auto pairs = projection.independent_components({f, g});
+    const auto points = pole_fit::model_points(a, blocks.vertices, {f,g}, {175,187});
+    if (points.empty() || pairs.empty()) throw std::runtime_error("no comparison points");
+    for (const auto& point : points) {
+        unsigned accepted = 0;
+        for (unsigned j = 0; j < 32 && accepted < 2; ++j) try {
+            if (!equal_at_external_point(a, pairs, 34231+j, point))
+                throw std::runtime_error("signed mismatch at draw " + std::to_string(34231+j));
+            ++accepted;
+        } catch (const residue_singular&) {}
+        if (accepted < 2) throw std::runtime_error("singular charts");
+    }
+}
+
+int validate(const std::filesystem::path& root, const model& elementary,
+             const generation::matched_vertices& blocks, const legs& process) {
+    using clock = std::chrono::steady_clock;
+    const auto start = clock::now();
+    std::size_t trees = 0;
+    const auto candidate = generation::sew_matched_trees(blocks, process, trees);
+    std::cout << "Direct sewing took " << std::chrono::duration<double>(clock::now()-start).count()
+              << " s for " << trees << " trees and " << candidate.leaf_count() << " leaves.\n";
+    // The SM table stops at five points. Only for this seven-point test,
+    // generate the two missing six-point subamplitudes for the cut audit.
+    // Their residues are a consistency test. The signed Feynman comparison
+    // below is the independent test of the fully assembled expression.
+    model lower(root / "models", 2, "SM");
+    if (process.size() > 6) {
+        if (process != legs{"W+","W-","h","h","h","h","h"})
+            throw std::invalid_argument("This test needs a complete lower-amplitude validation model");
+        for (const auto& sub : std::vector<legs>{{"h","h","h","h","h","h"},{"W+","W-","h","h","h","h"}})
+            lower = add_local_remainder(lower, sub, generation::sew_matched_trees(blocks, sub, trees));
+    }
+    amplitude audit(process, elementary, lower);
+    audit.set_feynman_model(model(root / "tests/reference-models/calchep", 1, "Feynman"));
+    validation_options options;
+    options.points = 100000;
+    options.seed = 671351;
+    options.workers = 4;
+    const auto result = audit.validate(candidate, options);
+    std::size_t poles = 0;
+    for (const auto& row : result.checks) {
+        poles += row.kind == "Physical" && row.status == check_outcome::pass;
+        if (row.status != check_outcome::pass) std::cout << row.label << "  " << row.detail << '\n';
+    }
+    std::cout << poles << " physical residues passed.\n";
+    bool signed_pass = false;
+    for (const auto& row : result.numerical) {
+        std::cout << row.kind << "  " << row.compared << " samples, " << row.failures
+                  << " mismatches, maximum relative error " << row.max_relative_error << '\n';
+        if (row.kind == "Feynman" && row.compared == options.points && row.status == check_outcome::pass)
+            signed_pass = true;
+    }
+    if (process.size() == 7 && poles != 56) throw std::runtime_error("incomplete seven-point cut inventory");
+    return !(signed_pass && result.passed());
+}
+} // namespace
+
+int main(int argc, char** argv) try {
+    if (argc < 2) throw std::invalid_argument("Pass the HEPCAT root directory");
+    std::cout << std::unitbuf;
+    const std::filesystem::path root(argv[1]);
+    const model elementary(root / "models", 1, "SM", 4);
+    const auto blocks = calibrate(root / "models", elementary);
+    if (argc >= 8 && std::string(argv[2]) == "--validate")
+        return validate(root, elementary, blocks, legs(argv+3,argv+argc));
+    const model reference(root / "models", 2, "SM", 5);
+    if (argc == 2) {
+        for (const auto& p : std::vector<legs>{{"W+","W-","Z","Z","h"}, {"W+","W-","W+","W-","h"},
+             {"W+","W-","W+","W-","Z"}, {"e","E","W+","W-","Z"}, {"W+","W-","A.+","Z","h"},
+             {"W+","W-","A.-","Z","h"}, {"A.+","A.-","A.-","W+","W-"}, {"A.+","A.+","A.-","W+","W-"}})
+            compare(blocks, reference, p);
+        std::cout << "Signed four-point continuation tests passed.\n";
+        return 0;
+    }
+    if (argc != 3 || std::string(argv[2]) != "--catalog")
+        throw std::invalid_argument("Expected --catalog or --validate and at least five external legs");
+    // Exploration, deliberately outside the default regression. Return a
+    // nonzero status for every incomplete catalog, including singular charts.
+    unsigned passes = 0, misses = 0;
+    for (const auto& row : reference.vertices()) {
+        if (row.legs.size() != 5) continue;
+        for (const auto& leg : row.legs) std::cout << leg << ' ';
+        try {
+            compare(blocks, reference, row.legs);
+            ++passes;
+            std::cout << "PASS\n";
+        } catch (const std::exception& error) {
+            ++misses;
+            std::cout << "UNRESOLVED  " << error.what() << '\n';
+        }
+    }
+    std::cout << passes << " stored rows passed, " << misses << " unresolved.\n";
+    return misses || !passes;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

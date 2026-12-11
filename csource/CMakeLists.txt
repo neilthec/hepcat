@@ -8,7 +8,7 @@ find_library(GMPXX_LIBRARY gmpxx REQUIRED)
 find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
-    local_completion.cpp
+    local_completion.cpp sewing_blocks.cpp
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
     color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp model_sewing.cpp sewn_numerator.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
@@ -119,6 +119,10 @@ if(BUILD_TESTING)
         target_link_libraries(test_${suite} PRIVATE hepcat_reduce)
         add_test(NAME ${suite} COMMAND test_${suite} "${HEPCAT_TEST_MODELS}" "${HEPCAT_MODEL_ROOT}/tests/reference-models/calchep")
     endforeach()
+    add_executable(test_four_point_sewing ../tests/checks/four-point-sewing.cpp)
+    target_include_directories(test_four_point_sewing SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_four_point_sewing PRIVATE hepcat_reduce)
+    add_test(NAME four_point_sewing COMMAND test_four_point_sewing "${HEPCAT_MODEL_ROOT}")
     add_executable(check_six_point_local_blocks ../tests/checks/six-point-local-blocks.cpp)
     target_include_directories(check_six_point_local_blocks SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(check_six_point_local_blocks PRIVATE hepcat_reduce)

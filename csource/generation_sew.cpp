@@ -32,7 +32,7 @@ class sewing {
     const std::vector<std::string>& process;
     const term& tree;
     bool channel, cyclic, physical, resolve_emission;
-    bool stored_reference = false, shared_frame = false;
+    bool stored_reference = false, shared_frame = false, match_current = false;
     std::optional<std::size_t> chiral_vertex;
     unsigned chiral_kind = 0;
     std::vector<int> chiral_legs;
@@ -306,7 +306,7 @@ class sewing {
             // spinor triangles lets the local completion cancel insertions
             // before they grow. The cyclic continuation is useful once several
             // channels can occur in the same tree.
-            auto current = shared_frame && process.size() > 4 ? transverse_cubic(v) : std::nullopt;
+            auto current = shared_frame && (process.size() > 4 || match_current) ? transverse_cubic(v) : std::nullopt;
             if (!current) current = resolved_emission(v, local, cache);
             kinematics = current ? *current : kinematic(v, local, cache);
         }
@@ -703,6 +703,7 @@ class sewing {
     }
 
   public:
+    void match_four_point_frame() { match_current = true; }
     sewing(Algebra& arena, const model& m, const std::vector<std::string>& p, const term& t, bool ch,
            bool refs, bool phys, bool emission)
         : a(arena), mdl(m), process(p), tree(t), channel(ch), cyclic(refs || phys), physical(phys), resolve_emission(emission),
@@ -780,10 +781,10 @@ class sewing {
     // the four dyads. The parent residues determine their coefficients.
     ids vector_contacts(std::size_t bridge_index) {
         const auto& line = edges[bridge_index];
-        if (line.spin != 2 || edges.size() < 2) return {};
+        if (line.spin != 2) return {};
         const auto& bridge = tree.edges[bridge_index];
         shared_frame = true;
-        struct dyad { Id angle, square; int sign; };
+        struct dyad { Id angle, square; int sign; std::optional<Id> momentum{}, weight{}; };
         std::vector<std::vector<dyad>> ports;
         bool external_null = false;
         std::set<std::size_t> used{bridge.a, bridge.b};
@@ -839,6 +840,36 @@ class sewing {
                     const auto index = std::size_t(-slot - 1);
                     const auto& edge = tree.edges[index];
                     const auto f = edge.a == v ? edge.b : edge.a;
+                    if (auto slots=vector_ports(f,index)) {
+                        // Contract the remaining dyad of the current into the four-vector vertex.
+                        used.insert(f);
+                        weight.push_back(mdl.vertices()[tree.vertices[f].row].factor);
+                        weight.push_back(vertex_color(a,mdl,tree,f,process));
+                        auto dyad_at = [&](int j) {
+                            int sign = 1;
+                            auto l=leg_spinor(f,j,true,sign),r=leg_spinor(f,j,false,sign);
+                            return dyad{l,r,sign};
+                        };
+                        const int j=(*slots)[0], k=(*slots)[1];
+                        const int x=tree.vertices[f].slots[j], y=tree.vertices[f].slots[k];
+                        const Id i=raw_label(f,x), h=raw_label(f,y);
+                        auto u=dyad_at(j), w=dyad_at(k);
+                        const Id half=a.exact(mpq_class(1,2));
+                        auto spin = [&](const dyad& d,Id p,Id other,bool internal) {
+                            auto into = [&](Id z) {return a.call("SpinorChain",{d.angle,mom(z),d.square});};
+                            const Id co=internal ? a.add({into(other),a.mul({half,into(p)})}) : into(other);
+                            return a.mul({a.integer(d.sign),co});
+                        };
+                        weight.push_back(a.pow(mass_of(i),-1));
+                        const Id orbit=a.mul({half,a.integer(u.sign*w.sign),
+                               a.call("SpinorChain",{u.angle,w.angle}),a.call("SpinorChain",{u.square,w.square})});
+                        port.push_back({zero,zero,-1,i,orbit});
+                        port.push_back({zero,zero,1,h,orbit});
+                        w.weight=spin(u,i,h,x<0); u.weight=spin(w,h,i,y<0);
+                        w.sign*=-1;
+                        port.push_back(w); port.push_back(u);
+                        continue;
+                    }
                     if (!standard_current(f, index)) return {};
                     used.insert(f);
                     weight.push_back(mdl.vertices()[tree.vertices[f].row].factor);
@@ -863,9 +894,14 @@ class sewing {
             if (!used.count(v)) weight.push_back(vertex_value(v));
         auto pair = [&](int i, int j) {
             ids terms;
-            for (const auto& p : ports[i]) for (const auto& q : ports[j])
-                terms.push_back(a.mul({a.integer(p.sign*q.sign), a.call("SpinorChain", {p.angle, q.angle}),
-                                      a.call("SpinorChain", {p.square, q.square})}));
+            for (const auto& p : ports[i]) for (const auto& q : ports[j]) {
+                const Id product = p.momentum && q.momentum ?
+                    a.mul({a.integer(-2),a.call("MomProd",{*p.momentum,*q.momentum})}) :
+                    p.momentum ? a.call("SpinorChain",{q.angle,mom(*p.momentum),q.square}) :
+                    q.momentum ? a.call("SpinorChain",{p.angle,mom(*q.momentum),p.square}) :
+                    a.mul({a.call("SpinorChain", {p.angle, q.angle}),a.call("SpinorChain", {p.square, q.square})});
+                terms.push_back(a.mul({a.integer(p.sign*q.sign),p.weight.value_or(one),q.weight.value_or(one),product}));
+            }
             return a.add(std::move(terms));
         };
         const Id common = a.mul(std::move(weight));
@@ -1055,7 +1091,9 @@ class sewing {
 } // namespace
 
 std::vector<Id> vector_contact_basis(Algebra& a, const model& m, const std::vector<std::string>& legs,
-                                     const plan& row, bool replace_references, bool physical_references) {
+                                     const plan& row, bool replace_references, bool physical_references,
+                                     std::vector<std::size_t>* bridges) {
+    if (bridges) bridges->clear();
     if (row.terms.empty()) return {};
     const auto& tree = row.terms.front();
     sewing work(a, m, legs, tree, false, replace_references, physical_references, true);
@@ -1065,7 +1103,10 @@ std::vector<Id> vector_contact_basis(Algebra& a, const model& m, const std::vect
     for (std::size_t i = 0; i < tree.edges.size(); ++i) {
         if (m.particle(tree.edges[i].particle_a).mass == "0" &&
             std::find(paired.begin(), paired.end(), i) == paired.end()) return {};
+    }
+    for (std::size_t i = 0; i < tree.edges.size(); ++i) {
         auto terms = work.vector_contacts(i);
+        if (bridges && !terms.empty()) bridges->push_back(i);
         out.insert(out.end(), terms.begin(), terms.end());
     }
     return out;
@@ -1112,8 +1153,9 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
        bool cyclic, bool phys, bool emission, bool continue_vector_currents) {
     return sew(a,m,p,row,channel,cyclic,phys,emission,continue_vector_currents,false);
 }
-Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
-       bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors) {
+static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
+                   bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors,
+                   bool match_current) {
     for (const auto& tree : row.terms)
         for (const auto& vertex : tree.vertices)
             if (m.vertices().at(vertex.row).pending_constructive_derivation)
@@ -1123,6 +1165,7 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
     for (size_t i = 0; i < row.terms.size(); ++i) {
         const auto& term = row.terms[i];
         sewing work(a, m, p, term, channel, cyclic, phys, emission);
+        if (match_current) work.match_four_point_frame();
         auto [left, right] = work.branch();
         if (left && left == right) continue;
         auto paired = work.currents(continue_vector_currents);
@@ -1135,5 +1178,14 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
         branches[0].first == branches[1].second && branches[0].second == branches[1].first)
         if (auto common = common_four_null_continuation(a, expressions[0], expressions[1])) return *common;
     return a.add(std::move(expressions));
+}
+Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
+       bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors) {
+    return sew_impl(a, m, p, row, channel, cyclic, phys, emission, continue_vector_currents, mutual_vectors, false);
+}
+
+Id sew_four_point_current(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row) {
+    if (p.size() != 4) throw std::invalid_argument("Expected a four-point calibration tree");
+    return sew_impl(a, m, p, row, false, true, true, true, true, false, true);
 }
 } // namespace hepcat::generation
