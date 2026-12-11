@@ -82,6 +82,47 @@ int main() {
     };
     const std::vector<int> reps{3, -3, 3, -3};
     Algebra colors;
+    // Six adjoint legs have 8^6 color assignments. Compare the sparse map
+    // with a direct contraction, including zero entries, before using it for
+    // the exact spanning projections and the spin/color sum.
+    {
+        const std::vector<int> adjoints(6,8);
+        auto f = [&](const std::string& i, const std::string& j, const std::string& k) {
+            return colors.parse("ColorStructure[" + i + "," + j + "," + k + "]");
+        };
+        std::vector<Id> factors{f(c1,c2,"a"),f("b",c3,"a"),f("b",c4,"c"),
+                                f("ColorIndex[5]","ColorIndex[6]","c")};
+        const validation_detail::color_network network(colors,adjoints,factors);
+        const auto support = network.adjoint_support(adjoints);
+        if (!support || support->empty()) throw std::runtime_error("no sparse adjoint support");
+        const Id root = colors.mul(factors);
+        auto swapped = factors;
+        swapped.front() = f(c2,c1,"a");
+        const auto opposite = colors.mul(swapped);
+        const validation_detail::fundamental_color_projections six(colors,adjoints);
+        const auto projected = six.components({root,opposite});
+        const auto independent = six.independent_components({root,opposite,colors.integer(0)});
+        if (independent.size()!=1 || projected.assignment_component.size()!=(1u<<18) ||
+            independent[0][2]!=colors.integer(0))
+            throw std::runtime_error("incorrect six-adjoint projection rank or coverage");
+        auto current = support->begin();
+        for (std::size_t code=0; code<projected.assignment_component.size(); ++code) {
+            const int value = current!=support->end() && current->first==code ? (current++)->second : 0;
+            const auto& row = projected.components.at(projected.assignment_component.at(code));
+            if (row[0]!=colors.integer(value) || row[1]!=colors.integer(-value))
+                throw std::runtime_error("color orientation or external assignment changed");
+            if (code%257==0 || (value && code%113==0)) {
+                std::vector<int> assignment(6);
+                for (int leg=0;leg<6;++leg) assignment[leg]=(code>>(3*leg))&7;
+                if (network(assignment)!=validation_detail::color_number(value))
+                    throw std::runtime_error("sparse and direct SU(3) contractions disagree");
+            }
+        }
+        if (current!=support->end()) throw std::runtime_error("color assignment outside table");
+        const validation_detail::color_network loop(colors,adjoints,
+            {f("a","b","c"),f("a","b","c")});
+        if (loop.adjoint_support(adjoints)) throw std::runtime_error("accepted a color loop as a tree");
+    }
     validation_detail::fundamental_color_projections project(colors, reps);
     const std::vector<Id> flows_to_check{colors.parse(generators), colors.parse(flows("Rational[-1,6]")),
         colors.parse("Times[" + delta(c1,c2) + "," + delta(c3,c4) + "]")};

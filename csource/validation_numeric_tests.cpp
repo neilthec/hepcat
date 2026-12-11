@@ -1,3 +1,5 @@
+#include "chart_scalar.hpp"
+#include "validation_color.hpp"
 #include "validation_numeric.hpp"
 #include "validation_precision.hpp"
 #include <algorithm>
@@ -47,6 +49,54 @@ void check_chart() {
                 require(std::abs(x) < 1e-12L * energy, "momentum conservation");
         }
     }
+}
+void check_sparse_adjoint_evaluation() {
+    // Six adjoint indices exceed the dense lookup limit. The singlet at
+    // position three must not shift the mixed-radix color code.
+    Algebra a;
+    const std::vector<int> reps{8, 8, 1, 8, 8, 8, 8};
+    auto leg = [&](int i) { return a.call("ColorIndex", {a.integer(i)}); };
+    auto f = [&](Id x, Id y, Id z) { return a.call("ColorStructure", {x, y, z}); };
+    auto tree = [&](int i, int j) {
+        auto x = a.atom("x"), y = a.atom("y"), z = a.atom("z");
+        return std::vector<Id>{f(leg(1), leg(i), x), f(x, leg(j), y),
+                               f(y, leg(5), z), f(z, leg(6), leg(7))};
+    };
+    const auto left = tree(2, 4), right = tree(4, 2);
+    validation_detail::color_network first(a, reps, left), second(a, reps, right);
+    const auto combined = a.add({a.mul(left), a.mul({a.integer(2), a.mul(right)})});
+    expression_evaluator amplitude(a, combined, {}, reps);
+    expression_evaluator plus_scalar(a, a.add({combined, a.integer(1)}), {}, reps);
+    auto p = sample_point(std::vector<real>(reps.size(), 0), 492);
+    auto high = precision::reconstruct(p);
+    std::vector<int> colors(reps.size());
+    unsigned left_only = 0, right_only = 0, zero = 0, special = 0;
+    for (unsigned t = 0; t < 2048; ++t) {
+        p.change_colors(11043 + t);
+        high.color_seed = p.color_seed;
+        unsigned denominator = 1;
+        for (size_t k = 0; k < reps.size(); ++k) {
+            if (reps[k] == 1) continue;
+            colors[k] = chart_detail::mix(p.color_seed ^ chart_detail::mix(k + 1)) % 8;
+            denominator *= validation_detail::color_basis::metric(colors[k]);
+        }
+        // Recontract every internal sum independently of the support table.
+        const auto x = first(colors), y = second(colors);
+        const mpq_class raw = x.real() + 2 * y.real();
+        const precision::scalar expected(precision::scalar(raw, precision::bits) /
+            sqrt(precision::scalar(denominator, precision::bits)), precision::bits);
+        const auto direct = precision::narrow_real(expected);
+        require(std::abs(amplitude(p) - direct) < 1e-16L, "adjoint color contraction");
+        require(std::abs(plus_scalar(p) - (1 + direct)) < 1e-16L, "incomplete adjoint support");
+        auto replay = amplitude.precise(p, high);
+        require(replay.y == 0 && abs(replay.x - expected) < precision::scalar("1e-38", precision::bits),
+                "high-precision adjoint color contraction");
+        left_only += x.real() != 0 && y.real() == 0;
+        right_only += x.real() == 0 && y.real() != 0;
+        zero += x.real() == 0 && y.real() == 0;
+        special += raw != 0 && std::find(colors.begin(), colors.end(), 7) != colors.end();
+    }
+    require(left_only && right_only && zero && special, "adjoint contraction coverage");
 }
 void check_evaluator() {
     Algebra a;
@@ -192,6 +242,7 @@ int main() {
     try {
         check_chart();
         check_evaluator();
+        check_sparse_adjoint_evaluation();
         std::cout << "physical charts, numerical spinors, and SU(3) passed\n";
     } catch (const std::exception &e) {
         std::cerr << e.what() << "\n";

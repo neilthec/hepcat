@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <set>
@@ -596,7 +597,18 @@ endpoint compile_endpoint(const Algebra &a, Id id) {
 using registers = std::vector<complex>;
 using operation = std::function<complex(const point &, const registers &)>;
 using wide_complex = precision::number;
-using wide_registers = std::vector<wide_complex>;
+// A wide replay can need only a fraction of the compiled registers. Keep
+// original register numbers in operations, map inactive nodes to exact zero,
+// and allocate GMP storage for the active dependency graph only.
+struct wide_registers {
+    std::vector<wide_complex> values;
+    std::vector<size_t> slots;
+    const wide_complex &operator[](size_t k) const { return values[slots.empty() ? k : slots[k]]; }
+    void append(size_t k, wide_complex value) {
+        if (!slots.empty()) slots[k] = values.size();
+        values.push_back(std::move(value));
+    }
+};
 using wide_operation = std::function<wide_complex(const precision::phase_point &, const wide_registers &)>;
 struct replay_step {
     enum type { leaf, add, multiply, power, half_power } kind = leaf;
@@ -607,14 +619,53 @@ struct replay_step {
 };
 // Color contractions are kinematics independent. In particular two nonzero
 // adjoint components can cancel exactly for a fixed external color choice.
+// Exact support for a connected adjoint tree. A set bit means the
+// corresponding external colors have a nonzero tensor coefficient.
+// A program's union can also rule out a whole diagram before any GMP
+// kinematics is evaluated. It is used only when every term has support.
+struct adjoint_colors {
+    std::vector<int> legs;
+    std::vector<std::uint64_t> bits;
+    size_t code(std::uint64_t seed) const {
+        size_t value = 0;
+        for (auto it = legs.rbegin(); it != legs.rend(); ++it)
+            value = 8 * value + mix(seed ^ mix(*it + 1)) % 8;
+        return value;
+    }
+    bool excludes(std::uint64_t seed) const {
+        const auto index = code(seed);
+        return !(bits[index / 64] & (std::uint64_t{1} << (index % 64)));
+    }
+};
+struct active_colors {
+    std::shared_ptr<const adjoint_colors> support;
+    std::vector<std::pair<size_t, std::shared_ptr<const adjoint_colors>>> terms;
+
+    void select(wide_registers &out, const std::vector<replay_step> &steps, size_t root,
+                std::uint64_t seed) const {
+        if (terms.size() < 2) return;
+        auto &slots = out.slots;
+        slots.resize(steps.size());
+        // The root is a sum of color times kinematics. Mark each supported
+        // product and its ancestors, preserving the original arithmetic order.
+        slots[root] = 1;
+        for (const auto &[product, mask] : terms)
+            if (!mask->excludes(seed)) slots[product] = 1;
+        for (size_t i = root; i-- > 0;)
+            if (slots[i])
+                for (auto child : steps[i].inputs) slots[child] = 1;
+        out.values.emplace_back();  // shared exact zero for omitted products
+    }
+};
 class color_term {
     validation_detail::color_network network;
     std::vector<int> dimensions, degrees, legs;
     std::vector<unsigned> lookup;
+    std::shared_ptr<adjoint_colors> support;
+    std::vector<unsigned> offsets;
     std::vector<std::pair<complex, wide_complex>> weights;
 
-    wide_complex evaluate(const std::vector<int> &colors) const {
-        auto v = network(colors);
+    wide_complex normalized(const validation_detail::color_number &v, const std::vector<int> &colors) const {
         if (v.real() == 0 && v.imag() == 0)
             return {};
         mpz_class denominator = 1;
@@ -629,7 +680,47 @@ class color_term {
                 precision::scalar(precision::scalar(v.imag(), precision::bits) / scale, precision::bits)};
     }
 
+    wide_complex evaluate(const std::vector<int> &colors) const {
+        return normalized(network(colors), colors);
+    }
+    void tabulate_adjoint(const validation_detail::color_network::sparse_adjoint &rows) {
+        support = std::make_shared<adjoint_colors>();
+        support->legs = legs;
+        // adjoint_support bounds the mixed-radix size and returns unique,
+        // sorted rows. A bit rank maps a present code to its compact weight.
+        const size_t size = size_t{1} << (3 * legs.size());
+        support->bits.resize((size + 63) / 64);
+        lookup.reserve(rows.size());
+        std::map<std::pair<int, unsigned>, unsigned> distinct;
+        std::vector<int> colors(dimensions.size());
+        for (const auto &[code, numerator] : rows) {
+            support->bits[code / 64] |= std::uint64_t{1} << (code % 64);
+            size_t j = code;
+            unsigned eighth = 0;
+            for (int leg : legs) {
+                colors[leg] = j % 8;
+                eighth += colors[leg] == 7;
+                j /= 8;
+            }
+            // Every free adjoint occurs once. The normalization depends
+            // only on how many colors use metric 12 instead of metric 4.
+            auto [it, added] = distinct.emplace(std::make_pair(numerator, eighth), weights.size());
+            if (added) {
+                auto value = normalized(validation_detail::color_number(numerator), colors);
+                weights.emplace_back(value.narrow(), std::move(value));
+            }
+            lookup.push_back(it->second);
+        }
+        unsigned next = 0;
+        offsets.reserve(support->bits.size());
+        for (auto word : support->bits) {
+            offsets.push_back(next);
+            next += __builtin_popcountll(word);
+        }
+    }
+
   public:
+    const std::shared_ptr<adjoint_colors> &adjoint() const { return support; }
     color_term(const Algebra &a, const std::vector<Id> &factors, const std::vector<int> &reps)
         : network(a, reps, factors), dimensions(reps), degrees(network.external_degrees(reps.size())) {
         // Keep precomputation bounded at higher multiplicity. A large tensor
@@ -643,8 +734,11 @@ class color_term {
                 if (count <= limit)
                     count *= dimensions[i];
             }
-        if (count > limit)
+        if (count > limit) {
+            if (auto rows = network.adjoint_support(reps))
+                tabulate_adjoint(*rows);
             return;
+        }
         std::map<std::pair<precision::scalar, precision::scalar>, unsigned> distinct;
         std::vector<int> colors(reps.size());
         lookup.reserve(count);
@@ -663,6 +757,18 @@ class color_term {
     }
     template <class Chart> auto operator()(const Chart &p) const {
         using Number = typename std::decay_t<decltype(p.angles)>::value_type::value_type;
+        if (support) {
+            const auto code = support->code(p.color_seed);
+            const auto word = support->bits[code / 64];
+            const auto bit = std::uint64_t{1} << (code % 64);
+            if (!(word & bit)) return Number{};
+            const auto offset = offsets[code / 64] + __builtin_popcountll(word & (bit - 1));
+            const auto &pair = weights[lookup[offset]];
+            if constexpr (std::is_same_v<Number, complex>)
+                return pair.first;
+            else
+                return pair.second;
+        }
         if (lookup.empty()) {
             std::vector<int> colors(dimensions.size());
             for (auto i : legs)
@@ -860,7 +966,7 @@ class compiler {
              const wide_parameters &exact_values)
         : a(arena), pars(par), exact(exact_values), reps(rep), ops(code), replay(replay_steps),
           colors(arena) {}
-    size_t compile(Id id) {
+    size_t compile(Id id, active_colors &plan) {
         if (!colors.contains_color(id))
             return numeric(id);
         auto terms = colors.split(id);
@@ -873,13 +979,29 @@ class compiler {
             grouped[t.tensors].push_back(arith(std::move(coefficients), false));
         }
         std::vector<size_t> total;
+        std::shared_ptr<adjoint_colors> combined;
+        bool complete = true;
         for (auto &[factors, coeffs] : grouped) {
             size_t coefficient = arith(std::move(coeffs), true);
             auto color = std::make_shared<color_term>(a, factors, reps);
+            if (!color->adjoint()) {
+                complete = false;
+            } else if (complete) {
+                const auto &current = color->adjoint();
+                if (!combined)
+                    combined = grouped.size() == 1 ? current : std::make_shared<adjoint_colors>(*current);
+                else
+                    for (size_t j = 0; j < combined->bits.size(); ++j)
+                        combined->bits[j] |= current->bits[j];
+            }
+            auto active = color->adjoint();
             auto tensor =
                 typed([color = std::move(color)](const auto &p, const auto &) { return (*color)(p); });
             total.push_back(arith({tensor, coefficient}, false));
+            if (complete && grouped.size() > 1) plan.terms.emplace_back(total.back(), active);
         }
+        if (complete) plan.support = std::move(combined);
+        else plan.terms.clear();
         return arith(std::move(total), true);
     }
 };
@@ -888,6 +1010,7 @@ class compiler {
 struct expression_evaluator::program {
     std::vector<operation> ops;
     std::vector<replay_step> replay;
+    active_colors colors;
     size_t result;
 };
 expression_evaluator::expression_evaluator(const Algebra &a, Id id, const parameters &pars,
@@ -897,10 +1020,11 @@ expression_evaluator::expression_evaluator(const Algebra &a, Id id, const parame
     if (!exact)
         for (const auto &[name, value] : pars)
             promoted.emplace(name, wide_complex(value));
-    code->result = compiler(a, pars, reps, code->ops, code->replay, exact ? *exact : promoted).compile(id);
+    code->result = compiler(a, pars, reps, code->ops, code->replay, exact ? *exact : promoted).compile(id, code->colors);
     code_ = std::move(code);
 }
 complex expression_evaluator::operator()(const point &p) const {
+    if (code_->colors.support && code_->colors.support->excludes(p.color_seed)) return {};
     registers out;
     out.reserve(code_->ops.size());
     for (const auto &op : code_->ops) {
@@ -1187,9 +1311,13 @@ precision::number expression_evaluator::precise(const point &p, const precision:
     if (p.momenta.size() != chart.momenta.size() || p.color_seed != chart.color_seed ||
         p.reference_seed != chart.reference_seed)
         throw std::invalid_argument("mismatched precision replay chart");
-    std::vector<wide_complex> accumulators;
-    accumulators.reserve(code_->ops.size());
+    if (code_->colors.support && code_->colors.support->excludes(p.color_seed)) return {};
+    wide_registers accumulators;
+    code_->colors.select(accumulators, code_->replay, code_->result, p.color_seed);
+    if (accumulators.slots.empty()) accumulators.values.reserve(code_->ops.size());
+    else accumulators.values.reserve(1 + std::count(accumulators.slots.begin(), accumulators.slots.end(), 1));
     for (size_t i = 0; i < code_->ops.size(); ++i) {
+        if (!accumulators.slots.empty() && !accumulators.slots[i]) continue;
         const auto &step = code_->replay[i];
         wide_complex z;
         switch (step.kind) {
@@ -1216,7 +1344,7 @@ precision::number expression_evaluator::precise(const point &p, const precision:
             z = accumulators[step.inputs.front()].square_root().power(step.exponent);
             break;
         }
-        accumulators.push_back(std::move(z));
+        accumulators.append(i, std::move(z));
     }
     return accumulators[code_->result];
 }
