@@ -81,8 +81,9 @@ Both snapshots record the ordinary constructor's unresolved status. The
 six-quark MadGraph comparison passed 100,000 points for each expression,
 with a maximum relative difference of `6.19e-11`. The
 [v9](v9/external.tsv) and [v10](v10/external.tsv) measurements retain the
-individual discrepancies. The independent six-quark CalcHEP comparisons
-were pending at this capture.
+individual discrepancies. The six-quark CalcHEP polarization sums also passed all 100,000 points
+for both expressions at seed 961813. The largest relative discrepancy was
+$7.06 \times 10^{-11}$ in each run.
 
 For the four-W/Higgs case, MadGraph agreed at all 100,000 points. The
 native-precision CalcHEP comparison exceeded the relative tolerance of
