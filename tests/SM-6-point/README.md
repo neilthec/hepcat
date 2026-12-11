@@ -2,7 +2,51 @@
 
 The inventory contains one family for each distinct multiset of external particles connected by a tree in SM model 1. It keeps flavors and charges explicit. For each family it lists every labeled photon and gluon helicity, including assignments whose amplitude can vanish. One crossing per family specifies the two incoming particles for the numerical checks.
 
-### Compare direct sewing with ordinary construction
+### Sew with only three- and four-point input
+
+The restricted experiment uses the 71 cubic rows from model 1 and nine
+complete amplitudes from model 2. In all-incoming order these are
+`hhhh`, `W+ W- h h`, `Z Z h h`, `W+ W- W+ W-`, `W+ W- Z Z`,
+`W+ W- Z A.+`, `W+ W- Z A.-`, `W+ W- A.+ A.-` and `G.+ G.+ G.- G.-`.
+The three-point exchange terms already contain part of each amplitude.
+Matching the difference at four points fixes the local terms used in larger
+trees. The two photon helicities of the Z channel are separate inputs.
+The elementary quartics and the five-point amplitudes are absent from the
+two construction files.
+
+From the repository root, run a six-Higgs example using fresh output paths.
+
+```sh
+work=tests/results/sm6-direct
+python3 tests/SM-6-point/sewing_seeds.py --models models --output "$work/seeds"
+cmake -S tests/SM-6-point -B "$work/build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$work/build" --target hepcat-sm-six-point hepcat-sm-six-validate
+"$work/build/hepcat-sm-six-point" . "$work/frozen" 100000 961813 1 \
+  --method direct --seeds "$work/seeds" --freeze-only h h h h h h
+"$work/build/hepcat-sm-six-point" . "$work/audit" 100000 961813 4 \
+  --method direct --seeds "$work/seeds" --audit-frozen "$work/frozen" h h h h h h
+```
+
+The first invocation saves the complete spinor expression in `amplitude.expr`
+before opening any validation model. The second checks that expression
+against the physical residues (including five-point inputs), high-energy and
+reference tests and the signed Feynman amplitude. Neither invocation calls
+six-point completion. Use `--screen-frozen` in place of `--audit-frozen` to
+look for a counterexample at eight points. Only a full audit can earn
+`NATIVE_PASS`.
+
+For a cluster run, `direct-campaign.py init` records the manifest, model and
+executable checksums and assigns reproducible seeds. Run `direct-array.slurm`
+with `probe` and then `audit` for each shard. The full audit includes frozen
+cases with a failed screen. After a family passes all its native audits,
+`direct-external.py run` uses those same saved graphs to compare with CalcHEP
+and MadGraph. The checks use zero widths and 100,000 phase-space points.
+CalcHEP checks the polarization sum. MadGraph checks each photon and gluon
+helicity assignment and the sum. Use `direct-campaign.py summary` and
+`direct-external.py status` with `--work` pointing at the campaign directory
+to inspect the separate outcomes.
+
+### Compare sewing with ordinary construction
 
 `compare-sewing.py` runs both forced methods in separate processes on the same
 node, with identical models, worker counts, phase-space points and seeds.

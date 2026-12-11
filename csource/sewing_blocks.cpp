@@ -102,6 +102,44 @@ std::optional<mpq_class> match_adjoint(const model& m, const model& lower, const
     return coefficient;
 }
 
+// For a renormalizable four-scalar amplitude the momentum-independent local
+// tensor is 1. Two massive vector legs give one angle and one square
+// contraction. Infer the scalar couplings from the actual cubic sum and
+// four-point target so a cubic-only model needs no elementary quartic input.
+ids scalar_contact_basis(Algebra& a, const model& m, const legs& p, Id exchange, Id target) {
+    ids vector_slots;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        const auto& particle = m.particle(p[i]);
+        if (particle.color != 1) return {};
+        if (particle.spin2 == 2 && particle.mass != "0") vector_slots.push_back(a.integer(i+1));
+        else if (particle.spin2 != 0) return {};
+    }
+    if (!vector_slots.empty() && vector_slots.size() != 2) return {};
+
+    std::set<Id> masses;
+    for (const auto& particle : m.particles())
+        if (particle.mass != "0") masses.insert(a.parse(particle.mass));
+    Id unit = a.integer(1);
+    for (Id mass : a.masses())
+        if (mass != a.integer(0)) { unit = mass; break; }
+    if (!vector_slots.empty()) unit = a.masses()[a.leg(vector_slots.front())-1];
+    const auto weights = pole_fit::local_scalar_weights(a, exchange, target, masses, unit);
+    Id tensor = a.integer(1);
+    if (!vector_slots.empty()) {
+        ids brackets{a.pow(unit, -2)};
+        for (const auto& chirality : {"\"Angle\"", "\"Square\""}) {
+            ids endpoints;
+            for (Id slot : vector_slots)
+                endpoints.push_back(a.call("Spinor", {a.atom("\"Spin\""), a.atom(chirality), slot}));
+            brackets.push_back(a.call("SpinorChain", std::move(endpoints)));
+        }
+        tensor = a.mul(std::move(brackets));
+    }
+    ids basis;
+    for (Id weight : weights) basis.push_back(a.mul({weight, tensor}));
+    return basis;
+}
+
 // Learn C4 = A4 - sum(exchanges) - existing contacts. Use a local basis,
 // never an expression that contains a pole or an internal spinor. Normalize
 // with the model's own couplings before solving for rational coefficients.
@@ -134,9 +172,14 @@ std::optional<amp_expression> match_block(const model& m, const model& lower, co
     if (open && (groups[0].empty() || !groups[3].empty() || !groups[6].empty())) return {};
     for (auto& group : groups)
         if (!group.empty()) roots.push_back(a.add(std::move(group)));
+    bool infer_scalar_contact = roots.size() == 2 && !open;
+    if (infer_scalar_contact) {
+        auto basis = scalar_contact_basis(a, m, p, roots[1], roots[0]);
+        roots.insert(roots.end(), basis.begin(), basis.end());
+    }
     if (roots.size() == 2) return {};
     fit_detail::sparse_system system(roots.size() - 2);
-    const auto fit = pole_fit::model_points(a, m, roots, {831, 835});
+    const auto fit = pole_fit::model_points(a, m, roots, {831, 835}, infer_scalar_contact);
     if (fit.empty()) return {};
     for (const auto& point : fit) {
         unsigned accepted = 0;
@@ -249,14 +292,15 @@ std::optional<matched_vertices> match_vector_blocks(const model& m, const model&
             light += p.mass == "0";
             vectors += p.spin2 == 2;
         }
-        if (!supported || (vectors != 2 && vectors != 4) || (light && (vectors != 4 || light > 2))) continue;
+        if (!supported || (vectors != 0 && vectors != 2 && vectors != 4) ||
+            (light && vectors && (vectors != 4 || light > 2))) continue;
         legs key = row.legs;
         std::sort(key.begin(), key.end());
         if (!seen.insert(key).second) return {};
         std::array<mpq_class,3> coefficients;
-        auto local = match_block(m, lower, row.legs, light ? &coefficients : nullptr);
+        auto local = match_block(m, lower, row.legs, light && vectors ? &coefficients : nullptr);
         if (!local || local->str() == "0") continue;
-        if (light) result.open_contacts.emplace(key, coefficients);
+        if (light && vectors) result.open_contacts.emplace(key, coefficients);
         else result.vertices = add_local_remainder(result.vertices, row.legs, *local);
         ++result.corrections;
     }

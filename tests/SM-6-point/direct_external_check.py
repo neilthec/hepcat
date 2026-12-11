@@ -1,0 +1,136 @@
+"""Check direct-family input provenance and queue behavior, without external engines."""
+import importlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import campaign as c
+runner = importlib.import_module('direct-external')
+
+
+class DirectFamily(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name).resolve()
+        self.folder = self.work/'sectors'/'probe'/'pair'
+        (self.folder/'native').mkdir(parents=True)
+        self.queue = runner.state_dir(self.work)
+        self.members = {h:['u','U','G.'+h,'h','h','h'] for h in ('+','-')}
+        self.catalog = {('probe','pair'):self.members}
+        self.cfg = dict(cpus=1, seed=101, environment={})
+        self.verify = {
+            'verify_calchep':lambda path,count,seed:'PASS',
+            'verify_madgraph':lambda path,count,seed:2}
+        checker = patch.object(runner.runpy,'run_path',return_value=self.verify)
+        checker.start()
+        self.addCleanup(checker.stop)
+
+    def promote(self, h, name, method='direct'):
+        out = self.work/'attempts'/name
+        out.mkdir(parents=True)
+        (out/'status').write_text('NATIVE_PASS\n')
+        (out/'inputs.txt').write_text('All-incoming legs '+' '.join(self.members[h])+
+            f'\nRequested method {method}\nSeed 5\nPoints 100000\n')
+        (out/'construction.txt').write_text(f'Method {method}\n')
+        (out/'validation.txt').write_text('Seed 5, requested points 100000\nFeynman\tPASS\t100000\t100000\t0\n')
+        (out/'amplitude.expr').write_bytes(b'HEPCAT-EXPRESSION-GRAPH 1\n'+name.encode())
+        dest = self.folder/'native'/h
+        if dest.is_symlink():
+            dest.unlink()
+        dest.symlink_to(out)
+        return out
+
+    def refresh(self):
+        runner.refresh(self.work,self.queue,self.catalog,0)
+
+    def finish(self):
+        return runner.run_family(self.work,self.queue,self.folder,self.members,self.cfg,self.work)
+
+    def good_engine(self, work,cfg,plan,family,attempt,native,scratch,env):
+        for h in self.members:
+            self.assertTrue((native/h).is_symlink())
+            self.assertTrue((native/h/'amplitude.expr').read_bytes().startswith(b'HEPCAT-EXPRESSION-GRAPH 1\n'))
+        out = attempt/'external'
+        out.mkdir()
+        for report in c.EXTERNAL_REPORTS:
+            (out/report).write_text('test report')
+        (out/'status').write_text('EXTERNAL_PASS\n')
+        return 0
+
+    def test_signed_family_and_replacement(self):
+        self.promote('+','first-plus')
+        self.refresh()
+        self.assertFalse((self.queue/'ready/pair').exists())
+        self.promote('-','first-minus')
+        self.refresh()
+        with patch.object(c,'external_attempt',side_effect=self.good_engine) as engine:
+            self.assertTrue(self.finish())
+            self.assertTrue(c.external_pass(self.folder,self.members))
+            self.refresh()
+            self.assertFalse(self.finish())
+            self.assertEqual(engine.call_count,1)
+            self.promote('+','second-plus')
+            self.refresh()
+            self.assertTrue(self.finish())
+            self.assertEqual(engine.call_count,2)
+            self.assertEqual(c.read(self.queue/'outcomes/pair')['sources']['+'],'attempts/second-plus')
+
+    def test_reject_other_constructor_and_preserve_attempt(self):
+        self.promote('+','plus',method='ordinary')
+        self.promote('-','minus')
+        self.refresh()
+        with patch.object(c,'external_attempt') as engine:
+            self.assertTrue(self.finish())
+            engine.assert_not_called()
+        outcome = c.read(self.queue/'outcomes/pair')
+        self.assertEqual(outcome['status'],'EXTERNAL_ERROR')
+        self.assertTrue((self.work/outcome['attempt']/'direct-external.json').is_file())
+        self.assertFalse((self.folder/'external').exists())
+
+    def test_superseded_inputs_keep_old_receipt_private(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        def replacement(*args):
+            self.good_engine(*args)
+            self.promote('+','revision')
+            return 0
+        with patch.object(c,'external_attempt',side_effect=replacement):
+            self.assertTrue(self.finish())
+        self.assertFalse((self.folder/'external').exists())
+        self.assertEqual(c.read(self.queue/'outcomes/pair')['status'],'SUPERSEDED_INPUT')
+        self.refresh()
+        self.assertTrue((self.queue/'ready/pair').is_file())
+
+    def test_nonblocking_lock_claim(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        with runner.try_lock(self.queue/'locks/pair') as acquired:
+            self.assertTrue(acquired)
+            self.assertFalse(self.finish())
+        self.assertTrue((self.queue/'ready/pair').exists())
+
+    def test_missing_engine_keeps_other_engine_receipt(self):
+        def absent(*args):
+            raise FileNotFoundError('MadGraph report missing')
+        self.verify['verify_madgraph'] = absent
+        outcomes = runner.engine_outcomes(self.work,self.folder,101)
+        self.assertEqual(outcomes['calchep'],dict(status='PASS',points=100000))
+        self.assertEqual(outcomes['madgraph']['status'],'INCOMPLETE')
+
+    def test_status_counts_independent_engines_before_both_pass(self):
+        partial = dict(status='EXTERNAL_INCOMPLETE', engines={
+            'calchep':{'status':'PRECISION_REPLAY_PASS'}, 'madgraph':{'status':'INCOMPLETE'}})
+        c.dump(self.queue/'outcomes/pair',partial)
+        (self.queue/'outcomes/tmp-pending').write_text('{')
+        report = runner.status(self.work,self.catalog,self.queue)
+        self.assertEqual(report['families_by_status'],{'EXTERNAL_INCOMPLETE':1})
+        self.assertEqual(report['engines'],{'calchep':{'PRECISION_REPLAY_PASS':1},
+                                         'madgraph':{'INCOMPLETE':1}})
+
+
+if __name__ == '__main__':
+    unittest.main()

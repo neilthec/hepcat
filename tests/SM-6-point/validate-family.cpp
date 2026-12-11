@@ -1,6 +1,7 @@
 // Compare one complete family of signed native amplitudes with two independent generators.
 // See run.slurm for the campaign invocation. Each run writes into a fresh output directory.
 #include "external_export.hpp"
+#include "expression-archive.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -52,8 +53,8 @@ bool contains_line(const fs::path& file, const std::string& value) {
     return false;
 }
 
-std::string signed_expression(const fs::path& dir, const std::vector<std::string>& legs,
-                              std::size_t points) {
+amp_expression signed_expression(const fs::path& dir, const std::vector<std::string>& legs,
+                                 const std::vector<std::string>& masses, std::size_t points) {
     std::string declaration = "All-incoming legs";
     for (const auto& leg : legs) declaration += " " + leg;
     if (!contains_line(dir / "status", "NATIVE_PASS") || !contains_line(dir / "inputs.txt", declaration))
@@ -68,10 +69,22 @@ std::string signed_expression(const fs::path& dir, const std::vector<std::string
     }
     if (!signed_pass) throw std::runtime_error("Signed Feynman comparison incomplete in " + dir.string());
     auto file = input(dir / "amplitude.expr");
+    const std::string graph_header = "HEPCAT-EXPRESSION-GRAPH";
+    std::string prefix(graph_header.size(), ' ');
+    file.read(prefix.data(), prefix.size());
+    file.clear();
+    file.seekg(0);
+    if (prefix == graph_header) {
+        Algebra arena;
+        const auto graph = sm_catalog::read_expression(file, arena);
+        if (graph.particles != legs || graph.masses != masses)
+            throw std::runtime_error("Frozen expression has different legs or masses in " + dir.string());
+        return amp_expression(arena, graph.root, masses);
+    }
     std::string expression{std::istreambuf_iterator<char>(file), {}};
     if (expression.find_first_not_of(" \t\r\n") == std::string::npos)
         throw std::runtime_error("Empty native expression in " + dir.string());
-    return expression;
+    return amp_expression(expression, masses);
 }
 
 std::vector<spinas_component> read_family(const model& sm, const fs::path& manifest,
@@ -112,8 +125,7 @@ std::vector<spinas_component> read_family(const model& sm, const fs::path& manif
         if (helicity.empty()) helicity = "none";
         if (base != particles || fields[2] != helicity || !labels.insert(helicity).second)
             throw std::runtime_error("Inconsistent or duplicate helicities in " + family);
-        auto text = signed_expression(native / helicity, legs, points);
-        result.push_back({legs, amp_expression(text, masses)});
+        result.push_back({legs, signed_expression(native / helicity, legs, masses, points)});
     }
     if (result.empty() || result.size() != required)
         throw std::runtime_error("Missing labeled helicities for " + family);

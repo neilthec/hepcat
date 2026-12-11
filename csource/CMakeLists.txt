@@ -123,6 +123,12 @@ if(BUILD_TESTING)
     target_include_directories(test_four_point_sewing SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_four_point_sewing PRIVATE hepcat_reduce)
     add_test(NAME four_point_sewing COMMAND test_four_point_sewing "${HEPCAT_MODEL_ROOT}")
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME sm_restricted_sewing_inputs
+                 COMMAND "${Python3_EXECUTABLE}" "${HEPCAT_MODEL_ROOT}/tests/SM-6-point/sewing_seeds_check.py"
+                         --root "${HEPCAT_MODEL_ROOT}" --binary "$<TARGET_FILE:test_four_point_sewing>")
+        set_tests_properties(sm_restricted_sewing_inputs PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+    endif()
     add_executable(check_six_point_local_blocks ../tests/checks/six-point-local-blocks.cpp)
     target_include_directories(check_six_point_local_blocks SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(check_six_point_local_blocks PRIVATE hepcat_reduce)

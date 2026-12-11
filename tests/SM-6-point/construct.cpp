@@ -6,11 +6,15 @@
 // Each invocation needs a new output directory. NATIVE_PASS includes signed Feynman validation.
 // For a paired 4-, 5- or 6-point benchmark, insert --method ordinary or
 // --method sewing before the all-incoming legs and use a fresh process per method.
+// For six-point sewing with restricted inputs, use --method direct --seeds DIRECTORY.
+// Optional stages following DIRECTORY are --freeze-only, --screen-frozen SOURCE or
+// --audit-frozen SOURCE. Every invocation writes a new output directory.
 
 #include "hepcat.hpp"
 #include "process_memory.hpp"
 #include "residue.hpp"
-#include "../construction-progress.hpp"
+#include "direct-sewing.hpp"
+#include "runner-output.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -26,6 +30,8 @@
 
 namespace fs = std::filesystem;
 using namespace hepcat;
+using sm_six::write_text;
+using sm_six::save_checks;
 
 namespace {
 const char* method_name(reconstruction_method method) {
@@ -54,32 +60,7 @@ template<class T> T integer(std::string_view text) {
     return value;
 }
 
-void write_text(const fs::path& path, const std::string& text) {
-    std::ofstream out(path);
-    out.exceptions(std::ios::badbit | std::ios::failbit);
-    out << text;
-    out.close();
-}
 
-void save_checks(const fs::path& dir, const validation_report& report) {
-    std::ostringstream out;
-    out << "Seed " << report.seed << ", requested points " << report.requested << '\n';
-    notebook_output::print_validation(report, out);
-    out << "\nKind\tLabel\tStatus\tSamples\tDetail\n";
-    for (const auto& r : report.checks)
-        out << r.kind << '\t' << r.label << '\t' << notebook_output::status(r.status) << '\t'
-            << r.samples << '\t' << r.detail << '\n';
-    out << "\nKind\tStatus\tCompared\tNonzero\tFailures\tMaximumAbsolute\tMaximumRelative"
-           "\tReplays\tReplayMaximumAbsolute\tReplayMaximumRelative\tFirstOutlierSeed\tFirstFailureSeed\tDetail\n"
-        << std::setprecision(std::numeric_limits<long double>::max_digits10);
-    for (const auto& r : report.numerical)
-        out << r.kind << '\t' << notebook_output::status(r.status) << '\t' << r.compared << '\t'
-            << r.nonzero << '\t' << r.failures << '\t' << r.max_absolute_error << '\t' << r.max_relative_error
-            << '\t' << r.replays << '\t' << r.max_replay_absolute_error << '\t' << r.max_replay_relative_error
-            << '\t' << (r.first_raw_outlier_seed ? std::to_string(*r.first_raw_outlier_seed) : "")
-            << '\t' << (r.first_failure_seed ? std::to_string(*r.first_failure_seed) : "") << '\t' << r.detail << '\n';
-    write_text(dir / "validation.txt", out.str());
-}
 }
 
 int main(int argc, char** argv) try {
@@ -93,6 +74,8 @@ int main(int argc, char** argv) try {
     options.workers = integer<std::size_t>(argv[5]);
     if (!options.workers || options.validation.points < 10000)
         throw std::invalid_argument("Specify at least one worker and at least 10000 validation points");
+    if (std::string_view(argv[6]) == "--method" && std::string_view(argv[7]) == "direct")
+        return sm_six::run_direct(root, output, options, argc-8, argv+8);
     int first_leg = 6;
     if (std::string_view(argv[first_leg]) == "--method") {
         options.method = parse_method(argv[first_leg + 1]);

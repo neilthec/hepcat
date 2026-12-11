@@ -165,6 +165,9 @@ public:
     validation_report validate_against(const amp_expression& reference, const validation_options& options = {});
     validation_report validate(const validation_options& options = {});
     validation_report validate(const amp_expression& candidate, const validation_options& options = {});
+    // A small signed Feynman sample can diagnose a frozen candidate before
+    // the residue audit. It returns a single numerical check.
+    numerical_check screen_feynman(const amp_expression& candidate, const validation_options& options);
 
     // Zero workers selects the hardware concurrency. One runs on the caller.
     // A successful call publishes all reduced expressions and their remainders
@@ -215,7 +218,8 @@ private:
     bool try_wide_channel_sum(const factorization_options&);
     bool complete_color_rows(const factorization_options*, const high_energy_options*, const amp_expression* seed);
     validation_report validate_impl(amp_expression candidate, const amp_expression* original,
-                                    const validation_options&, const amp_expression* reference = nullptr);
+                                    const validation_options&, const amp_expression* reference = nullptr,
+                                    bool full_validation = true);
     amplitude& generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers,
                              bool search = true, bool resolve_emission = false,
                              const std::vector<generation::plan>* channel_plans = nullptr);

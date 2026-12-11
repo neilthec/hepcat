@@ -1,5 +1,5 @@
 // Build with cmake --build BUILD --target test_four_point_sewing
-// From the HEPCAT root, run BUILD/test_four_point_sewing . [--catalog]
+// From the HEPCAT root, run BUILD/test_four_point_sewing . [--seed-models DIR] [--catalog]
 // For a signed comparison use BUILD/test_four_point_sewing . --validate W+ W- h h h h h
 // The direct candidate is frozen before any higher-point comparison data are used.
 #include "hepcat.hpp"
@@ -31,6 +31,10 @@ generation::matched_vertices calibrate(const std::filesystem::path& dir, const m
     return std::move(*matched);
 }
 
+struct signed_mismatch : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 void compare(const generation::matched_vertices& blocks, const model& reference, const legs& process) {
     std::size_t trees = 0;
     const auto candidate = generation::sew_matched_trees(blocks, process, trees);
@@ -57,7 +61,7 @@ void compare(const generation::matched_vertices& blocks, const model& reference,
         unsigned accepted = 0;
         for (unsigned j = 0; j < 32 && accepted < 2; ++j) try {
             if (!equal_at_external_point(a, pairs, 34231+j, point))
-                throw std::runtime_error("signed mismatch at draw " + std::to_string(34231+j));
+                throw signed_mismatch("signed mismatch at draw " + std::to_string(34231+j));
             ++accepted;
         } catch (const residue_singular&) {}
         if (accepted < 2) throw std::runtime_error("singular charts");
@@ -112,13 +116,35 @@ int main(int argc, char** argv) try {
     if (argc < 2) throw std::invalid_argument("Pass the HEPCAT root directory");
     std::cout << std::unitbuf;
     const std::filesystem::path root(argv[1]);
-    const model elementary(root / "models", 1, "SM", 4);
-    const auto blocks = calibrate(root / "models", elementary);
-    if (argc >= 8 && std::string(argv[2]) == "--validate")
-        return validate(root, elementary, blocks, legs(argv+3,argv+argc));
+    legs args(argv+2, argv+argc);
+    auto inputs = root / "models";
+    const bool restricted = args.size() >= 2 && args[0] == "--seed-models";
+    if (restricted) {
+        inputs = args[1];
+        args.erase(args.begin(), args.begin()+2);
+    }
+    const model elementary(inputs, 1, "SM", 4);
+    const auto blocks = calibrate(inputs, elementary);
+    if (restricted && args.size()==6 && args.front()=="--omission-control") {
+        if (blocks.corrections != 8)
+            throw std::runtime_error("Expected eight four-point matches in the omission test");
+        const model reference(root / "models", 2, "SM", 5);
+        try {
+            compare(blocks, reference, legs(args.begin()+1,args.end()));
+        } catch (const signed_mismatch& error) {
+            std::cout << "Omission produced a " << error.what() << '\n';
+            return 0;
+        }
+        throw std::runtime_error("Omission produced no signed counterexample for this control");
+    }
+    if (restricted && blocks.corrections != 9)
+        throw std::runtime_error("The SM cubic-only experiment requires nine matched four-point inputs");
+    if (args.size() >= 6 && args.front() == "--validate")
+        return validate(root, elementary, blocks, legs(args.begin()+1,args.end()));
     const model reference(root / "models", 2, "SM", 5);
-    if (argc == 2) {
-        for (const auto& p : std::vector<legs>{{"W+","W-","Z","Z","h"}, {"W+","W-","W+","W-","h"},
+    if (args.empty()) {
+        for (const auto& p : std::vector<legs>{{"h","h","h","h","h"}, {"W+","W-","h","h","h"},
+             {"Z","Z","h","h","h"}, {"A.+","A.-","W+","W-","h"}, {"W+","W-","Z","Z","h"}, {"W+","W-","W+","W-","h"},
              {"W+","W-","W+","W-","Z"}, {"e","E","W+","W-","Z"}, {"W+","W-","A.+","Z","h"},
              {"W+","W-","A.-","Z","h"}, {"A.+","A.-","A.-","W+","W-"}, {"A.+","A.+","A.-","W+","W-"},
              {"u","U","d","D","G.+"}, {"u","U","G.+","G.-","h"}, {"u","U","G.+","G.-","G.-"},
@@ -127,7 +153,7 @@ int main(int argc, char** argv) try {
         std::cout << "Signed four-point continuation tests passed.\n";
         return 0;
     }
-    if (argc != 3 || std::string(argv[2]) != "--catalog")
+    if (args != legs{"--catalog"})
         throw std::invalid_argument("Expected --catalog or --validate and at least five external legs");
     // Exploration, deliberately outside the default regression. Return a
     // nonzero status for every incomplete catalog, including singular charts.

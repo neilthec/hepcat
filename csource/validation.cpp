@@ -161,6 +161,16 @@ validation_report amplitude::validate(const amp_expression& candidate, const val
     return validate_impl(candidate, nullptr, options);
 }
 
+numerical_check amplitude::screen_feynman(const amp_expression& candidate, const validation_options& options) {
+    if (!feynman_model_) throw std::invalid_argument("A signed screen requires a Feynman model");
+    auto report = validate_impl(candidate, nullptr, options, nullptr, false);
+    for (auto& row : report.numerical)
+        if (row.kind == "Feynman") return std::move(row);
+    numerical_check unresolved{"Feynman"};
+    unresolved.detail = report.numerical.empty() ? "No comparison completed" : report.numerical.back().detail;
+    return unresolved;
+}
+
 validation_report amplitude::validate_against(const amp_expression& reference, const validation_options& options) {
     auto settings = options;
     if (!settings.energy_bound) settings.energy_bound = last_high_energy().bound;
@@ -169,8 +179,10 @@ validation_report amplitude::validate_against(const amp_expression& reference, c
 }
 
 validation_report amplitude::validate_impl(amp_expression candidate, const amp_expression* original,
-                                           const validation_options& options, const amp_expression* reference) {
-    if (options.points < 10000)
+                                           const validation_options& options, const amp_expression* reference,
+                                           bool full_validation) {
+    if (!options.points) throw std::invalid_argument("At least one numerical sample is required");
+    if (full_validation && options.points < 10000)
         throw std::invalid_argument("validation requires at least 10000 phase-space points");
     if (!std::isfinite(options.relative_tolerance) || !std::isfinite(options.absolute_tolerance) ||
         options.relative_tolerance < 0 || options.absolute_tolerance < 0)
@@ -205,26 +217,28 @@ validation_report amplitude::validate_impl(amp_expression candidate, const amp_e
             colors.push_back(p.color == 3 && mapped == p.antiname ? -3 : p.color);
         }
     }
-    high_energy_options exact;
-    exact.parameter_points = options.exact_parameter_points;
-    try {
-        // Validating a separately supplied result must preserve that result even
-        // when the lower-point products have yet to be generated.
-        std::optional<amplitude> staged;
-        if (channels_model_ && !channels_generated_) {
-            staged = *this;
-            staged->generate_factorization_products(options.workers);
+    if (full_validation) {
+        high_energy_options exact;
+        exact.parameter_points = options.exact_parameter_points;
+        try {
+            // Validating a separately supplied result must preserve that result even
+            // when the lower-point products have yet to be generated.
+            std::optional<amplitude> staged;
+            if (channels_model_ && !channels_generated_) {
+                staged = *this;
+                staged->generate_factorization_products(options.workers);
+            }
+            const amplitude& inventory = staged ? *staged : *this;
+            if (exact.parameter_points.empty() && vertices_model_)
+                inventory.bind_model_parameters(tree, root, exact, true);
+            report.checks =
+                native_builtin_checks(inventory, candidate, bound, exact.parameter_points,
+                                      options.samples_per_cut, options.energy_directions, seed, colors,
+                                      options.workers);
+        } catch (const std::exception& e) {
+            report.checks.push_back(
+                {"BuiltIn", "External-kinematics checks", check_outcome::unresolved, 0, e.what()});
         }
-        const amplitude& inventory = staged ? *staged : *this;
-        if (exact.parameter_points.empty() && vertices_model_)
-            inventory.bind_model_parameters(tree, root, exact, true);
-        report.checks =
-            native_builtin_checks(inventory, candidate, bound, exact.parameter_points,
-                                  options.samples_per_cut, options.energy_directions, seed, colors,
-                                  options.workers);
-    } catch (const std::exception& e) {
-        report.checks.push_back(
-            {"BuiltIn", "External-kinematics checks", check_outcome::unresolved, 0, e.what()});
     }
 
     try {

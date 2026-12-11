@@ -8,6 +8,7 @@ target_include_directories(hepcat-sm-six-point SYSTEM PRIVATE ${GMP_INCLUDE_DIR}
 
 add_executable(hepcat-sm-six-validate validate-family.cpp)
 target_link_libraries(hepcat-sm-six-validate PRIVATE hepcat_reduce)
+target_include_directories(hepcat-sm-six-validate SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 
 add_executable(hepcat-sm-six-transverse validate-transverse.cpp)
 target_link_libraries(hepcat-sm-six-transverse PRIVATE hepcat_reduce)
