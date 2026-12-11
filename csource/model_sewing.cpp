@@ -105,6 +105,16 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
         };
         if (!helicity_vector(l) || !helicity_vector(r)) return {};
     }
+    // Signed residue generation has consumed every channel. Drop plans that
+    // cannot replace a block before allocating the elementary tree inventory.
+    channels.erase(std::remove_if(channels.begin(), channels.end(), [&](const auto& plan) {
+        if (plan.terms.empty()) return true;
+        const auto& edge = plan.terms.front().edges.front();
+        const auto count = edge.legs.size();
+        if (std::min(count, n - count) != n / 2) return true;
+        const auto& p = lower.particle(edge.particle_a);
+        return p.mass == "0" && p.spin2 == 2;
+    }), channels.end());
     amp_expression sum("0", masses_);
     Algebra& destination = *sum.arena_;
     destination.setKinematics(sum.import_masses(destination), {});
@@ -150,16 +160,9 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
     if (!mutual_vectors && !channels.empty()) {
         for (std::size_t i = 0; i < channels.size(); ++i) {
             const auto& terms = channels[i].terms;
-            if (terms.empty()) continue;
             const auto& edge = terms.front().edges.front();
             const auto key = cut_of(edge, n);
-            // A balanced cut uses the shortest available lower amplitudes.
-            // Other trees, including asymmetric bosonic branches, remain exact
-            // model terms. A null spin-one cut may have two branch-specific
-            // continuations, so leave it in the elementary spin sums.
             const auto& particle = lower.particle(edge.particle_a);
-            if (key.first.size() != n / 2 || (particle.mass == "0" && particle.spin2 == 2))
-                continue;
             if (!std::all_of(terms.begin(), terms.end(), [&](const auto& t) {
                     return cut_of(t.edges.front(), n) == key;
                 })) continue;
