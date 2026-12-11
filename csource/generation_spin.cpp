@@ -1,6 +1,8 @@
 #include "generation_spin.hpp"
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 
@@ -275,6 +277,51 @@ struct spin_sum {
     }
 };
 } // namespace
+double open_spin_terms(const Algebra& a, Id root, int slot) {
+    // A sum independent of this spin remains a single factor. Count only
+    // branches that the spin sum may distribute. Saturation affects ranking
+    // alone and never drops an algebraic term.
+    const double limit = static_cast<double>(std::numeric_limits<std::size_t>::max());
+    std::unordered_map<Id,double> memo;
+    auto count = [&](auto& self, Id id) -> double {
+        if (auto it = memo.find(id); it != memo.end()) return it->second;
+        const auto& n = a.node(id);
+        double width = 0;
+        if (n.head == "Spinor" && n.args.size() >= 3) {
+            const auto label = n.args[n.args.size() == 5 ? 3 : 2];
+            width = a.leg(label) == slot ? 1 : 0;
+        } else if (n.head == "Plus" || n.head == "Times") {
+            bool active = false;
+            const bool sum = n.head == "Plus";
+            double terms = sum ? 0 : 1;
+            for (Id child : n.args) {
+                const double part = self(self,child);
+                active |= part > 0;
+                terms = std::min(limit, sum ? terms + std::max(1.0,part) : terms * std::max(1.0,part));
+            }
+            if (active) width = terms;
+        } else if (n.head == "Power" && n.args.size() == 2) {
+            const double terms = self(self,n.args[0]);
+            if (terms > 0) {
+                mpq_class power;
+                if (!a.number(n.args[1],power) || power < 0 || power.get_den() != 1)
+                    width = limit; // A spin-dependent reciprocal may require reopening the block.
+                else width = std::min(limit,std::pow(terms,power.get_d()));
+            }
+        } else if (n.head == "ModelLegOrbit") {
+            // The orbit can move this slot. Avoid materializing its permutations.
+            width = 1;
+            for (Id group : a.node(n.args.at(1)).args)
+                for (std::size_t i = 2; i <= a.node(group).args.size(); ++i)
+                    width = std::min(limit,width*i);
+            width = std::min(limit,width*std::max(1.0,self(self,n.args.back())));
+        } else if (n.head == "SpinorChain") {
+            for (Id child : n.args) if (self(self,child) > 0) { width = 1; break; }
+        }
+        return memo.emplace(id,width).first->second;
+    };
+    return std::max(1.0,count(count,root));
+}
 Id sew_spin(Algebra& a, Id expr, Id momentum, Id mass, int twice_spin) {
     spin_sum engine{
         a, momentum, mass, twice_spin, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};

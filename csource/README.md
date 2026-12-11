@@ -284,8 +284,19 @@ with several open Dirac lines, exchanging their antifermion endpoints gives
 the relative Grassmann sign, including when a vertex changes flavor.
 
 The off-shell continuation of a lower amplitude can affect other residues.
-The constructor checks its candidate and can reopen the elementary trees when
-a packed product fails these checks. When the sewn expression still misses a
+For example, when several fermions radiate a gluon across a charged weak
+interaction, two complete vector currents can cover all four individual
+attachments. HEPCAT can choose these currents first if the intermediate leg
+appears in their spinor endpoints and its explicit momentum is absent. The
+choice is based on the lower amplitudes, the trees each cut covers and the
+estimated cost of contracting its spin indices. Every continuation must pass
+the signed residue checks. If a candidate misses a residue, the constructor
+can try a different set of complete blocks before reopening the elementary
+trees. A change of block order is identified by `/SpinContractionOrder` in
+the factorization report. The lower-channel topologies used in this step are
+also used to generate the independent on-shell residue targets.
+
+When the sewn expression still misses a
 residue, it can fit corrections from its exchange terms and the model's lower
 amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient
 for the sum of exchange trees containing the same lower contact interaction.

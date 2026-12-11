@@ -209,6 +209,42 @@ void scalar_exchange_reconstruction() {
     }
     throw std::runtime_error("a five-scalar elementary contact cannot be inferred from residues");
 }
+// A scalar chain with physical poles in legs 12 and 45. The lower row on
+// the first cut contains a term proportional to the virtuality of its open
+// scalar. It is zero for that lower *on-shell* amplitude, yet continuing it
+// changes the parent's other residue. Trying the other cut removes it.
+void competing_scalar_cuts() {
+    fixture files;
+    files.write("vars1.mdl", "Name|Value|Comment\nm|2|mass\n======\n");
+    files.write("func1.mdl", "Name|Expression\n======\n");
+    std::string particles;
+    int pdg = 100;
+    for (std::string leg : {"a","b","c","d","e","x","y"})
+        particles += leg+"|"+leg+"|"+leg+"|"+std::to_string(++pdg)+"|0|m|0|1||"+leg+"|"+leg+"\n";
+    files.write("prtcls1.mdl",particles+"======\n");
+    const std::string cubics = "a|b|x||1|1\nx|c|y||1|1\ny|d|e||1|1\n";
+    files.write("amps1.mdl","Amplitudes\n"+cubics+"======\n");
+    model vertices(files.dir,1,"Overlap");
+    files.write("amps1.mdl","Amplitudes\n"+cubics+
+        "x|c|d|e|-1|(1+(2*MomProd[1,2]+2*m^2-s34)/m^2)/(s34-m^2)\n"
+        "a|b|c|y|-1|1/(s12-m^2)\n======\n");
+    model lower(files.dir,1,"Overlap");
+    amplitude process({"a","b","c","d","e"},vertices,lower);
+    construct_options options;
+    options.workers = 1;
+    options.method = reconstruction_method::sewing;
+    const auto& result = process.construct(options);
+    const auto& mass = lower.particle("a").mass;
+    const std::string expected = "Times[Power[PropDen[Mom[Multiparticle[1,2]],"+mass+
+        "],-1],Power[PropDen[Mom[Multiparticle[4,5]],"+mass+"],-1]]";
+    identity_check_options probe;
+    probe.seed = 10333;
+    probe.samples = 16;
+    const auto signed_result = result.check_identity(amp_expression(expected,process.external_masses()),probe);
+    check(process.last_factorization().route == "ModelBlockSewing/SpinContractionOrder" &&
+          process.last_construction().validation.passed() && signed_result.passed() &&
+          signed_result.compared == probe.samples,"alternative complete cut lost a physical pole or its sign");
+}
 // Exercise both exclusions in the massless zero theorem. A nonzero cut
 // gives a genuine pole, and an allowed independent contact survives even
 // with an empty inventory of lower amplitudes.
@@ -604,6 +640,7 @@ int main(int argc, char** argv) {
         massive_cubic_recognition();
         massless_locality_controls();
         scalar_exchange_reconstruction();
+        competing_scalar_cuts();
         model_constrained_residue_fit();
         auto env = std::getenv("HEPCAT_ROOT");
         repository_tests(env ? fs::path(env) : fs::path(__FILE__).parent_path().parent_path());

@@ -66,6 +66,13 @@ int main() {
         Id q = a.parse("Multiparticle[1,2]"), mass = a.atom("m");
         Id l = a.parse("Spinor[\"Spin\",\"Angle\",1]"), r = a.parse("Spinor[\"Spin\",\"Angle\",3]");
         Id rs = a.parse("Spinor[\"Spin\",\"Square\",3]");
+        const auto left_angle = a.call("SpinorChain",{l,r});
+        const auto left_square_chain = a.call("SpinorChain",{l,rs});
+        const auto couplings = a.add({a.atom("g"),a.atom("k")});
+        const auto block = a.mul({couplings,a.pow(a.add({left_angle,left_square_chain}),2)});
+        if (open_spin_terms(a,block,1) != 4 || open_spin_terms(a,block,2) != 1 ||
+            open_spin_terms(a,a.pow(left_angle,-1),1) <= open_spin_terms(a,block,1))
+            throw std::runtime_error("spin cost must expand only factors involving the selected cut spin");
         Id upper = a.parse("Spinor[\"Spin\",\"Upper\",\"Angle\",Multiparticle[1,2],1]");
         Id lower = a.parse("Spinor[\"Spin\",\"Lower\",\"Angle\",Multiparticle[1,2],1]");
         Id ls = a.parse("Spinor[\"Spin\",\"Lower\",\"Square\",Multiparticle[1,2],1]");

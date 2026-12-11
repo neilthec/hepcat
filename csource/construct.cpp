@@ -492,13 +492,15 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       }
       keep_poles = keep_poles && vectors >= 3;
     }
-    auto direct = [&](bool blocks, bool mutual_vectors = false) {
+    bool changed_cover = false;
+    auto direct = [&](bool blocks, bool mutual_vectors = false, block_order order = block_order::coverage) {
       bool constructed = false;
       run(mutual_vectors ? "Sew with a common pair of null-vector reference spinors" :
-              (blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices"), [&] {
+              (order == block_order::alternative ? "Sew alternative blocks ordered by spin contraction work" :
+               (blocks ? "Sew complete blocks and remaining model vertices" : "Sew elementary model vertices")), [&] {
         // Consume the immutable topology once. Elementary retries have no lower blocks.
         auto seed = staged.sew_model_trees(std::exchange(channel_plans, {}), report, mutual_vectors,
-                                           keep_poles ? &individual_poles : nullptr);
+                                           keep_poles ? &individual_poles : nullptr,order,changed_cover);
         if (!seed) return;
         constructed = true;
         staged.completed_ = std::move(seed);
@@ -522,6 +524,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.high_energy_result_ = staged.completed_;
       staged.report_ = {};
       staged.report_.route = blocks && report.sewing_block_products ? "ModelBlockSewing" : "ModelVertexSewing";
+      if (changed_cover) staged.report_.route += "/SpinContractionOrder";
       if (mutual_vectors) staged.report_.route += "/MutualVectorReferences";
       if (compacted) staged.report_.route += "+SingleSpinorNumerator";
       staged.report_.channels = staged.products_.size();
@@ -532,7 +535,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
       staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
       return true;
     };
-    direct(true);
+    direct(true,false,block_order::complete_currents);
     std::vector<int> colors;
     for (const auto& leg : particles_) {
       const auto& p = staged.vertices_model_->particle(leg);
@@ -562,6 +565,20 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     // Feynman model or a saved reference first enters after these steps.
     std::vector<builtin_check> checks;
     run("Check the continuation of the sewn amplitudes", [&] { checks = check(); });
+    // Distinct balanced cuts at even multiplicity cannot intersect in one
+    // tree. Only retry when a different grouping could repair a failed cut.
+    if (changed_cover && !failure(checks,true).empty()) {
+      record("Retried the usual complete-block order after " + failure(checks,true));
+      channel_plans = generation::channel_plans(*staged.channels_model_,particles_);
+      direct(true);
+      run("Check the usual complete-block continuation", [&] { checks = check(); });
+    } else if (report.sewing_block_products && particles_.size() % 2 && !failure(checks,false).empty()) {
+      channel_plans = generation::channel_plans(*staged.channels_model_,particles_);
+      if (direct(true,false,block_order::alternative)) {
+        record("Tried an alternative complete-block order after " + failure(checks,false));
+        run("Check the alternative complete-block continuation", [&] { checks = check(); });
+      }
+    }
     if (report.sewing_block_products && !failure(checks, false).empty()) {
       record("Reopened lower blocks: " + failure(checks, false));
       direct(false);

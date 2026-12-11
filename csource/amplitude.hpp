@@ -183,9 +183,11 @@ private:
     friend class ordered_shift_evaluator;
     friend class precise_ordered_shift_evaluator;
     std::vector<generation::plan> generate_sewing_products(std::size_t workers);
+    enum class block_order { coverage, complete_currents, alternative };
     std::optional<amp_expression> sew_model_trees(std::vector<generation::plan> channels,
                                                   construction_report&, bool mutual_vectors,
-                                                  std::vector<amplitude_item>* individual_poles = nullptr) const;
+                                                  std::vector<amplitude_item>* individual_poles,
+                                                  block_order order, bool& changed_cover) const;
     std::optional<amp_expression> repair_sewn_residues(const amp_expression&, const std::vector<int>&,
                                                        factorization_report&) const;
     void reconstruct_ordered(const construct_options&, int bound, bool physical_only);

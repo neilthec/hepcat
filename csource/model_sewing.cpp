@@ -2,6 +2,7 @@
 #include "generation_current.hpp"
 #include "generation_plan.hpp"
 #include "generation_sew.hpp"
+#include "generation_spin.hpp"
 #include "reduce.hpp"
 #include "pole_fit.hpp"
 #include "color_basis.hpp"
@@ -79,7 +80,135 @@ struct block_cut {
     std::set<std::string> channel_species, tree_species;
     bool complete = true;
     int spin2 = 0;
+    bool competes = false;
+    double work_per_tree = 0;
 };
+
+// An explicit momentum of the leg being continued can encode its four-point
+// mass shell even when its two external spinors have the right spin weight.
+bool explicit_cut_momentum(const Algebra& a, Id root, int slot) {
+    std::unordered_map<Id,bool> memo;
+    auto contains_label = [&](auto& self, Id id) -> bool {
+        if (a.leg(id) == slot) return true;
+        const auto& n = a.node(id);
+        return n.head == "Multiparticle" && std::any_of(n.args.begin(),n.args.end(),
+            [&](Id child) { return self(self,child); });
+    };
+    auto inspect = [&](auto& self, Id id) -> bool {
+        if (auto it = memo.find(id); it != memo.end()) return it->second;
+        const auto& n = a.node(id);
+        bool used = false;
+        if (n.head == "ModelLegOrbit") used = true;
+        else if (n.head == "Mom" || n.head == "MomHat" || n.head == "MomQ" ||
+                 n.head == "MomProd" || n.head == "Mandelstahm" || n.head == "Mass" ||
+                 n.head == "xFactor" || n.head == "xTildeFactor")
+            used = std::any_of(n.args.begin(),n.args.end(),[&](Id child){ return contains_label(contains_label,child); });
+        else if (n.head == "SpinorChain" || n.head == "SpinorTrace" || n.head == "Plus" ||
+                 n.head == "Times" || n.head == "Power" || n.head == "PropDen")
+            used = std::any_of(n.args.begin(),n.args.end(),[&](Id child){ return self(self,child); });
+        return memo.emplace(id,used).first->second;
+    };
+    return inspect(inspect,root);
+}
+
+// Only competing complete cuts affect the expression. For disjoint cuts the
+// same blocks are sewn in either order, so skip even the estimates.
+bool rank_competing_cuts(std::vector<block_cut*>& priority, std::size_t tree_count,
+                         const model& m, const std::vector<generation::plan>& channels, bool currents_only) {
+    if (priority.size() < 2) return false;
+    if (currents_only) {
+        // The common fast path keeps its existing order without estimating costs.
+        std::size_t singleton_fermions = 0, vector_blocks = 0;
+        for (const auto* cut : priority) {
+            if (cut->spin2 == 1) {
+                if (cut->trees.size() > 1) return false;
+                ++singleton_fermions;
+            } else if (cut->spin2 == 2 && cut->trees.size() > 1) ++vector_blocks;
+        }
+        if (singleton_fermions < tree_count || vector_blocks < 2) return false;
+    }
+    std::vector<block_cut*> owner(tree_count,nullptr);
+    for (auto* cut : priority) {
+        for (auto t : cut->trees) {
+            if (owner[t]) cut->competes = owner[t]->competes = true;
+            owner[t] = cut;
+        }
+    }
+    std::vector<block_cut*> competing;
+    std::map<std::pair<std::size_t,int>,double> widths;
+    const auto& a = m.algebra();
+    for (auto* cut : priority) {
+        if (!cut->competes) continue;
+        competing.push_back(cut);
+        double work = 0;
+        for (auto index : cut->channels) for (const auto& term : channels[index].terms) {
+            double branches = std::max(1,cut->spin2), nodes = 0;
+            for (const auto& vertex : term.vertices) {
+                const auto& row = m.vertices()[vertex.row];
+                const int slot = 1 + int(std::find(vertex.slots.begin(),vertex.slots.end(),-1) - vertex.slots.begin());
+                if (cut->spin2) {
+                    auto [it,fresh] = widths.try_emplace({vertex.row,slot},1.0);
+                    if (fresh) it->second = generation::open_spin_terms(a,row.expression,slot) *
+                                             generation::open_spin_terms(a,row.factor,slot);
+                    branches *= it->second;
+                }
+                nodes += double(a.cost(row.expression)) + double(a.cost(row.factor));
+            }
+            work += branches * nodes;
+        }
+        cut->work_per_tree = work / double(cut->trees.size());
+    }
+    const auto previous = competing;
+    std::stable_sort(competing.begin(),competing.end(),[](const auto* l,const auto* r) {
+        return l->work_per_tree < r->work_per_tree;
+    });
+    if (competing == previous) return false;
+    // Keep canonical order if another traversal selects exactly the same blocks.
+    auto selects = [&](const auto& order) {
+        std::vector<bool> taken(tree_count);
+        std::set<const block_cut*> selected;
+        for (auto* cut : order) {
+            if (std::any_of(cut->trees.begin(),cut->trees.end(),[&](auto i){ return taken[i]; })) continue;
+            selected.insert(cut);
+            for (auto i : cut->trees) taken[i] = true;
+        }
+        return selected;
+    };
+    const auto old_cover = selects(previous), new_cover = selects(competing);
+    if (old_cover == new_cover) return false;
+    if (currents_only) {
+        // Prefer two or more complete currents of the same massive species
+        // when they replace *all* individual fermion attachments. Retain the
+        // usual order if any packed block explicitly uses the cut momentum.
+        if (old_cover.size() != tree_count || new_cover.size() < 2) return false;
+        for (const auto* cut : old_cover)
+            if (cut->spin2 != 1 || cut->trees.size() != 1) return false;
+        std::string species;
+        std::size_t covered = 0;
+        for (const auto* cut : new_cover) {
+            if (cut->spin2 != 2 || cut->trees.size() < 2) return false;
+            covered += cut->trees.size();
+            for (auto index : cut->channels) for (const auto& term : channels[index].terms) {
+                const auto& edge = term.edges.front();
+                const auto& particle = std::min(edge.particle_a,edge.particle_b);
+                if (species.empty()) species = particle;
+                if (species != particle) return false;
+                for (const auto& v : term.vertices) {
+                    const auto open = std::find(v.slots.begin(),v.slots.end(),-1);
+                    if (open == v.slots.end()) return false;
+                    const int slot = 1 + static_cast<int>(open-v.slots.begin());
+                    const auto& row = m.vertices()[v.row];
+                    if (explicit_cut_momentum(a,row.expression,slot) ||
+                        explicit_cut_momentum(a,row.factor,slot)) return false;
+                }
+            }
+        }
+        if (covered != tree_count) return false;
+    }
+    auto next = competing.begin();
+    for (auto*& cut : priority) if (cut->competes) cut = *next++;
+    return true;
+}
 } // namespace
 
 // Partition the model's tree topologies before forming spin polynomials. A
@@ -88,7 +217,8 @@ struct block_cut {
 // and retain all elementary trees left over, including local vertices and
 // junctions with no internal fermion. This does not assume an Abelian theory.
 std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation::plan> channels, construction_report& report,
-                                                         bool mutual_vectors, std::vector<amplitude_item>* individual_poles) const {
+                                                         bool mutual_vectors, std::vector<amplitude_item>* individual_poles,
+                                                         block_order order, bool& changed_cover) const {
     const model& vertices = *vertices_model_;
     const model& lower = *channels_model_;
     const auto n = particles_.size();
@@ -195,7 +325,7 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
         }
     }
 
-    std::vector<const block_cut*> priority;
+    std::vector<block_cut*> priority;
     for (auto& entry : groups)
         if (entry.second.complete && !entry.second.trees.empty() &&
             entry.second.channel_species == entry.second.tree_species)
@@ -207,6 +337,10 @@ std::optional<amp_expression> amplitude::sew_model_trees(std::vector<generation:
         if ((l->spin2 == 1) != (r->spin2 == 1)) return l->spin2 == 1;
         return l->trees.size() > r->trees.size();
     });
+
+    changed_cover = order != block_order::coverage && n % 2 &&
+        rank_competing_cuts(priority,trees.size(),lower,channels,order == block_order::complete_currents);
+    if (order == block_order::alternative && !changed_cover) return {};
 
     std::vector<Id> terms;
     std::vector<bool> covered(trees.size());

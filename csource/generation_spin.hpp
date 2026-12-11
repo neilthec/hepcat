@@ -2,6 +2,9 @@
 #include "reduce.hpp"
 
 namespace hepcat::generation {
+// Estimate how many summands open when sewing one leg of a model expression.
+double open_spin_terms(const Algebra&, Id expression, int model_slot);
+
 // Sew opposite little-group indices for one internal on-shell line. Identical
 // indices at an endpoint are symmetrized, including their factorial weight.
 Id sew_spin(Algebra&, Id expression, Id momentum, Id mass, int twice_spin);
