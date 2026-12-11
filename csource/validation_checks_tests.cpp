@@ -94,6 +94,33 @@ int main() {
     require(check_color(flows("Rational[-1,6]"), reps), "Physical", check_outcome::pass);
     require(check_color(flows("Rational[1,6]"), reps), "Physical", check_outcome::fail);
     require(check_color(generators, {}), "Physical", check_outcome::unresolved);
+
+    // Seed 4 has p1.p3 = -5/3 at the first chart and 689/400 at its
+    // next same-branch retry. Only the crossed color component has this
+    // accidental second pole. The regular component must keep the first draw.
+    const std::vector<std::string> massive(4, "1");
+    const auto direct = "Times[" + delta(c1, c2) + "," + delta(c3, c4) + "]";
+    const auto crossed = "Times[" + delta(c1, c4) + "," + delta(c3, c2) + "]";
+    const auto regular = "Plus[" + direct + ",Times[-1," + crossed + "]]";
+    const auto tuned = "Times[" + crossed + ",Power[Plus[MomProd[1,3],Rational[5,3]],-1]]";
+    amplitude retry(massive);
+    retry.add_prepared_factorization_product("Times[-1," + inv + ",Plus[" + regular + "," + tuned + "]]",
+                                             {{1, 2}, "0"});
+    auto two_colors = [&](const std::string& value) {
+        const auto formula = "Times[" + inv + ",Plus[Times[" + value + "," + regular + "]," + tuned + "]]";
+        const auto rows = native_builtin_checks(retry, amp_expression(formula, massive), 0, {}, 4, 1, 4, reps, 1);
+        for (const auto& row : rows) {
+            if (row.kind == "Physical") return row;
+        }
+        throw std::runtime_error("missing two-color cut");
+    };
+    const auto good = two_colors("1");
+    const auto bad = two_colors("Plus[1,MomProd[1,3],Rational[-689,400]]");
+    if (good.status != check_outcome::pass || good.samples != 8 ||
+        bad.status != check_outcome::fail || bad.samples != 1 ||
+        bad.detail.find("-4067/1200 (2 independent color projections)") == std::string::npos)
+        throw std::runtime_error("A singular color projection changed a sibling's residue or retry sequence");
+
     amplitude no_data(masses);
     require(native_builtin_checks(no_data, amp_expression("0", masses), 0), "Physical",
             check_outcome::unresolved);

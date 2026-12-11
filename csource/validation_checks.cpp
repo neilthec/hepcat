@@ -56,21 +56,48 @@ template <class F> auto at_chart(std::size_t seed, std::size_t j, F evaluate) {
     }
 }
 
-builtin_check physical(const Algebra& a, Id root, const validation_detail::channel_obligation& channel,
+// All color projections use the same chart index. Evaluate them together
+// to share spinors, kinematic subexpressions and exact Laurent limits.
+auto projected_residues(const Algebra& a, const numerator_shell& shell, const std::vector<Id>& pairs,
+                        const point& params, std::size_t seed, std::size_t ordinal) {
+    auto values = at_chart(seed, ordinal, [&](auto chart) {
+        try {
+            return residue_components(a, shell, pairs, chart, params);
+        } catch (const residue_singular&) {
+            if (pairs.size() == 2) throw;
+            // A singular frame affects every projection, so retry the group.
+            // Otherwise only some expressions need a different chart.
+            (void)residue_components(a, shell, {}, chart, params);
+            return std::vector<std::array<mpq_class, 4>>{};
+        }
+    });
+    if (!values.empty()) return values;
+    // Outside the shared retry loop, replay this ordinal independently.
+    // Each pair keeps its own original branch and 64-attempt budget.
+    for (std::size_t k = 0; k < pairs.size(); k += 2) {
+        auto pair = at_chart(seed, ordinal, [&](auto chart) {
+            return residue_components(a, shell, {pairs[k], pairs[k + 1]}, chart, params);
+        });
+        values.insert(values.end(), pair.begin(), pair.end());
+    }
+    return values;
+}
+
+builtin_check physical(const Algebra& a, const std::vector<Id>& pairs,
+                       const validation_detail::channel_obligation& channel,
                        const std::vector<point>& points, std::size_t count, std::size_t seed) {
     builtin_check row{channel.in_model ? "Physical" : "Spurious", a.format(channel.propagator), pass, 0, {}};
     try {
         for (const auto& params : points) {
             for (std::size_t j = 0; j < count; ++j) {
-                auto values = at_chart(seed, row.samples, [&](auto chart) {
-                    return residue_components(a, channel.shell, {root, channel.target}, chart, params);
-                });
+                auto values = projected_residues(a, channel.shell, pairs, params, seed, row.samples);
                 ++row.samples;
-                if (values[0] != values[1]) {
+                for (std::size_t i = 0; i < values.size(); i += 2) {
+                    if (values[i] == values[i + 1]) continue;
                     row.status = fail;
-                    auto mismatch = std::mismatch(values[0].begin(), values[0].end(), values[1].begin());
+                    auto mismatch = std::mismatch(values[i].begin(), values[i].end(), values[i + 1].begin());
                     const char* basis[] = {"1", "sqrt(2)", "i", "i sqrt(2)"};
-                    auto k = mismatch.first - values[0].begin();
+                    auto k = mismatch.first - values[i].begin();
                     row.detail = std::string("Signed residue difference in the coefficient of ") + basis[k] +
                                  " = " + mpq_class(*mismatch.first - *mismatch.second).get_str();
                     return row;
@@ -302,11 +329,25 @@ std::vector<builtin_check> native_builtin_checks(const amplitude& process, const
                 std::set<std::pair<Id, Id>> distinct;
                 for (const auto& v : versions)
                     distinct.emplace(v.front(), v[i + 1]);
+                const auto& channel = inventory.channels[i];
+                if (distinct.size() > 1) {
+                    std::vector<Id> pairs;
+                    pairs.reserve(2 * distinct.size());
+                    for (const auto& [root, target] : distinct) {
+                        pairs.push_back(root);
+                        pairs.push_back(target);
+                    }
+                    auto batch = physical(a, pairs, channel, points, samples_per_cut, offset);
+                    if (batch.status == pass) {
+                        batch.samples *= distinct.size();
+                        batch.detail += " (" + std::to_string(distinct.size()) + " independent color projections)";
+                        rows[first + i] = std::move(batch);
+                        return;
+                    }
+                    // Preserve projection order, the first witness and its exact sample count.
+                }
                 rows[first + i] = components(distinct, [&](const auto& pair) {
-                    auto channel = inventory.channels[i];
-                    auto [root, target] = pair;
-                    channel.target = target;
-                    return physical(a, root, channel, points, samples_per_cut, offset);
+                    return physical(a, {pair.first, pair.second}, channel, points, samples_per_cut, offset);
                 });
             });
         }
