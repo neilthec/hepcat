@@ -252,6 +252,19 @@ amplitude::null_block_plan amplitude::plan_null_blocks(const std::vector<generat
         out.vector_corner |= left || right;
         cuts.push_back(&edge.legs);
     }
+    // A helicity sector need not have a nonzero balanced cut. A
+    // three-point corner also supports the common shift when every leg
+    // is a massless vector. Keep balanced cuts first when both exist.
+    if (cuts.empty() && std::all_of(vectors.begin(),vectors.end(),[](bool v) { return v; })) {
+        for (const auto& plan : plans) {
+            if (plan.terms.empty() || plan.terms.front().edges.empty()) continue;
+            const auto& edge = plan.terms.front().edges.front();
+            const auto& p = lower.particle(edge.particle_a);
+            if (p.spin2 != 2 || p.mass != "0") continue;
+            cuts.push_back(&edge.legs);
+        }
+        out.vector_corner = !cuts.empty();
+    }
     for (int i : negative) for (int j : positive) {
         for (const auto* side : cuts) {
             auto contains = [&](int k) { return std::find(side->begin(),side->end(),k) != side->end(); };

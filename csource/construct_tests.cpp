@@ -167,6 +167,26 @@ int main(int argc, char **argv) {
             "Bose spectator choice must not be tied to a field or multiplicity");
   }
   using method = reconstruction_method;
+  // A nonzero pure-vector sector need not have any balanced cuts.
+  // Check both conjugate chiral branches and the full independent color span.
+  for (bool flip : {false, true}) {
+    const auto plus = flip ? "G.-" : "G.+", minus = flip ? "G.+" : "G.-";
+    amplitude gluons({plus, plus, plus, plus, minus, minus}, sm, sm_cuts);
+    construct_options settings;
+    settings.workers = 2;
+    settings.method = method::sewing;
+    settings.validation.seed = 861887;
+    settings.validation.points = 10000;
+    const auto& result = gluons.construct(settings);
+    const auto& report = gluons.last_construction();
+    const auto& rows = report.validation.checks;
+    require(report.validation.passed() && result.str() != "0" &&
+            result.str().find("NullChannelBranch") == std::string::npos &&
+            gluons.last_factorization().route.find("MasslessVectorContour") != std::string::npos &&
+            std::count_if(rows.begin(), rows.end(), [](const auto& row) {
+              return row.kind == "Physical" && row.status == check_outcome::pass;
+            }) == 14, "unbalanced chiral vector channels were lost or continued on the wrong branch");
+  }
   // Four scalar legs require the model contact as well as the pole trees.
   // The mixed photon orderings must share a reference at general kinematics.
   // At five points a scalar lower block replaces a disjoint group of trees.

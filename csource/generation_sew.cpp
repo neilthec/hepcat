@@ -910,14 +910,13 @@ class sewing {
             return {};
         auto left = chirality(0), right = chirality(1);
         if (light.size() == 4 && process.size() == 4) return {left, right};
-        // With only massless external states the ordinary helicity sewing
-        // eliminates the exchanged spinors with external reference brackets.
-        // Keep that rational continuation available on every other cut.
-        if (channel && light.size() < process.size() && (process.size() > 4 || light.size() == 2) &&
-            (left || right)) {
-            // On the massless three-particle side only the corresponding
-            // chiral branch contributes. The cubic vertex on the massive
-            // side has generic spinor references on both branches.
+        // At six points and above, even an entirely massless cut can
+        // pair a chiral cubic with a rational lower amplitude. Evaluating
+        // that product on its unsupported branch can introduce a 0/0.
+        // Preserve the existing four- and five-point continuations.
+        const bool separate = process.size() >= 6 ||
+            (light.size() < process.size() && (process.size() > 4 || light.size() == 2));
+        if (channel && separate && (left || right)) {
             chiral_vertex = left ? 0 : 1;
             chiral_kind = left ? left : right;
             for (int leg : tree.vertices[*chiral_vertex].slots)
