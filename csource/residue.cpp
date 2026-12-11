@@ -957,6 +957,7 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
         masses.push_back(params.rational(id));
     Chart chart(channel.legs, std::move(masses), params.rational(mass), sample);
     bool checked_intersections = false;
+    std::set<Id> checked_denominators;
     using limit_type = std::optional<double_cut_limit>;
     auto measure = [&](Id id, Evaluator& evaluator, limit_type& limit, limit_type& second) -> Scalar {
         if (evaluator.internalWeight(id) != 0)
@@ -1007,22 +1008,13 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
                     check(check, root);
                 checked_intersections = true;
             }
-            if (!limit) limit.emplace(local, params, chart, mass, 16);
-            if (!second) second.emplace(local, params, chart, mass, 16, true);
-            try {
-                auto first = limit->laurent_residue(id);
-                if (first.c != second->laurent_residue(id).c)
-                    throw residue_singular("path-dependent cut limit");
-                return first;
-            } catch (const residue_unsupported&) {
-                // An extra denominator can mimic a higher pole at one sample.
-                // A nonzero witness on the same chiral branch, with the same
-                // masses and couplings, distinguishes it from a divisor
-                // intrinsic to this cut. Keep the original failure otherwise.
-                const auto* zero = dynamic_cast<const vanishing_cut_denominator*>(&error);
-                if (!zero) throw;
-                // Singular frames provide no information about this denominator.
-                // Count only regular witnesses, keeping the branch and model fixed.
+            // Both transverse deformations can stay on an accidental second
+            // divisor, giving the same incorrect simple residue. A nonzero
+            // witness on this branch separates it from an implicit cut pole.
+            // Keep the masses and couplings fixed and share the witness test
+            // across color projections at this point.
+            const auto* zero = dynamic_cast<const vanishing_cut_denominator*>(&error);
+            if (zero && !checked_denominators.count(zero->base)) {
                 for (unsigned retry = 1, regular = 0; retry <= 64 && regular < 3; ++retry) {
                     bool separate;
                     try {
@@ -1037,8 +1029,14 @@ auto sample_cut(const Algebra& algebra, const numerator_shell& channel, const st
                     if (separate)
                         throw residue_singular("additional denominator vanishes at this cut sample");
                 }
-                throw;
+                checked_denominators.insert(zero->base);
             }
+            if (!limit) limit.emplace(local, params, chart, mass, 16);
+            if (!second) second.emplace(local, params, chart, mass, 16, true);
+            auto first = limit->laurent_residue(id);
+            if (first.c != second->laurent_residue(id).c)
+                throw residue_singular("path-dependent cut limit");
+            return first;
         }
     };
     Evaluator shared(local, params, chart, mass);

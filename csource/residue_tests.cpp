@@ -203,6 +203,20 @@ int main() {
     const auto sibling = residue_components(a, cut, {intersection, pole(extra, massless)}, charts.back().first, {{m, 1}});
     require(sibling[0][0] * sibling[1][0] == 1, "same-branch sample must recover the simple residue");
 
+    // At extra == 0, D + extra^2 has derivative one along BOTH transverse
+    // paths, even though its inverse has no pole at generic D == 0.
+    // Two agreeing Laurent coefficients must not certify this intersection.
+    const Id tangent = a.pow(a.add({massless, a.pow(extra, 2)}), -1);
+    bool retry_tangent = false;
+    try {
+        residue_components(a, cut, {tangent}, charts.front().first, {{m, 1}});
+    } catch (const residue_singular&) {
+        retry_tangent = true;
+    }
+    require(retry_tangent, "an accidental simple pole needs a same-branch witness");
+    const auto generic = residue_components(a, cut, {tangent, a.pow(invariant, -1)}, charts.back().first, {{m, 1}});
+    require(generic[0][0] == 0 && generic[1][0] == 1, "a genuine implicit pole must retain its residue");
+
     bool intrinsic_double = false;
     try {
         residue_components(a, cut, {a.pow(invariant, -2)}, charts.front().first, {{m, 1}});
