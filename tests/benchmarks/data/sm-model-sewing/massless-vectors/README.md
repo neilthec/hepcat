@@ -55,6 +55,20 @@ To reproduce the alternating case, run the command below with the build describe
 tests/results/null-build/hepcat-sm-six-point . tests/results/null-charm-alternating 100000 863795 4 --method sewing c C G.+ G.- G.+ G.-
 ```
 
+### A smaller expression for the same helicities
+
+There is a second way to obtain the alternating amplitude. Construct `c,C,G.+,G.-,G.-,G.+` and interchange gluons 5 and 6 everywhere, including in the color tensors. Bose symmetry gives the desired ordering with a plus sign. The two constructions have different factorizations. The relabeled result scores **12,683,698**, a 72.7% reduction. Its stored size drops by only 4.7%, from 139,074 to 132,474 leaves. The score measures the weighted expansion, so the change in score alone does not predict a numerical speedup.
+
+For a replay, use the source ordering above with the same build and SM models. With `a` the algebra and `root` the parsed source expression, the only transformation is
+
+```cpp
+std::vector<hepcat::Id> slots;
+for (int i : {1, 2, 3, 4, 6, 5}) slots.push_back(a.integer(i));
+auto result = hepcat::model_detail::relabel_external(a, root, slots);
+```
+
+Applying the exchange twice recovers the original expression after sorting the arguments of commutative sums and products. In the target ordering, job 51676 passed all 25 physical poles (14,400 samples), spurious-pole cancellation, the fixed-angle high-energy bound and the reference check. The independent signed comparison at seed 863795 passed 100,000 points with 24,135 nonzero values, no precision replays and a maximum relative difference of 4.50 × 10⁻¹³. This test used a separate candidate and left the directly constructed expression in the family run.
+
 ## A quark-pair control with two photons
 
 For `u,U,A.+,A.-,d,D`, the direct shifted sum and the earlier projection both passed the same 100,000 signed points, including 18,679 nonzero samples. Neither needed a precision replay. The maximum relative discrepancies were 4.52 × 10⁻¹⁵ and 4.44 × 10⁻¹⁵, respectively.
