@@ -1,6 +1,7 @@
 """Check direct-family input provenance and queue behavior, without external engines."""
 import importlib
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
@@ -114,6 +115,49 @@ class DirectFamily(unittest.TestCase):
             self.assertFalse(self.finish())
         self.assertTrue((self.queue/'ready/pair').exists())
 
+    def test_new_build_claims_a_queued_family_once(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        validator = Path(sys.executable).resolve()
+        args = SimpleNamespace(action='run',workers=1,poll_seconds=1,once=True,
+                               family='pair',validator=validator)
+        c.dump(self.work/'config.json',dict(self.cfg,min_free_gb=0))
+        (self.work/'sha256.txt').write_text('original manifest')
+
+        def invoke(argv, log, env):
+            self.assertEqual(argv[0],validator)
+            self.assertFalse(self.finish())  # Competing worker on the original build.
+            return self.good_engine(self.work,self.cfg,'direct','pair',log.parent,argv[4],self.work,env)
+
+        with patch.object(c,'run_to_log',side_effect=invoke) as engine:
+            runner.run(args,self.work,self.catalog,self.queue)
+            passed = c.read(self.queue/'outcomes/pair')
+            self.assertNotIn('retry_of',passed)
+            self.assertTrue(c.external_pass(self.folder,self.members))
+            self.assertEqual(passed['validator_sha256'],c.file_digest(validator))
+            with self.assertRaisesRegex(SystemExit,'not queued'):
+                runner.run(args,self.work,self.catalog,self.queue)
+            engine.assert_called_once()
+
+    def test_new_worker_records_a_first_failure_without_retrying(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        args = SimpleNamespace(action='run',workers=1,poll_seconds=1,once=True,
+                               family=None,validator=Path(sys.executable))
+        c.dump(self.work/'config.json',dict(self.cfg,min_free_gb=0))
+        (self.work/'sha256.txt').write_text('original manifest')
+        with patch.object(c,'run_to_log',return_value=1) as engine:
+            runner.run(args,self.work,self.catalog,self.queue)
+            failed = c.read(self.queue/'outcomes/pair')
+            self.assertEqual(failed['status'],'EXTERNAL_INCOMPLETE')
+            self.assertNotIn('retry_of',failed)
+            self.assertEqual(failed['validator_sha256'],c.file_digest(args.validator))
+            self.refresh()
+            self.assertFalse(self.finish())
+            engine.assert_called_once()
+
     def test_validator_retry_keeps_hold_until_verified(self):
         for label in self.members:
             self.promote(label,label)
@@ -130,7 +174,7 @@ class DirectFamily(unittest.TestCase):
 
         def retry():
             return runner.run_family(self.work,self.queue,self.folder,self.members,
-                                     self.cfg,self.work,validator=validator)
+                                     self.cfg,self.work,validator=validator,retry=True)
 
         def verify_command(argv, log, env):
             self.assertEqual(argv[0],validator)
@@ -166,7 +210,7 @@ class DirectFamily(unittest.TestCase):
             graph.write(b'changed')
         with patch.object(c,'external_attempt') as engine:
             self.assertFalse(runner.run_family(self.work,self.queue,self.folder,self.members,
-                                               self.cfg,self.work,validator=Path(sys.executable)))
+                                               self.cfg,self.work,validator=Path(sys.executable),retry=True))
             engine.assert_not_called()
         self.assertEqual(c.read(path),failed)
 

@@ -68,6 +68,13 @@ The retry records the new binary's checksum and keeps the original reports.
 Only a fully verified pass replaces the failed outcome. Use a new campaign
 if the fix requires different runtime templates or models.
 
+For families still waiting for their first comparison, use
+`run --work "$work" --validator "$new_build/hepcat-sm-six-validate"`.
+Add `--family "$family"` to reserve a larger allocation for a single ready
+family. The worker honors the same locks as the original pool. It records
+the executable checksum and skips completed work. A failed comparison
+stays available for inspection until an explicit retry.
+
 To test which rows this prescription needs, enable CMake testing and run
 
 ```sh
