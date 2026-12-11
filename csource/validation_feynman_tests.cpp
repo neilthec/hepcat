@@ -42,6 +42,35 @@ void contraction_tests() {
             "momentum contraction");
     require(convert("DiracChain[FermionBar[1,0,\"L\"],DiracWord[],FermionKet[2,0,\"L\"]]") == a.integer(0),
             "forbidden massless chiral bilinear");
+    // Seventeen independent contractions have 2^17 expanded choices. Each
+    // momentum sum is a single vector until it meets its own partner.
+    std::vector<Id> factors;
+    for (int i = 0; i < 17; ++i) {
+        const auto index = a.atom("mu" + std::to_string(i));
+        auto p = [&](int leg) { return a.call("LorentzMomentum", {a.call("Mom", {a.integer(leg)}), index}); };
+        factors.push_back(a.add({p(1), p(2)}));
+        factors.push_back(p(3));
+    }
+    const auto dot = a.add({a.parse("MomProd[1,3]"), a.parse("MomProd[2,3]")});
+    require(feynman_to_spinors(a, a.mul(factors)) == a.pow(dot, 17), "independent momentum sums");
+    const std::string current =
+        "DiracChain[FermionBar[1,m,\"Dirac\"],DiracWord[DiracGamma[i]],FermionKet[2,m,\"Dirac\"]]";
+    require(convert("Times[" + current + ",Plus[LorentzMomentum[Mom[3],i],LorentzMomentum[Mom[4],i]]]") ==
+                convert("Times[" + current + ",LorentzMomentum[Mom[Multiparticle[3,4]],i]]"),
+            "the summed momentum of a fermion current");
+    rejects([&] { convert("Times[" + current + ",Plus[LorentzMomentum[Mom[3],i],LorentzMomentum[Mom[4],j]]]"); },
+            "merged momenta with different Lorentz indices");
+    // The bound still applies when two momentum sums must be distributed
+    // to form scalar products, even though they each have only one index.
+    std::vector<Id> large_sum;
+    for (int i = 1; i <= 317; ++i)
+        large_sum.push_back(a.call("LorentzMomentum", {a.call("Mom", {a.integer(i)}), a.atom("mu")}));
+    try {
+        feynman_to_spinors(a, a.pow(a.add(std::move(large_sum)), 2));
+        throw std::runtime_error("accepted an unbounded scalar product expansion");
+    } catch (const std::length_error& error) {
+        require(std::string(error.what()).find("100000") != std::string::npos, "missing dot product limit");
+    }
     // This valid matrix contraction has 2^1000 chiral expansions. Reject it
     // before instantiating any intermediate powers.
     try {

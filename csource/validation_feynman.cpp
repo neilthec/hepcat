@@ -224,15 +224,40 @@ class conversion {
         return out;
     }
     Id dot(Id x, Id y) {
+        const auto left = momenta(x), right = momenta(y);
         std::vector<Id> out;
-        for (auto [c, i] : momenta(x))
-            for (auto [d, j] : momenta(y)) {
+        out.reserve(checked_product(left.size(), right.size()));
+        for (auto [c, i] : left)
+            for (auto [d, j] : right) {
                 Id value = a.call("MomProd", {i, j});
                 if (i == j && a.leg(i) > 0 && size_t(a.leg(i)) <= a.masses().size())
                     value = a.pow(a.masses()[a.leg(i) - 1], 2);
                 out.push_back(a.mul({c, d, value}));
             }
         return a.add(std::move(out));
+    }
+    // A sum with one free Lorentz index is a single vector. Keep it intact
+    // through the metric and Weyl contractions. Only a scalar dot product
+    // needs its individual legs, and dot() already handles a multiparticle.
+    std::optional<tensor> momentum_sum(const Node& sum) {
+        if (sum.args.size() < 2 || sum.args.size() > term_limit)
+            return {};
+        std::vector<Id> legs;
+        Id index = 0;
+        for (Id child : sum.args) {
+            const auto& field = a.node(child);
+            if (local(field) != "LorentzMomentum" || field.args.size() != 2)
+                return {};
+            if (!legs.empty() && field.args[1] != index)
+                return {};
+            index = field.args[1];
+            const auto& p = a.node(field.args[0]);
+            if (local(p) != "Mom" || p.args.size() != 1 || !a.leg(p.args[0]))
+                return {};
+            legs.push_back(p.args[0]);
+        }
+        Id p = a.call("Mom", {a.call("Multiparticle", std::move(legs))});
+        return tensor{tensor_kind::momentum, p, index};
     }
     terms expansion(Id id, bool keep_vectors) {
         if (!contains_tensor(id))
@@ -254,6 +279,8 @@ class conversion {
                      {{h == "LorentzMetric" ? tensor_kind::metric : tensor_kind::momentum, n.args.at(0),
                        n.args.at(1)}}}};
         if (h == "Plus") {
+            if (auto p = momentum_sum(n))
+                return {{{}, {}, {*p}}};
             terms out;
             for (Id child : n.args) {
                 auto t = expansion(child, keep_vectors);
