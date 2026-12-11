@@ -17,6 +17,19 @@ void testKinematics() {
         if (a.simplify(result) != result)
             throw std::runtime_error(std::string("Non-idempotent kinematic reduction: ") + input);
     };
+    a.setKinematics({a.atom("m"), a.atom("m"), a.integer(0), a.integer(0)}, {});
+    equal("Times[MomProd[3,4],Power[PropDen[Mom[Multiparticle[3,4]],0],-2]]",
+          "Times[Rational[1,2],Power[PropDen[Mom[Multiparticle[3,4]],0],-1]]");
+    equal("Times[MomProd[1,3],Power[PropDen[Mom[Multiparticle[2,4]],m],-1]]", "Rational[1,2]");
+    equal("Times[MomProd[1,2],Power[PropDen[Mom[Multiparticle[1,2]],m],-1]]",
+          "Times[MomProd[1,2],Power[PropDen[Mom[Multiparticle[1,2]],m],-1]]");
+    equal("Times[MomProd[3,4],Power[PropDen[Mom[Multiparticle[3,4]],0,width],-1]]",
+          "Times[MomProd[3,4],Power[PropDen[Mom[Multiparticle[3,4]],0,width],-1]]");
+    equal("Times[MomProd[1,3],Power[PropDen[Mom[Multiparticle[1,4]],m],-1]]",
+          "Times[MomProd[1,3],Power[PropDen[Mom[Multiparticle[1,4]],m],-1]]");
+    equal("MomProd[3,4]", "MomProd[3,4]");
+    a.setKinematics({a.integer(3), a.integer(4), a.integer(0), a.integer(0), a.integer(0)}, {});
+    equal("Times[MomProd[1,2],Power[PropDen[Mom[Multiparticle[3,4,5]],5],-1]]", "Rational[1,2]");
     a.setKinematics(masses, {});
     equal("Mass[2]", "3");
     equal("MomProd[1,1]", "4");

@@ -347,6 +347,42 @@ Id fourPointCutMinor(Algebra& a, Id product) {
     return product;
 }
 
+// On external mass shells, 2 p_i.p_j equals (p_i+p_j)^2-M^2
+// exactly when m_i^2+m_j^2=M^2. Cancel only an existing inverse
+// propagator; a different exchanged mass leaves a regular remainder.
+Id cancel_external_dot(Algebra& a, Id product) {
+    const auto& factors = a.node(product).args;
+    for (std::size_t i = 0; i < factors.size(); ++i) {
+        const auto& dot = a.node(factors[i]);
+        if (dot.head != "MomProd" || dot.args.size() != 2) continue;
+        int first = a.leg(dot.args[0]), second = a.leg(dot.args[1]);
+        if (!external(a, first) || !external(a, second) || first == second) continue;
+        if (first > second) std::swap(first, second);
+        for (std::size_t j = 0; j < factors.size(); ++j) {
+            const auto& power = a.node(factors[j]);
+            if (power.head != "Power" || power.args.size() != 2) continue;
+            const auto& pole = a.node(power.args[0]);
+            if (pole.head != "PropDen" || pole.args.size() != 2) continue;
+            mpq_class exponent;
+            if (!a.number(power.args[1], exponent) || exponent.get_den() != 1 || exponent >= 0)
+                continue;
+            const auto side = insertion(a, pole.args.front());
+            if (!side) continue;
+            const Legs pair{first, second};
+            if (*side != pair && (side->size()+2 != a.masses().size() || complement(a,*side) != pair))
+                continue;
+            const Id mass_sum = a.add({a.pow(a.masses()[first-1],2), a.pow(a.masses()[second-1],2)});
+            if (mass_sum != a.pow(pole.args[1],2)) continue;
+            auto reduced = factors;
+            reduced[i] = a.exact(mpq_class(1,2));
+            reduced[j] = a.call("Power",{power.args[0],a.exact(exponent+1)});
+            const Id result = a.mul(std::move(reduced));
+            if (a.cost(result) <= a.cost(product)) return result;
+        }
+    }
+    return product;
+}
+
 } // namespace
 
 // For a squared propagator momentum, either side of an all-incoming
@@ -364,8 +400,10 @@ Id canonical_propagator(Algebra& algebra, Id id) {
 
 Id reduceKinematics(Algebra& algebra, Id id, bool useInternal) {
     const auto& n = algebra.node(id);
-    if (n.head == "Times" && useInternal && algebra.masses().size() == 4 && !algebra.shells().empty())
-        return fourPointCutMinor(algebra, id);
+    if (n.head == "Times" && useInternal) {
+        if (algebra.shells().empty()) return cancel_external_dot(algebra, id);
+        if (algebra.masses().size() == 4) return fourPointCutMinor(algebra, id);
+    }
     if (n.head == "Mass" && n.args.size() == 1) {
         if (auto legs = members(algebra, n.args[0]))
             if (auto mass = directMass(algebra, *legs, useInternal))
