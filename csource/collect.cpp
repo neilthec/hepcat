@@ -18,6 +18,9 @@ using Terms = std::vector<Id>;
 using Rank = std::pair<std::size_t, std::size_t>;
 constexpr std::size_t maxTerms = 4096;
 constexpr std::size_t maxProducts = 60000;
+constexpr std::size_t scoreTerms = 131072;
+constexpr std::size_t scoreProducts = 4000000;
+constexpr int scorePower = 4096;
 constexpr std::size_t maxScore = std::numeric_limits<std::size_t>::max()/2;
 std::size_t cappedMul(std::size_t a, std::size_t b) {
     return a && b > maxScore/a ? maxScore : a*b;
@@ -143,12 +146,18 @@ private:
     int exponent_limit;
     std::size_t work=0;
     std::unordered_map<Id,Id> memo;
+public:
+    void charge(std::size_t left, std::size_t right) {
+        if (right && left > (product_limit - work) / right) throw TooLarge{};
+        work += left * right;
+    }
     Id product(Id x, Id y) {
         const auto& nx=algebra.node(x); const auto& ny=algebra.node(y);
         const bool xsum=nx.head=="Plus", ysum=ny.head=="Plus";
         if (!xsum && !ysum) return algebra.mul({x,y});
         const Terms xs=xsum ? nx.args : Terms{x}, ys=ysum ? ny.args : Terms{y};
-        if (xs.size() > term_limit/ys.size() || (work+=xs.size()*ys.size())>product_limit) throw TooLarge{};
+        if (ys.size() && xs.size() > term_limit/ys.size()) throw TooLarge{};
+        charge(xs.size(), ys.size());
         Terms terms;
         terms.reserve(xs.size()*ys.size());
         for (Id u : xs) for (Id v : ys) terms.push_back(algebra.mul({u,v}));
@@ -1088,7 +1097,7 @@ Id collect_parameter_monomials(Algebra& a, Id input) {
 std::size_t expression_complexity(const Algebra& source, Id root) {
     Algebra trial(&source);
     try {
-        auto expanded = Expansion(trial, -1, 131072, 4000000, 4096).run(root);
+        auto expanded = Expansion(trial, -1, scoreTerms, scoreProducts, scorePower).run(root);
         if (expanded == trial.integer(0)) return 0;
         auto result = score(trial, expanded);
         if (result >= maxScore) throw std::overflow_error("expression complexity exceeds the numeric range");
@@ -1180,17 +1189,183 @@ class PropagatorCoefficients {
         return total;
     }
 };
+
+// Stream the final products in a common Laurent order. All copies of a
+// monomial, even those from different summands, then arrive consecutively.
+// We only store the two input polynomials and one key per product row.
+class ProductScore {
+    using Powers = std::vector<std::pair<Id, long>>;
+    struct Term { Powers powers; mpq_class coefficient = 1; };
+    using Polynomial = std::vector<Term>;
+
+    // Lexicographic order on exponent vectors, including implicit zeros.
+    // Multiplying an entire row by the same monomial preserves this order.
+    static bool less(const Powers& x, const Powers& y) {
+        std::size_t i = 0;
+        while (i < x.size() && i < y.size() && x[i] == y[i]) ++i;
+        if (i == x.size() && i == y.size()) return false;
+        if (i == y.size() || (i < x.size() && x[i].first < y[i].first)) return x[i].second < 0;
+        if (i == x.size() || y[i].first < x[i].first) return y[i].second > 0;
+        return x[i].second < y[i].second;
+    }
+
+    struct Row {
+        const Term *left, *right, *end;
+        Powers key;
+        bool operator<(const Row& other) const { return less(other.key, key); }
+        void update_key() {
+            key.clear();
+            auto i = left->powers.begin(), j = right->powers.begin();
+            while (i != left->powers.end() || j != right->powers.end()) {
+                if (j == right->powers.end() || (i != left->powers.end() && i->first < j->first))
+                    key.push_back(*i++);
+                else if (i == left->powers.end() || j->first < i->first)
+                    key.push_back(*j++);
+                else {
+                    long e;
+                    if (__builtin_add_overflow(i->second, j->second, &e)) throw TooLarge{};
+                    if (e) key.emplace_back(i->first, e);
+                    ++i;
+                    ++j;
+                }
+            }
+        }
+    };
+
+    Algebra a;
+    Expansion expand;
+    std::unordered_map<Id, Polynomial> polynomials;
+    std::vector<Row> rows;
+    std::size_t stored = 0;
+    std::unordered_map<std::uint64_t, Measure> weights;
+
+    Term monomial(Id term) const {
+        Term t;
+        auto factor = [&](Id f) {
+            mpq_class value;
+            if (a.number(f, value)) { t.coefficient *= value; return; }
+            const auto& n = a.node(f);
+            long e = 1;
+            if (n.head == "Power" && n.args.size() == 2 && a.number(n.args[1], value) && value.get_den() == 1) {
+                if (!value.get_num().fits_slong_p()) throw TooLarge{};
+                e = value.get_num().get_si();
+                f = n.args[0];
+                // Keep inverse sums and products indivisible, as in Expansion.
+                // A positive grouped product could flatten after cancellation.
+                if (e > 0 && a.node(f).head == "Times") throw TooLarge{};
+            }
+            t.powers.emplace_back(f, e);
+        };
+        const auto& n = a.node(term);
+        if (n.head == "Times") for (auto f : n.args) factor(f);
+        else factor(term);
+        std::sort(t.powers.begin(), t.powers.end());
+        return t;
+    }
+
+    std::size_t width(Id i) const {
+        const auto& n = a.node(i);
+        return n.head == "Plus" ? n.args.size() : 1;
+    }
+    const Polynomial& terms(Id id) {
+        auto [it, fresh] = polynomials.try_emplace(id);
+        if (!fresh) return it->second;
+        auto& result = it->second;
+        if (width(id) > scoreTerms - stored) throw TooLarge{};
+        stored += width(id);
+        const auto& n = a.node(id);
+        if (n.head == "Plus") {
+            result.reserve(n.args.size());
+            for (auto t : n.args) result.push_back(monomial(t));
+        } else if (id != a.integer(0)) result.push_back(monomial(id));
+        std::sort(result.begin(), result.end(), [](const Term& x, const Term& y) {
+            return less(x.powers, y.powers);
+        });
+        return result;
+    }
+
+    void add(Id id) {
+        Id x = a.integer(1), y = x;
+        const auto& n = a.node(id);
+        if (n.head == "Times") {
+            // Grow the narrower side, collecting equal powers as we go.
+            for (auto child : n.args) {
+                if (width(x) > width(y)) std::swap(x, y);
+                x = expand.product(x, expand.run(child));
+            }
+        } else x = expand.run(id);
+        const auto* p = &terms(x);
+        const auto* q = &terms(y);
+        if (p->empty() || q->empty()) return;
+        if (p->size() > q->size()) std::swap(p, q);
+        expand.charge(p->size(), q->size());
+        if (p->size() > scoreTerms - rows.size()) throw TooLarge{};
+        for (const auto& t : *p) {
+            rows.push_back({&t, q->data(), q->data() + q->size(), {}});
+            rows.back().update_key();
+        }
+    }
+
+    std::size_t weight(const Powers& key) {
+        Measure w;
+        for (auto [base, e] : key) if (e > 0) {
+            if (e > std::numeric_limits<int>::max()) throw TooLarge{};
+            auto [it, fresh] = weights.try_emplace((std::uint64_t(base) << 32) | std::uint32_t(e));
+            if (fresh) it->second = measure(a, a.pow(base, e));
+            w.branches = cappedMul(w.branches, it->second.branches);
+            w.degree = std::min(maxScore, w.degree + it->second.degree);
+        }
+        return cappedMul(w.branches, 1 + cappedMul(4, w.degree));
+    }
+
+  public:
+    explicit ProductScore(const Algebra& source) : a(&source), expand(a, -1, scoreTerms, scoreProducts, scorePower) {}
+    std::size_t score(Id root) {
+        const auto& n = a.node(root);
+        if (n.head == "Plus") for (auto t : n.args) add(t);
+        else add(root);
+        std::make_heap(rows.begin(), rows.end());
+        Powers key;
+        mpq_class coefficient;
+        std::size_t result = 0;
+        while (!rows.empty()) {
+            key = rows.front().key;
+            coefficient = 0;
+            do {
+                std::pop_heap(rows.begin(), rows.end());
+                auto& row = rows.back();
+                coefficient += row.left->coefficient * row.right->coefficient;
+                if (++row.right == row.end) rows.pop_back();
+                else {
+                    row.update_key();
+                    std::push_heap(rows.begin(), rows.end());
+                }
+            } while (!rows.empty() && key == rows.front().key);
+            if (coefficient != 0) result += weight(key);
+            if (result >= maxScore) throw std::overflow_error("expression complexity exceeds the numeric range");
+        }
+        return result;
+    }
+};
 } // namespace
 
 std::size_t reported_expression_complexity(const Algebra& a, Id id) {
     try {
         return expression_complexity(a, id);
     } catch (const std::length_error&) {
-        try {
-            return PropagatorCoefficients(a).score(id);
-        } catch (const TooLarge&) {
-            throw std::length_error("complexity expansion exceeds the monomial budget");
-        }
+        // Try the cheaper coefficient split before merging general products.
+    }
+    try {
+        return PropagatorCoefficients(a).score(id);
+    } catch (const TooLarge&) {
+        // The expression has no useful propagator partition.
+    } catch (const std::length_error&) {
+        // A coefficient itself exceeds the ordinary expansion budget.
+    }
+    try {
+        return ProductScore(a).score(id);
+    } catch (const TooLarge&) {
+        throw std::length_error("complexity expansion exceeds the monomial budget");
     }
 }
 } // namespace hepcat

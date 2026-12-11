@@ -248,5 +248,36 @@ int main() {
     if (reported_expression_complexity(a, a.mul({a.pow(sqrt2,6), many_poles})) != 1023 * 130 * 9)
         throw std::runtime_error("Large pole classes did not combine with their correct weights");
 
+    // This product has more than 131072 monomials before and after collection.
+    // The two terms with no momentum insertions collide at x0 y0. The shifted
+    // denominator stays opaque. A second summand cancels all X Y terms exactly.
+    std::vector<Id> left, right;
+    constexpr int count = 370;
+    for (int i = 0; i < count; ++i) {
+        left.push_back(a.atom("a" + std::to_string(i)));
+        right.push_back(a.atom("b" + std::to_string(i)));
+    }
+    Id X = a.add(left), Y = a.add(right), w = sandwich(1,p34,2);
+    Id left_sum = a.add({a.mul({w,X}),left.front()});
+    Id right_sum = a.add({a.mul({a.pow(w,-1),Y}),right.front()});
+    Id large_sum = a.mul({rational_pole,left_sum,right_sum});
+    // Each w has two branches and one momentum. Its inverse has unit weight.
+    if (reported_expression_complexity(a,large_sum) != count*count + 11*count)
+        throw std::runtime_error("Streamed products lost a Laurent power or a shared term");
+    Id residual = a.add({a.mul({a.exact(mpq_class(1,3)),large_sum}),
+                         a.mul({a.exact(mpq_class(-1,3)),rational_pole,X,Y})});
+    if (reported_expression_complexity(a,residual) != 11*count+1)
+        throw std::runtime_error("Streamed products missed exact cross-summand cancellation");
+    Id difference = a.add({residual,
+        a.mul({a.exact(mpq_class(-1,3)),rational_pole,
+            a.add({a.mul({w,X,right.front()}),a.mul({a.pow(w,-1),Y,left.front()}),
+                   a.mul({left.front(),right.front()})})})});
+    if (reported_expression_complexity(a,difference) != 0)
+        throw std::runtime_error("A zero polynomial retained a score after merging products");
+    bool exceeded = false;
+    try { (void)reported_expression_complexity(a, product); }
+    catch (const std::length_error&) { exceeded = true; }
+    if (!exceeded) throw std::runtime_error("Streaming ignored the work limit");
+
     std::cout << "Sparse collection identities passed\n";
 }
