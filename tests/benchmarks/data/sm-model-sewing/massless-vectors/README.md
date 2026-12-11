@@ -32,11 +32,28 @@ The [independent MadGraph comparison](madgraph.tsv) held the gluon helicities fi
 
 ## Alternating gluon helicities
 
-For `c,C,G.+,G.-,G.+,G.-`, the constructor retained 14 moving products. The result has 139,074 leaves. The expanded complexity score exceeds the monomial budget. The first two trials (p3 and p4) stopped when evaluating that cost. In p5, the constructor measures only the changed contribution, and the driver reports an unavailable total score separately from the validation result.
+For `c,C,G.+,G.-,G.+,G.-`, the constructor retained 14 moving products. The validated expression has **complexity 46,390,878** and 139,074 leaves. The large difference between these two measures comes mainly from one product. After collecting its factors, the thirteenth product multiplies 508 monomials by 4,162. The fourteenth multiplies 508 by 317. Collecting all fourteen products gives 1,506,234 distinct monomials with nonzero coefficients. The score also counts branches from momentum sums and weights each numerator momentum.
 
 The p5 expression passed all 25 physical-pole checks and all 100,000 signed comparisons, including 24,135 nonzero samples. The maximum relative discrepancy was 3.97 × 10⁻¹³, with no precision replays. On four cores, construction took 273.96 s at a peak of 119.13 MB. The complete run took 866.60 s at a peak of 139.64 MB. The p6 construction profile on the same node produced a byte-identical expression in 83.67 s at a peak of 125.46 MB. Only p5 ran the complete signed comparison for this pair of revisions.
 
-An isolated replay of the saved alternating-helicity expression (job 51217) also exceeded the scoring budget with the limits raised to 524,288 monomials and 16,000,000 products, four times their usual values. The replay took 0.70 s and peaked at 26.8 MB. These limits apply to expanding the expression for its score. Construction and validation use the stored, factored expression.
+### Computing the score without storing the full expansion
+
+The early trials p3 and p4 stopped at the size check. Revision p5 saved the signed result and reported the score as unavailable. Raising the monomial limit from 131,072 to 524,288 still left too little room for the largest product. We retained the original entries in [the signed run table](signed.tsv) and [replayed the same saved expressions](score-replay.tsv). The expression hashes match those in the signed runs.
+
+The scorer can now merge sorted rows of products across all summands, adding their rational coefficients exactly before counting any surviving monomial. It partitions the factors starting with the widest sum. This keeps the large sum separate when the other factors together form a smaller polynomial. The scoring rule and the saved amplitude are unchanged.
+
+| Scoring the alternating expression on one CPU | Exact score | Scoring time (s) | Peak memory (MB) |
+| --- | ---: | ---: | ---: |
+| Full expansion with a raised limit | 46,390,878 | 56.36 | 1,326.2 |
+| Merged products, widest factors first | 46,390,878 | 3.80 | 31.4 |
+
+These two runs used the same program and compute node. The timer covers scoring alone. Peak resident memory covers the entire replay, including the expression round trip. The reference run allowed 3,145,728 terms and 16,000,000 products. The streaming run used the usual limits of 131,072 terms in memory and 4,000,000 products. Three additional replays of each saved expression returned 46,390,878 for `+-+-` and 26,566 for `--+-` every time.
+
+To reproduce the alternating case, run the command below with the build described in [Reproduction](#reproduction). The driver records the score in `construction.txt` after the signed comparison. To score an existing native expression, read the text from `amplitude.expr` into `hepcat::amp_expression` with the original external masses and call `amp.complexity()`.
+
+```sh
+tests/results/null-build/hepcat-sm-six-point . tests/results/null-charm-alternating 100000 863795 4 --method sewing c C G.+ G.- G.+ G.-
+```
 
 ## A quark-pair control with two photons
 
