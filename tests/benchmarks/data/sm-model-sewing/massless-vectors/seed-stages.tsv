@@ -1,0 +1,74 @@
+version	process	job	seconds	rss_bytes	stage
+base	charm	50980	2.6811e-05	39079936	Generate independent lower-point factorization products
+base	charm	50980	11.6685249	53649408	Sew complete blocks and remaining model vertices
+base	charm	50980	12.2192161	53649408	Check the continuation of the sewn amplitudes
+base	charm	50980	43.26765752	53649408	Sew elementary model vertices
+base	charm	50980	44.15346309	58417152	Check the elementary sewn continuation
+base	charm	50980	80.29069762	58687488	Sew with a common pair of null-vector reference spinors
+base	charm	50980	80.29071603	58687488	Fit missing signed residues of the sewn seed
+base	charm	50980	80.33805025	58687488	Project the sewn seed onto its physical factorization channels
+base	colorscreen	50948	2.8882e-05	39079936	Generate independent lower-point factorization products
+base	colorscreen	50948	62.27876918	107008000	Sew complete blocks and remaining model vertices
+base	colorscreen	50948	62.8671662	107008000	Check the continuation of the sewn amplitudes
+base	colorscreen	50948	64.05861837	107520000	Sew elementary model vertices
+base	colorscreen	50948	65.16474678	107520000	Check the elementary sewn continuation
+base	colorscreen	50948	68.67702175	107520000	Sew with a common pair of null-vector reference spinors
+base	colorscreen	50948	68.67891228	107520000	Fit missing signed residues of the sewn seed
+base	colorscreen	50948	68.78056419	107520000	Project the sewn seed onto its physical factorization channels
+base	escreen	50947	2.704e-05	39079936	Generate independent lower-point factorization products
+base	escreen	50947	22.7204694	102129664	Sew complete blocks and remaining model vertices
+base	escreen	50947	23.02946913	102129664	Check the continuation of the sewn amplitudes
+base	escreen	50947	23.42257467	102129664	Sew elementary model vertices
+base	escreen	50947	24.03958459	102129664	Check the elementary sewn continuation
+base	escreen	50947	27.17939942	102129664	Validate
+p1	charm	50984	1.3611e-05	39145472	Generate independent lower-point factorization products
+p1	charm	50984	12.6036126	53506048	Sew complete blocks and remaining model vertices
+p1	charm	50984	12.85074803	53506048	Check the continuation of the sewn amplitudes
+p1	charm	50984	36.11051733	53506048	Sewed 3 massless-vector products across 81 elementary trees
+p1	charm	50984	36.11447779	53506048	Sew complete blocks and remaining model vertices
+p1	charm	50984	36.71913355	53506048	Check the original sewn continuation
+p1	charm	50984	69.31271556	53506048	Sew elementary model vertices
+p1	charm	50984	70.26971336	58335232	Check the elementary sewn continuation
+p1	charm	50984	106.818927	58605568	Sew with a common pair of null-vector reference spinors
+p1	charm	50984	106.8189462	58605568	Fit missing signed residues of the sewn seed
+p1	charm	50984	106.8661578	58605568	Project the sewn seed onto its physical factorization channels
+p1	colorscreen	50986	1.7682e-05	39145472	Generate independent lower-point factorization products
+p1	colorscreen	50986	57.30461802	106971136	Sew complete blocks and remaining model vertices
+p1	colorscreen	50986	57.93292008	106971136	Check the continuation of the sewn amplitudes
+p1	colorscreen	50986	59.10673806	106971136	Sewed 4 massless-vector products across 16 elementary trees
+p1	colorscreen	50986	59.11048661	106971136	Sew complete blocks and remaining model vertices
+p1	colorscreen	50986	59.64663563	106971136	Check the original sewn continuation
+p1	colorscreen	50986	60.74924546	106971136	Sew elementary model vertices
+p1	colorscreen	50986	61.75488517	106971136	Check the elementary sewn continuation
+p1	colorscreen	50986	64.98125798	106971136	Sew with a common pair of null-vector reference spinors
+p1	colorscreen	50986	64.98302713	106971136	Fit missing signed residues of the sewn seed
+p1	colorscreen	50986	65.07518927	106971136	Project the sewn seed onto its physical factorization channels
+p1	escreen	50985	1.6034e-05	39145472	Generate independent lower-point factorization products
+p1	escreen	50985	22.27793212	101789696	Sew complete blocks and remaining model vertices
+p1	escreen	50985	22.62133597	101789696	Check the continuation of the sewn amplitudes
+p1	escreen	50985	23.10619439	102121472	Sewed 2 massless-vector products across 8 elementary trees
+p1	escreen	50985	23.10998147	102121472	Sew complete blocks and remaining model vertices
+p1	escreen	50985	23.41527695	102121472	Check the original sewn continuation
+p1	escreen	50985	23.80306575	102121472	Sew elementary model vertices
+p1	escreen	50985	24.41310269	102121472	Check the elementary sewn continuation
+p1	escreen	50985	27.49924185	102121472	Validate
+p1	qedscreen	50987	1.6894e-05	25645056	Generate independent lower-point factorization products
+p1	qedscreen	50987	3.232623376	25645056	Sew complete blocks and remaining model vertices
+p1	qedscreen	50987	4.50906403	25645056	Check the continuation of the sewn amplitudes
+p1	qedscreen	50987	5.154439482	25645056	Sewed 4 massless-vector products across 16 elementary trees
+p1	qedscreen	50987	5.154573483	25645056	Sew complete blocks and remaining model vertices
+p1	qedscreen	50987	6.434190943	25645056	Check the original sewn continuation
+p1	qedscreen	50987	6.943951076	25645056	Sew elementary model vertices
+p1	qedscreen	50987	9.447872236	26591232	Check the elementary sewn continuation
+p1	qedscreen	50987	10.46881267	26591232	Validate
+p2	charm	51092	1.8453e-05	39276544	Generate independent lower-point factorization products
+p2	charm	51092	12.77580956	53514240	Sew complete blocks and remaining model vertices
+p2	charm	51092	13.01934822	53514240	Check the continuation of the sewn amplitudes
+p2	charm	51092	36.44142933	53514240	Sewed 3 massless-vector products across 81 elementary trees
+p2	charm	51092	36.44543966	53514240	Sew complete blocks and remaining model vertices
+p2	charm	51092	37.07610342	53514240	Check the original sewn continuation
+p2	charm	51092	70.86075583	53514240	Sew elementary model vertices
+p2	charm	51092	71.84057734	58343424	Check the elementary sewn continuation
+p2	charm	51092	110.9008307	58343424	Sew with a common pair of null-vector reference spinors
+p2	charm	51092	110.9008523	58343424	Fit missing signed residues of the sewn seed
+p2	charm	51092	110.9529329	58343424	Project the sewn seed onto its physical factorization channels

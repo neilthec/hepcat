@@ -1,0 +1,584 @@
+version	process	job	candidate	kind	check	samples	status
+base	charm	50980	1	Reference	Reference independence	0	PASS
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	61	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	25	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	25	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[3,4]],0]	14	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[3,6]],0]	14	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[4,6]],0]	14	FAIL
+base	charm	50980	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+base	charm	50980	1	Spurious	Kinematic denominator cancellation	31	FAIL
+base	charm	50980	1	HighEnergy	Fixed-angle E^-2	7	FAIL
+base	charm	50980	2	Reference	Reference independence	0	PASS
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	61	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	25	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	20	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	61	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[3,4]],0]	91	UNRESOLVED
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[3,6]],0]	146	UNRESOLVED
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[4,6]],0]	62	FAIL
+base	charm	50980	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+base	charm	50980	2	Spurious	Kinematic denominator cancellation	31	FAIL
+base	charm	50980	2	HighEnergy	Fixed-angle E^-2	7	FAIL
+base	colorscreen	50948	1	Reference	Reference independence	0	PASS
+base	colorscreen	50948	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	1	Spurious	Kinematic denominator cancellation	0	PASS
+base	colorscreen	50948	1	HighEnergy	Fixed-angle E^-2	1	FAIL
+base	colorscreen	50948	2	Reference	Reference independence	0	PASS
+base	colorscreen	50948	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+base	colorscreen	50948	2	Spurious	Kinematic denominator cancellation	0	PASS
+base	colorscreen	50948	2	HighEnergy	Fixed-angle E^-2	1	FAIL
+base	escreen	50947	1	Reference	Reference independence	0	PASS
+base	escreen	50947	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+base	escreen	50947	1	Spurious	Kinematic denominator cancellation	0	PASS
+base	escreen	50947	1	HighEnergy	Fixed-angle E^-2	1	FAIL
+base	escreen	50947	2	Reference	Reference independence	0	PASS
+base	escreen	50947	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+base	escreen	50947	2	Spurious	Kinematic denominator cancellation	0	PASS
+base	escreen	50947	2	HighEnergy	Fixed-angle E^-2	3	PASS
+p1	charm	50984	1	Reference	Reference independence	0	PASS
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	300	PASS
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	300	PASS
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[3,4]],0]	14	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[3,6]],0]	14	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[4,5]],0]	25	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[4,6]],0]	14	FAIL
+p1	charm	50984	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	25	FAIL
+p1	charm	50984	1	Spurious	Kinematic denominator cancellation	31	FAIL
+p1	charm	50984	1	HighEnergy	Fixed-angle E^-2	7	FAIL
+p1	charm	50984	2	Reference	Reference independence	0	PASS
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	61	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	25	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	25	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[3,4]],0]	14	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[3,6]],0]	14	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[4,6]],0]	14	FAIL
+p1	charm	50984	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+p1	charm	50984	2	Spurious	Kinematic denominator cancellation	31	FAIL
+p1	charm	50984	2	HighEnergy	Fixed-angle E^-2	7	FAIL
+p1	charm	50984	3	Reference	Reference independence	0	PASS
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	61	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	25	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	20	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	61	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[3,4]],0]	91	UNRESOLVED
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[3,6]],0]	146	UNRESOLVED
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[4,6]],0]	62	FAIL
+p1	charm	50984	3	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+p1	charm	50984	3	Spurious	Kinematic denominator cancellation	31	FAIL
+p1	charm	50984	3	HighEnergy	Fixed-angle E^-2	7	FAIL
+p1	colorscreen	50986	1	Reference	Reference independence	0	PASS
+p1	colorscreen	50986	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	1	Spurious	Kinematic denominator cancellation	1	FAIL
+p1	colorscreen	50986	1	HighEnergy	Fixed-angle E^-2	1	FAIL
+p1	colorscreen	50986	2	Reference	Reference independence	0	PASS
+p1	colorscreen	50986	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Md"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	2	Spurious	Kinematic denominator cancellation	0	PASS
+p1	colorscreen	50986	2	HighEnergy	Fixed-angle E^-2	1	FAIL
+p1	colorscreen	50986	3	Reference	Reference independence	0	PASS
+p1	colorscreen	50986	3	Physical	PropDen[Mom[Multiparticle[1,2]],0]	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""MW"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mu"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""MW"",""SM"",""Real""]]"	1	FAIL
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Md"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	PropDen[Mom[Multiparticle[5,6]],0]	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	24	PASS
+p1	colorscreen	50986	3	Spurious	Kinematic denominator cancellation	0	PASS
+p1	colorscreen	50986	3	HighEnergy	Fixed-angle E^-2	1	FAIL
+p1	escreen	50985	1	Reference	Reference independence	0	PASS
+p1	escreen	50985	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	1	Spurious	Kinematic denominator cancellation	1	FAIL
+p1	escreen	50985	1	HighEnergy	Fixed-angle E^-2	1	FAIL
+p1	escreen	50985	2	Reference	Reference independence	0	PASS
+p1	escreen	50985	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Me"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	1	FAIL
+p1	escreen	50985	2	Spurious	Kinematic denominator cancellation	0	PASS
+p1	escreen	50985	2	HighEnergy	Fixed-angle E^-2	1	FAIL
+p1	escreen	50985	3	Reference	Reference independence	0	PASS
+p1	escreen	50985	3	Physical	PropDen[Mom[Multiparticle[1,2]],0]	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,2,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Me"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Mm"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	PropDen[Mom[Multiparticle[5,6]],0]	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""Mh"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Physical	"PropDen[Mom[Multiparticle[5,6]],ModelParameter[""MZ"",""SM"",""Real""]]"	12	PASS
+p1	escreen	50985	3	Spurious	Kinematic denominator cancellation	0	PASS
+p1	escreen	50985	3	HighEnergy	Fixed-angle E^-2	3	PASS
+p1	qedscreen	50987	1	Reference	Reference independence	0	PASS
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	12	PASS
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	12	PASS
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[1,3]],0]	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[1,3,5]],0]	12	PASS
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[1,3,6]],0]	12	PASS
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[2,4]],0]	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	PropDen[Mom[Multiparticle[3,4]],0]	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	1	Spurious	Kinematic denominator cancellation	1	FAIL
+p1	qedscreen	50987	1	HighEnergy	Fixed-angle E^-2	3	PASS
+p1	qedscreen	50987	2	Reference	Reference independence	0	PASS
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	12	PASS
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	12	PASS
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[1,3]],0]	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[1,3,5]],0]	12	PASS
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[1,3,6]],0]	12	PASS
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[2,4]],0]	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	PropDen[Mom[Multiparticle[3,4]],0]	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	1	FAIL
+p1	qedscreen	50987	2	Spurious	Kinematic denominator cancellation	0	PASS
+p1	qedscreen	50987	2	HighEnergy	Fixed-angle E^-2	3	PASS
+p1	qedscreen	50987	3	Reference	Reference independence	0	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[1,2]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[1,2,3]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[1,2,4]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[1,3]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[1,3,5]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[1,3,6]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[2,4]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	PropDen[Mom[Multiparticle[3,4]],0]	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[3,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[3,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[4,5]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Physical	"PropDen[Mom[Multiparticle[4,6]],ModelParameter[""Me"",""native-3df46016bb142e2a0bb4c63b82ef7606"",""Real""]]"	12	PASS
+p1	qedscreen	50987	3	Spurious	Kinematic denominator cancellation	0	PASS
+p1	qedscreen	50987	3	HighEnergy	Fixed-angle E^-2	3	PASS
+p2	charm	51092	1	Reference	Reference independence	0	PASS
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	300	PASS
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	300	PASS
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[3,4]],0]	14	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[3,6]],0]	14	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[4,6]],0]	14	FAIL
+p2	charm	51092	1	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+p2	charm	51092	1	Spurious	Kinematic denominator cancellation	31	FAIL
+p2	charm	51092	1	HighEnergy	Fixed-angle E^-2	7	FAIL
+p2	charm	51092	2	Reference	Reference independence	0	PASS
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	61	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	25	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	25	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	300	PASS
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	13	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[3,4]],0]	14	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[3,6]],0]	14	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[4,6]],0]	14	FAIL
+p2	charm	51092	2	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+p2	charm	51092	2	Spurious	Kinematic denominator cancellation	31	FAIL
+p2	charm	51092	2	HighEnergy	Fixed-angle E^-2	7	FAIL
+p2	charm	51092	3	Reference	Reference independence	0	PASS
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[1,2]],0]	25	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[1,2,3]],0]	61	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[1,2,4]],0]	25	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[1,2,5]],0]	300	PASS
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[1,2,6]],0]	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,3,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,3,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,3,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,4,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,4,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,5,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[1,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	20	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[2,3]],ModelParameter[""Mc"",""SM"",""Real""]]"	61	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[2,4]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[2,5]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	"PropDen[Mom[Multiparticle[2,6]],ModelParameter[""Mc"",""SM"",""Real""]]"	25	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[3,4]],0]	91	UNRESOLVED
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[3,5]],0]	25	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[3,6]],0]	146	UNRESOLVED
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[4,5]],0]	61	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[4,6]],0]	62	FAIL
+p2	charm	51092	3	Physical	PropDen[Mom[Multiparticle[5,6]],0]	157	FAIL
+p2	charm	51092	3	Spurious	Kinematic denominator cancellation	31	FAIL
+p2	charm	51092	3	HighEnergy	Fixed-angle E^-2	7	FAIL

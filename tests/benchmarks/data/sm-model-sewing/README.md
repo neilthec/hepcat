@@ -11,6 +11,11 @@ to numerator reduction and channel selection. It also includes independent
 five- and six-point cases, a comparison of cut orderings, and a charged-current
 family tested in CalcHEP and MadGraph. [Measurements and reproduction instructions](optimizations/README.md).
 
+The [six-point massless-vector study](massless-vectors/README.md) follows the
+charm-pair and four-gluon timeout through the choice of a common shift and
+the simplification of a lower four-gluon factor. It records the residues,
+construction times and independent checks of the resulting expressions.
+
 ## Complete four-point inventory
 
 Both constructors passed all **388 labeled four-point states** on the same

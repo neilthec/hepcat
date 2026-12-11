@@ -1,0 +1,22 @@
+version	process	job	candidate	stage	score	leaves	products	peak_bytes	Physical_PASS	Physical_FAIL	Physical_UNRESOLVED	Reference_PASS	Reference_FAIL	Reference_UNRESOLVED	Spurious_PASS	Spurious_FAIL	Spurious_UNRESOLVED	HighEnergy_PASS	HighEnergy_FAIL	HighEnergy_UNRESOLVED
+base	charm	50980	1	Check the continuation of the sewn amplitudes	unavailable: complexity expansion exceeds the monomial budget	294671	24	53649408	7	18	0	1	0	0	0	1	0	0	1	0
+base	charm	50980	2	Check the elementary sewn continuation	unavailable: complexity expansion exceeds the monomial budget	437358	24	58687488	1	22	2	1	0	0	0	1	0	0	1	0
+base	colorscreen	50948	1	Check the continuation of the sewn amplitudes	27222	75934	32	107520000	12	16	0	1	0	0	1	0	0	0	1	0
+base	colorscreen	50948	2	Check the elementary sewn continuation	121549	189700	32	107520000	24	4	0	1	0	0	1	0	0	0	1	0
+base	escreen	50947	1	Check the continuation of the sewn amplitudes	15874	20633	24	102129664	10	14	0	1	0	0	1	0	0	0	1	0
+base	escreen	50947	2	Check the elementary sewn continuation	58152	48844	24	102129664	24	0	0	1	0	0	1	0	0	1	0	0
+p1	charm	50984	1	Check the continuation of the sewn amplitudes	unavailable: complexity expansion exceeds the monomial budget	100400	24	53506048	10	15	0	1	0	0	0	1	0	0	1	0
+p1	charm	50984	2	Check the original sewn continuation	unavailable: complexity expansion exceeds the monomial budget	294671	24	53506048	7	18	0	1	0	0	0	1	0	0	1	0
+p1	charm	50984	3	Check the elementary sewn continuation	unavailable: complexity expansion exceeds the monomial budget	437358	24	58605568	1	22	2	1	0	0	0	1	0	0	1	0
+p1	colorscreen	50986	1	Check the continuation of the sewn amplitudes	84314	43373	32	106971136	12	16	0	1	0	0	0	1	0	0	1	0
+p1	colorscreen	50986	2	Check the original sewn continuation	27222	75934	32	106971136	12	16	0	1	0	0	1	0	0	0	1	0
+p1	colorscreen	50986	3	Check the elementary sewn continuation	121549	189700	32	106971136	24	4	0	1	0	0	1	0	0	0	1	0
+p1	escreen	50985	1	Check the continuation of the sewn amplitudes	44420	18238	24	102121472	10	14	0	1	0	0	0	1	0	0	1	0
+p1	escreen	50985	2	Check the original sewn continuation	15874	20633	24	102121472	10	14	0	1	0	0	1	0	0	0	1	0
+p1	escreen	50985	3	Check the elementary sewn continuation	58152	48844	24	102121472	24	0	0	1	0	0	1	0	0	1	0	0
+p1	qedscreen	50987	1	Check the continuation of the sewn amplitudes	58473	22479	20	25645056	8	12	0	1	0	0	0	1	0	1	0	0
+p1	qedscreen	50987	2	Check the original sewn continuation	5008	10410	20	25645056	8	12	0	1	0	0	1	0	0	1	0	0
+p1	qedscreen	50987	3	Check the elementary sewn continuation	9488	17617	20	26591232	20	0	0	1	0	0	1	0	0	1	0	0
+p2	charm	51092	1	Check the continuation of the sewn amplitudes	unavailable: complexity expansion exceeds the monomial budget	91519	24	53514240	10	15	0	1	0	0	0	1	0	0	1	0
+p2	charm	51092	2	Check the original sewn continuation	unavailable: complexity expansion exceeds the monomial budget	294671	24	53514240	7	18	0	1	0	0	0	1	0	0	1	0
+p2	charm	51092	3	Check the elementary sewn continuation	unavailable: complexity expansion exceeds the monomial budget	437358	24	58343424	1	22	2	1	0	0	0	1	0	0	1	0

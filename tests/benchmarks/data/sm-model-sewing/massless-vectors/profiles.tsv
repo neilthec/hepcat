@@ -1,0 +1,4 @@
+version	job	host	legs	seed	workers	construction_s	construction_peak_bytes	expression_sha256
+p4	51151	hpccompute03	c,C,G.-,G.-,G.+,G.-	863794	1	266.789166532	76230656	b1aa15096cb46c42a0059fdba02d05a33bc5e3d23ddb4c1787587c2ed504cf8d
+p6	51173	hpccompute03	c,C,G.-,G.-,G.+,G.-	863794	1	79.406784033	69709824	b1aa15096cb46c42a0059fdba02d05a33bc5e3d23ddb4c1787587c2ed504cf8d
+p6	51194	hpccompute02	c,C,G.+,G.-,G.+,G.-	863795	4	83.671200226	125456384	a7f0b191639cc7158de9fc2c6b5b0079145bcb407ed6b824b76afa854af1c592

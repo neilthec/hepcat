@@ -1,0 +1,70 @@
+# Sewing across massless vector poles at six points
+
+The test uses all-incoming labels, SM model 1 for the elementary interactions and model 2 for lower-point amplitudes. The QED controls use models 3 and 4, reading lower amplitudes through five points. Every signed comparison uses an independent Feynman calculation after construction. All production runs request the sewing method explicitly. [Signed measurements](signed.tsv) and [source revisions](reproduction.json).
+
+## A charm pair and four gluons
+
+For `c,C,G.-,G.-,G.+,G.-`, the original constructor at `d5ec93b` reached its 1,500 s limit while projecting the sewn expression onto its physical poles. This was the last stage before the timeout. The independent numerical comparison had yet to start. [Previous measurement](../optimizations/hard-six-point.tsv).
+
+The construction uses 192 labeled elementary color trees. Six disjoint charm cuts account for 72 trees. Each of the three gluon cuts 123, 124 and 126 accounts for another 27, with one nonzero helicity product per cut. Cut 125 has 12 trees. Its complementary gluons 346 all have negative helicity, and its four-gluon factor vanishes. The remaining 27 trees have no three-against-three cut. The alternating assignment `c,C,G.+,G.-,G.+,G.-` has 232 trees, with 116 in four groups of 29 for gluon exchange, 82 on charm cuts and 34 without a balanced cut.
+
+On the first assignment, the initial seed passed seven physical-pole checks out of 25. These included the six charm cuts and the vanishing cut 125. Sewing the three nonzero gluon products supplied the missing three-against-three residues. All ten balanced cuts then agreed. The fifteen two-particle cuts still failed, as did the spurious-pole and fixed-angle checks. Changing how the four-gluon factor was written reduced the number of leaves from 100,400 to 91,519, preserving the same ten successful residues. [Diagnostics of the intermediate expressions](seed-audit.tsv) and [individual checks](seed-checks.tsv).
+
+The successful construction shifts the square spinor of leg 3 and the angle spinor of leg 5. It sums the 13 moving products from the complete signed lower amplitudes and checks the resulting expression on every physical channel, including those that stay fixed under the shift. It also checks reference independence, cancellation of spurious poles and the fixed-angle bound of `E^-2`. The construction clock starts when the constructor is called and stops at the beginning of validation. Peak resident memory includes loading the model. The tables give memory in bytes, and MB denotes 1,000,000 bytes.
+
+## The four-gluon factor and the cost of checking residues
+
+For `c,C,G.-,G.-,G.+,G.-` the first shifted sum scored 1,472,542, with 78,993 leaves. The four-gluon simplification replaces a lower product before carrying out the shift. The result scores 26,566, with 71,052 leaves. This is a 98.2% drop in the score and a 10.1% drop in the leaf count. The complexity score weights the expanded algebraic expression. The leaf count measures the stored form.
+
+| Version and change | Cores | Construction time (s) | Peak memory (MB) |
+| --- | ---: | ---: | ---: |
+| Initial shifted sum (p3) | 4 | 145.61 | 92.96 |
+| Reduced four-gluon factor (p4) | 4 | 135.63 | 107.89 |
+| Same expression with shared kinematics for the color checks (p6) | 4 | 56.91 | 107.49 |
+| Reduced four-gluon factor (p4) | 1 | 266.79 | 76.23 |
+| Same expression with shared kinematics for the color checks (p6) | 1 | 79.41 | 69.71 |
+
+The one-core runs used the same node and 1,500 s limit as the original projection. Sharing the kinematics across color projections reduced construction time by 70% on that node. These profiles stopped at the validation boundary, after the constructor had checked its candidate. The four-core runs used a second node. The [profile table](profiles.tsv) contains the expression hashes for matching those measurements to signed comparisons.
+
+The full four-core p4 and p6 runs produced byte-identical expressions and validation reports. Each report contains 15,000 physical-pole samples over 25 pole labels, 25 independent color projections, and 100,000 signed comparisons, of which 24,136 were nonzero. There were zero mismatches and zero precision replays. The maximum relative discrepancy was 2.54 × 10⁻¹⁴. With validation included the elapsed time fell from 466.78 to 207.62 s. The process peak grew from 121.07 to 127.53 MB.
+
+The [independent MadGraph comparison](madgraph.tsv) held the gluon helicities fixed at `--+-` and summed over the charm spins and colors. At 100,000 phase-space points with seed 961813 and all widths set to zero, the p4 expression agreed at every point. The maximum relative discrepancy was 3.96 × 10⁻¹¹. The unchanged expression hash links this test to p6. A complete polarization sum and a CalcHEP comparison require all 16 gluon assignments and remain outside this check.
+
+## Alternating gluon helicities
+
+For `c,C,G.+,G.-,G.+,G.-`, the constructor retained 14 moving products. The result has 139,074 leaves. The expanded complexity score exceeds the monomial budget. The first two trials (p3 and p4) stopped when evaluating that cost. In p5, the constructor measures only the changed contribution, and the driver reports an unavailable total score separately from the validation result.
+
+The p5 expression passed all 25 physical-pole checks and all 100,000 signed comparisons, including 24,135 nonzero samples. The maximum relative discrepancy was 3.97 × 10⁻¹³, with no precision replays. On four cores, construction took 273.96 s at a peak of 119.13 MB. The complete run took 866.60 s at a peak of 139.64 MB. The p6 construction profile on the same node produced a byte-identical expression in 83.67 s at a peak of 125.46 MB. Only p5 ran the complete signed comparison for this pair of revisions.
+
+## A quark-pair control with two photons
+
+For `u,U,A.+,A.-,d,D`, the direct shifted sum and the earlier projection both passed the same 100,000 signed points, including 18,679 nonzero samples. Neither needed a precision replay. The maximum relative discrepancies were 4.52 × 10⁻¹⁵ and 4.44 × 10⁻¹⁵, respectively.
+
+| Construction on one core | Complexity | Leaves | Construction time (s) | Peak memory (MB) |
+| --- | ---: | ---: | ---: | ---: |
+| Original projection | 239,338 | 135,730 | 122.77 | 106.91 |
+| Shifted sum tried first | 472,291 | 347,144 | 75.89 | 107.02 |
+| Projection restored as first choice (p4) | 239,338 | 135,730 | 109.80 | 108.61 |
+| Projection with shared color kinematics (p6) | 239,338 | 135,730 | 109.11 | 108.41 |
+
+The time saved on the shifted sum came with nearly twice the complexity and more than twice the expression size. This motivated keeping pole projection ahead of the shifted continuation for mixed matter currents. Each row used the same compute node and validation seed.
+
+## Other controls
+
+The native comparison covered `b,B,G.+,G.-` and `U,d,G.+,t,B` at scores 20 and 152, respectively. The six-point SM control `e,E,A.+,A.-,m,M` scored 58,152. In QED the scores were 9,488 for `e,E,E,e,A.+,A.-` and 3,168 for `e,E,e,E,e,E`. Both four-fermion, two-photon examples required reopening the lower blocks and using the elementary continuation. The six-fermion example retained its nine lower products. Its balanced cuts carry fermion exchange. Each of these checks used 100,000 signed points.
+
+Only the directory-dependent native model scope differs across the runs for the two QED controls. Replacing each string matching `native-[0-9a-f]{32}` with `native-SCOPE` gives byte-identical formulas and signed validation reports for each control across the baseline and p3, p4 and p6. [Raw and normalized hashes](qed-scope-check.tsv). All 13 [native regression tests](regression-p6.txt) passed.
+
+## Reproduction
+
+The baseline is `d5ec93b`. The two direct-product diagnostic trials p1 and p2 add the massless-vector products and then simplify their four-gluon factors. The trial p3 uses a common shift. The trial p4 adds the reduced lower factor to that sum and changes the order of the alternatives for mixed matter currents. Revision p5 (`a87cae0`) guards the size check on large products. Revision p6 (`3b306de`) shares physical-pole kinematics across color projections. The diagnostic tables distinguish rejected intermediate expressions from completed signed amplitudes. The [stage log](seed-stages.tsv) reports cumulative seconds and high-water resident memory for those instrumented trials.
+
+From the checkout root, build the native driver and select a fresh output directory for each run.
+
+```sh
+cmake -S tests/SM-6-point -B tests/results/null-build -DCMAKE_BUILD_TYPE=Release
+cmake --build tests/results/null-build --target hepcat-sm-six-point --parallel 4
+tests/results/null-build/hepcat-sm-six-point . tests/results/null-charm 100000 863794 4 --method sewing c C G.- G.- G.+ G.-
+```
+
+The stopped profiles record the expression hash at the boundary before the Feynman comparison. Only the separate, completed validation runs count as signed tests. The comparison of construction times uses one measurement per case and revision. No unmeasured runtime is assigned to a timed-out run.

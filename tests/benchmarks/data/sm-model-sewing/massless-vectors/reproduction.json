@@ -1,0 +1,227 @@
+{
+  "archive": "sm-null-block-d5ec93b",
+  "versions": {
+    "base": {
+      "commit": "d5ec93b824c2c3182f9ccfa5356ab12135d51b1c"
+    },
+    "p1": {
+      "git_base": "d5ec93b824c2c3182f9ccfa5356ab12135d51b1c",
+      "changed": {
+        "csource/amplitude.hpp": "71ef00444b7e0d29e728c48692a14dd6184d016bc88df66fcea0e4d239c28b2d",
+        "csource/construct.cpp": "a2267a2810ab43352bed324ebdf694fbc53a5d0f7257dc7d488381bb3b4d25b0",
+        "csource/model_sewing.cpp": "535d075ee1708c792910a1305994dee79b38d9cf782f6483c10b53fc45c18816"
+      }
+    },
+    "p2": {
+      "git_base": "d5ec93b824c2c3182f9ccfa5356ab12135d51b1c",
+      "changed": {
+        "csource/amplitude.hpp": "71ef00444b7e0d29e728c48692a14dd6184d016bc88df66fcea0e4d239c28b2d",
+        "csource/construct.cpp": "a2267a2810ab43352bed324ebdf694fbc53a5d0f7257dc7d488381bb3b4d25b0",
+        "csource/generation_null.cpp": "5a81abadd7977a77b23848cdb4a840c269cd003687d8c9aadaceca6c6b9345d4",
+        "csource/generation_sew.cpp": "7bc765f3fb95ea45d1c69091c83b24c461c6493a7ebbc2e3ad0343d2712247b8",
+        "csource/generation_sew.hpp": "721cb2829c426160359fa5b1e25a0022b36d757faeaaf5b3e483fea784fdcef3",
+        "csource/model_sewing.cpp": "535d075ee1708c792910a1305994dee79b38d9cf782f6483c10b53fc45c18816"
+      }
+    },
+    "p3": {
+      "git_base": "d5ec93b824c2c3182f9ccfa5356ab12135d51b1c",
+      "changed": {
+        "csource/amplitude.hpp": "4984597f9f8e5e2175d8f088d88330470eb0b269306724ce7aeacfe621d6c3a0",
+        "csource/construct.cpp": "4e97c92cd2a739edf23863b436b0ae599809aa6f961d375a3958f6ef16788583",
+        "csource/continuations.hpp": "6dc723ed4d67460a9cbec7342db8df05ca6048e66619b8b27e98dda1d2a418c0",
+        "csource/model_sewing.cpp": "6d17b56f0223bee82ebdcc8a3d2dfa8437be46970e7e039e6282982e1e326e9e",
+        "csource/null_shift.cpp": "76a59dcc060dc9e48cf06babcf929f6f704b5b03a70a6d46306274aabdfbb1c0"
+      },
+      "release_source_map_sha256": "023894e9911cdd53882df71cefe298ac57f3547df2e6eb0a27a1138248a5f2b9",
+      "binary_sha256": "54054d710d5268c027182d3032a57544bc478fd0dc1de9bf977f8890c58c7380"
+    },
+    "p4": {
+      "git_base": "d5ec93b824c2c3182f9ccfa5356ab12135d51b1c",
+      "changed": {
+        "csource/amplitude.hpp": "2a61396e94975610d0894dbf302326eee5d0c84344ac0aa7ae1b129900209d90",
+        "csource/construct.cpp": "dddee5d39e1d7935e1d7f279bb6d0a831ac98ea767f2a71efa18e63ea2b8c7ee",
+        "csource/continuations.hpp": "6dc723ed4d67460a9cbec7342db8df05ca6048e66619b8b27e98dda1d2a418c0",
+        "csource/continuations_tests.cpp": "15fc210da992ade9404dfb0d3e2b8d8829fa47f74ccd0c1b2d94e165ebb6fe58",
+        "csource/generation_null.cpp": "c5aa710e2b21922277bd3115bde8b27b719a353e6e9d1a1fdc7e4cc61f6dbc01",
+        "csource/generation_sew.cpp": "cc197f24074e1397f38da102157f9523da788d027f94cb9da9eda146dad4b311",
+        "csource/generation_sew.hpp": "f633f58f7cbbe84d155b04d464e740517d1e47e811309b0126a181440990e2ed",
+        "csource/generation_spin_tests.cpp": "45c129ae94f7132e7d8bd7577298e679bf505637ceb5a8f45c54535f861ce894",
+        "csource/model_sewing.cpp": "97a90a523d1aca408026f18c02d96e4472b2299c1f72fb7990fadf3c3bb48010",
+        "csource/model_tests.cpp": "fb7f2f1e2ec525865441cb773ed8f9c95e7ee420a594d569b1de864d27856eee",
+        "csource/null_shift.cpp": "76a59dcc060dc9e48cf06babcf929f6f704b5b03a70a6d46306274aabdfbb1c0"
+      },
+      "release_source_map_sha256": "0e3e2672b3f13a0f8309f7349df3d8459a9b10aed3985c51792b1cd222b685ea",
+      "binary_sha256": "11d2f01ac9a3d7d1ee3c248e541d128e0af6d2cad10a2e179083bda21c962b3d"
+    },
+    "p5": {
+      "commit": "a87cae0efad2b3a05795b74dc22eb8b4b17343c4",
+      "source_manifest_sha256": "ad291eef1958837b6dc66b7c8e1473fbd30285687fa3d90245cf9d408c120df2",
+      "native_binary_sha256": "ffb058a4f3dcd10b65cfe852399d5accdc108296091a6f19f5ac0f4c2c509122"
+    },
+    "p6": {
+      "commit": "3b306debc6cd0aa3a74c8af63fe7be665622d1b2",
+      "source_manifest_sha256": "b7fbfab7ca3ec8454069b41765f03fb19bcddbc1f27acbf609df53dcf163e4a3",
+      "native_binary_sha256": "ccf3a613321e5ea13b208c30b8d03ce18425eb8babf23072fa6402b16f717b2b"
+    }
+  },
+  "check_type": "100000 signed Feynman comparisons on each completed native run",
+  "compiler": "GCC 12.2.0 Release -O3 -DNDEBUG",
+  "cmake": "3.25.1",
+  "measurement": "wall time in seconds, maximum resident memory in bytes, high-water mark includes model loading",
+  "diagnostic_labels": {
+    "charm": "c,C,G.-,G.-,G.+,G.-",
+    "colorscreen": "u,U,A.+,A.-,d,D",
+    "escreen": "e,E,A.+,A.-,m,M",
+    "qedscreen": "e,E,E,e,A.+,A.-"
+  },
+  "jobs": [
+    "base debug 50945",
+    "base charm 50946",
+    "base escreen 50947",
+    "base colorscreen 50948",
+    "base qedsix 50949",
+    "base qedphoton 50950",
+    "base leptons 50951",
+    "baseline observer 50979 charm 50980 shifted 3,5 50978",
+    "p1 build 50983",
+    "p1 charm 50984",
+    "p1 escreen 50985",
+    "p1 colorscreen 50986",
+    "p1 qedscreen 50987",
+    "pilot lifted signature 51075",
+    "p2 build 51091",
+    "p2 charm 51092",
+    "p3 build 51110",
+    "p3 charm-full 51111",
+    "p3 charm-mg 51112",
+    "p3 extras 51113",
+    "p3 tests 51114",
+    "p3 mixed 51115",
+    "p3 qedsix 51116",
+    "p3 qedphoton 51117",
+    "p3 leptons 51118",
+    "p3 uphoton 51119",
+    "p3 pure4 51120",
+    "p3 five 51121",
+    "p3 new tests 51128",
+    "p4 build 51139",
+    "p4 charm-full 51140",
+    "p4 charm-mg 51141",
+    "p4 extras 51142",
+    "p4 tests 51143",
+    "p4 mixed 51144",
+    "p4 qedsix 51145",
+    "p4 qedphoton 51146",
+    "p4 leptons 51147",
+    "p4 uphoton 51148",
+    "p4 pure4 51149",
+    "p4 five 51150",
+    "p4 matched one-core profile 51151",
+    "p5 build 51162",
+    "p5 mixed 51163",
+    "p5 profile 51164",
+    "p6 build 51171",
+    "p6 charm-full 51172",
+    "p6 profile 51173",
+    "p6 tests 51174",
+    "p6 extras 51175",
+    "p6 qedsix 51176",
+    "p6 qedphoton 51177",
+    "p6 leptons 51178",
+    "p6 uphoton 51179",
+    "p6 pure4 51180",
+    "p6 five 51181",
+    "p5 redundant queued profile 51164 superseded by p6 51172 on same node",
+    "p6 mixed construction hash 51194"
+  ],
+  "models": {
+    "models/amps1.mdl": "2c45632e6322fa4610f906e3747a8b9a15ee0370b875a79c5c059b86090d62b6",
+    "models/extlib1.mdl": "e7ab5a110976d3f9555358e6ba311edc23cb5d0079de97ed3cfd4ffe94c4783c",
+    "models/func1.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
+    "models/prtcls1.mdl": "c80f9f080061c9b2adc69b55bd447b62b21e2573ad21953d6d2ba50a2fbdf42d",
+    "models/vars1.mdl": "0818d43bbe803a4f1c35b6954c1677fcaa2d1243ce8ddb59bea6714859c40866",
+    "models/amps2.mdl": "654cc0cadbdad0a774c50aa4a10bbb6af3e224edb003e5b9b280a4e40fc36f11",
+    "models/extlib2.mdl": "e7ab5a110976d3f9555358e6ba311edc23cb5d0079de97ed3cfd4ffe94c4783c",
+    "models/func2.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
+    "models/prtcls2.mdl": "c80f9f080061c9b2adc69b55bd447b62b21e2573ad21953d6d2ba50a2fbdf42d",
+    "models/vars2.mdl": "0818d43bbe803a4f1c35b6954c1677fcaa2d1243ce8ddb59bea6714859c40866",
+    "models/amps3.mdl": "b321b75f7a04d5d6cfe8c091c604af6b1e144299101c88acdb8dd35568e1bc34",
+    "models/extlib3.mdl": "e7ab5a110976d3f9555358e6ba311edc23cb5d0079de97ed3cfd4ffe94c4783c",
+    "models/func3.mdl": "d1c3434016a6e1fe56639577d4d21d8bbd0ef42ceadf14dbd68ac7d80de2dd86",
+    "models/prtcls3.mdl": "f1acd28ff3bfd428e6a7a32bd6622c9de06dbc118c2dbea26232440484d32357",
+    "models/vars3.mdl": "b956e668670476648d95f26816f6503dd03b94cb923b36798bf527f058713a36",
+    "models/amps4.mdl": "981be82e937d658e10d7f2e520e2327f19189d581977c1e3c649b8a92985ab4d",
+    "models/extlib4.mdl": "e7ab5a110976d3f9555358e6ba311edc23cb5d0079de97ed3cfd4ffe94c4783c",
+    "models/func4.mdl": "d1c3434016a6e1fe56639577d4d21d8bbd0ef42ceadf14dbd68ac7d80de2dd86",
+    "models/prtcls4.mdl": "f1acd28ff3bfd428e6a7a32bd6622c9de06dbc118c2dbea26232440484d32357",
+    "models/vars4.mdl": "b956e668670476648d95f26816f6503dd03b94cb923b36798bf527f058713a36",
+    "tests/reference-models/calchep/func1.mdl": "033effb0ada626520cd971a6ecc6733060e22890b2cd19a63adb7c65f72cb06b",
+    "tests/reference-models/calchep/lgrng1.mdl": "2926178659d565596a2b3020afc1ac7e3df608c62537f12ef65896b089e5b9e8",
+    "tests/reference-models/calchep/prtcls1.mdl": "a3533e5fe226a70fdb6e188773d2566771a8f74808fd8e42b096aeceff689607",
+    "tests/reference-models/calchep/vars1.mdl": "c05c8d9bdd8a2d4ae8bd932c1dd1fcf41ad7a18a6d93795a1012c5e41a0b3ad9",
+    "tests/reference-models/calchep/func2.mdl": "f5fa15ddcae225b43ab470ce1533f21023a378e75c1ac07450f837f84b1ceb2d",
+    "tests/reference-models/calchep/lgrng2.mdl": "30e467bc2065f25e9d994ae4720409b48e75b266df0a192420d7eb105ce1e069",
+    "tests/reference-models/calchep/prtcls2.mdl": "603525f557bde9b94c1010a9371254901e0b8c758992f018d00109a93b06b61c",
+    "tests/reference-models/calchep/vars2.mdl": "1f4e36aeee2e25a4e6901304f79fcf649e4b409b81e449e73e8212b5e0373dd0"
+  },
+  "QED_driver": "Same native driver with model 3, model 4 through N-1 and independent CalcHEP-format Feynman reference 2.",
+  "fixed_helicity_MadGraph": {
+    "seed": 961813,
+    "points": 100000,
+    "all_incoming": "c,C,G.-,G.-,G.+,G.-",
+    "lamWS": 0,
+    "spinas_precision": "double",
+    "zero_widths": true,
+    "version": "3.8.1",
+    "MadGraphVersion": {
+      "Version": "3.8.1",
+      "Date": "2026-10-09"
+    },
+    "Process": "c c~ > g g g g",
+    "ZeroedWidths": [
+      {
+        "Name": "WZ",
+        "Value": 0.0
+      },
+      {
+        "Name": "WW",
+        "Value": 0.0
+      },
+      {
+        "Name": "WT",
+        "Value": 0.0
+      },
+      {
+        "Name": "WH",
+        "Value": 0.0
+      },
+      {
+        "Name": "WTau",
+        "Value": 0.0
+      }
+    ],
+    "PreservedWidths": [],
+    "ParameterRules": {
+      "Gf": 1.19542477614741e-05,
+      "MZ": 91.29214308315318,
+      "aEWM1": 127.99880250556788,
+      "lamWS": 0.0,
+      "MC": 1.3,
+      "aS": 0.0992879358956919,
+      "ymc": 1.3,
+      "WZ": 0.0,
+      "WW": 0.0,
+      "WT": 0.0,
+      "WH": 0.0,
+      "WTau": 0.0
+    },
+    "PhysicalPDGs": [
+      4,
+      -4,
+      21,
+      21,
+      21,
+      21
+    ]
+  }
+}
