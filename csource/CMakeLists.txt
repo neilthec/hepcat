@@ -10,7 +10,7 @@ find_library(GMP_LIBRARY gmp REQUIRED)
 add_library(hepcat_reduce
     local_completion.cpp
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
-    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp model_sewing.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
+    color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp model_sewing.cpp sewn_numerator.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
@@ -113,7 +113,7 @@ if(BUILD_TESTING)
     add_test(NAME model COMMAND test_model)
     get_filename_component(HEPCAT_MODEL_ROOT "${HEPCAT_TEST_MODELS}" DIRECTORY)
     set_tests_properties(model PROPERTIES ENVIRONMENT "HEPCAT_ROOT=${HEPCAT_MODEL_ROOT}")
-    foreach(suite IN ITEMS validation validation_color_process validation_precision_parameters)
+    foreach(suite IN ITEMS validation validation_color_process validation_precision_parameters sewn_numerator)
         add_executable(test_${suite} ${suite}_tests.cpp)
         target_include_directories(test_${suite} SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
         target_link_libraries(test_${suite} PRIVATE hepcat_reduce)

@@ -258,6 +258,18 @@ sews elementary vertices for the remaining trees, including contact vertices
 and purely bosonic junctions. For example, two neutrino pairs and a tau pair
 can couple to two Z bosons and a Higgs meeting at a ZZh amplitude.
 
+At four points, two massless vectors of equal helicity can sometimes carry
+both helicity weights in a single spinor monomial on a pair of physical poles.
+HEPCAT tests each candidate against the complete signed sewn expression in
+each color tensor, varying the external momenta, spins and model parameters.
+For example, this reduces the bottom-quark pair with two positive-helicity
+photons to one numerator term. The same reduction handles a gluon and a photon
+and the two independent color coefficients of a gluon pair. If particles with
+different masses can be exchanged in the same channel of a four-fermion or
+fermion-vector process, HEPCAT also tries fitting the individual pole
+numerators. The final validation compares the compact expression with the
+original sewn result.
+
 The spin sum depends on the actual cubic spinor amplitudes in the model.
 A four-point exchange has a single internal pole, and the code keeps the
 short spinor triangles of a minimal three-massive-vector interaction. At

@@ -506,10 +506,24 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         staged.completed_->reduce_with_factor_passes(1);
       });
       if (!constructed) return false;
+      bool compacted = false;
+      try {
+        if (auto candidate = staged.compact_sewn_numerator(*staged.completed_)) {
+          staged.completed_ = std::move(candidate);
+          compacted = true;
+        }
+      } catch (const residue_unsupported&) {
+        // The original seed is available for model structures outside the trial basis.
+      } catch (const residue_singular&) {
+        // External charts need not be available for all model inputs.
+      } catch (const std::invalid_argument&) {
+        // A model can lack independent exact parameter probes.
+      }
       staged.high_energy_result_ = staged.completed_;
       staged.report_ = {};
       staged.report_.route = blocks && report.sewing_block_products ? "ModelBlockSewing" : "ModelVertexSewing";
       if (mutual_vectors) staged.report_.route += "/MutualVectorReferences";
+      if (compacted) staged.report_.route += "+SingleSpinorNumerator";
       staged.report_.channels = staged.products_.size();
       staged.high_energy_report_ = {};
       staged.high_energy_report_.route = staged.report_.route;
@@ -664,6 +678,7 @@ const amp_expression &amplitude::construct(const construct_options &options) {
         staged.high_energy_report_.route = staged.report_.route + "/" + staged.high_energy_report_.route;
       });
     }
+    if (failure(checks,false).empty()) staged.polish_sewn_poles(options.high_energy);
     report.final_method = method::sewing;
     const auto bad = check_poles();
     if (physical_only && !bad.empty())

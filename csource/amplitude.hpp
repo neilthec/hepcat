@@ -189,6 +189,8 @@ private:
     std::optional<amp_expression> repair_sewn_residues(const amp_expression&, const std::vector<int>&,
                                                        factorization_report&) const;
     void reconstruct_ordered(const construct_options&, int bound, bool physical_only);
+    void polish_sewn_poles(const high_energy_options&);
+    std::optional<amp_expression> compact_sewn_numerator(const amp_expression&) const;
     void compact_four_point_fermion_poles(const high_energy_options&);
     bool can_complete_local_energy(const amp_expression&, std::size_t workers) const;
     const amp_expression& complete_energy_components(const amp_expression&, const high_energy_options&);
