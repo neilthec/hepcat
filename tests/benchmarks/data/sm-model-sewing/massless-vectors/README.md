@@ -69,6 +69,19 @@ auto result = hepcat::model_detail::relabel_external(a, root, slots);
 
 Applying the exchange twice recovers the original expression after sorting the arguments of commutative sums and products. In the target ordering, job 51676 passed all 25 physical poles (14,400 samples), spurious-pole cancellation, the fixed-angle high-energy bound and the reference check. The independent signed comparison at seed 863795 passed 100,000 points with 24,135 nonzero values, no precision replays and a maximum relative difference of 4.50 × 10⁻¹³. This test used a separate candidate and left the directly constructed expression in the family run.
 
+### Direct construction and automatic exchange
+
+A fresh construction at seed 863795 now reaches **12,683,698** directly. The four-point reduction already shortens the shifted sum, so the constructor skips the exchange. The older 46,390,878 score belongs to the saved expression in the original run.
+
+To exercise the fallback separately, we suppressed the four-point reduction on the first ordering in a test build. We also cleared the alternative's reduction flag to check that the choice depended on the expression itself. The constructor kept the two shifted legs fixed, exchanged the other gluons, restored the original labels and checked the result on the original cuts. The two tests gave
+
+| Construction | Complexity | Leaves | Signed points | Mismatches | Maximum relative difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct, `+FourPointReduction` | 12,683,698 | 132,133 | 100,000 | 0 | 3.97 × 10⁻¹³ |
+| Controlled retry, `+BoseExchange` | 12,683,698 | 132,474 | 10,000 | 0 | 2.51 × 10⁻¹⁴ |
+
+Both passed all 25 physical poles, the spurious-pole and reference checks and the high-energy bound. The exchange took another 16.13 seconds in the controlled run. Its expression was byte-for-byte identical to the one tested at 100,000 points in job 51676.
+
 ## All sixteen gluon helicity assignments for a charm pair
 
 The [four-gluon results](charm-helicities.tsv) give the score and expression hash for each directly constructed assignment. The signed comparison passed 100,000 points per assignment, with 386,175 nonzero values across the 1,600,000 comparisons. The largest relative difference was 9.08 × 10⁻¹³. None required a precision replay. Two assignments share a seed, so the comparison count includes repeated phase-space points.

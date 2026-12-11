@@ -337,6 +337,15 @@ For example, the numerator can be displayed as `[12]^2 <34>^2` over a
 physical invariant. The original lower amplitudes still supply the residue
 checks. A failed check restores the original products for another trial.
 
+If the vector corner is still unreduced, the constructor can try one
+exchange of two unshifted massless vectors of the same species with opposite
+helicities. It constructs that ordering with the original shifted legs,
+then interchanges the spinor, momentum and color labels in the result.
+It keeps the alternative only if it has no more leaves, improves the
+complexity or breaks a tie with fewer leaves, and passes the checks for
+the original ordering. The report marks this choice with `+BoseExchange`.
+A successful four-point reduction skips this extra construction.
+
 #### Completing the sewn amplitude
 
 When the sewn expression still misses a
@@ -344,6 +353,17 @@ residue, it can fit corrections from its exchange terms and the model's lower
 amplitudes. For example, in `e,E,Z,h,h` HEPCAT can use one coefficient
 for the sum of exchange trees containing the same lower contact interaction.
 All spin and color components share the fitted coefficients.
+
+A term local in a lower four-vector amplitude can still contribute to
+poles of a larger amplitude. For instance, in `b,B,Z,W-,t,B` it contributes
+when a fermion pair is on a neutral or charged vector pole. If the usual
+sewing leaves residues unmatched, HEPCAT can remove just the line between
+two minimal color-singlet three-vector interactions. It pairs the four
+remaining angle and square spinors in the three possible ways, keeping the
+other propagators, spin sums, color tensors and fermion signs. The signed
+residues of the larger amplitude fix the correction. The report marks a
+successful fit with `+VectorContact+ResidueCompletion`. This step uses the
+constructive models alone.
 
 There is also a useful exact zero at five points and above. If all external
 particles are massless, all lower factorization products are absent, and

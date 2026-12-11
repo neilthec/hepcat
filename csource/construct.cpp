@@ -706,18 +706,15 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     individual_poles.clear(); // Release the per-tree arena before the remaining checks.
     if (!failure(checks, false).empty()) {
       run("Fit missing signed residues of the sewn seed", [&] {
-        auto repaired = staged.repair_sewn_residues(*staged.before_final_reduction_, colors, staged.report_);
+        auto fit_report = staged.report_;
+        auto repaired = staged.repair_sewn_residues(*staged.before_final_reduction_, colors, fit_report);
         if (!repaired) return;
-        auto previous = staged.completed_;
-        staged.completed_ = std::move(repaired);
-        staged.high_energy_result_ = staged.completed_;
-        auto audit = check();
-        if (!failure(audit, false).empty()) {
-          staged.completed_ = staged.high_energy_result_ = std::move(previous);
-          return;
-        }
+        auto audit = check_candidate(*repaired);
+        if (!failure(audit, false).empty()) return;
         record("Corrected sewn residue deficit: " + failure(checks, false));
         checks = std::move(audit);
+        staged.report_ = std::move(fit_report);
+        staged.completed_ = std::move(repaired);
         staged.report_.route += "+ResidueCompletion";
         staged.before_final_reduction_ = staged.completed_;
         staged.completed_->reduce_with_factor_passes(1);

@@ -24,11 +24,25 @@ massless-vector shift. Look for `/MasslessVectorContour` in
 The driver calls `result.complexity()` on the saved result. When a final
 product is too large to expand in memory, the scorer can merge its terms
 in order, combining equal monomials across the whole sum before assigning
-their weights. For example, [the alternating gluon case](../benchmarks/data/sm-model-sewing/massless-vectors/README.md#alternating-gluon-helicities)
-scores 46,390,878. If the input polynomials or the work required still
+their weights. In [the alternating gluon case](../benchmarks/data/sm-model-sewing/massless-vectors/README.md#alternating-gluon-helicities)
+the archived expression scores 46,390,878. A fresh run reduces a four-point
+factor and scores 12,683,698. If the input polynomials or the work required still
 exceed the limits, the report records the reason and leaf count, and the
 numeric score stays blank. Only a completed construction with all the
 required signed checks can receive `NATIVE_PASS`.
+
+For a check of a local four-vector term inside a larger amplitude, run
+
+```sh
+tests/results/sm-six-point/build/hepcat-sm-six-point . tests/results/bBZWtB \
+  100000 864563 4 --method sewing b B Z W- t B
+```
+
+Look for `+VectorContact+ResidueCompletion` in `construction.txt`. The
+constructor fits the missing term to the lower amplitudes on the physical
+poles. The signed Feynman comparison takes place separately. At this seed
+the resulting expression scored 1,507,036 and passed all 27 physical poles
+and both 100,000-point comparisons in `validation.txt`.
 
 For a paired comparison, run both constructors on the same manifest entry.
 
