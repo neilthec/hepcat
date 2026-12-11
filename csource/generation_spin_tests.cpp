@@ -59,9 +59,34 @@ void stored_reference_test() {
         throw std::runtime_error("wrong momentum or sign for a right-end physical reference: " +
                                  a.format(physical));
 }
+void four_null_block_test() {
+    Algebra a;
+    auto spin = [&](int leg, const char* kind) {
+        return a.call("Spinor", {a.atom("\"Helicity\""), a.atom(kind), a.integer(leg)});
+    };
+    auto ang = [&](int i) { return spin(i, "\"Angle\""); };
+    auto sq = [&](int i) { return spin(i, "\"Square\""); };
+    auto chain = [&](std::vector<Id> args) { return a.call("SpinorChain", std::move(args)); };
+    const Id square = chain({sq(1),sq(2)}), angle = chain({ang(3),ang(4)});
+    const Id fraction = a.mul({a.pow(square,3), a.pow(chain({ang(1),ang(4)}),2),
+                               a.pow(chain({sq(2),sq(3)}),-1),
+                               a.pow(chain({sq(3),a.call("Mom",{a.integer(4)}),ang(1)}),-1)});
+    // The sign is set by the orientation of [23]. Preserve a symbolic
+    // coefficient and choose the pole that excludes the internal slot.
+    const Id coefficient = a.atom("g");
+    const Id term = a.mul({coefficient,fraction});
+    const Id numerator = a.mul({coefficient, a.pow(square,2), a.pow(angle,2)});
+    auto expected = [&](const char* pole) { return a.mul({numerator, a.pow(a.parse(pole),-1)}); };
+    if (four_null_pole_form(a,term,2) != expected("PropDen[Mom[Multiparticle[3,4]],0]") ||
+        four_null_pole_form(a,term,4) != expected("PropDen[Mom[Multiparticle[1,2]],0]") ||
+        four_null_pole_form(a,numerator,2) != numerator)
+        throw std::runtime_error("four-null signed bracket normalization or pole choice");
+}
+
 int main() {
     try {
         stored_reference_test();
+        four_null_block_test();
         Algebra a;
         Id q = a.parse("Multiparticle[1,2]"), mass = a.atom("m");
         Id l = a.parse("Spinor[\"Spin\",\"Angle\",1]"), r = a.parse("Spinor[\"Spin\",\"Angle\",3]");

@@ -286,7 +286,22 @@ class sewing {
             kinematics = model_detail::expand_leg_orbit(a, row.expression,
                 [&](Id local) { return kinematic(v, local, cache); });
         } else {
-            const Id local = model_detail::expand_leg_orbit(a, row.expression);
+            Id local = model_detail::expand_leg_orbit(a, row.expression);
+            // Expose a common helicity pair before joining two complete
+            // four-point blocks. Keep independently generated residues intact.
+            if (shared_frame && !channel && process.size() == 6 && row.legs.size() == 4 &&
+                edges.size() == 1 && !edges.front().massive && edges.front().spin == 2) {
+                const auto& slots = tree.vertices[v].slots;
+                const auto port = std::find(slots.begin(), slots.end(), -1);
+                auto null_vector = [&](const auto& leg) {
+                    const auto& particle = mdl.particle(leg);
+                    return particle.mass == "0" && particle.spin2 == 2;
+                };
+                if (port != slots.end() && std::all_of(row.legs.begin(), row.legs.end(), null_vector))
+                    local = four_null_pole_form(a, local, 1 + int(port-slots.begin()));
+                else
+                    local = a.factorSum(local);
+            }
             // A four-point exchange has only one cut. Keeping its on-shell
             // spinor triangles lets the local completion cancel insertions
             // before they grow. The cyclic continuation is useful once several

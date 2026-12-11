@@ -245,6 +245,7 @@ namespace {
 class four_null {
     Algebra& a;
     Id angle, square, helicity, scale;
+    bool lower_block = false;
     std::unordered_map<Id, Id> reduced, normalized;
     std::pair<int, int> ends(Id id) {
         const auto& s = a.node(id);
@@ -295,6 +296,12 @@ class four_null {
             } else if (n.args.size() == 3 && ic == -jc && !for_key) {
                 const auto& p = a.node(n.args[1]);
                 if (p.head != "Mom" || p.args.size() != 1) return id;
+                if (lower_block) {
+                    const int k = a.leg(p.args[0]);
+                    if (k > 0 && k <= 4 && k != i && k != j)
+                        return a.mul({bracket(i,k,ic), bracket(k,j,jc)});
+                    return id;
+                }
                 const auto& set = a.node(p.args[0]);
                 if (set.head != "Multiparticle" || set.args.size() != 2) return id;
                 std::vector<int> pair{a.leg(set.args[0]), a.leg(set.args[1])}, complement;
@@ -345,6 +352,59 @@ class four_null {
     explicit four_null(Algebra& ar)
         : a(ar), angle(a.atom("\"Angle\"")), square(a.atom("\"Square\"")), helicity(a.atom("\"Helicity\"")),
           scale(a.atom("NativePrivate`fourNullBracketScale")) {}
+    // A four-null vector monomial with two opposite-helicity pairs can
+    // often be written [ij]^2 <kl>^2 / s_ij. Match the *signed* Laurent
+    // monomial using [ij] = rho epsilon_ijkl <kl>, leaving all model
+    // coefficients and color tensors untouched. The small normal form
+    // exposes two internal spinors of like chirality for the next join.
+    Id pole_form(Id expression, int internal) {
+        lower_block = true;
+        std::map<Id,Id> forms;
+        for (int i = 1; i < 4; ++i) {
+            for (int j = i + 1; j <= 4; ++j) {
+                std::array<int,2> others;
+                int pos = 0;
+                for (int leg = 1; leg <= 4; ++leg)
+                    if (leg != i && leg != j) others[pos++] = leg;
+                const auto [k,l] = others;
+                const Id sq = bracket(i,j,-1), ang = bracket(k,l,1);
+                // s_ij = -<ij>[ij]. Use its other side when i or j is
+                // the cut particle, so the displayed pole is purely external.
+                const Id key = rewrite(a.mul({a.integer(-1), sq, a.pow(ang,2),
+                                               a.pow(bracket(i,j,1),-1)}), true);
+                const bool other = internal == i || internal == j;
+                const Id pair = a.call("Multiparticle", {a.integer(other ? k : i), a.integer(other ? l : j)});
+                const Id pole = a.call("PropDen", {a.call("Mom", {pair}), a.integer(0)});
+                const Id value = a.mul({a.pow(sq,2), a.pow(ang,2), a.pow(pole,-1)});
+                forms.emplace(key, value);
+                forms.emplace(a.mul({a.integer(-1),key}), a.mul({a.integer(-1),value}));
+            }
+        }
+        auto visit = [&](auto& self, Id id) -> Id {
+            const auto& n = a.node(id);
+            if (n.head == "Plus") {
+                word terms;
+                for (Id term : n.args) terms.push_back(self(self, term));
+                return a.factorSum(a.add(std::move(terms)));
+            }
+            if (n.head != "Times") return id;
+            word factors, brackets;
+            for (Id part : n.args) {
+                const auto& f = a.node(part);
+                const bool powered = f.head == "Power" && f.args.size() == 2 &&
+                                     a.node(f.args[0]).head == "SpinorChain";
+                if (f.head == "SpinorChain" || powered) brackets.push_back(part);
+                else factors.push_back(self(self, part));
+            }
+            if (!brackets.empty()) {
+                const Id original = a.mul(std::move(brackets));
+                auto found = forms.find(rewrite(rewrite(original, false), true));
+                factors.push_back(found == forms.end() ? original : found->second);
+            }
+            return a.mul(std::move(factors));
+        };
+        return visit(visit, expression);
+    }
     std::optional<Id> common(Id l, Id r) {
         Id x = rewrite(l, false), y = rewrite(r, false);
         if (rewrite(x, true) == rewrite(y, true)) return a.cost(x) <= a.cost(y) ? x : y;
@@ -352,6 +412,9 @@ class four_null {
     }
 };
 } // namespace
+Id four_null_pole_form(Algebra& a, Id expression, int internal) {
+    return four_null(a).pole_form(expression, internal);
+}
 std::optional<Id> common_four_null_continuation(Algebra& a, Id x, Id y) {
     return four_null(a).common(x, y);
 }
