@@ -1,0 +1,116 @@
+{
+  "versions": {
+    "base": {
+      "git_base": "a4593ff77bae5600620bc44d660356319e717404",
+      "executable_sha256": "d7a3fda20e6a5c48cd6435eaab924d662503ec4e28b42328a8db92d27f7e7d63"
+    },
+    "share": {
+      "git_base": "72bd4d00dc589b92fe536cc3c1601fe2ef3cc247",
+      "executable_sha256": "6c59d7c1fccbb91ce746160b620ab12b11df7d82de0c9eefb20c93a887a134db"
+    },
+    "rank": {
+      "git_base": "72bd4d00dc589b92fe536cc3c1601fe2ef3cc247",
+      "executable_sha256": "20e06afd5be2e2a9e83d91e193004f5ece3c5e9f474111ec781753bb4f5547d9",
+      "patch": "rank-trial-source.patch.gz",
+      "uncompressed_patch_sha256": "29f752e9302bb363eb54b2851491b8ce466246392292adfcc66a6d4959b9f733"
+    },
+    "new": {
+      "git_base": "a4593ff77bae5600620bc44d660356319e717404",
+      "executable_sha256": "a72fb840d9f28176b8fcb765a6667a8ff6d2786b244d0302b0433cc416d30ce8",
+      "patch": "new-trial-source.patch.gz",
+      "uncompressed_patch_sha256": "a29b085f643fdaa4a334af5a347c2ce0febf8e0d1f3b31186b4bddb3972942d3"
+    },
+    "final": {
+      "git_base": "5f0848992204b43df6735b6210bff18075e13886",
+      "executable_sha256": "98cc952c511fb0115afc47a3324f67e51b85d8ef937d7d2340edd3a8081fed3e"
+    }
+  },
+  "compiler": "GNU C++ 12.2.0",
+  "cmake_version": "3.25.1",
+  "build_type": "Release",
+  "flags": "-O3 -DNDEBUG",
+  "workers": 1,
+  "models": {
+    "models/amps1.mdl": "2c45632e6322fa4610f906e3747a8b9a15ee0370b875a79c5c059b86090d62b6",
+    "models/amps2.mdl": "654cc0cadbdad0a774c50aa4a10bbb6af3e224edb003e5b9b280a4e40fc36f11",
+    "models/extlib1.mdl": "e7ab5a110976d3f9555358e6ba311edc23cb5d0079de97ed3cfd4ffe94c4783c",
+    "models/extlib2.mdl": "e7ab5a110976d3f9555358e6ba311edc23cb5d0079de97ed3cfd4ffe94c4783c",
+    "models/func1.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
+    "models/func2.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
+    "models/prtcls1.mdl": "c80f9f080061c9b2adc69b55bd447b62b21e2573ad21953d6d2ba50a2fbdf42d",
+    "models/prtcls2.mdl": "c80f9f080061c9b2adc69b55bd447b62b21e2573ad21953d6d2ba50a2fbdf42d",
+    "models/vars1.mdl": "0818d43bbe803a4f1c35b6954c1677fcaa2d1243ce8ddb59bea6714859c40866",
+    "models/vars2.mdl": "0818d43bbe803a4f1c35b6954c1677fcaa2d1243ce8ddb59bea6714859c40866",
+    "tests/reference-models/calchep/func1.mdl": "033effb0ada626520cd971a6ecc6733060e22890b2cd19a63adb7c65f72cb06b",
+    "tests/reference-models/calchep/lgrng1.mdl": "2926178659d565596a2b3020afc1ac7e3df608c62537f12ef65896b089e5b9e8",
+    "tests/reference-models/calchep/prtcls1.mdl": "a3533e5fe226a70fdb6e188773d2566771a8f74808fd8e42b096aeceff689607",
+    "tests/reference-models/calchep/vars1.mdl": "c05c8d9bdd8a2d4ae8bd932c1dd1fcf41ad7a18a6d93795a1012c5e41a0b3ad9"
+  },
+  "final_cxx_files_sha256": "79e33f160d58777e32685d564f0f9d8a6c538c395d724d714c799cd9c2cc243e",
+  "signed_seed": "861811 plus index in that inventory or pilot",
+  "physical_models": [
+    1,
+    2
+  ],
+  "validation_model": "tests/reference-models/calchep, model 1",
+  "v11_four_point_reference": "../four-point/v11/cases.tsv",
+  "heldout_selection": "For each named stratum in 4, 5 and 6 legs, sort choices by SHA256(\"HEPCAT-SM-dec10-v1 \" + comma-separated incoming labels) and take the first non-pilot case.",
+  "rank_screen": "Choose among planner-predicted changes only. Exclude pilot and primary held-outs, stratify by sorted sector, then SHA256(\"HEPCAT ranking trial A \" + comma-separated labels). Take 16 by alternating sectors. Before/after ordering is alternated within each one-node pair.",
+  "budgets": {
+    "four": {
+      "construction_s": 600,
+      "signed_s": 900
+    },
+    "heldout": {
+      "construction_s": 1500,
+      "signed_s": 1800
+    }
+  },
+  "allocation": "For the final forced sewing comparison of all 388 and the 16 held-outs, return to the same compute host used by the original binary for each case. For the 12 charged-current confirmations and two controls, alternate the two binaries in a single allocation.",
+  "elapsed": "wall_s is elapsed wall time from starting the native child through its exit; construction_s excludes the signed Feynman benchmark. Peak resident memory includes model loading.",
+  "slurm_archive": "sm-sewing-opt-a4593ff-20261210",
+  "jobs": [
+    "heldout baseline 50554",
+    "prebuild 50572",
+    "shared-plan build 50582",
+    "shared-plan ablation 50583",
+    "ranking build 50591 controls 50592 four-fermion-heldout 50593",
+    "combined build 50601 regressions 50602 388-pairs 50603 focused controls 50605",
+    "hpccompute03 heldout-new 50614 slots 2,3,5,7,8,11,13,14,15",
+    "hpccompute04 heldout-new 50615 slots 0,1,4,6,9,10,12",
+    "matter+gauge aligned-helicity replicates 50616",
+    "all-five structural ranking scan 50657",
+    "all-five structural ranking scan 50670 (supersedes 50657)",
+    "16 structurally changed cut covers at 10k 50677",
+    "structural analogues and photon controls 50718",
+    "comparing positive and negative lower-block spin content 50733",
+    "chirality and open momenta for all 12 plus controls 50735",
+    "final build 50738",
+    "final regressions 50739",
+    "final four hpccompute03 240 rows 50740",
+    "final four hpccompute04 64 rows 50741",
+    "final four hpccompute01 40 rows 50742",
+    "final four hpccompute02 44 rows 50743",
+    "final heldout hpccompute04 7 rows 50744",
+    "final heldout hpccompute03 9 rows 50745",
+    "final charged-currents 50746",
+    "final controls 50747",
+    "final ordinary hpccompute01 1 controls 50806",
+    "final ordinary hpccompute03 6 controls 50807",
+    "final ordinary hpccompute04 1 controls 50808",
+    "both signed gluon helicity exports, CalcHEP and MadGraph at 100000 each, seed 961813: 50837",
+    "external 50839 supersedes 50837 before independent numerical launch",
+    "same-node shared-plan controls hpccompute03 50858",
+    "same-node shared-plan controls hpccompute04 50859",
+    "same-node completion fallback controls 50875"
+  ],
+  "external": {
+    "binary_sha256": "9da8fe0cd8298923ab85ecc931e6470dd9763d8d94fc06e47114e34759a857d0",
+    "CalcHEP": "3.9.2",
+    "MadGraph": "3.8.1",
+    "points": 100000,
+    "seed": 961813,
+    "process": "U,d,G,t,B",
+    "zero_widths": true
+  }
+}

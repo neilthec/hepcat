@@ -1,0 +1,4 @@
+version	case	legs	index	seed	requested_points	workers	node	status	stage	elapsed_wall_s	construction_limit_s	slurm_batch_peak_bytes	slurm_array_task	validation_file_present	last_log_line
+base	sm6f_f49983bbe1bd_--+-	c,C,G.-,G.-,G.+,G.-	1983	863794	100000	1	hpccompute03	TIMEOUT	construction	1500.002921	1500	400756736	50554_14	0	Project the sewn seed onto its physical factorization channels
+new	sm6f_f49983bbe1bd_--+-	c,C,G.-,G.-,G.+,G.-	1983	863794	100000	1	hpccompute03	TIMEOUT	construction	1500.002944	1500	400662528	50614_14	0	Project the sewn seed onto its physical factorization channels
+final	sm6f_f49983bbe1bd_--+-	c,C,G.-,G.-,G.+,G.-	1983	863794	100000	1	hpccompute03	TIMEOUT	construction	1500.002816	1500	401088512	50745_7	0	Project the sewn seed onto its physical factorization channels

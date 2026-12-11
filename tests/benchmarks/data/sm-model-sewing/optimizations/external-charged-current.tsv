@@ -1,0 +1,5 @@
+engine	kind	helicities	seed	compared	mismatches	errors	max_relative	max_absolute	status
+CalcHEP	PolarizationSum	[]	961813	100000	0	0	2.5557534610988877e-11	1.1403933353193452e-12	PASS
+MadGraph	FixedHelicity	[0, 0, -2, 0, 0]	961813	100000	0	0	2.3808361343622068e-11	9.96869253810928e-13	PASS
+MadGraph	FixedHelicity	[0, 0, 2, 0, 0]	961813	100000	0	0	5.229960110051419e-13	9.284240043427872e-15	PASS
+MadGraph	PolarizationSum	[]	961813	100000	0	0	1.248601251509853e-11	9.96869253810928e-13	PASS

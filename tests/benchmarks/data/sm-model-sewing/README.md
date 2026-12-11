@@ -6,6 +6,11 @@ count. The pilot covers four-, five- and six-point amplitudes. Later snapshots
 revisit specific cases after a change to the sewing algorithm. Compare times
 and peak memory within a single snapshot, on the same node and case.
 
+The follow-up study repeats all 388 four-point sewing constructions after changes
+to numerator reduction and channel selection. It also includes independent
+five- and six-point cases, a comparison of cut orderings, and a charged-current
+family tested in CalcHEP and MadGraph. [Measurements and reproduction instructions](optimizations/README.md).
+
 ## Complete four-point inventory
 
 Both constructors passed all **388 labeled four-point states** on the same

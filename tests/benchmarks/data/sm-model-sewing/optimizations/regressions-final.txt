@@ -1,0 +1,13 @@
+ 1/11 Test  #2: generation_spin .........................   Passed    0.01 sec
+ 2/11 Test  #3: kinematics ..............................   Passed    0.01 sec
+ 3/11 Test #35: sewn_numerator ..........................   Passed    4.14 sec
+ 4/11 Test #38: qed_five_point_fermion_radiation ........   Passed   11.88 sec
+ 5/11 Test #22: generation_plan .........................   Passed   22.02 sec
+ 6/11 Test #44: qed_sewing_reference ....................   Passed   21.16 sec
+ 7/11 Test #46: qed_factorization_catalog_through_six ...   Passed    0.67 sec
+ 8/11 Test #31: model ...................................   Passed   48.07 sec
+ 9/11 Test #23: generation ..............................   Passed   51.95 sec
+10/11 Test #42: ordered_six_fermion_residues ............   Passed   41.32 sec
+11/11 Test #37: construct ...............................   Passed  220.67 sec
+100% tests passed, 0 tests failed out of 11
+Total Test time (real) = 220.68 sec

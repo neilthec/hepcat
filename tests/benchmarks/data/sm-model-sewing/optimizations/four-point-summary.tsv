@@ -1,0 +1,13 @@
+group	metric	labels	signed_pairs	strictly_smaller	equal	strictly_larger	ratio_count	p10	median	p90
+All four-point labels	complexity	388	388	107	281	0	378	0.045454545454545456	1.0	1.0
+All four-point labels	construction_s	388	388	95	0	293	388	0.8868918393516739	1.009107639101734	1.0448493088477824
+All four-point labels	construction_peak_bytes	388	388	6	0	382	388	1.001606264431282	1.0016072325464591	1.0016072325464591
+All four-point labels	wall_s	388	388	279	0	109	388	0.9422735954759294	0.9996743555525195	1.0133757616334085
+All four-point labels	process_peak_bytes	388	388	84	0	304	388	0.9990422373335888	1.0016064257028112	1.0034316501750964
+All four-point labels	after complexity relative to archived v11 ordinary	388	388	102	173	113	378	0.25	1.0	1.2
+124 faster larger sewing cases in v11	complexity	124	124	15	109	0	124	0.6666666666666666	1.0	1.0
+124 faster larger sewing cases in v11	construction_s	124	124	8	0	116	124	1.001577919720273	1.011921965768682	2.9681252389496646
+124 faster larger sewing cases in v11	construction_peak_bytes	124	124	2	0	122	124	1.001606264431282	1.0016072325464591	1.0883935742971886
+124 faster larger sewing cases in v11	wall_s	124	124	77	0	47	124	0.981403266944644	0.9999557906849548	1.0204289527130037
+124 faster larger sewing cases in v11	process_peak_bytes	124	124	12	0	112	124	1.0004752083797757	1.0016072325464591	1.047111887230923
+124 faster larger sewing cases in v11	after complexity relative to archived v11 ordinary	124	124	9	6	109	124	1.0	1.2	2.0
