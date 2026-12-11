@@ -10,6 +10,24 @@ Each successful run must pass the native checks and the signed comparison
 against independently generated Feynman amplitudes. CalcHEP and MadGraph
 comparisons use the separate family validator below.
 
+To run just the charm pair with four gluons, use the six-point executable
+from the repository root. The output directory must be new.
+
+```sh
+tests/results/sm-six-point/build/hepcat-sm-six-point . tests/results/charm-four-gluons \
+  100000 863794 4 --method sewing c C G.- G.- G.+ G.-
+```
+
+The constructor can sew the complete lower amplitudes using a common
+massless-vector shift. Look for `/MasslessVectorContour` in
+`construction.txt`. The saved `amplitude.expr` contains the full expression.
+If expanding it to compute the complexity would exceed the scoring budget,
+the report records the reason and the expression's leaf count. The numeric
+score stays blank in the comparison table. Only a completed construction
+with all the required signed checks can receive `NATIVE_PASS`.
+
+For a paired comparison, run both constructors on the same manifest entry.
+
 ```sh
 work=tests/results/sm-sewing-comparison
 driver=tests/SM-6-point/compare-sewing.py
