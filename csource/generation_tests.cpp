@@ -115,12 +115,53 @@ void test_vector_contacts(const model& sm) {
     }
     require(massive && paired, "missing a massive or helicity-summed vector correction");
 }
+// A four-vector contact can have a physical external massless leg. Its
+// polarization must use the seed's reference policy, while the other exchange
+// and its signed color coefficient must survive removal of the bridge.
+void test_external_vector_contacts(const model& sm) {
+    for (const std::string helicity : {"A.+", "A.-"}) {
+        const std::vector<std::string> legs{"t", "B", helicity, "Z", "W-"};
+        Algebra a(&sm.algebra());
+        std::vector<Id> masses;
+        for (const auto& leg : legs) masses.push_back(a.parse(sm.particle(leg).mass));
+        a.setKinematics(masses, {});
+        bool found = false;
+        for (const auto& tree : generation::spinor_tree_plans(sm, legs)) {
+            auto physical = generation::vector_contact_basis(a, sm, legs, tree);
+            if (physical.empty()) continue;
+            auto open = generation::vector_contact_basis(a, sm, legs, tree, false, false);
+            require(physical.size() == 3 && open.size() == 3, "missing external vector pairings");
+            found = true;
+            for (std::size_t i = 0; i < physical.size(); ++i) {
+                const auto text = a.format(physical[i]);
+                require(text.find("\"Xi\"") == std::string::npos && text.find("\"Upper\"") == std::string::npos &&
+                        text.find("\"Lower\"") == std::string::npos && text.find("ColorDelta") != std::string::npos,
+                        "an external vector contact lost color or left an open internal or reference spinor");
+                const auto fixed = a.format(open[i]);
+                const auto handed = helicity == "A.+" ? "\"Angle\"" : "\"Square\"";
+                require(fixed.find(std::string("Spinor[\"Xi\",") + handed + ",3]") != std::string::npos,
+                        "the unprojected polarization must keep the external helicity and reference label");
+                std::set<Id> poles;
+                auto visit = [&](auto&& self, Id id) -> void {
+                    const auto& n = a.node(id);
+                    if (n.head == "PropDen") poles.insert(id);
+                    for (Id child : n.args) self(self, child);
+                };
+                visit(visit, physical[i]);
+                require(poles.size() == 1 && a.format(*poles.begin()).find("Multiparticle[1,2]") != std::string::npos,
+                        "external vector contact must retain only the fermion-pair pole");
+            }
+        }
+        require(found, "a minimal cubic with an external vector supplied no contact terms");
+    }
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
         const std::filesystem::path models = argc > 1 ? argv[1] : "models";
         model qed(models, 3), qf(models, 4), sm(models, 1), sf(models, 2);
         test_vector_contacts(sm);
+        test_external_vector_contacts(sm);
         test_massive_vector_current(sm, sf, {"W+", "W-", "W+", "W-"}, 2);
         test_massive_vector_current(sm, sf, {"e", "E", "W+", "W-"}, 2);
         // The W attached to unequal-mass leptons carries a longitudinal

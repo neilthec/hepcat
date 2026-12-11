@@ -692,7 +692,8 @@ std::optional<amp_expression> amplitude::repair_sewn_residues(const amp_expressi
             try {
                 Algebra scratch(&vertices_model_->algebra());
                 scratch.setKinematics(seed.import_masses(scratch), {});
-                for (Id id : generation::vector_contact_basis(scratch, *vertices_model_, particles_, tree)) {
+                for (Id id : generation::vector_contact_basis(scratch, *vertices_model_, particles_, tree,
+                        references_ != generation_references::keep, references_ == generation_references::physical)) {
                     const auto term = amp_expression(scratch, id, masses_).import_into(a);
                     if (term != zero && seen.insert(term).second) directions.push_back(term);
                 }

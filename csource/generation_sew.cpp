@@ -356,7 +356,7 @@ class sewing {
     }
     // Recognize precisely x_ij <ij>^2 or its square-spinor partner on
     // two equal-mass spin-one legs. The x factor fixes both massive slots.
-    std::optional<std::array<int,2>> vector_ports(std::size_t v, std::size_t cut) {
+    std::optional<std::array<int,2>> vector_ports(std::size_t v, std::optional<std::size_t> cut = {}) {
         const auto& vertex = tree.vertices[v];
         const auto& row = mdl.vertices()[vertex.row];
         if (vertex.slots.size() != 3) return {};
@@ -368,10 +368,11 @@ class sewing {
             const int i = a.leg(x.args[0]), j = a.leg(x.args[1]);
             if (i < 1 || i > 3 || j < 1 || j > 3 || i == j) continue;
             const int gauge_slot = 6-i-j;
-            if (vertex.slots[gauge_slot-1] != -static_cast<int>(cut+1)) continue;
+            if (cut && vertex.slots[gauge_slot-1] != -static_cast<int>(*cut+1)) continue;
             const auto& l = mdl.particle(row.legs[i-1]);
             const auto& r = mdl.particle(row.legs[j-1]);
             const auto& gauge = row.legs[gauge_slot-1];
+            if (mdl.particle(gauge).mass != "0" || mdl.particle(gauge).spin2 != 2) continue;
             if (l.mass == "0" || l.mass != r.mass || l.spin2 != 2 || r.spin2 != 2 ||
                 gauge.size() < 2 || gauge.substr(gauge.size()-2) != (is_x(x.head) ? ".+" : ".-")) continue;
             const auto& power = a.node(prod.args[1-k]);
@@ -784,6 +785,7 @@ class sewing {
         shared_frame = true;
         struct dyad { Id angle, square; int sign; };
         std::vector<std::vector<dyad>> ports;
+        bool external_null = false;
         std::set<std::size_t> used{bridge.a, bridge.b};
         ids weight{a.integer(tree.sign)};
         // Each massive leg of a normalized cubic supplies one inverse mass.
@@ -804,15 +806,9 @@ class sewing {
                 // A minimal null corner has x <ij>^2 or its conjugate.
                 // Its two massive legs have equal masses. The second inverse
                 // mass converts the second bracket into a mixed dyad.
-                bool found = false;
-                for (int slot : vertex.slots) if (slot < 0) {
-                    if (auto pair = vector_ports(v, -slot - 1)) {
-                        weight.push_back(a.pow(a.parse(mdl.particle(row.legs[pair->front()]).mass), -1));
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) return {};
+                const auto pair = vector_ports(v);
+                if (!pair) return {};
+                weight.push_back(a.pow(a.parse(mdl.particle(row.legs[pair->front()]).mass), -1));
             }
             for (int i = 0; i < 3; ++i) {
                 const int slot = vertex.slots[i];
@@ -824,9 +820,22 @@ class sewing {
                     const Id right = leg_spinor(v, i, false, s);
                     port.push_back({left, right, s});
                 } else {
+                    if (slot > 0) {
+                        // Open the same external polarization as in resolved_emission.
+                        // For positive helicity use |xi>[q|/<xi q>, with the
+                        // chiralities exchanged for negative helicity.
+                        const bool positive = row.legs[i].back() == '+';
+                        const Id q = a.integer(slot);
+                        const Id ref = external_spinor(q, xi, positive);
+                        const Id pol = external_spinor(q, helicity, !positive);
+                        port.push_back({positive ? ref : pol, positive ? pol : ref, 1});
+                        weight.push_back(a.pow(a.call("SpinorChain",
+                            {ref, external_spinor(q, helicity, positive)}), -1));
+                        external_null = true;
+                        continue;
+                    }
                     // A paired internal null line ends on the two chiral
                     // dyads of a minimal fermion current. Use both once.
-                    if (slot >= 0) return {};
                     const auto index = std::size_t(-slot - 1);
                     const auto& edge = tree.edges[index];
                     const auto f = edge.a == v ? edge.b : edge.a;
@@ -869,7 +878,7 @@ class sewing {
                 if (e.spin == 2) out = sew_vector_current(a, out, e.aligned, e.mass, den(e));
                 else if (e.spin > 0) out = sew_spin(a, out, e.aligned, e.mass, e.spin);
             }
-            results.push_back(out);
+            results.push_back(external_null && cyclic ? replace_stored_references(out) : out);
         }
         return results;
     }
@@ -1047,10 +1056,10 @@ class sewing {
 } // namespace
 
 std::vector<Id> vector_contact_basis(Algebra& a, const model& m, const std::vector<std::string>& legs,
-                                     const plan& row) {
+                                     const plan& row, bool replace_references, bool physical_references) {
     if (row.terms.empty()) return {};
     const auto& tree = row.terms.front();
-    sewing work(a, m, legs, tree, false, true, true, true);
+    sewing work(a, m, legs, tree, false, replace_references, physical_references, true);
     const auto paired = work.currents(true);
     if (paired.empty() ? row.terms.size() != 1 : !work.matched_currents(row, paired, true)) return {};
     ids out;
