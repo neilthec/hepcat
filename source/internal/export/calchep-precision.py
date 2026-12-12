@@ -370,10 +370,12 @@ def replay(cleanup):
     seed = args.seed if args.seed is not None else secrets.randbelow(2**64)
     points = args.points or int(config.get('Points', 1000))
     if args.points_csv:
-        points = normalize_points(args.points_csv, output / 'input-points.csv', count)
+        supplied = output / 'supplied-points.csv'
+        shutil.copy2(args.points_csv, supplied)
+        supplied_digest = sha256(supplied)
+        points = normalize_points(supplied, output / 'input-points.csv', count)
         if args.points is not None and args.points != points:
             raise ValueError('The saved point count differs from --points; no rows are dropped.')
-        shutil.copy2(args.points_csv, output / 'supplied-points.csv')
     names = manifest['ParameterOrder']
     input_map = config.get('ParameterMap', {})
     parameters = ','.join('{' + json.dumps(input_map.get(name, name)) + ',hepcat_spinas::checked_calchep_parameter(values[' + str(names.index(name)) + '],' + json.dumps(name) + ')}'
@@ -423,7 +425,7 @@ def replay(cleanup):
     if args.require_captured_values:
         if not args.points_csv:
             raise ValueError('Raw replay requires a CSV of the original outliers.')
-        with args.points_csv.open(newline='') as raw, (output / 'points.csv').open(newline='') as captured:
+        with supplied.open(newline='') as raw, (output / 'points.csv').open(newline='') as captured:
             original = list(csv.DictReader(raw))
             recaptured = list(csv.DictReader(captured))
         if len(original) != len(recaptured) or not all(
@@ -522,7 +524,7 @@ def replay(cleanup):
             spec = importlib.util.spec_from_file_location('hepcat_validation_chart', helper)
             chart = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(chart)
-            corrected = chart.replay(output, export, spinas_header, manifest, config, args.points_csv,
+            corrected = chart.replay(output, export, spinas_header, manifest, config, supplied,
                 args.gcc, commands, seed, args.relative_tolerance,
                 lambda cmd, cwd, log, **kwargs: run(cmd, cwd, log, deadline, **kwargs))
             corrected['ChartHelperSHA256'] = sha256(helper)
@@ -535,6 +537,11 @@ def replay(cleanup):
             'SameChartReplay reconstructs the same event from the beam momentum and independent outgoing directions and momentum ratios '
             'and evaluates both SPINAS and CalcHEP on common binary128 momenta.')
         summary['Status'] = 'PRECISION_REPLAY_PASS' if complete else 'PRECISION_REPLAY_FAIL'
+    if args.require_captured_values:
+        # The normalized capture can have a different leg order from the original CSV.
+        if supplied_digest != sha256(supplied) or supplied_digest != sha256(args.points_csv):
+            raise RuntimeError('The original outlier file changed during precision replay.')
+        summary.update(SchemaVersion=2, SourceOutliersSHA256=supplied_digest)
     (output / 'compiler-commands.json').write_text(json.dumps(commands, indent=2) + '\n')
     (output / 'precision-summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print(json.dumps(summary, indent=2))

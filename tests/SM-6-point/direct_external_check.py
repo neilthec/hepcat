@@ -127,8 +127,12 @@ class DirectFamily(unittest.TestCase):
 
         def invoke(argv, log, env):
             self.assertEqual(argv[0],validator)
+            self.assertEqual(env['nParProc'], '0')
             self.assertFalse(self.finish())  # Competing worker on the original build.
-            return self.good_engine(self.work,self.cfg,'direct','pair',log.parent,argv[4],self.work,env)
+            rc = self.good_engine(self.work,self.cfg,'direct','pair',log.parent,argv[4],self.work,env)
+            for name in ('calchep-chart.csv', 'calchep-replay.json'):
+                (log.parent/'external'/name).write_text('original')
+            return rc
 
         with patch.object(c,'run_to_log',side_effect=invoke) as engine:
             runner.run(args,self.work,self.catalog,self.queue)
@@ -139,6 +143,11 @@ class DirectFamily(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit,'not queued'):
                 runner.run(args,self.work,self.catalog,self.queue)
             engine.assert_called_once()
+            for name in ('calchep-chart.csv', 'calchep-replay.json'):
+                report = self.folder/'external'/name
+                report.write_text('changed')
+                self.assertFalse(c.external_pass(self.folder,self.members))
+                report.write_text('original')
 
     def test_new_worker_records_a_first_failure_without_retrying(self):
         for label in self.members:

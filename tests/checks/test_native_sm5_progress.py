@@ -84,7 +84,7 @@ class ResumedPrecisionTest(unittest.TestCase):
         self.outliers = self.directory / "calchep-outliers.csv"
         for name in ("proc.cpp", "proc.hpp", "calchep-replay.json"):
             (self.export / name).write_text(name)
-        self.outliers.write_text("original outlier\n")
+        self.outliers.write_text("point,hepcat,calchep\n8,1.00000000001,1.00001\n")
         (self.replay / "supplied-points.csv").write_bytes(self.outliers.read_bytes())
         for name in ("points.csv", "parameters.csv"):
             (self.replay / name).write_text(name)
@@ -121,15 +121,43 @@ class ResumedPrecisionTest(unittest.TestCase):
         self.evidence["ExportSourcesSHA256"].pop("proc.hpp")
         self.assertIsNone(self.verdict())
 
+    def test_direct_replay_requires_original_input_hash(self):
+        self.evidence["SchemaVersion"] = 2
+        self.assertIsNone(self.verdict())
+        self.evidence["SourceOutliersSHA256"] = progress["digest"](self.outliers)
+        self.assertEqual(self.verdict(), "PASS_AFTER_REPLAY")
+        self.evidence["SourceOutliersSHA256"] = self.evidence["PointsSHA256"]
+        self.assertIsNone(self.verdict())
+
     def test_common_chart_requires_both_codes_and_a_bounded_projection(self):
         self.evidence["Results"]["GCC128"].update(Status="FAIL", Mismatches=1, MaximumRelativeError=1e-5)
         self.assertIsNone(self.verdict())
+        chart_file = self.replay / "calchep-chart.csv"
+        chart_file.write_text("point,p1_0\n8,1\n")
+        common = progress["digest"](chart_file)
+        row = dict(Point=8, RawSPINAS="1.00000000001", RawCalcHEP="1.00001", UnprojectedCalcHEP="1.00001",
+                   SPINAS="1", CalcHEP="0.99999999999999", RelativeError=1e-14,
+                   RawToRefinedSPINASRelativeChange=9.9999999999e-12, ComponentChangeOverECM=1e-16)
         self.evidence["SameChartReplay"] = chart = dict(Status="PASS", RequestedPoints=1, ComparedPoints=1,
             SPINASMantissaBits=113, CalcHEPMantissaBits=113, Mismatches=0, Errors=0, RelativeTolerance=1e-7,
-            MaximumRelativeError=1e-14, MaximumSPINASRelativeChange=1e-11, MaximumComponentChangeOverECM=1e-16,
+            Seed=53, Rows=[row], MaximumRelativeError=1e-14, MaximumSPINASRelativeChange=9.9999999999e-12,
+            MaximumComponentChangeOverECM=1e-16,
             ComponentChangeLimitOverECM=3e-15, SourceOutliersSHA256=progress["digest"](self.outliers),
-            InputSHA256="common", SPINASInputSHA256="common", CalcHEPInputSHA256="common")
+            InputSHA256=common, SPINASInputSHA256=common, CalcHEPInputSHA256=common)
         self.assertEqual(self.verdict(), "PASS_AFTER_REPLAY")
+        chart.update(SharedInputMantissaBits=53, ParametersSHA256=self.evidence["ParametersSHA256"])
+        self.assertEqual(self.verdict(), "PASS_AFTER_REPLAY")
+        for changes in (dict(Seed=1), dict(Rows=[]), dict(ParametersSHA256="changed"),
+                        dict(MaximumRelativeError=0), dict(MaximumSPINASRelativeChange=0)):
+            with self.subTest(changes=changes), mock.patch.dict(chart, changes):
+                self.assertIsNone(self.verdict())
+        for changes in (dict(Point=7), dict(RawCalcHEP="0"), dict(SPINAS="NaN"),
+                        dict(CalcHEP="0.99"), dict(RawToRefinedSPINASRelativeChange=0)):
+            with self.subTest(changes=changes), mock.patch.dict(row, changes):
+                self.assertIsNone(self.verdict())
+        chart_file.write_text("point,p1_0\n8,2\n")
+        self.assertIsNone(self.verdict())
+        chart_file.write_text("point,p1_0\n8,1\n")
         chart["ComponentChangeLimitOverECM"] = 0.1
         self.assertIsNone(self.verdict())
         chart["ComponentChangeLimitOverECM"] = 3e-15

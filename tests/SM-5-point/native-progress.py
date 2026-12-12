@@ -2,6 +2,7 @@
 import argparse
 import collections
 import csv
+from decimal import Decimal, DecimalException, localcontext
 import hashlib
 import itertools
 import json
@@ -51,7 +52,57 @@ def digest(path):
     return value.hexdigest()
 
 
-def precision_pass(replay, outliers, seed, directory):
+def chart_rows_match(chart, raw, inputs):
+    """Recompute both residuals for every original point, including tiny amplitudes."""
+    def relative(x, y):
+        scale = max(x, y)
+        return float(abs(x - y) / scale) if scale else 0.0
+
+    with raw.open(newline="") as stream:
+        original = {int(r["point"]): (float(r["hepcat"]), float(r["calchep"]))
+                    for r in csv.DictReader(stream)}
+    with inputs.open(newline="") as stream:
+        indices = [int(r["point"]) for r in csv.DictReader(stream)]
+    count = chart["RequestedPoints"]
+    if (len(original) != count or len(indices) != count or set(indices) != original.keys()
+            or len(chart["Rows"]) != count or digest(inputs) != chart["InputSHA256"]):
+        return False
+    maxima = [0.0, 0.0, 0.0]
+    with localcontext() as ctx:
+        ctx.prec = 80
+        for row in chart["Rows"]:
+            index = row["Point"]
+            if type(index) is not int or index not in original:
+                return False
+            values = [Decimal(row[key]) for key in
+                      ("RawSPINAS", "RawCalcHEP", "UnprojectedCalcHEP", "SPINAS", "CalcHEP")]
+            if not all(x.is_finite() and x >= 0 for x in values):
+                return False
+            native, reference, _, left, right = values
+            if original.pop(index) != (float(native), float(reference)):
+                return False
+            err, change = relative(left, right), relative(left, native)
+            shift = row["ComponentChangeOverECM"]
+            if (err != row["RelativeError"] or change != row["RawToRefinedSPINASRelativeChange"]
+                    or not 0 <= shift <= chart["ComponentChangeLimitOverECM"]):
+                return False
+            maxima = list(map(max, maxima, (err, change, shift)))
+    return maxima == [chart["MaximumRelativeError"], chart["MaximumSPINASRelativeChange"],
+                      chart["MaximumComponentChangeOverECM"]]
+
+
+def precision_pass(replay, outliers, seed, directory, *, replay_dir=None):
+    try:
+        return _precision_pass(replay, outliers, seed, directory, replay_dir or directory)
+    except (OSError, KeyError, TypeError, ValueError, OverflowError, DecimalException, csv.Error):
+        return False
+
+
+def _precision_pass(replay, outliers, seed, directory, replay_dir):
+    raw = directory / "calchep-outliers.csv"
+    if replay.get("SchemaVersion", 1) >= 2 or "SourceOutliersSHA256" in replay:
+        if replay["SourceOutliersSHA256"] != digest(raw):
+            return False
     wide = replay["Results"]["GCC128"]
     native = replay["Results"]["Native"]
     if not (replay["Status"] == "PRECISION_REPLAY_PASS" and replay["NativeControlReproducesCapture"]
@@ -65,7 +116,12 @@ def precision_pass(replay, outliers, seed, directory):
             and 0 <= wide["MaximumRelativeError"] <= replay["RelativeTolerance"]):
         return True
     chart = replay.get("SameChartReplay", {})
+    # Older chart receipts predate shared parameter rounding and its hash.
+    if "SharedInputMantissaBits" in chart or "ParametersSHA256" in chart or replay.get("SchemaVersion", 1) >= 2:
+        if chart["SharedInputMantissaBits"] != 53 or chart["ParametersSHA256"] != replay["ParametersSHA256"]:
+            return False
     return (chart.get("Status") == "PASS" and chart["RequestedPoints"] == chart["ComparedPoints"] == outliers
+            and chart["Seed"] == seed
             and chart["SPINASMantissaBits"] == chart["CalcHEPMantissaBits"] == 113
             and chart["Mismatches"] == chart["Errors"] == 0
             and chart["RelativeTolerance"] == replay["RelativeTolerance"]
@@ -74,7 +130,8 @@ def precision_pass(replay, outliers, seed, directory):
             and 0 <= chart["MaximumComponentChangeOverECM"] <= chart["ComponentChangeLimitOverECM"]
             <= 16 * sys.float_info.epsilon
             and chart["SPINASInputSHA256"] == chart["CalcHEPInputSHA256"] == chart["InputSHA256"]
-            and chart["SourceOutliersSHA256"] == digest(directory / "calchep-outliers.csv"))
+            and chart["SourceOutliersSHA256"] == digest(raw)
+            and chart_rows_match(chart, raw, replay_dir / "calchep-chart.csv"))
 
 
 def external_status(directory, family, points, resumed=False, precision_paths=None):
@@ -124,7 +181,8 @@ def external_status(directory, family, points, resumed=False, precision_paths=No
         try:
             replay = json.loads(summary.read_text())
             hashes = replay["ExportSourcesSHA256"]
-            if (not precision_pass(replay, int(errors[1]), seed, directory) or set(hashes) != sources
+            if (not precision_pass(replay, int(errors[1]), seed, directory, replay_dir=summary.parent)
+                    or set(hashes) != sources
                     or hashes[manifest] != replay["ManifestSHA256"]
                     or any(Path(name).name != name or digest(export / name) != val for name, val in hashes.items())
                     or digest(summary.parent / "supplied-points.csv") != digest(directory / "calchep-outliers.csv")

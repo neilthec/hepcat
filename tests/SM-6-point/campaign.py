@@ -231,7 +231,8 @@ def external_pass(folder, members):
 
 
 def seal_external(path, native, members):
-    optional = ['calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv']
+    optional = ['calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv',
+                'calchep-chart.csv', 'calchep-replay.json']
     files = list(EXTERNAL_REPORTS) + [s for s in optional if (path/s).is_file()]
     dump(path/'receipt-files.json', dict(
         reports={s:file_digest(path/s) for s in files},
@@ -285,7 +286,10 @@ def external_attempt(work, cfg, plan, family, attempt, native, scratch, env, *, 
     dump(attempt/'external-input.json',record)
     argv = [binary, work/'checkout', work/'manifest.tsv', family, native,
             out, 100000, cfg['seed'], cfg['cpus']]
-    rc = run_to_log(argv, attempt/'external.log', dict(env, HEPCAT_TMPDIR=str(private)))
+    # CalcHEP 3.9.2 gives each symbolic batch ten archive IDs. Larger batches
+    # overwrite another batch's data. Zero disables partitioning (one does not).
+    # Parallelism across families and the separate MadGraph job are unaffected.
+    rc = run_to_log(argv, attempt/'external.log', dict(env, HEPCAT_TMPDIR=str(private), nParProc='0'))
     out.mkdir(exist_ok=True)
     # Recover compact reports even when the C++ validator could not finish
     # copying them. Both the seed and signed expressions stay on shared storage.

@@ -33,6 +33,10 @@ def verify_calchep(directory, points, seed):
         raise ValueError("CalcHEP raw outlier sample is incomplete")
     replay = json.loads((directory / "calchep-precision.json").read_text())
     previous = runpy.run_path(str(TESTS / "SM-5-point/native-progress.py"))
+    manifest = "calchep-replay.json"
+    if not (replay["ManifestSHA256"] == replay["ExportSourcesSHA256"][manifest]
+            == previous["digest"](directory / manifest)):
+        raise ValueError("CalcHEP precision replay belongs to another export")
     if not previous["precision_pass"](replay, len(captured), seed, directory):
         raise ValueError("CalcHEP precision replay is incomplete")
     return "PRECISION_REPLAY_PASS"
