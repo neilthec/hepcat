@@ -43,6 +43,38 @@ void incomplete_product() {
         throw std::runtime_error("Changed a signed term, conflated masses or filled a missing permutation");
 }
 
+void vector_products() {
+    // Two distinct open vector currents share the same projector, first
+    // with spectator x and then with spectator y. Each product must stay
+    // available to the numerical spin sum after the cache lookup.
+    Algebra a;
+    const Id q = a.parse("Multiparticle[1,2]"), m = a.atom("m");
+    const Id den = a.call("PropDen", {a.call("Mom", {q}), m});
+    auto end = [&](int leg, const char* hand, bool left) {
+        const Id kind = a.atom("\"Spin\""), h = a.atom(hand);
+        const Id external = a.call("Spinor", {kind, h, a.integer(leg)});
+        const Id internal = a.call("Spinor", {kind, a.atom(left ? "\"Upper\"" : "\"Lower\""), h,
+                                              q, a.integer(1)});
+        return left ? a.call("SpinorChain", {external, internal})
+                    : a.call("SpinorChain", {internal, external});
+    };
+    const Id left = a.add({end(1, "\"Angle\"", true), end(2, "\"Angle\"", true)});
+    const Id active = a.mul({left, end(1, "\"Square\"", true), end(3, "\"Angle\"", false),
+                             end(3, "\"Square\"", false)});
+    sewing_reuse_report report;
+    sewing_batch batch(a, report, true);
+    std::vector<Id> reference;
+    for (Id coefficient : {a.atom("x"), a.atom("y")}) {
+        Id term = a.mul({coefficient, active});
+        if (!batch.collect(term, {{2, q, m, den, 2}}))
+            throw std::runtime_error("Expected a shareable massive-vector product");
+        reference.push_back(sew_vector_current(a, term, q, m, den));
+    }
+    if (batch.finish() != a.add(reference) || report.distinct_contractions != 1 ||
+        report.reused_contractions != 1)
+        throw std::runtime_error("Vector caching changed the separate weighted products");
+}
+
 sewing_reuse_report compare(const matched_vertices& blocks, const std::vector<std::string>& legs,
                             std::size_t expected_trees) {
     std::string label;
@@ -84,6 +116,7 @@ int main(int argc, char** argv) try {
     if (argc != 2)
         throw std::invalid_argument("Supply the constructive models directory");
     incomplete_product();
+    vector_products();
     const matched_vertices sm{model(argv[1], 1, "SM"), 0, {}, {}};
     const matched_vertices qed{model(argv[1], 3, "QED"), 0, {}, {}};
 

@@ -32,8 +32,11 @@ the tree list, with their original relative signs, colors and propagators.
 The reported number of trees still counts the labeled contributions.
 
 The cache belongs to one bounded batch of trees at one external helicity.
-Massive vectors retain their original projector order. Unpaired massless
-spin sums and special gluon junctions keep their separate continuations.
+Massive vectors retain their original projector order. With only bosons
+on the external legs, each projected term stays separate until its remaining
+factors are included. This lets the SPINAS spin sum reuse products that
+depend on fewer external spins. Unpaired massless spin sums and special
+gluon junctions keep their separate continuations.
 The [paired benchmark](../benchmarks/benchmark-sewing-reuse.cpp) checks
 these expressions against the original tree-by-tree implementation.
 

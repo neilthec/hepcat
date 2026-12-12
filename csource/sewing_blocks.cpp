@@ -309,6 +309,12 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
     // Share an interning arena only for the duration of a bounded batch.
     // The reference path retains its original per-tree arena.
     const std::size_t limit = 512;
+    // For bosonic tensors the same massive spin can occur in both a
+    // projector and its spectators. Expose the individual products so
+    // SPINAS can factor the spin axes shared by different projections.
+    const bool bosonic = std::none_of(p.begin(), p.end(), [&](const auto& leg) {
+        return m.particle(leg).spin2 % 2 != 0;
+    });
     auto emit = [&](Algebra& arena, Id value) {
         if (value == arena.integer(0))
             return;
@@ -320,7 +326,7 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
         set_masses(shared, m, p);
         std::optional<sewing_batch> batch;
         if (reuse)
-            batch.emplace(shared, *reuse);
+            batch.emplace(shared, *reuse, bosonic);
         for (auto i = first; i < std::min(plans.size(), first + limit); ++i) {
             const auto& tree = plans[i];
             if (tree.terms.empty())

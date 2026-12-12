@@ -231,11 +231,14 @@ struct spin_sum {
         const Id parallel = contract(std::move(longitudinal), {}, longitudinal_order);
         return a.add({metric, a.mul({a.exact(mpq_class(-1, 2)), parallel})});
     }
-    Id apply(Id expr, std::optional<Id> inverse_propagator = {}) {
+    Id apply(Id expr) {
         if (expr == a.integer(0)) return expr;
         if (spin < 1 || spin > 4)
             throw std::invalid_argument("constructive massive sewing supports twice-spin one through four");
         if (auto result = contract_linear_product(expr)) return *result;
+        return a.add(project_terms(expr, {}));
+    }
+    word project_terms(Id expr, std::optional<Id> inverse_propagator) {
         std::vector<int> perm(spin);
         std::iota(perm.begin(), perm.end(), 0);
         word result;
@@ -273,7 +276,7 @@ struct spin_sum {
             factors.push_back(a.add(std::move(pieces)));
             result.push_back(a.mul(std::move(factors)));
         }
-        return a.add(std::move(result));
+        return result;
     }
 };
 } // namespace
@@ -327,9 +330,13 @@ Id sew_spin(Algebra& a, Id expr, Id momentum, Id mass, int twice_spin) {
         a, momentum, mass, twice_spin, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};
     return engine.apply(expr);
 }
-Id sew_vector_current(Algebra& a, Id expr, Id momentum, Id mass, Id inverse_propagator) {
+std::vector<Id> sew_vector_terms(Algebra& a, Id expr, Id momentum, Id mass, Id inverse_propagator) {
     if (mass == a.integer(0)) throw std::invalid_argument("a massive-vector current requires nonzero mass");
+    if (expr == a.integer(0)) return {};
     spin_sum engine{a, momentum, mass, 2, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};
-    return engine.apply(expr, inverse_propagator);
+    return engine.project_terms(expr, inverse_propagator);
+}
+Id sew_vector_current(Algebra& a, Id expr, Id momentum, Id mass, Id inverse_propagator) {
+    return a.add(sew_vector_terms(a, expr, momentum, mass, inverse_propagator));
 }
 } // namespace hepcat::generation

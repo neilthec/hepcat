@@ -126,12 +126,29 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
     dependence depends{a, cut.momentum, a.atom("\"Upper\""), {}};
     std::map<std::pair<cuts, Id>, std::vector<pair_term>> groups;
     std::unordered_map<Id, Id> cache;
+    std::unordered_map<Id, ids> projections;
     std::unordered_map<Id, Id> linear;
     validation_detail::color_polynomial color(a);
     const Id zero = a.integer(0);
     auto close = [&](Id active, Id spectators, cuts remaining) {
         if (active == zero)
             return;
+        if (cut.rank == 2 && separate_projections) {
+            auto [it, fresh] = projections.try_emplace(active);
+            if (fresh) {
+                ++report.distinct_contractions;
+                it->second = sew_vector_terms(a, active, cut.momentum, cut.mass, cut.denominator);
+            } else
+                ++report.reused_contractions;
+            ids weighted;
+            weighted.reserve(it->second.size());
+            for (Id term : it->second)
+                weighted.push_back(a.mul({term, spectators}));
+            Id sum = a.add(std::move(weighted));
+            if (sum != zero)
+                rows.push_back({sum, std::move(remaining)});
+            return;
+        }
         auto [it, fresh] = cache.emplace(active, zero);
         if (fresh) {
             ++report.distinct_contractions;

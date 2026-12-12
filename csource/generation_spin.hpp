@@ -11,6 +11,9 @@ Id sew_spin(Algebra&, Id expression, Id momentum, Id mass, int twice_spin);
 // Use the massive-vector polarization projector away from its pole for
 // vector currents (one angle and one square on each side of the line).
 Id sew_vector_current(Algebra&, Id expression, Id momentum, Id mass, Id inverse_propagator);
+// Keep each metric and longitudinal pair together until all factors of
+// the original product have been included.
+std::vector<Id> sew_vector_terms(Algebra&, Id expr, Id momentum, Id mass, Id inverse_propagator);
 
 // Contract an internal null state, including little-group balanced rational
 // lower amplitudes. A reference continuation is needed only for remaining
