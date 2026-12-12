@@ -65,6 +65,41 @@ def large_matrix_flags():
     return []
 
 
+def matrix_commands(gcc, flags, shared, directory, names, helper, library, quad,
+                    *, max_files=64, max_bytes=16 * 1024**2):
+    """Bound compiler work per invocation, retaining the order of the symbolic files."""
+    options = [gcc, *flags, *large_matrix_flags(), '-I' + str(directory)]
+    files = [directory / name for name in names]
+    # Keep small replay builds in one invocation. For large ones a single GCC
+    # driver can hit the argument limit or time out despite steady progress.
+    inputs = []
+    if len(files) <= max_files and sum(f.stat().st_size for f in files) <= max_bytes:
+        inputs = [str(f) for f in files]
+    else:
+        # The common-chart replay replaces just sqme.c and relinks the matrix.
+        # Keep that file in its original position and reuse the other objects.
+        batch = []
+        size = 0
+        for source in [*files, None]:
+            separate = source is None or source.name == 'sqme.c'
+            length = 0 if separate else source.stat().st_size
+            if batch and (separate or len(batch) >= max_files or size + length > max_bytes):
+                part = directory / f'matrix-part-{len(inputs)}.o'
+                yield [*options, '-r', '-nostdlib', *batch, '-o', str(part)]
+                inputs.append(str(part))
+                batch = []
+                size = 0
+            if source is None:
+                break
+            if separate:
+                inputs.append(str(source))
+            else:
+                batch.append(str(source))
+                size += length
+    yield [*options, shared, *inputs, str(helper), '-o', str(library), '-lm',
+           *(['-lquadmath'] if quad else [])]
+
+
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -486,9 +521,14 @@ def replay(cleanup):
             flags = ['-g', '-std=gnu99', '-fsigned-char', '-fPIC'] + (['-D_QUADGCC_'] if quad else [])
             helper = directory / 'sqme_aux.so'
             library = directory / 'hepcat_precision.so'
-            for cmd in ([args.gcc, *flags, shared, '-I' + str(directory), str(calchep / 'c_source/num/sqme_aux.c'), str(calchep / 'c_source/num/ferror.c'), '-o', str(helper), '-lm', *(['-lquadmath'] if quad else [])],
-                        [args.gcc, *flags, shared, *large_matrix_flags(), '-I' + str(directory), *[str(directory / name) for name in symbolic_hashes], str(helper), '-o', str(library), '-lm', *(['-lquadmath'] if quad else [])]):
+            helper_cmd = [args.gcc, *flags, shared, '-I' + str(directory),
+                          str(calchep / 'c_source/num/sqme_aux.c'), str(calchep / 'c_source/num/ferror.c'),
+                          '-o', str(helper), '-lm', *(['-lquadmath'] if quad else [])]
+            matrix = matrix_commands(args.gcc, flags, shared, directory, symbolic_hashes, helper, library, quad)
+            for cmd in (helper_cmd, *matrix):
                 commands.append(cmd)
+                if '-r' in cmd:
+                    cleanup.callback(Path(cmd[-1]).unlink, missing_ok=True)
                 run(cmd, directory, output / ('build-' + mode + '-' + str(len(commands)) + '.log'), deadline)
             includes = directory
         else:

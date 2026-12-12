@@ -22,6 +22,47 @@ class Binary128Compiler(unittest.TestCase):
     def setUp(self):
         self.discover = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['binary128_compiler']
 
+    def test_matrix_batches_preserve_inputs_and_keep_sqme_replaceable(self):
+        plan = self.discover.__globals__['matrix_commands']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = ['a.c', 'b.c', 'sqme.c', 'c.c', 'd.c', 'e.c', 'f.c']
+            for name in names:
+                (root / name).write_text('x' * (20 if name == 'd.c' else 4))
+            args = ('gcc', ['-fPIC'], '-shared', root, names, 'aux.so', 'matrix.so', True)
+            small, = plan(*args)
+            self.assertEqual([s for s in small if s.endswith('.c')], [str(root / n) for n in names])
+            *parts, link = plan(*args, max_files=2, max_bytes=12)
+            self.assertEqual([[Path(s).name for s in cmd if s.endswith('.c')] for cmd in parts],
+                             [['a.c', 'b.c'], ['c.c'], ['d.c'], ['e.c', 'f.c']])
+            self.assertEqual([s for s in link if s.endswith(('.o', '.c'))],
+                             [parts[0][-1], str(root/'sqme.c'), *(cmd[-1] for cmd in parts[1:])])
+            self.assertIn('-lquadmath', link)
+            self.assertEqual(len({cmd[-1] for cmd in parts}), len(parts))
+
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('gcc'), 'Requires Linux and GCC')
+    def test_batched_matrix_relinks_with_one_changed_translation_unit(self):
+        import ctypes
+        plan = self.discover.__globals__['matrix_commands']
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HEPCAT_CALCHEP_LARGE_MATRIX='1'):
+            root = Path(tmp)
+            (root/'before.c').write_text('int before(void){return 3;}')
+            (root/'after.c').write_text('int after(void){return 5;}')
+            decl = 'int before(void), after(void); int test(void){return before()'
+            (root/'sqme.c').write_text(decl + '+after();}')
+            (root/'chart.c').write_text(decl + '-after();}')
+            (root/'aux.c').write_text('int aux(void){return 0;}')
+            subprocess.run(['gcc', '-fPIC', '-shared', 'aux.c', '-o', 'aux.so'], cwd=root, check=True)
+            *parts, link = plan('gcc', ['-fPIC'], '-shared', root, ['before.c', 'sqme.c', 'after.c'],
+                                root/'aux.so', root/'test.so', False, max_files=1)
+            for cmd in [*parts, link]:
+                subprocess.run(cmd, cwd=root, check=True)
+            self.assertEqual(ctypes.CDLL(str(root/'test.so')).test(), 8)
+            link[link.index(str(root/'sqme.c'))] = str(root/'chart.c')
+            link[link.index('-o')+1] = str(root/'chart.so')
+            subprocess.run(link, check=True)
+            self.assertEqual(ctypes.CDLL(str(root/'chart.so')).test(), -2)
+
     def test_large_matrix_flags_are_local_to_linux_x86_64(self):
         flags = self.discover.__globals__['large_matrix_flags']
         with mock.patch.dict(os.environ), mock.patch.object(sys, 'platform', 'linux'), \

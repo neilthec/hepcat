@@ -55,9 +55,14 @@ helicity assignment and the sum. Use `direct-campaign.py summary` and
 to inspect the separate outcomes.
 
 For a large CalcHEP replay, the default 30-minute allowance renews when
-the numerical output table grows. If the table stops growing, the worker
-stops at the next interval with no progress and retains the original
-outliers. An explicit `calchep-precision.py --timeout` still sets a single
+the symbolic output, compiled objects or numerical table grow during capture.
+For the two precision controls, HEPCAT compiles large matrices in groups
+of at most 64 C files, targeting 16 MB of source per group. Each completed
+group starts a fresh compiler allowance. The common-kinematics replay
+reuses the unchanged objects and recompiles only the instrumented `sqme.c`.
+The numerical comparisons renew their allowance as their output tables
+grow. A stalled replay retains the original outliers.
+An explicit `calchep-precision.py --timeout` still sets a single
 time limit for the entire replay. The point count, precision checks and
 acceptance thresholds are unchanged.
 
