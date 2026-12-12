@@ -177,8 +177,9 @@ extern "C" {
 #include <iostream>
 int main(){try{
 #if __has_include("n_proc.h")
- // The serial CalcHEP compiler retains its generated C for the precision replay.
- nPROCSS=1;
+ // Zero selects an unpartitioned symbolic calculation. A single worker
+ // still produces two batches which may reuse the same archive numbers.
+ nPROCSS=0;
 #endif
  using Process=hepcat_generated::@CLASS@;
  Process process;process.set_widths_enabled(false);
@@ -414,7 +415,7 @@ def replay(cleanup):
     compiler = retained / 'optimized-calchep/sbin/newProcess'
     if not compiler.is_file():
         compiler = calchep / 'sbin/newProcess'
-    env = dict(os.environ, nParProc='1')
+    env = dict(os.environ, nParProc='0')
     if (not retained.is_symlink() and retained.resolve().parent == Path('/tmp').resolve()
             and re.fullmatch(r'hepcat-calchep-[A-Za-z0-9]{6}', retained.name)):
         cleanup.callback(shutil.rmtree, retained)

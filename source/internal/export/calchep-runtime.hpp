@@ -62,6 +62,9 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 extern "C" {
 #include "dynamic_cs.h"
 #include "vp.h"
+#if __has_include("n_proc.h")
+#include "n_proc.h"
+#endif
 }
 #pragma pop_macro("log10")
 
@@ -230,6 +233,26 @@ inline std::string private_compiler_installation(
   if (!flags) throw std::runtime_error("Cannot save private CalcHEP optimization flags.");
   return directory;
 }
+
+// CalcHEP 3.9.2 assigns ten archive numbers per symbolic batch. A large
+// batch can overwrite the next batch's archives. The CalcHEP switch for a
+// single, unpartitioned calculation is zero (one still makes two batches).
+// getMEcode exports nPROCSS over nParProc, so honor an explicit serial
+// request here, within the existing process-global session lock.
+#if __has_include("n_proc.h")
+class SymbolicWorkers {
+ public:
+  SymbolicWorkers() : previous_(nPROCSS) {
+    const char* requested = std::getenv("nParProc");
+    if (requested && std::strcmp(requested, "0") == 0) nPROCSS = 0;
+  }
+  ~SymbolicWorkers() { nPROCSS = previous_; }
+  SymbolicWorkers(const SymbolicWorkers&) = delete;
+  SymbolicWorkers& operator=(const SymbolicWorkers&) = delete;
+ private:
+  int previous_;
+};
+#endif
 
 class CompilerInstallation {
  public:
@@ -630,6 +653,9 @@ class CalcHEPProcess {
                    const std::vector<CalcHEPParameter>& parameters, bool omit_debug_symbols) {
     std::vector<char> model_path(directory.begin(), directory.end());
     model_path.push_back('\0');
+    // setModel resets calchepDir to its compiled-in path. Keep the
+    // installation selected by the validator for the private compiler.
+    const std::string configured = calchepDir ? calchepDir : "";
     if (setModel(model_path.data(), 1)) {
       throw std::runtime_error("CalcHEP could not load the staged model in " + workspace_.path());
     }
@@ -696,8 +722,11 @@ class CalcHEPProcess {
     // The validation selects its gauge separately from disabling all widths.
     {
       const std::string compiler_directory = calchep_detail::private_compiler_installation(
-          calchepDir, workspace_.path(), optimization_level_, omit_debug_symbols);
+          configured.empty() ? calchepDir : configured, workspace_.path(), optimization_level_, omit_debug_symbols);
       calchep_detail::CompilerInstallation compiler(compiler_directory);
+#if __has_include("n_proc.h")
+      calchep_detail::SymbolicWorkers symbolic_workers;
+#endif
       matrix_element_ = getMEcode(0, unitary_gauge_ ? 1 : 0, process.data(),
           excluded_names_.empty() ? NULL : excluded.data(), excluded_output, library);
     }

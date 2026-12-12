@@ -166,6 +166,33 @@ int main(int argc, char* argv[]) {
       hepcat_spinas::CalcHEPProcess process(model,2,external,parameters);
       qed = process.squared_amplitude(point);
     }
+#if __has_include("n_proc.h")
+    {
+      // Exercise a private installation and the same unpartitioned symbolic
+      // mode used to retry large comparisons. Check the actual launcher
+      // environment, the matrix element and restoration of the library state.
+      using namespace hepcat_spinas::calchep_detail;
+      Workspace test(false);
+      const auto installation = private_compiler_installation(calchepDir, test.path(), 0, false);
+      const auto script = installation + "/sbin/newProcess";
+      auto launcher = read_file(script);
+      launcher.insert(launcher.find('\n') + 1, "echo \"$nParProc\" > ../symbolic-workers\n");
+      { std::ofstream output(script); output << launcher; }
+      const int previous_workers = nPROCSS;
+      const char* env = std::getenv("nParProc");
+      const bool present = env != nullptr;
+      const std::string saved = present ? env : "";
+      if (setenv("nParProc", "0", 1)) return 23;
+      CompilerInstallation selected(installation);
+      hepcat_spinas::CalcHEPProcess serial(model,2,external,parameters);
+      if (present) setenv("nParProc", saved.c_str(), 1);
+      else unsetenv("nParProc");
+      const double value = serial.squared_amplitude(point);
+      if (nPROCSS != previous_workers || read_file(serial.work_directory() + "/symbolic-workers") != "0\n" ||
+          !std::isfinite(value) || std::abs(value - qed) > 1e-10 * std::abs(qed)) return 24;
+      std::cout << "CALCHEP_SERIAL_SYMBOLIC_PASS\n";
+    }
+#endif
     {
       // The benchmark must compare optimized kernels without modifying the
       // selected installation or keeping compiler flags in the environment.
