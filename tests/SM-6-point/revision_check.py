@@ -72,6 +72,7 @@ class RevisionTests(unittest.TestCase):
             pilot.mkdir()
             for name in c.EXTERNAL_REPORTS:
                 (pilot/name).write_text('frozen report')
+            (pilot/'engine-exits.tsv').write_text('configuration\tcalchep\tmadgraph\n0\t0\t0\n')
             (pilot/'status').write_text('EXTERNAL_PASS')
             record=work/'external-input.json'
             expected=dict(family=family,seed=778,points=100000,manifest=r.digest(work/'sha256.txt'),

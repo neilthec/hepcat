@@ -58,8 +58,57 @@ class DirectFamily(unittest.TestCase):
         out.mkdir()
         for report in c.EXTERNAL_REPORTS:
             (out/report).write_text('test report')
+        (out/'engine-exits.tsv').write_text('configuration\tcalchep\tmadgraph\n0\t0\t0\n')
         (out/'status').write_text('EXTERNAL_PASS\n')
         return 0
+
+    def test_only_explicit_skips_are_accepted_and_madgraph_cannot_be_partial(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        (self.work/'sha256.txt').write_text('original manifest')
+        (self.work/'external').write_text('dummy binary')
+        def mg_only(argv, log, env):
+            self.assertNotIn('--with-calchep',argv)
+            self.good_engine(self.work,self.cfg,'direct','pair',log.parent,argv[4],self.work,env)
+            out = log.parent/'external'
+            (out/'calchep-comparison.log').unlink()
+            (out/'engine-exits.tsv').write_text('configuration\tcalchep\tmadgraph\n0\tSKIPPED\t0\n')
+            return 0
+        with patch.object(c,'run_to_log',side_effect=mg_only):
+            self.verify['verify_madgraph'] = lambda *args:1
+            self.assertTrue(self.finish())
+            self.assertFalse(c.external_pass(self.folder,self.members))
+            self.assertEqual(c.read(self.queue/'outcomes/pair')['status'],'EXTERNAL_ERROR')
+            self.verify['verify_madgraph'] = lambda *args:2
+            self.promote('+','replacement')
+            self.refresh()
+            self.assertTrue(self.finish())
+        saved = c.read(self.queue/'outcomes/pair')
+        self.assertEqual(saved['engines']['calchep'],{'status':'SKIPPED'})
+        self.assertEqual(saved['engines']['madgraph']['helicities'],2)
+        self.assertTrue(c.external_pass(self.folder,self.members))
+        self.assertFalse(c.external_pass(self.folder,self.members,with_calchep=True))
+        (self.folder/'external/madgraph-comparison.log').unlink()
+        self.assertFalse(c.external_pass(self.folder,self.members))
+
+    def test_with_calchep_is_passed_to_the_validator(self):
+        for label in self.members:
+            self.promote(label,label)
+        self.refresh()
+        (self.work/'sha256.txt').write_text('original manifest')
+        (self.work/'external').write_text('dummy binary')
+        c.dump(self.work/'config.json',dict(self.cfg,min_free_gb=0))
+        def both(argv, log, env):
+            self.assertEqual(argv[-1],'--with-calchep')
+            return self.good_engine(self.work,self.cfg,'direct','pair',log.parent,argv[4],self.work,env)
+        args = SimpleNamespace(action='run',workers=1,poll_seconds=1,once=True,
+                               family='pair',validator=None,with_calchep=True)
+        with patch.object(c,'run_to_log',side_effect=both):
+            runner.run(args,self.work,self.catalog,self.queue)
+        self.assertTrue(c.external_pass(self.folder,self.members,with_calchep=True))
+        (self.folder/'external/calchep-comparison.log').unlink()
+        self.assertFalse(c.external_pass(self.folder,self.members))
 
     def test_signed_family_and_replacement(self):
         self.promote('+','first-plus')

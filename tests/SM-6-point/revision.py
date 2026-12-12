@@ -184,7 +184,7 @@ def adopt(work, input_record):
         raise ValueError('External run used a different executable or input snapshot')
     model_hashes(work)
     with c.locked(folder/'lock'):
-        if c.external_pass(folder,members):
+        if c.external_pass(folder,members,cfg.get('with_calchep',False)):
             return
         if (any(not c.native_pass(native/h,legs) for h,legs in members.items())
             or {h:digest(native/h/'amplitude.expr') for h in members}!=record['native']):
@@ -192,16 +192,18 @@ def adopt(work, input_record):
         attempt=Path(tempfile.mkdtemp(prefix='adopt-',dir=folder))
         out=attempt/'external'
         out.mkdir()
-        names=(*c.EXTERNAL_REPORTS,'calchep-precision.json','calchep-precision.log','calchep-outliers.csv',
-               'calchep-replay.json','status')
+        names=(*c.EXTERNAL_REPORTS,*c.CALCHEP_REPLAY,'status')
         for name in names:
             if (source/name).is_file():
                 shutil.copy2(source/name,out/name)
         argv=[cfg['python'],work/'checkout'/c.EXTERNAL_CHECKERS[0],out,100000,record['seed']]
+        with_calchep=cfg.get('with_calchep',False) or record.get('with_calchep',False)
+        if with_calchep:
+            argv.append('--with-calchep')
         rc=c.run_to_log(argv,attempt/'recheck.log',dict(os.environ,**cfg['environment']))
         if rc:
             raise ValueError('Independent engine counts, seed or precision replay failed verification')
-        c.seal_external(out,native,members)
+        c.seal_external(out,native,members,with_calchep)
         c.dump(out/'external-input.json',record)
         shutil.copy2(input_record,attempt/'source-input.json')
         if (folder/'summary.json').exists():

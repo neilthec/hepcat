@@ -9,6 +9,8 @@ queue after WORK/native-finished appears and honor WORK/STOP between families.
   python3 direct-external.py run --work WORK --workers 2
   python3 direct-external.py status --work WORK
 
+The default six-point worker checks every MadGraph helicity and the sum.
+Add --with-calchep to run a CalcHEP sum as well for the selected work.
 New workers may use 'run --validator PATH' for queued families. Add
 '--family FAMILY' to claim only that family's ready entry. These workers
 share the original queue, locks and receipts with other validator builds.
@@ -85,9 +87,14 @@ def engine_outcomes(work, out, seed):
     """One unavailable engine must not hide a verified check from the other."""
     verify = runpy.run_path(str(work/'checkout/tests/SM-6-point/verify-external.py'))
     result = {}
+    exits = out/'engine-exits.tsv'
+    skipped = exits.is_file() and exits.read_text().splitlines() == [
+        'configuration\tcalchep\tmadgraph', '0\tSKIPPED\t0']
     for engine in ('calchep','madgraph'):
         try:
-            if engine == 'calchep':
+            if engine == 'calchep' and skipped:
+                result[engine] = dict(status='SKIPPED')
+            elif engine == 'calchep':
                 result[engine] = dict(status=verify['verify_calchep'](out,POINTS,seed), points=POINTS)
             else:
                 helicities = verify['verify_madgraph'](out,POINTS,seed)
@@ -198,9 +205,12 @@ def run_family(work, path, folder, members, cfg, scratch, *, validator=None, ret
             record['engines'] = engine_outcomes(work,out,cfg['seed'])
             record['status'] = 'EXTERNAL_INCOMPLETE'
             if rc == 0 and c.marker(out) == 'EXTERNAL_PASS':
-                if any(v['status'] not in ('PASS','PRECISION_REPLAY_PASS') for v in record['engines'].values()):
+                mg = record['engines']['madgraph']
+                ch = record['engines']['calchep']
+                if (mg['status'] != 'PASS' or mg['helicities'] != len(members)
+                        or ch['status'] not in ('PASS','PRECISION_REPLAY_PASS','SKIPPED')):
                     raise ValueError('Engine receipts failed verification')
-                c.seal_external(out, frozen, members)
+                c.seal_external(out, frozen, members, cfg.get('with_calchep',False))
                 if not c.external_pass(attempt,members):
                     raise ValueError('Incomplete external receipts')
                 if c.read(out/'receipt-files.json')['native'] != hashes:
@@ -230,6 +240,8 @@ def run_family(work, path, folder, members, cfg, scratch, *, validator=None, ret
 def run(a, work, catalog, path):
     cfg = c.read(work/'config.json')
     cfg['cpus'] = a.workers
+    if getattr(a, 'with_calchep', False):
+        cfg['with_calchep'] = True
     cfg.setdefault('environment', {})
     cfg.setdefault('seed',961813)
     cfg.setdefault('min_free_gb',5)
@@ -320,7 +332,10 @@ def main():
     p.add_argument('--once', action='store_true', help='Process at most one eligible family')
     p.add_argument('--family', help='Claim just this queued family, or select a failed family for retry')
     p.add_argument('--validator', type=Path, help='Use this separate validator for new work or a retry')
+    p.add_argument('--with-calchep', action='store_true', help='Add the CalcHEP polarization sum to these comparisons')
     a = p.parse_args()
+    if a.with_calchep and (a.action=='status' or (a.action=='retry' and not a.validator)):
+        p.error('--with-calchep needs a run or a retry with --validator')
     if min(a.workers,a.poll_seconds)<1:
         p.error('Workers and poll interval must be positive')
     work = a.work.resolve()

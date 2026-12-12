@@ -134,6 +134,7 @@ sys.exit(7)
             external.mkdir()
             for name in campaign.EXTERNAL_REPORTS:
                 (external/name).write_text("already validated")
+            (external/'engine-exits.tsv').write_text('configuration\tcalchep\tmadgraph\n0\t0\t0\n')
             (external/"status").write_text("EXTERNAL_PASS")
             campaign.seal_external(external, dest/"native", members)
             self.assertEqual(adopt(), "EXTERNAL_ALREADY_PASSED")
@@ -284,9 +285,9 @@ sys.exit(7)
                 out = Path(argv[5]); out.mkdir()
                 if argv[3]=='z6': return 3
                 (out/'status').write_text('EXTERNAL_PASS\n')
-                for name in ('madevent-config.json','madgraph-comparison.json','madgraph-comparison.log',
-                             'calchep-comparison.log','engine-exits.tsv','receipt-check.log'):
+                for name in campaign.MADGRAPH_REPORTS:
                     (out/name).write_text('mock report')
+                (out/'engine-exits.tsv').write_text('configuration\tcalchep\tmadgraph\n0\tSKIPPED\t0\n')
                 return 0
             def scheduler(*args):
                 self.assertEqual(args[0],'sbatch')
@@ -302,6 +303,7 @@ sys.exit(7)
                 self.assertEqual(campaign.family_worker(work,cfg,'Higgs','h6'),0)
                 self.assertEqual(attempted,['native','external'])
                 self.assertEqual(campaign.groups(work,cfg),[['Vector',['z6']]])
+                self.assertEqual(campaign.groups(work,dict(cfg,with_calchep=True)),waves)
                 hdir=work/'sectors/Higgs/h6'
                 (hdir/'native/none/validation.txt').write_text(checks.split('FinalReduction')[0])
                 self.assertTrue(campaign.native_pass(hdir/'native/none', ['h']*6))

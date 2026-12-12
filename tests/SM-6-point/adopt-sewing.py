@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Give the existing six-point external campaign complete, signed sewing families.
 
-The production worker can then reuse those amplitudes for its CalcHEP and
-MadGraph checks. Existing validated amplitudes and external receipts take
+The production worker can then reuse those amplitudes for MadGraph and any
+requested CalcHEP checks. Existing validated amplitudes and external receipts take
 precedence. Supply the frozen comparison checkout and the binary that made
 the measurements, together with its labeled manifest and output directory.
 """

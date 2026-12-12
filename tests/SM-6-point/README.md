@@ -47,12 +47,24 @@ For a cluster run, `direct-campaign.py init` records the manifest, model and
 executable checksums and assigns reproducible seeds. Run `direct-array.slurm`
 with `probe` and then `audit` for each shard. The full audit includes frozen
 cases with a failed screen. After a family passes all its native audits,
-`direct-external.py run` uses those same saved graphs to compare with CalcHEP
-and MadGraph. The checks use zero widths and 100,000 phase-space points.
-CalcHEP checks the polarization sum. MadGraph checks each photon and gluon
-helicity assignment and the sum. Use `direct-campaign.py summary` and
-`direct-external.py status` with `--work` pointing at the campaign directory
-to inspect the separate outcomes.
+`direct-external.py run` compares those same saved graphs with MadGraph.
+It checks each labeled photon and gluon helicity assignment and the full
+polarization sum, using zero widths and 100,000 phase-space points per row.
+Use `direct-campaign.py summary` and `direct-external.py status` with
+`--work` pointing at the campaign directory to inspect the separate outcomes.
+
+The six-point campaign requires the native and MadGraph checks. For an
+additional independent polarization sum, add `--with-calchep` when claiming a
+ready family. For example, on a compute node with the tools installed, run
+
+```sh
+python3 tests/SM-6-point/direct-external.py run --work "$work" --family "$family" --with-calchep
+```
+
+The validator records a deliberately omitted CalcHEP comparison as
+`SKIPPED`. A run that requests both engines must produce both reports.
+Existing combined reports keep their original checks and outlier evidence.
+The four- and five-point comparisons still require both programs.
 
 CalcHEP writes symbolic archives during matrix generation. For large
 processes these can fill a compute node's local disk before compilation
@@ -225,9 +237,9 @@ RSS is the operating system's process high-water mark at that point and
 includes the resident models. Overall process peak RSS also covers validation
 and saving the expression. Memory values are bytes.
 
-To compare a signed, successfully constructed family with CalcHEP and
-MadGraph at fresh kinematic points, set the three external-tool variables
-described below and run the family validator on its saved expressions:
+To compare a signed family with MadGraph at fresh kinematic points, set
+the external-tool variables described below and run the validator on the
+saved expressions.
 
 ```sh
 python3 "$driver" external --manifest "$work/pilot.tsv" --index 11 --root . \
@@ -237,8 +249,9 @@ python3 "$driver" external --manifest "$work/pilot.tsv" --index 11 --root . \
 
 Pilot index 11 is the three-neutrino-pair amplitude and index 12 replaces
 the third pair with taus. For a family with external photons or gluons,
-first construct every labeled helicity in the same manifest. CalcHEP tests
-the polarization sum. MadGraph tests the fixed-helicity results and their sum.
+first construct every labeled helicity in the same manifest. MadGraph checks
+the fixed-helicity results and their sum. Add `--with-calchep` to include
+CalcHEP at six points in this command or in `external-sectors.py`.
 
 For a control in every sector, generate a separate full manifest per
 multiplicity, run its paired comparisons, then call `external-sectors.py`
@@ -260,7 +273,7 @@ Supply the exact comparison executable and frozen checkout. The importer
 checks the model fingerprints and the 100,000-point signed results for every
 helicity before filling missing production rows under the family's lock.
 Existing passing production results take precedence. Add `--external` to
-run the production CalcHEP and MadGraph checks on the assembled family.
+run the external checks selected for the production campaign.
 Use `--sector` or `--family` to limit the import.
 
 From the HEPCAT repository root, generate the manifest, check its coverage against the matched Feynman model, and build the two drivers.
@@ -272,7 +285,7 @@ cmake -S tests/SM-6-point -B tests/results/sm-six-point/build -DCMAKE_BUILD_TYPE
 cmake --build tests/results/sm-six-point/build --parallel 4 --target hepcat-sm-six-point hepcat-sm-six-validate
 ```
 
-Set `HEPCAT_SPINAS_DIR`, `HEPCAT_CALCHEP_DIR` and `HEPCAT_MADGRAPH_DIR` to the three installed packages. Use a double-precision SPINAS build for comparisons on common double-precision momenta. The signed constructive calculation has its own precision. Use a compute-node scratch directory for `HEPCAT_TMPDIR` and a shared directory for the campaign. From the `factorization` branch on a Slurm login node, run
+Set `HEPCAT_SPINAS_DIR` and `HEPCAT_MADGRAPH_DIR` to the installed packages. Set `HEPCAT_CALCHEP_DIR` when including CalcHEP. The native Feynman validation always uses the bundled model files and needs no CalcHEP installation. Use a double-precision SPINAS build for comparisons on common double-precision momenta. The signed constructive calculation has its own precision. Use a compute-node scratch directory for `HEPCAT_TMPDIR` and a shared directory for the campaign. From the `factorization` branch on a Slurm login node, run
 
 ```sh
 work=tests/results/sm-six-catalog
@@ -284,9 +297,9 @@ python3 tests/SM-6-point/campaign.py start --work "$work" \
 python3 "$work/pool/tools/pool.py" status --work "$work"
 ```
 
-The signed check compares each constructed helicity amplitude with the built-in Feynman calculation. With all helicities available, CalcHEP checks the polarization sum. MadGraph checks each photon and gluon helicity assignment and their sum. Each comparison requires 100,000 phase-space points. A CalcHEP precision replay keeps the original outliers and reports whether every one agreed at higher precision.
+The signed check compares each constructed helicity amplitude with the built-in Feynman calculation. Once all helicities are available, MadGraph checks each photon and gluon helicity assignment and their sum. Add `--with-calchep` to `campaign.py start` to include the CalcHEP sum for the whole campaign. Each comparison requires 100,000 phase-space points. A CalcHEP precision replay keeps the original outliers and reports whether every one agreed at higher precision.
 
-The pool draws families from all sectors in turn. Here Slurm can run 16 families at once with two CPUs each. Each lane queues up to eight array tasks with one running at a time. A fresh task gets the full requested wall time. While one family is slow, other lanes keep drawing new families. Use a concurrency appropriate for your cluster. The status table counts families with complete signed checks and families with complete signed, CalcHEP and MadGraph checks. Each family keeps its expressions, inputs, seed and reports under `$work/sectors`.
+The pool draws families from all sectors in turn. Here Slurm can run 16 families at once with two CPUs each. Each lane queues up to eight array tasks with one running at a time. A fresh task gets the full requested wall time. While one family is slow, other lanes keep drawing new families. Use a concurrency appropriate for your cluster. The status table counts families with complete signed checks and families that also passed the selected external checks. Each family keeps its expressions, inputs, seed and reports under `$work/sectors`.
 
 To move an existing sector-by-sector campaign to the pool, run `python3 tests/SM-6-point/pool.py start --work "$work" --parallel 16 --chunk 8`. Each active original worker keeps a slot until it finishes. Its family is excluded from the new queue. Prior failed families are listed in `$work/pool/deferred.json`. If a worker disappears mid-calculation, its assignment and available Slurm exit record remain available in `$work/pool`. An interrupted assignment needs verification. To stop new work, create `$work/STOP`. After removing it, run `pool.py resume --work "$work"`. Once all workers have finished, use `pool.py retry --work "$work"` to revisit outstanding families with the same frozen binaries and models. A change to the frozen models requires a new campaign directory. To try a revised constructor with the original model files and engine configuration, use the versioned procedure below.
 

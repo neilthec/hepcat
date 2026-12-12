@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select one signed-passing sewing family per sector for CalcHEP and MadGraph.
+"""Select one signed-passing sewing family per sector for external checks.
 
 Run after the paired campaign for a multiplicity. Set up the same engine
 environment as for compare-sewing.py external. The zero-based sector index
@@ -53,6 +53,7 @@ def main():
     parser.add_argument("--points", type=int, default=100000)
     parser.add_argument("--seed", type=int, default=961813)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--with-calchep", action="store_true", help="Include CalcHEP at six points, as at four and five")
     a = parser.parse_args()
     if min(a.points, a.seed, a.workers) < 1 or a.sector_index < 0:
         parser.error("Supply positive run settings and a nonnegative sector index.")
@@ -70,6 +71,8 @@ def main():
            "--root", str(a.root), "--binary", str(a.binary), "--manifest", str(a.manifest),
            "--index", family["index"], "--output", str(a.output), "--points", str(a.points),
            "--seed", str(a.seed), "--workers", str(a.workers), "--method", "sewing"]
+    if a.with_calchep:
+        cmd.append("--with-calchep")
     result["exit_code"] = subprocess.run(cmd).returncode
     result["status"] = "PASS" if result["exit_code"] == 0 else "EXTERNAL_INCOMPLETE"
     temp = receipt.with_suffix(".tmp")

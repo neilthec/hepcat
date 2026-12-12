@@ -1,4 +1,5 @@
-"""Verify completed reference comparisons before accepting or resuming a six-point family."""
+"""Verify completed reference comparisons before accepting or resuming a family."""
+import argparse
 import csv
 import itertools
 import json
@@ -134,18 +135,34 @@ def verify_madgraph(directory, points, seed, leg_count=6):
     return len(expected)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5):
-        sys.exit("Usage: verify-external.py EXTERNAL_DIR POINTS SEED [LEG_COUNT]")
-    directory, points, seed = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-    leg_count = int(sys.argv[4]) if len(sys.argv) == 5 else 6
-    if leg_count not in (4, 5, 6):
-        sys.exit("Expected four to six external legs")
-    if (directory / "engine-exits.tsv").read_text().splitlines() != [
-            "configuration\tcalchep\tmadgraph", "0\t0\t0"]:
-        sys.exit("Incomplete external validation")
-    calchep = verify_calchep(directory, points, seed)
+def verify_external(directory, points, seed, leg_count=6, with_calchep=False):
+    # A skipped engine is explicit. Older combined receipts still need both
+    # reports, and the four- and five-point workflows always run both.
+    exits = (directory / "engine-exits.tsv").read_text().splitlines()
+    if len(exits) != 2 or exits[0] != "configuration\tcalchep\tmadgraph":
+        raise ValueError("Incomplete engine exit record")
+    if exits[1] == "0\t0\t0":
+        calchep = verify_calchep(directory, points, seed)
+    elif exits[1] == "0\tSKIPPED\t0" and leg_count == 6 and not with_calchep:
+        calchep = "SKIPPED"
+    else:
+        raise ValueError("Incomplete external validation")
     helicities = verify_madgraph(directory, points, seed, leg_count)
-    print(f"CalcHEP {calchep}, polarization sum at {points} points")
-    print(f"MadGraph PASS, {helicities} fixed-helicity comparisons and polarization sum at {points} points each")
-    print(f"Seed {seed}")
+    return calchep, helicities
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("directory", type=Path)
+    p.add_argument("points", type=int)
+    p.add_argument("seed", type=int)
+    p.add_argument("leg_count", nargs="?", type=int, choices=(4, 5, 6), default=6)
+    p.add_argument("--with-calchep", action="store_true", help="Require a CalcHEP sum also at six points")
+    args = p.parse_args()
+    calchep, helicities = verify_external(**vars(args))
+    if calchep == "SKIPPED":
+        print("CalcHEP SKIPPED")
+    else:
+        print(f"CalcHEP {calchep}, polarization sum at {args.points} points")
+    print(f"MadGraph PASS, {helicities} fixed-helicity comparisons and polarization sum at {args.points} points each")
+    print(f"Seed {args.seed}")

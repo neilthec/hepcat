@@ -266,6 +266,8 @@ def external_family(a):
                str(directory / "report"), str(a.points), str(a.seed), str(a.workers)]
     if len(base) != 6:  # The six-point validator also works with older six-leg runs.
         command.append(str(len(base)))
+    if a.with_calchep:
+        command.append("--with-calchep")
     return subprocess.run(command).returncode
 
 
@@ -346,7 +348,8 @@ def main():
     run.add_argument("--workers", type=int, default=1)
     run.add_argument("--timeout", type=int, default=3600, help="seconds per method, or for construction when --validation-timeout is set")
     run.add_argument("--validation-timeout", type=int, help="separate seconds for signed validation once construction finishes")
-    external = commands.add_parser("external", help="validate a complete, previously sewn family with CalcHEP and MadGraph")
+    external = commands.add_parser("external", help="validate a complete signed family with MadGraph and optional six-point CalcHEP")
+    external.add_argument("--with-calchep", action="store_true", help="Include CalcHEP at six points, as at four and five")
     external.add_argument("--root", type=Path, default=ROOT)
     external.add_argument("--binary", type=Path, required=True, help="hepcat-sm-six-validate executable")
     external.add_argument("--manifest", type=Path, required=True)

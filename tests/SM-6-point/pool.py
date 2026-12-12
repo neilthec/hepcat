@@ -33,7 +33,7 @@ def unfinished(work, cfg, reserved, retry):
         if cfg['sectors'] and sector not in cfg['sectors'] or family in reserved:
             continue
         folder = work/'sectors'/sector/family
-        if cfg['external'] and c.external_pass(folder, members):
+        if cfg['external'] and c.external_pass(folder, members, cfg.get('with_calchep',False)):
             continue
         if not cfg['external'] and all(c.native_pass(folder/'native'/h, legs) for h, legs in members.items()):
             continue

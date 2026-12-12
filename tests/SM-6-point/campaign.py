@@ -2,12 +2,14 @@
 """Run a six-point SM inventory on Slurm, one sector at a time.
 
 From the checkout root, after building both six-point executables and setting
-HEPCAT_SPINAS_DIR, HEPCAT_CALCHEP_DIR and HEPCAT_MADGRAPH_DIR:
+HEPCAT_SPINAS_DIR and HEPCAT_MADGRAPH_DIR:
   python3 tests/SM-6-point/campaign.py start --manifest cases.tsv --work tests/results/sm6 \
     --native /path/to/hepcat-sm-six-point --external /path/to/hepcat-sm-six-validate
   python3 tests/SM-6-point/campaign.py status --work tests/results/sm6
   python3 tests/SM-6-point/campaign.py resume --work tests/results/sm6
 
+All external checks require MadGraph. To include the CalcHEP polarization
+sum, set HEPCAT_CALCHEP_DIR and add --with-calchep when starting the campaign.
 Use --native-only for a first signed sweep without external software. After it
 finishes, 'resume --external /path/to/hepcat-sm-six-validate --retry-incomplete'
 picks up its signed expressions. --retry-incomplete similarly replays a
@@ -43,8 +45,11 @@ EXTERNAL_ENV = ('HEPCAT_SPINAS_DIR', 'HEPCAT_CALCHEP_DIR', 'HEPCAT_MADGRAPH_DIR'
                 'HEPCAT_PYTHON', 'HEPCAT_CMAKE')
 TOOLCHAIN_ENV = ('PATH', 'LD_LIBRARY_PATH', 'CC', 'CXX', 'FC', 'CMAKE_PREFIX_PATH')
 EXTERNAL_CHECKERS = ('tests/SM-6-point/verify-external.py', 'tests/SM-5-point/native-progress.py')
-EXTERNAL_REPORTS = ('madevent-config.json', 'madgraph-comparison.json', 'madgraph-comparison.log',
-                    'calchep-comparison.log', 'engine-exits.tsv', 'receipt-check.log')
+MADGRAPH_REPORTS = ('madevent-config.json', 'madgraph-comparison.json', 'madgraph-comparison.log',
+                    'engine-exits.tsv', 'receipt-check.log')
+EXTERNAL_REPORTS = (*MADGRAPH_REPORTS, 'calchep-comparison.log')
+CALCHEP_REPLAY = ('calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv',
+                  'calchep-chart.csv', 'calchep-replay.json')
 DIAGNOSTICS = ('external-configure.log', 'external-build-calchep.log', 'external-build-madgraph.log',
                'calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv', 'calchep-chart.csv',
                'calchep-comparison.log', 'madgraph-comparison.log', 'madgraph-comparison.json')
@@ -166,7 +171,7 @@ def freeze(work, a):
             digests.append(file_digest(f) + '  ' + str(f.relative_to(work)))
     (work/'sha256.txt').write_text('\n'.join(digests) + '\n')
     dump(work/'config.json', dict(revision=revision, source=str(ROOT), environment=env, external=bool(ext),
-         cpus=a.cpus, mem=a.mem, partition=a.partition, wall=a.time,
+         with_calchep=a.with_calchep, cpus=a.cpus, mem=a.mem, partition=a.partition, wall=a.time,
          parallel=a.parallel, wave_size=a.wave_size, sectors=a.sector, min_free_gb=a.min_free_gb,
          seed=a.seed if a.seed is not None else time.time_ns() % (2**30),
          python=sys.executable, account=a.account))
@@ -210,13 +215,24 @@ def disk_ok(work, cfg):
     return shutil.disk_usage(str(work)).free >= cfg['min_free_gb'] * 10**9
 
 
-def external_pass(folder, members):
+def required_reports(path, with_calchep=False):
+    # Accept a missing CalcHEP log only when the validator explicitly skipped
+    # CalcHEP. A truncated or edited combined receipt must never be downgraded.
+    exits = (path/'engine-exits.tsv').read_text().splitlines()
+    if exits == ['configuration\tcalchep\tmadgraph', '0\t0\t0']:
+        return EXTERNAL_REPORTS
+    if not with_calchep and exits == ['configuration\tcalchep\tmadgraph', '0\tSKIPPED\t0']:
+        return MADGRAPH_REPORTS
+    raise ValueError('Incomplete external engine exits')
+
+
+def external_pass(folder, members, with_calchep=False):
     ext = folder/'external'
     if marker(ext) != 'EXTERNAL_PASS':
         return False
     try:
         seal = read(ext/'receipt-files.json')
-        if set(seal['native']) != set(members) or not set(EXTERNAL_REPORTS).issubset(seal['reports']):
+        if set(seal['native']) != set(members) or not set(required_reports(ext,with_calchep)).issubset(seal['reports']):
             return False
         for name, expected in seal['reports'].items():
             if file_digest(ext/name) != expected:
@@ -230,10 +246,8 @@ def external_pass(folder, members):
         return False
 
 
-def seal_external(path, native, members):
-    optional = ['calchep-precision.json', 'calchep-precision.log', 'calchep-outliers.csv',
-                'calchep-chart.csv', 'calchep-replay.json']
-    files = list(EXTERNAL_REPORTS) + [s for s in optional if (path/s).is_file()]
+def seal_external(path, native, members, with_calchep=False):
+    files = list(required_reports(path,with_calchep)) + [s for s in CALCHEP_REPLAY if (path/s).is_file()]
     dump(path/'receipt-files.json', dict(
         reports={s:file_digest(path/s) for s in files},
         native={h:file_digest(native/h/'amplitude.expr') for h in members}))
@@ -278,6 +292,7 @@ def external_attempt(work, cfg, plan, family, attempt, native, scratch, env, *, 
     out = attempt/'external'
     # These hashes bind an independent job to the actual expressions it read.
     record = dict(family=family, points=100000, seed=cfg['seed'], directory=str(out),
+                  with_calchep=cfg.get('with_calchep',False),
                   native={p.name: file_digest(p/'amplitude.expr')
                           for p in native.iterdir() if (p/'amplitude.expr').is_file()},
                   manifest=file_digest(work/'sha256.txt'),
@@ -286,6 +301,8 @@ def external_attempt(work, cfg, plan, family, attempt, native, scratch, env, *, 
     dump(attempt/'external-input.json',record)
     argv = [binary, work/'checkout', work/'manifest.tsv', family, native,
             out, 100000, cfg['seed'], cfg['cpus']]
+    if record['with_calchep']:
+        argv.append('--with-calchep')
     # CalcHEP 3.9.2 gives each symbolic batch ten archive IDs. Larger batches
     # overwrite another batch's data. Zero disables partitioning (one does not).
     # Parallelism across families and the separate MadGraph job are unaffected.
@@ -349,7 +366,7 @@ def family_worker(work, cfg, sector, family, plan=1, native_revision=None):
     scratch = env.get('HEPCAT_TMPDIR') or env.get('SLURM_TMPDIR') or tempfile.gettempdir()
     env['HEPCAT_TMPDIR'] = scratch
     with locked(folder/'lock'):
-        if external_pass(folder, members):
+        if external_pass(folder, members, cfg.get('with_calchep',False)):
             return 0
         # Pin one constructor for the entire locked family. A version activation
         # affects only workers entering a new family and never replaces the base binary.
@@ -397,7 +414,7 @@ def family_worker(work, cfg, sector, family, plan=1, native_revision=None):
                 out = attempt/'external'
                 rc = external_attempt(work,cfg,plan,family,attempt,native,scratch,env)
                 if rc == 0 and marker(out) == 'EXTERNAL_PASS':
-                    seal_external(out,native,members)
+                    seal_external(out,native,members,cfg.get('with_calchep',False))
                     out.rename(folder/'external')
                     proof=read(attempt/'external-input.json')
                     proof['directory']=str(folder/'external')
@@ -419,7 +436,7 @@ def groups(work, cfg):
             continue
         folder = work/'sectors'/sector/family
         if cfg['external']:
-            if external_pass(folder, members):
+            if external_pass(folder, members, cfg.get('with_calchep',False)):
                 continue
         elif all(native_pass(folder/'native'/h, legs) for h, legs in members.items()):
             continue
@@ -497,7 +514,7 @@ def status(work, cfg):
         folder=work/'sectors'/sector/family
         if not folder.exists(): continue
         native[sector] += all(native_pass(folder/'native'/h, legs) for h,legs in members.items())
-        passed[sector] += external_pass(folder, members)
+        passed[sector] += external_pass(folder, members, cfg.get('with_calchep',False))
         if (folder/'summary.json').exists():
             issues[sector] += bool(read(folder/'summary.json')['errors'])
         elif any(folder.glob('attempt-*')):
@@ -515,6 +532,7 @@ def main():
     p.add_argument('--manifest',type=Path)
     p.add_argument('--native',type=Path)
     p.add_argument('--external',type=Path)
+    p.add_argument('--with-calchep',action='store_true',help='Also check CalcHEP sums for this new campaign')
     p.add_argument('--native-only',action='store_true')
     p.add_argument('--retry-incomplete',action='store_true')
     p.add_argument('--sector',action='append')
@@ -532,6 +550,8 @@ def main():
     p.add_argument('--plan',type=int)
     p.add_argument('--index',type=int)
     a=p.parse_args()
+    if a.with_calchep and a.action!='start':
+        p.error('Select --with-calchep at start. Subsequent workers inherit the campaign settings.')
     w=a.work.resolve()
     if a.action=='start':
         if not a.manifest or not a.native: p.error('start requires --manifest and --native')

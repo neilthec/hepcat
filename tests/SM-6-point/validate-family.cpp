@@ -1,4 +1,5 @@
-// Compare one complete family of signed native amplitudes with two independent generators.
+// Compare a complete family with MadGraph. CalcHEP is required at four and five
+// points and is available at six points by appending --with-calchep.
 // See run.slurm for the campaign invocation. Each run writes into a fresh output directory.
 #include "external_export.hpp"
 #include "expression-archive.hpp"
@@ -157,11 +158,18 @@ void save_reports(const fs::path& project, const fs::path& output) {
 }
 
 int main(int argc, char** argv) try {
+    const bool with_calchep = argc > 1 && std::string(argv[argc-1]) == "--with-calchep";
+    if (with_calchep) --argc;
     if (argc != 9 && argc != 10) throw std::runtime_error(
-        "Usage: hepcat-sm-six-validate CHECKOUT MANIFEST FAMILY NATIVE_PARENT NEW_EXTERNAL_DIR POINTS SEED WORKERS [LEG_COUNT]");
+        "Usage: hepcat-sm-six-validate CHECKOUT MANIFEST FAMILY NATIVE_PARENT NEW_EXTERNAL_DIR POINTS SEED WORKERS [LEG_COUNT] [--with-calchep]");
     const auto root = fs::canonical(argv[1]);
     const auto output = fs::absolute(argv[5]);
+    const std::size_t leg_count = argc == 10 ? number(argv[9]) : 6;
+    if (leg_count < 4 || leg_count > 6)
+        throw std::runtime_error("Expected four to six all-incoming legs");
     external_options options;
+    options.run_madgraph = true;
+    options.run_calchep = leg_count <= 5 || with_calchep;
     options.points = number(argv[6]);
     options.seed = number(argv[7]);
     options.workers = number(argv[8]);
@@ -170,16 +178,15 @@ int main(int argc, char** argv) try {
     if (!fs::create_directories(output)) throw std::runtime_error("Output directory already exists: " + output.string());
     write_text(output / "status", "INCOMPLETE\n");
     const model sm(root / "models", 1, "SM");
-    const std::size_t leg_count = argc == 10 ? number(argv[9]) : 6;
-    if (leg_count < 4 || leg_count > 6)
-        throw std::runtime_error("Expected four to six all-incoming legs");
     const auto components = read_family(sm, argv[2], argv[3], argv[4], options.points, leg_count);
 
     // The reference models include the same light-fermion masses and Higgs couplings as the construction.
-    options.calchep_directory = location("HEPCAT_CALCHEP_DIR", root.parent_path() / "CalcHEP/calchep_3.9.2");
+    if (options.run_calchep) {
+        options.calchep_directory = location("HEPCAT_CALCHEP_DIR", root.parent_path() / "CalcHEP/calchep_3.9.2");
+        options.calchep_model_directory = root / "tests/reference-models/calchep";
+        options.calchep_model_number = 1;
+    }
     options.madgraph_directory = location("HEPCAT_MADGRAPH_DIR", root.parent_path() / "MadGraph");
-    options.calchep_model_directory = root / "tests/reference-models/calchep";
-    options.calchep_model_number = 1;
     options.madgraph_model = (root / "tests/reference-models/madgraph/sm").string();
     options.madgraph_parameter_rules["lamWS"] = 0; // Flavor-diagonal charged currents in the constructive SM.
     options.runtime_directory = root / "source/internal/export";
@@ -215,12 +222,15 @@ int main(int argc, char** argv) try {
     }
     save_reports(project, output);
     write_text(output / "engine-exits.tsv", "configuration\tcalchep\tmadgraph\n" +
-        std::to_string(result.configuration) + "\t" + std::to_string(result.calchep) + "\t" +
+        std::to_string(result.configuration) + "\t" +
+        (options.run_calchep ? std::to_string(result.calchep) : "SKIPPED") + "\t" +
         std::to_string(result.madgraph) + "\n");
     if (!result.passed()) throw std::runtime_error("External comparison incomplete. See " + output.string());
     const auto script = root / "tests/SM-6-point/verify-external.py";
-    if (run_external_command({options.python_executable, script.string(), output.string(),
-                              argv[6], argv[7], std::to_string(leg_count)}, output / "receipt-check.log") != 0)
+    std::vector<std::string> verify{options.python_executable, script.string(), output.string(),
+                                    argv[6], argv[7], std::to_string(leg_count)};
+    if (with_calchep) verify.emplace_back("--with-calchep");
+    if (run_external_command(verify, output / "receipt-check.log") != 0)
         throw std::runtime_error("Invalid external receipt. See " + (output / "receipt-check.log").string());
     fs::remove_all(project);
     write_text(output / "status.tmp", "EXTERNAL_PASS\n");
