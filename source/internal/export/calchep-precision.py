@@ -156,6 +156,15 @@ def normalize_points(source, target, count):
     return len(rows)
 
 
+def capture_workspace(path):
+    """Recognize only a private capture directly below the selected scratch root."""
+    requested = os.environ.get('HEPCAT_CALCHEP_TMPDIR')
+    root = os.path.realpath(requested) if requested else '/tmp'
+    return (os.path.dirname(path) == root
+            and re.fullmatch(r'hepcat-calchep-[A-Za-z0-9]{6}', os.path.basename(path))
+            and not os.path.islink(path))
+
+
 def capture_progress(output):
     """Compare successive stages, since CalcHEP retires intermediate files."""
     points = output / 'points.csv'
@@ -166,7 +175,7 @@ def capture_progress(output):
         return 0, 0
     with state.open() as stream:
         workspace = stream.readline().strip()
-    if not re.fullmatch(r'/tmp/hepcat-calchep-[A-Za-z0-9]{6}', workspace):
+    if not capture_workspace(workspace):
         return 0, 0
     aux = Path(workspace) / 'aux'
     for stage, folder, pattern in ((3, 'results', '*.o'), (2, 'results', '*.c'),
@@ -491,8 +500,7 @@ def replay(cleanup):
     if not compiler.is_file():
         compiler = calchep / 'sbin/newProcess'
     env = dict(os.environ, nParProc='0')
-    if (not retained.is_symlink() and retained.resolve().parent == Path('/tmp').resolve()
-            and re.fullmatch(r'hepcat-calchep-[A-Za-z0-9]{6}', retained.name)):
+    if capture_workspace(workspace) and retained.stat().st_uid == os.getuid():
         cleanup.callback(shutil.rmtree, retained)
     captured_sources = capture_symbolic_sources(retained, native)
     if captured_sources:

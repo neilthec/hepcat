@@ -161,10 +161,25 @@ inline void remove_directory(const std::string& path) {
 class Workspace {
  public:
   explicit Workspace(bool keep) : keep_(keep) {
-    // CalcHEP's internal shell commands do not quote all workspace paths.
-    // A fresh, safe /tmp name also prevents reuse of a different process's ME.
-    char pattern[] = "/tmp/hepcat-calchep-XXXXXX";
-    char* created = mkdtemp(pattern);
+    // The symbolic archives alone can exceed a compute node's local disk.
+    // Use a fresh directory per process. CalcHEP runs unquoted shell commands
+    // with the canonical path, so accept only simple path components.
+    std::string root = "/tmp";
+    const char* requested = std::getenv("HEPCAT_CALCHEP_TMPDIR");
+    if (requested && *requested) {
+      if (*requested != '/')
+        throw std::invalid_argument("HEPCAT_CALCHEP_TMPDIR must be an absolute directory.");
+      std::unique_ptr<char, decltype(&std::free)> resolved(realpath(requested, nullptr), std::free);
+      if (!resolved) throw std::runtime_error(error_message("Resolve HEPCAT_CALCHEP_TMPDIR"));
+      root = resolved.get();
+      if (root == "/" || root.find_first_not_of(
+              "/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") != std::string::npos)
+        throw std::invalid_argument("Unsafe directory for CalcHEP shell commands.");
+    }
+    const std::string pattern = root + "/hepcat-calchep-XXXXXX";
+    std::vector<char> name(pattern.begin(), pattern.end());
+    name.push_back(0);
+    char* created = mkdtemp(name.data());
     if (!created) throw std::runtime_error(error_message("Create CalcHEP workspace"));
     path_ = created;
   }

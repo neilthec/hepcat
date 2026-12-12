@@ -54,6 +54,14 @@ helicity assignment and the sum. Use `direct-campaign.py summary` and
 `direct-external.py status` with `--work` pointing at the campaign directory
 to inspect the separate outcomes.
 
+CalcHEP writes symbolic archives during matrix generation. For large
+processes these can fill a compute node's local disk before compilation
+starts. Set `HEPCAT_CALCHEP_TMPDIR` to an existing writable directory on
+a larger filesystem to place the private CalcHEP workspaces there, including
+those used for precision replays. Use an absolute path containing only
+letters, digits, underscores, periods, hyphens and slashes. The default is
+`/tmp`. The generated SPINAS project still uses `HEPCAT_TMPDIR`.
+
 For a large CalcHEP replay, the default 30-minute allowance renews when
 the symbolic output, compiled objects or numerical table grow during capture.
 For the two precision controls, HEPCAT compiles large matrices in groups

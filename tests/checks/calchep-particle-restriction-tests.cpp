@@ -74,6 +74,40 @@ void check_particle_widths(const std::string& table, const bool zero) {
     throw std::runtime_error("The particle-width fixture was not exercised.");
 }
 
+void test_private_scratch() {
+  using namespace hepcat_spinas::calchep_detail;
+  const char* key = "HEPCAT_CALCHEP_TMPDIR";
+  const char* previous = std::getenv(key);
+  const bool present = previous != nullptr;
+  const std::string saved = present ? previous : "";
+  Workspace parent(false);
+  const std::string unsafe = parent.path() + "/bad name";
+  if (mkdir(unsafe.c_str(), 0700)) throw std::runtime_error("Cannot create scratch fixture.");
+  for (const std::string& name : {std::string("."), unsafe}) {
+    if (setenv(key, name.c_str(), 1)) throw std::runtime_error("Cannot set test directory.");
+    try {
+      Workspace invalid(false);
+      throw std::runtime_error("Accepted an unsafe CalcHEP workspace.");
+    } catch (const std::invalid_argument&) {}
+  }
+  if (setenv(key, parent.path().c_str(), 1)) throw std::runtime_error("Cannot select scratch.");
+  std::string first;
+  {
+    Workspace one(false), two(false);
+    first = one.path();
+    struct stat a, b;
+    if (stat(parent.path().c_str(), &a) || stat((first + "/..").c_str(), &b) ||
+        a.st_ino != b.st_ino || a.st_dev != b.st_dev || first == two.path() ||
+        stat(first.c_str(), &b) || (b.st_mode & 0077))
+      throw std::runtime_error("CalcHEP did not create isolated private scratch directories.");
+  }
+  if (!access(first.c_str(), F_OK) || errno != ENOENT || access(unsafe.c_str(), F_OK))
+    throw std::runtime_error("Private scratch cleanup failed.");
+  if (present) setenv(key, saved.c_str(), 1);
+  else unsetenv(key);
+  std::cout << "CALCHEP_PRIVATE_SCRATCH_PASS\n";
+}
+
 void test_width_table_staging() {
   using namespace hepcat_spinas::calchep_detail;
   Workspace workspace(false);
@@ -108,6 +142,7 @@ int main(int argc, char* argv[]) {
   }
   try {
     const std::string model = argv[1];
+    test_private_scratch();
     test_width_table_staging();
     const std::string original_particles = read_file(model + "/prtcls1.mdl");
     hepcat_spinas::calchep_detail::Workspace fixture_workspace(false);

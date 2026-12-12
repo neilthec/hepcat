@@ -228,6 +228,24 @@ class ReplayTimeBudget(unittest.TestCase):
 
 
 class CaptureProgress(unittest.TestCase):
+    def test_scratch_root_and_capture_ownership_boundary(self):
+        tools = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HEPCAT_CALCHEP_TMPDIR=tmp):
+            output = Path(tmp).resolve()
+            private = output / 'hepcat-calchep-As8Qq1'
+            (private/'aux/tmp').mkdir(parents=True)
+            (private/'aux/tmp/archive_1.bt').write_bytes(b'abc')
+            state = output / 'reference-state.txt'
+            state.write_text(str(private) + '\n')
+            self.assertEqual(tools['capture_progress'](output), (1, 3))
+            link = output / 'hepcat-calchep-Z12345'
+            link.symlink_to(private, target_is_directory=True)
+            for path in (link, output/'other'/private.name, output/'other', Path('/tmp')/private.name):
+                self.assertFalse(tools['capture_workspace'](str(path)))
+                state.write_text(str(path) + '\n')
+                self.assertEqual(tools['capture_progress'](output), (0, 0))
+
+    @mock.patch.dict(os.environ, HEPCAT_CALCHEP_TMPDIR='')
     def test_generation_and_compilation_before_first_point(self):
         tools = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))
         with tempfile.TemporaryDirectory() as directory, mock.patch('subprocess.Popen') as launch, \
