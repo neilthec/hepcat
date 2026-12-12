@@ -90,7 +90,7 @@ def read_values(path, key):
         return result
 
 
-def build_spinas(chart, export, include, config, manifest, gxx, run):
+def prepare_spinas(chart, export, include):
     # Preserve the generated process algebra and all SPINAS algorithms. GCC's
     # binary128 elementary functions live in libquadmath on both macOS and Linux.
     target = chart / 'spinas'
@@ -118,6 +118,11 @@ def build_spinas(chart, export, include, config, manifest, gxx, run):
                 raise ValueError('Unrecognized SPINAS scalar type declaration.')
         text = text.replace('std::numeric_limits<ldouble>', 'hepcat_quad::real_limits')
         (target / source.name).write_text(math.sub(r'hepcat_quad::\1', text))
+    return target, units, hashes
+
+
+def build_spinas(chart, export, include, config, manifest, gxx, run):
+    target, units, hashes = prepare_spinas(chart, export, include)
     order = ','.join(str(x-1) for x in config['LegOrder'])
     widths = ''.join(f'parameters.at({int(i)}) = 0; ' for i in manifest.get('WidthIndices', []))
     normalize = repr(float(config.get('SPINASNormalizationFactor', 1)))

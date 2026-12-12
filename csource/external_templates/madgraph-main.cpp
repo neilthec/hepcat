@@ -32,6 +32,9 @@ int main(int argc, char **argv) {
     config.helper_path =
         std::string(HEPCAT_PROJECT_DIR) + "/madgraph-runtime.py";
     config.replay_binary128 = true;
+#ifdef HEPCAT_SPINAS_INCLUDE
+    config.spinas_include_directory = HEPCAT_SPINAS_INCLUDE;
+#endif
     config.check_polarization_sum = true;
     config.complete_polarization_sum = native_export::complete_helicities;
     const auto result = validate_madgraph(proc, config, options);

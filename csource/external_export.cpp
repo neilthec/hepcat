@@ -737,8 +737,6 @@ void write_external_project(const spinas_project &p, const model &m,
            << ",\"IndependentMassParameters\":" << list(mass_names, true) << "}}\n";
     write(p.directory / "calchep-replay.json", replay.str());
     copy_to(runtime / "calchep-precision.py", p.directory / "calchep-precision.py");
-    copy_to(runtime / "calchep_chart.py", p.directory / "calchep_chart.py");
-    copy_to(runtime / "spinas-quad.hpp", p.directory / "spinas-quad.hpp");
   }
   write(p.directory / "external-model.hpp", h.str());
   write(p.directory / "madevent-config.json", js.str());
@@ -756,6 +754,7 @@ void write_external_project(const spinas_project &p, const model &m,
     }
   }
   for (const auto *name : {"calchep-runtime.hpp", "calchep-session.cmake", "calchep-validation-aux.cmake", "calchep-spinas-runtime.hpp",
+                           "calchep_chart.py", "spinas-quad.hpp",
                            "madgraph-runtime.hpp", "madgraph-runtime.py",
                            "madevent-runtime.py", "spinas-validation.hpp"})
     copy_to(runtime / name, p.directory / name);

@@ -58,7 +58,8 @@ endif()
 find_package(Threads REQUIRED)
 add_executable(${HEPCAT_PROCESS}_validate_madgraph madgraph-main.cpp)
 target_link_libraries(${HEPCAT_PROCESS}_validate_madgraph PRIVATE ${HEPCAT_PROCESS}_process ${CMAKE_DL_LIBS} Threads::Threads)
-target_compile_definitions(${HEPCAT_PROCESS}_validate_madgraph PRIVATE HEPCAT_PROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(${HEPCAT_PROCESS}_validate_madgraph PRIVATE HEPCAT_PROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  HEPCAT_SPINAS_INCLUDE="${SPINAS_INCLUDE_DIR}")
 
 # MadEvent uses this raw fixed-spin kernel; the reference validator stays independent.
 # A static archive also supports an existing SPINAS library built without PIC.

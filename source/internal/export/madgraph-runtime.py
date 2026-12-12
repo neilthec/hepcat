@@ -991,6 +991,12 @@ contains
     max_change = max(max_change,change)
     if (change > 16.0_16*epsilon(1.0_c_double)) q = ieee_value(beam,ieee_quiet_nan)
   end function
+  ! The other evaluator must see these exact binary128 components.
+  subroutine hepcat_mg_chart_point(p, buffer) bind(C)
+    real(c_double), intent(in) :: p(4,nlegs)
+    integer(c_int8_t), intent(out) :: buffer(64*nlegs)
+    buffer = transfer(chart_point(p), buffer)
+  end subroutine
   real(c_double) function hepcat_mg_chart_delta() bind(C)
     hepcat_mg_chart_delta = real(max_change,c_double)
   end function
@@ -1076,17 +1082,85 @@ def build_precision_replay(data, output):
             "MasslessCOMChartLibrary": str(chart) if chart else None,
             "MasslessTwoBodyChartLibrary": str(chart) if chart and legs == 4 else None}
 
+def build_spinas_replay(data, output, include):
+    """Compile the unmodified exported algebra with binary128 spinor arithmetic."""
+    from calchep_chart import prepare_spinas, digest
+    export = Path(__file__).resolve().parent
+    target, units, hashes = prepare_spinas(output / "precision", export, include)
+    model = export / "external-model.hpp"
+    hashes[model.name] = digest(model)
+    shutil.copyfile(model, target / model.name)
+    source = target / "chart.cpp"
+    source.write_text(r"""
+#include "external-model.hpp"
+#include <algorithm>
+using Process = native_export::Process;
+using Chart = void (*)(const double*, void*);
+extern "C" __attribute__((visibility("default")))
+int hepcat_spinas_chart(Chart chart, const double* p, const int* spins, const size_t* order,
+                        const long double* params, size_t count, size_t legs, long double* value) {
+    try {
+        if (legs != Process::leg_count || count != Process::parameter_count) return 1;
+        hepcat_quad::real components[4*Process::leg_count];
+        chart(p, components);
+        Process::Momenta point{};
+        for (size_t slot = 0; slot < legs; ++slot)
+            for (int j = 0; j < 4; ++j)
+                point.at(order[slot])[j] = components[4*slot+j];
+        Process proc;
+        Process::Parameters parameters{};
+        for (size_t i = 0; i < count; ++i) parameters[i] = hepcat_quad::real(params[i]);
+        proc.set_parameters(parameters);
+        proc.set_widths_enabled(false);
+        for (auto m : proc.masses()) if (m != 0) return 2;
+        proc.set_momenta(point);
+        if (spins) {
+            Process::Spins h{};
+            std::copy_n(spins, legs, h.begin());
+            *value = proc.amp_squared(h);
+        } else {
+            *value = proc.spin_sum();
+        }
+        return 0;
+    } catch (...) { return 3; }
+}
+""")
+    fc = Path(find_compiler(data.get("FortranCompiler")))
+    driver = re.sub(r"gfortran(?=(-[0-9.]+)?$)", "g++", fc.name)
+    compiler = (os.environ.get("HEPCAT_QUADMATH_CXX")
+                or (driver != fc.name and shutil.which(str(fc.with_name(driver))))
+                or shutil.which("g++"))
+    if not compiler:
+        raise ValidationSetupError("GCC with libquadmath is required for SPINAS precision replay.")
+    library = target / "spinors.so"
+    deadline = time.monotonic() + float(data.get("TimeConstraint", 600))
+    run_logged([compiler, "-std=gnu++23", "-shared", "-fPIC", "-fvisibility=hidden", "-I", target,
+                "-include", "spinas-quad.hpp", *[target/(unit+".cpp") for unit in units],
+                target/"process.cpp", source, "-o", library, "-lquadmath"],
+               target, output/"precision/build.log", deadline)
+    return {"Status": "READY", "MantissaBits": 113, "Compiler": compiler,
+            "InputSourcesSHA256": hashes, "AdapterSHA256": digest(target/"spinas-quad.hpp"),
+            "DriverSHA256": digest(source), "LibrarySHA256": digest(library)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--precision-replay", action="store_true")
+    parser.add_argument("--spinas-include", type=Path)
     arguments = parser.parse_args()
     output = arguments.output.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
     receipt = output / ("precision-result.json" if arguments.precision_replay else "result.json")
+    if arguments.spinas_include:
+        receipt = output / "spinas-result.json"
     try:
         data = json.loads(arguments.config.read_text())
+        if arguments.spinas_include:
+            result = build_spinas_replay(data, output, arguments.spinas_include)
+            write_json(receipt, result)
+            return 0
         result = build_precision_replay(data, output) if arguments.precision_replay else build_reference(data, output)
     except Exception as error:
         log_names = ("model.log", "generate.log", "build.log", "initialize.log", "precision/build.log")

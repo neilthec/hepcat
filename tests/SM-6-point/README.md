@@ -54,6 +54,23 @@ helicity assignment and the sum. Use `direct-campaign.py summary` and
 `direct-external.py status` with `--work` pointing at the campaign directory
 to inspect the separate outcomes.
 
+For massless final and initial states, rounding a momentum can affect a
+small helicity amplitude even when the polarization sum is stable. If a
+nonzero helicity or the complete sum still disagrees after the MadGraph
+precision checks, the native exporter can rebuild the same SPINAS process
+with GNU binary128 arithmetic. Both calculations then use identical
+on-shell momenta at the flagged points. The tolerances stay fixed. This
+step requires the SPINAS sources, GNU C++ with libquadmath and GNU Fortran.
+Set `HEPCAT_QUADMATH_CXX` to select a compatible C++ compiler.
+
+In `madgraph-comparison.json`, `ReferenceChartComparison` retains the
+comparison before this last step. `ChartMismatchPoints` lists the original
+point numbers for each row. `MatchedBinary128` records the old and new
+HEPCAT values and the independent MadGraph result. The receipt check
+requires every flagged row and point to be accounted for, including the
+first failure, and preserves passing rows. An unresolved discrepancy
+leaves the family incomplete.
+
 To recheck a failed family after a compiled exporter fix, build the new
 `hepcat-sm-six-validate` separately. On a compute node run
 
