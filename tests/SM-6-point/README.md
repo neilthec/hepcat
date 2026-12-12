@@ -22,6 +22,21 @@ indices open until the photon spin sum connects them. A fermion line can
 also join two gluon subtrees. Each subtree needs its own complete helicity
 sum before the fermion spins are contracted.
 
+Direct sewing now shares intermediate spin sums across orderings. For
+example, two orderings can put different spinor chains on one side of an
+internal fermion line and the same chain on the other side. The constructor
+adds the weighted contributions on the first side before contracting with
+the common chain. It also collects equal open chains within one side and
+caches repeated spin contractions. This uses only the products present in
+the tree list, with their original relative signs, colors and propagators.
+The reported number of trees still counts the labeled contributions.
+
+The cache belongs to one bounded batch of trees at one external helicity.
+Massive vectors retain their original projector order. Unpaired massless
+spin sums and special gluon junctions keep their separate continuations.
+The [paired benchmark](../benchmarks/benchmark-sewing-reuse.cpp) checks
+these expressions against the original tree-by-tree implementation.
+
 From the repository root, run a six-Higgs example using fresh output paths.
 
 ```sh

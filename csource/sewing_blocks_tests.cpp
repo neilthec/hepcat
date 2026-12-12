@@ -1,0 +1,109 @@
+// Compare grouped direct sewing with a separate contraction of every tree.
+// The elementary models already include all local inputs needed by these cases.
+#include "sewing_blocks.hpp"
+#include "sewing_reuse.hpp"
+#include "generation_spin.hpp"
+
+#include <iostream>
+#include <stdexcept>
+
+using namespace hepcat;
+using namespace hepcat::generation;
+
+namespace {
+void incomplete_product() {
+    // Only AC - AD + BC occurs, so sewing (A+B)(C-D) would invent -BD.
+    // A further AC shares the momentum, but has another internal mass.
+    Algebra a;
+    const Id q = a.parse("Multiparticle[1,2]");
+    const auto end = [&](bool left, const char* chirality) {
+        Id kind = a.atom("\"Spin\""), hand = a.atom(chirality);
+        Id outer = a.call("Spinor", {kind, hand, a.integer(left ? 1 : 3)});
+        Id inner = a.call("Spinor", {kind, a.atom(left ? "\"Upper\"" : "\"Lower\""), hand,
+                                     q, a.integer(1)});
+        return left ? a.call("SpinorChain", {outer, inner}) : a.call("SpinorChain", {inner, outer});
+    };
+    auto x = end(true, "\"Angle\""), y = end(true, "\"Square\"");
+    auto u = end(false, "\"Angle\""), v = end(false, "\"Square\"");
+    sewing_reuse_report report;
+    sewing_batch batch(a, report);
+    std::vector<Id> reference;
+    auto include = [&](Id left, Id right, int sign, Id mass) {
+        Id den = a.call("PropDen", {a.call("Mom", {q}), mass});
+        Id word = a.mul({a.integer(sign), left, right});
+        if (!batch.collect(word, {{2, q, mass, den, 1}}))
+            throw std::runtime_error("Unexpected fallback on an open spinor pair");
+        reference.push_back(sew_spin(a, word, q, mass, 1));
+    };
+    include(x, u, 1, a.atom("m"));
+    include(x, v, -1, a.atom("m"));
+    include(y, u, 1, a.atom("m"));
+    include(x, u, 1, a.atom("other"));
+    if (batch.finish() != a.add(reference) || report.grouped_summands != 1)
+        throw std::runtime_error("Changed a signed term, conflated masses or filled a missing permutation");
+}
+
+sewing_reuse_report compare(const matched_vertices& blocks, const std::vector<std::string>& legs,
+                            std::size_t expected_trees) {
+    std::string label;
+    std::vector<std::string> masses;
+    identity_check_options probe;
+    probe.samples = 5;
+    probe.seed = 551148;
+    for (const auto& leg : legs) {
+        const auto& p = blocks.vertices.particle(leg);
+        label += (label.empty() ? "" : ",") + leg;
+        masses.push_back(p.mass);
+        probe.color_representations.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
+    }
+
+    std::size_t explicit_count = 0, grouped_count = 0;
+    sewing_reuse_report reuse;
+    const auto reference = sew_matched_trees_explicit(blocks, legs, explicit_count);
+    const auto grouped = sew_matched_trees(blocks, legs, grouped_count, &reuse);
+    if (explicit_count != expected_trees || grouped_count != explicit_count || reuse.inputs != grouped_count)
+        throw std::runtime_error(label + " lost or duplicated a tree");
+
+    // Keep all external spinors coherent and all internal lines off their poles.
+    // A vanishing reference would make the agreement test inconclusive.
+    const auto signed_check = reference.check_identity(grouped, probe);
+    if (!signed_check.passed() || signed_check.compared != probe.samples)
+        throw std::runtime_error(label + " failed the signed comparison. " + signed_check.detail);
+    if (reference.check_identity(amp_expression("0", masses), probe).status !=
+        identity_check_status::mismatch)
+        throw std::runtime_error(label + " has no verified nonzero sample");
+
+    std::cout << label << "  " << grouped_count << " trees, " << reuse.distinct_contractions
+              << " distinct contractions, " << reuse.reused_contractions << " reused, "
+              << reuse.grouped_summands << " grouped summands\n";
+    return reuse;
+}
+} // namespace
+
+int main(int argc, char** argv) try {
+    if (argc != 2)
+        throw std::invalid_argument("Supply the constructive models directory");
+    incomplete_product();
+    const matched_vertices sm{model(argv[1], 1, "SM"), 0, {}, {}};
+    const matched_vertices qed{model(argv[1], 3, "QED"), 0, {}, {}};
+
+    // Cubic and quartic scalar vertices, massive vector exchange and the
+    // relative sign of charged and neutral quark pairings in every color.
+    compare(sm, {"h", "h", "h", "h", "h", "h"}, 220);
+    const auto vectors = compare(sm, {"Z", "Z", "h", "h", "h"}, 25);
+    const auto colored = compare(sm, {"u", "U", "d", "D", "h"}, 23);
+    const auto quarks = compare(sm, {"t", "T", "Z", "Z", "Z", "G.+"}, 48);
+    if (!vectors.reused_contractions || !colored.grouped_summands || !quarks.reused_contractions)
+        throw std::runtime_error("Expected reuse on both vector and fermion lines in the SM");
+
+    // Exchange of identical fermions and all permutations of four photons.
+    compare(qed, {"e", "E", "E", "e", "A.+"}, 8);
+    const auto photons = compare(qed, {"e", "E", "A.+", "A.+", "A.-", "A.-"}, 24);
+    if (!photons.reused_contractions || !photons.grouped_summands ||
+        photons.distinct_contractions + photons.reused_contractions + photons.grouped_summands != 3 * 24)
+        throw std::runtime_error("Expected three internal spin sums per four-photon ordering");
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

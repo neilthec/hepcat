@@ -29,9 +29,30 @@ of native `amplitude.expr` graphs for one family. The command at the top of
 the file writes an optimized SPINAS project and its spin inventory. Follow
 the build instructions in [sm-spin-sum.cpp](sm-spin-sum.cpp) and supply
 that inventory, the point count, the sweep count and the starting point
-index. Every point checks both the raw spin sum and the normalized rate
+index. By default every point checks both the raw spin sum and the normalized rate
 against an explicit sum over polarized calls. The optional final argument
 loads a matched MadGraph sum for the same process at zero widths.
+After checking the polarized calls, append `--summed-only` after the library
+path for longer sweeps. This compares the normalized sum to MadGraph at every
+point and omits the separate explicit enumeration.
+
+To compare sewing algorithms from scratch, use the commands at the top of
+[benchmark-sewing-reuse.cpp](benchmark-sewing-reuse.cpp). They use the
+same 71 three-point and nine four-point inputs for both constructions.
+Family mode writes signed comparisons and construction times in
+`summary.tsv`, then exports `explicit/` and `reuse/` for the same SPINAS
+benchmark. Here `explicit/` means separate sewing of every tree. Both
+exports use the same spin-sum compiler, so this comparison isolates the
+effect of the expression supplied to the compiler.
+
+Use `--scan 4` in place of the family and point count to check the full
+inventory without generating numerical projects. For eight independent
+jobs use `--scan 4 0 8` through `--scan 4 7 8`, each with a separate output
+directory. The scan checks tree counts and compares expressions in a common
+algebra. It marks matching expressions `IDENTICAL` and checks the others
+at four signed kinematic samples with the original case seed. The scan
+skips expansion for the complexity score. The counts of contracted, reused
+and grouped contributions cover only the spin sums eligible for sharing.
 
 Times are median microseconds per phase-space point including the external
 spinors. Input generation, file I/O, compilation and validation are outside

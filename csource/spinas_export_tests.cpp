@@ -2,6 +2,7 @@
 #include "spinas_export.hpp"
 #include "spinas_open_current.hpp"
 #include "spinas_spin_schedule.hpp"
+#include "spinas_spin_tensor.hpp"
 #include "reduce.hpp"
 #include "validation_color.hpp"
 #include <chrono>
@@ -70,6 +71,43 @@ void check_color_export(const fs::path& directory, const model& sm, spinas_expor
         code.find("std::norm(basis0 + basis1)") == std::string::npos)
         throw std::runtime_error("Expected two kinematic coefficients and their coherent color sum");
 }
+void check_tensor_accumulation() {
+    spinas_detail::spin_tensor_plan plan;
+    const auto s = plan.leaf({0, 0}, {"2"});
+    const auto x = plan.leaf({2, 0}, {"1", "2", "3"});
+    const auto y = plan.leaf({0, 2}, {"4", "5", "6"});
+    const auto z = plan.leaf({1, 1}, {"7", "8", "9", "10"});
+    const auto v = plan.leaf({2, 2}, std::vector<std::string>(9, "1"));
+    const auto square = plan.combine({z, z}, false);
+    const auto outer = plan.combine({x, y}, false);
+    const auto scaled = plan.combine({s, v}, false);
+    const auto sum = plan.combine({v, outer, square, scaled, v, v}, true);
+    const auto code = plan.emit({sum}, {2, 2}, "std::norm(basis0)");
+    const auto start = code.find("ops[] = {");
+    if (start == std::string::npos) throw std::runtime_error("Missing tensor instructions");
+    auto words = code.substr(start + 9, code.find('}', start) - start - 9);
+    std::replace(words.begin(), words.end(), ',', ' ');
+    std::istringstream stream(words);
+    std::vector<unsigned> kinds, targets, counts;
+    for (unsigned op, dst, n; stream >> op >> dst >> n;) {
+        kinds.push_back(op);
+        targets.push_back(dst);
+        unsigned args = (op & 3) == 1 ? 2 : 6;
+        if (!(op & 3)) {
+            stream >> args;
+            counts.push_back(args);
+        }
+        for (unsigned i = 0, operand; i < args; ++i)
+            if (!(stream >> operand)) throw std::runtime_error("Truncated tensor instruction");
+    }
+    // Only the overlapping square requires its own convolution. Start the
+    // result with v, add x*y, the square, s*v and finally both copies of v.
+    if (kinds != std::vector<unsigned>{2, 0, 6, 4, 5, 4} || counts != std::vector<unsigned>{1, 1, 2} ||
+        targets[0] == targets[1] ||
+        !std::all_of(targets.begin() + 1, targets.end(), [&](auto t) { return t == targets[1]; }))
+        throw std::runtime_error("Expected fused tensor products in the original sum order");
+}
+
 // A synthetic e,E,W+,W- polynomial. The square of the repeated sum must use
 // both spin slots of each vector, as must the endpoints of <3|p1|3] and <4|p2|4].
 void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_export_options options) {
@@ -205,6 +243,7 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("usage: test_spinas_export MODELS EXPORT_TEMPLATES [OUTPUT]");
         check_color_tensors();
         check_spin_schedule();
+        check_tensor_accumulation();
         check_open_currents();
         model m(argv[1], 4);
         std::vector<spinas_component> family;

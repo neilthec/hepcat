@@ -1,4 +1,5 @@
 #include "generation_sew.hpp"
+#include "sewing_reuse.hpp"
 #include "model_orbit.hpp"
 #include "generation_current.hpp"
 #include "generation_spin.hpp"
@@ -1357,7 +1358,7 @@ class sewing {
         return a.mul(std::move(factors));
     }
     Id run(const std::vector<size_t>& paired, bool continue_vector_currents, bool mutual_vectors,
-           const current_junction* center=nullptr) {
+           const current_junction* center=nullptr, sewing_batch* batch=nullptr) {
         shared_frame = continue_vector_currents;
         ids factors;
         std::vector<bool> skip(tree.vertices.size());
@@ -1397,6 +1398,14 @@ class sewing {
         if (channel) factors.push_back(a.pow(a.atom("ConstructiveDiagrams`z"), -1));
         factors.push_back(a.integer(sign));
         Id out = a.mul(std::move(factors));
+        if (batch && !chiral_vertex) {
+            std::vector<spin_cut> cuts;
+            for (const auto& e : edges) {
+                if (e.massive && e.spin > 0)
+                    cuts.push_back({a.node(e.aligned).args.size(), e.aligned, e.mass, den(e), e.spin});
+            }
+            if (batch->collect(out, std::move(cuts))) return zero;
+        }
         for (const auto& e : edges) {
             if (continue_vector_currents && e.massive && e.spin == 2)
                 out = sew_vector_current(a, out, e.aligned, e.mass, den(e));
@@ -1561,7 +1570,7 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
 }
 static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
                    bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors,
-                   bool match_current) {
+                   bool match_current, sewing_batch* batch=nullptr) {
     for (const auto& tree : row.terms)
         for (const auto& vertex : tree.vertices)
             if (m.vertices().at(vertex.row).pending_constructive_derivation)
@@ -1576,8 +1585,8 @@ static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p
         if (left && left == right) continue;
         auto paired = work.currents(continue_vector_currents);
         if (work.matched_currents(row, paired, continue_vector_currents))
-            return work.run(paired, continue_vector_currents, mutual_vectors);
-        expressions.push_back(work.run({}, continue_vector_currents, mutual_vectors));
+            return work.run(paired, continue_vector_currents, mutual_vectors, nullptr, batch);
+        expressions.push_back(work.run({}, continue_vector_currents, mutual_vectors, nullptr, batch));
         branches.emplace_back(left, right);
     }
     if (channel && branches.size() == 2 && branches[0].first && branches[0].second &&
@@ -1588,6 +1597,28 @@ static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p
 Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
        bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors) {
     return sew_impl(a, m, p, row, channel, cyclic, phys, emission, continue_vector_currents, mutual_vectors, false);
+}
+
+bool shareable_tree(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row) {
+    // An unresolved null-spin ratio needs its own reference continuation
+    // and its own interning order. Certified pairs have already eliminated it.
+    const auto& t = row.terms.front();
+    std::vector<std::size_t> null;
+    bool massive = false;
+    for (std::size_t i = 0; i < t.edges.size(); ++i) {
+        const auto& particle = m.particle(t.edges[i].particle_a);
+        if (!particle.spin2) continue;
+        if (particle.mass == "0") null.push_back(i);
+        else massive = true;
+    }
+    if (!massive || null.empty()) return massive && row.terms.size() == 1;
+    sewing work(a, m, p, t, false, true, true, true);
+    return work.currents(true) == null && work.matched_currents(row, null, true);
+}
+
+Id sew_into_batch(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row,
+                  sewing_batch& batch) {
+    return sew_impl(a, m, p, row, false, true, true, true, true, false, false, &batch);
 }
 
 Id sew_four_point_current(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row) {

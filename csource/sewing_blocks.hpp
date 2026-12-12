@@ -19,6 +19,14 @@ struct matched_vertices {
 std::optional<matched_vertices> match_vector_blocks(const model& elementary, const model& four_point);
 
 // This step has no factorization model, target data, or validation inputs.
+struct sewing_reuse_report {
+    std::size_t inputs{}, distinct_contractions{}, reused_contractions{}, grouped_summands{};
+};
 amp_expression sew_matched_trees(const matched_vertices&, const std::vector<std::string>& particles,
                                  std::size_t& tree_count);
+amp_expression sew_matched_trees(const matched_vertices&, const std::vector<std::string>& particles,
+                                 std::size_t& tree_count, sewing_reuse_report* reuse);
+// Independent tree-by-tree reference for signed comparisons and benchmarks.
+amp_expression sew_matched_trees_explicit(const matched_vertices&, const std::vector<std::string>& particles,
+                                          std::size_t& tree_count);
 } // namespace hepcat::generation

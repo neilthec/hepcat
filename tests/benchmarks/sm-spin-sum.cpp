@@ -7,6 +7,8 @@
    "$project/bench" "$project/benchmark-spins.tsv" 128 5 0
 */
 // Optionally append the path to libhepcat_madgraph.so for this exact process.
+// With that library, append --summed-only for a long timing sweep after the
+// exhaustive check. This still compares amp2 to MadGraph at every point.
 // Use HEPCAT's standalone MadGraph bridge with matched parameters, zero widths
 // and the original parameter card in place. The reference only checks the sum.
 // For larger projects, substitute the CMake-built process archive for process.cpp.
@@ -128,15 +130,16 @@ double median(std::vector<double> x) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc < 2 || argc > 6)
-        throw std::invalid_argument("Usage: bench SPINS.tsv [POINTS [SWEEPS [OFFSET [MG_LIBRARY]]]]");
+    const bool summed_only = argc == 7 && std::string(argv[6]) == "--summed-only";
+    if (argc < 2 || (argc > 6 && !summed_only))
+        throw std::invalid_argument("Usage: bench SPINS.tsv [POINTS [SWEEPS [OFFSET [MG_LIBRARY [--summed-only]]]]]");
     const unsigned count = argc > 2 ? number(argv[2]) : 128;
     const unsigned sweeps = argc > 3 ? number(argv[3]) : 5;
     const unsigned offset = argc > 4 ? number(argv[4]) : 0;
     if (!count || !sweeps || offset > std::numeric_limits<unsigned>::max() - count)
         throw std::invalid_argument("Invalid point range or sweep count");
     const Inventory inventory(argv[1]);
-    auto mg = argc == 6 ? std::make_unique<MadGraph>(argv[5]) : nullptr;
+    auto mg = argc >= 6 ? std::make_unique<MadGraph>(argv[5]) : nullptr;
     auto process = std::make_unique<Process>();
     process->set_widths_enabled(false);
     const auto incoming = Process::incoming_legs();
@@ -148,7 +151,6 @@ int main(int argc, char** argv) try {
         points.push_back(hepcat_spinas::make_example_momenta(process->masses(), incoming, energy, i));
         if (mg) mg->append(points.back());
         process->set_momenta(points.back());
-        const auto raw = inventory.explicit_sum(*process);
         auto check = [&](const char* name, ldouble expected, ldouble actual, ldouble tolerance) {
             const auto scale = std::max(std::abs(expected), std::abs(actual));
             const auto error = scale == 0 ? 0 : std::abs(actual - expected) / scale;
@@ -160,18 +162,21 @@ int main(int argc, char** argv) try {
             return error;
         };
         const auto rate = process->amp2();
-        worst = std::max(worst, check("spin_sum", raw, process->spin_sum(), 1e-10L));
-        worst = std::max(worst, check("amp2", raw * inventory.normalization, rate, 1e-10L));
+        if (!summed_only) {
+            const auto raw = inventory.explicit_sum(*process);
+            worst = std::max(worst, check("spin_sum", raw, process->spin_sum(), 1e-10L));
+            worst = std::max(worst, check("amp2", raw * inventory.normalization, rate, 1e-10L));
+        }
         if (mg) mg_worst = std::max(mg_worst, check("MadGraph", rate,
             inventory.normalization * mg->raw_sum(i - offset), 1e-7L));
     }
     // The validation pass warms every path. Rotate sweep order.
-    const unsigned methods = mg ? 3 : 2;
+    const unsigned methods = mg && !summed_only ? 3 : 2;
     std::vector<double> times[3];
     long double checksum[3]{};
     for (unsigned sweep = 0; sweep < sweeps; ++sweep) {
         for (unsigned pass = 0; pass < methods; ++pass) {
-            const unsigned method = (sweep + pass) % methods;
+            const unsigned method = (sweep + pass) % methods + unsigned(summed_only);
             ldouble total = 0;
             const auto start = std::chrono::steady_clock::now();
             if (method == 2) {
@@ -188,7 +193,17 @@ int main(int argc, char** argv) try {
             checksum[method] += total;
         }
     }
-    const auto base = median(times[0]), generated = median(times[1]);
+    const auto generated = median(times[1]);
+    if (summed_only) {
+        const auto reference = median(times[2]);
+        std::cout << "points\tsweeps\toffset\tstates\tamp2_us\tmg_us\tmg_over_amp2\tmg_max_relative_error"
+                     "\tamp2_checksum\tmg_checksum\n" << std::setprecision(12)
+                  << count << '\t' << sweeps << '\t' << offset << '\t' << inventory.states.size() << '\t'
+                  << generated << '\t' << reference << '\t' << reference / generated << '\t' << mg_worst
+                  << '\t' << checksum[1] << '\t' << checksum[2] << '\n';
+        return 0;
+    }
+    const auto base = median(times[0]);
     std::cout << "points\tsweeps\toffset\tstates\tmax_relative_error\texplicit_us\tamp2_us\tspeedup"
                  "\texplicit_checksum\tamp2_checksum";
     if (mg) std::cout << "\tmg_us\tmg_over_amp2\tmg_max_relative_error\tmg_checksum";

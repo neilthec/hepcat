@@ -1,4 +1,5 @@
 #include "sewing_blocks.hpp"
+#include "sewing_reuse.hpp"
 #include "generation_current.hpp"
 #include "generation_sew.hpp"
 #include "high_energy_chart.hpp"
@@ -295,7 +296,8 @@ std::optional<matched_vertices> match_vector_blocks(const model& m, const model&
     return result;
 }
 
-amp_expression sew_matched_trees(const matched_vertices& blocks, const legs& p, std::size_t& tree_count) {
+static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, std::size_t& tree_count,
+                                sewing_reuse_report* reuse) {
     const model& m = blocks.vertices;
     if (m.is_feynman() || p.size() < 5)
         throw std::invalid_argument("Expected a matched constructive model and five or more legs");
@@ -303,31 +305,74 @@ amp_expression sew_matched_trees(const matched_vertices& blocks, const legs& p, 
     Algebra destination;
     auto names = set_masses(destination, m, p);
     ids terms;
-    for (const auto& tree : plans) {
-        if (tree.terms.empty()) continue;
-        Algebra scratch(&m.algebra());
-        set_masses(scratch, m, p);
-        std::optional<Id> junction;
-        // An adjoint helicity sum can carry different signed orientations
-        // of the same color tensor. Sew its physical current before splitting.
-        for (const auto& [species,contact] : blocks.adjoint_contacts) {
-            junction=sew_adjoint_tree(scratch,m,p,tree,species,contact);
-            if (junction) break;
+    tree_count = 0;
+    // Share an interning arena only for the duration of a bounded batch.
+    // The reference path retains its original per-tree arena.
+    const std::size_t limit = 512;
+    auto emit = [&](Algebra& arena, Id value) {
+        if (value == arena.integer(0))
+            return;
+        const amp_expression term(arena, value, names);
+        terms.push_back(validation_detail::import_expression(destination, term));
+    };
+    for (std::size_t first = 0; first < plans.size(); first += limit) {
+        Algebra shared(&m.algebra());
+        set_masses(shared, m, p);
+        std::optional<sewing_batch> batch;
+        if (reuse)
+            batch.emplace(shared, *reuse);
+        for (auto i = first; i < std::min(plans.size(), first + limit); ++i) {
+            const auto& tree = plans[i];
+            if (tree.terms.empty())
+                continue;
+            Algebra scratch(&m.algebra());
+            set_masses(scratch, m, p);
+            std::optional<Id> junction;
+            // An adjoint helicity sum can carry different signed orientations
+            // of the same color tensor. Sew its physical current before splitting.
+            for (const auto& [species, contact] : blocks.adjoint_contacts) {
+                junction = sew_adjoint_tree(scratch, m, p, tree, species, contact);
+                if (junction)
+                    break;
+            }
+            if (junction) {
+                ++tree_count;
+                emit(scratch, *junction);
+                continue;
+            }
+            std::vector<plan> group{tree};
+            resolve_diagram_colors(group, m, p);
+            for (auto& separated : group) {
+                ++tree_count;
+                const bool share = batch && shareable_tree(shared, m, p, separated);
+                const auto value = share ? sew_into_batch(shared, m, p, separated, *batch)
+                                         : sew(scratch, m, p, separated, false, true, true, true, true);
+                auto& arena = share ? shared : scratch;
+                emit(arena, attach_open_contact(arena, blocks, p, separated, value));
+            }
         }
-        if (junction) {
-            const amp_expression term(scratch, *junction, names);
-            terms.push_back(validation_detail::import_expression(destination, term));
-            continue;
-        }
-        std::vector<plan> group{tree};
-        resolve_diagram_colors(group, m, p);
-        for (auto& separated : group) {
-            const auto value = sew(scratch, m, p, separated, false, true, true, true, true);
-            const amp_expression term(scratch, attach_open_contact(scratch, blocks, p, separated, value), names);
-            terms.push_back(validation_detail::import_expression(destination, term));
-        }
+        if (batch)
+            emit(shared, batch->finish());
     }
-    tree_count = terms.size();
+    if (reuse)
+        reuse->inputs = tree_count;
     return amp_expression(destination, destination.add(std::move(terms)), names);
+}
+
+amp_expression sew_matched_trees_explicit(const matched_vertices& blocks, const legs& p, std::size_t& count) {
+    return sew_trees(blocks, p, count, nullptr);
+}
+
+amp_expression sew_matched_trees(const matched_vertices& blocks, const legs& p, std::size_t& count,
+                                 sewing_reuse_report* reuse) {
+    sewing_reuse_report report;
+    auto result = sew_trees(blocks, p, count, &report);
+    if (reuse)
+        *reuse = report;
+    return result;
+}
+
+amp_expression sew_matched_trees(const matched_vertices& blocks, const legs& p, std::size_t& count) {
+    return sew_matched_trees(blocks, p, count, nullptr);
 }
 } // namespace hepcat::generation

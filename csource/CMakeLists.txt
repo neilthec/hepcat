@@ -8,7 +8,7 @@ find_library(GMPXX_LIBRARY gmpxx REQUIRED)
 find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
-    local_completion.cpp sewing_blocks.cpp
+    local_completion.cpp sewing_blocks.cpp sewing_reuse.cpp
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
     color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp model_sewing.cpp sewn_numerator.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
@@ -80,6 +80,10 @@ if(BUILD_TESTING)
     add_test(NAME permutation_sum COMMAND test_permutation_sum "${HEPCAT_TEST_MODELS}")
     add_test(NAME six_point_derivation COMMAND hepcat-derive-example "${HEPCAT_TEST_MODELS}")
     add_test(NAME generation_plan COMMAND test_generation_plan "${HEPCAT_TEST_MODELS}")
+    add_executable(test_sewing_blocks sewing_blocks_tests.cpp)
+    target_include_directories(test_sewing_blocks SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_sewing_blocks PRIVATE hepcat_reduce)
+    add_test(NAME sewing_blocks COMMAND test_sewing_blocks "${HEPCAT_TEST_MODELS}")
     add_executable(test_generation generation_tests.cpp)
     target_include_directories(test_generation SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_generation PRIVATE hepcat_reduce)

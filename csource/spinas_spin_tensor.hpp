@@ -73,6 +73,25 @@ class spin_tensor_plan {
             pool.pop_back();
         }
     }
+    void release(unsigned id) {
+        auto& src = nodes[id];
+        if (!--src.uses)
+            unused[src.size].push_back(src.offset);
+    }
+    // Bit 2 adds to the existing result. The low bits select sum, scale or tensor product.
+    void multiply(const node& x, unsigned offset, bool add) {
+        const auto& u = nodes[x.args[0]];
+        const auto& v = nodes[x.args[1]];
+        if (u.size == 1 || v.size == 1) {
+            operations.insert(operations.end(), {add ? 5u : 1u, offset, x.size,
+                              u.size == 1 ? u.offset : v.offset, u.size == 1 ? v.offset : u.offset});
+        } else {
+            operations.insert(operations.end(), {add ? 6u : 2u, offset, x.size, u.offset, v.offset,
+                              u.size, v.size, scatter(u.degree, x.degree), scatter(v.degree, x.degree)});
+        }
+        release(x.args[0]);
+        release(x.args[1]);
+    }
     static void table(std::ostream& out, const char* name, const std::vector<unsigned>& data) {
         out << "    static constexpr unsigned " << name << "[] = {";
         if (data.empty())
@@ -174,6 +193,17 @@ class spin_tensor_plan {
     std::string emit(const std::vector<unsigned>& roots, const shape& degree, const std::string& metric) {
         for (auto id : roots)
             ++nodes[id].uses;
+        // A single-use product can write straight into its sum when each
+        // destination has one contribution. Overlapping spin axes require
+        // a local convolution first to preserve the order of additions.
+        std::vector<bool> fused(nodes.size());
+        for (const auto& sum : nodes)
+            if (sum.sum)
+                for (auto id : sum.args) {
+                    const auto& term = nodes[id];
+                    fused[id] = term.uses == 1 && !term.sum && term.args.size() == 2 &&
+                                nodes[term.args[0]].size * nodes[term.args[1]].size == term.size;
+                }
         std::ostringstream init;
         for (auto& x : nodes)
             if (x.args.empty()) {
@@ -181,34 +211,34 @@ class spin_tensor_plan {
                 for (unsigned i = 0; i < x.size; ++i)
                     init << "    a[" << x.offset + i << "] = " << x.input[i] << ";\n";
             }
-        for (auto& x : nodes)
-            if (!x.args.empty()) {
-                if (too_large())
-                    return {};
-                allocate(x);
-                if (x.sum) {
-                    operations.insert(operations.end(), {0, x.offset, x.size, unsigned(x.args.size())});
-                    for (auto id : x.args)
-                        operations.push_back(nodes[id].offset);
-                } else {
-                    const auto& u = nodes[x.args[0]];
-                    const auto& v = nodes[x.args[1]];
-                    if (u.size == 1 || v.size == 1) {
-                        operations.insert(operations.end(),
-                                          {1, x.offset, x.size, u.size == 1 ? u.offset : v.offset,
-                                           u.size == 1 ? v.offset : u.offset});
-                    } else {
-                        operations.insert(operations.end(),
-                                          {2, x.offset, x.size, u.offset, v.offset, u.size, v.size,
-                                           scatter(u.degree, x.degree), scatter(v.degree, x.degree)});
-                    }
+        for (unsigned index = 0; index < nodes.size(); ++index) {
+            auto& x = nodes[index];
+            if (x.args.empty() || fused[index])
+                continue;
+            if (too_large())
+                return {};
+            allocate(x);
+            if (!x.sum) {
+                multiply(x, x.offset, false);
+                continue;
+            }
+            for (unsigned i = 0; i < x.args.size();) {
+                if (fused[x.args[i]]) {
+                    // The product inputs remain live until this instruction.
+                    multiply(nodes[x.args[i]], x.offset, i != 0);
+                    ++i;
+                    continue;
                 }
-                for (auto id : x.args) {
-                    auto& src = nodes[id];
-                    if (!--src.uses)
-                        unused[src.size].push_back(src.offset);
+                unsigned first = i;
+                while (i < x.args.size() && !fused[x.args[i]])
+                    ++i;
+                operations.insert(operations.end(), {first ? 4u : 0u, x.offset, x.size, i - first});
+                for (unsigned j = first; j < i; ++j) {
+                    operations.push_back(nodes[x.args[j]].offset);
+                    release(x.args[j]);
                 }
             }
+        }
         if (too_large())
             return {};
         std::ostringstream out;
@@ -216,16 +246,20 @@ class spin_tensor_plan {
         table(out, "ops", operations);
         table(out, "scatter", maps);
         if (!operations.empty())
-            out << R"cpp(    const unsigned* pc=ops;
+            out << R"cpp(    const auto product=[](const cdouble& x, const cdouble& y) {
+        return cdouble{x.real()*y.real()-x.imag()*y.imag(),x.real()*y.imag()+x.imag()*y.real()};
+    };
+    const unsigned* pc=ops;
     while (pc != ops + sizeof(ops)/sizeof(*ops)) {
-        const unsigned kind=*pc++;
+        const unsigned op=*pc++;
+        const bool add=(op&4)!=0;
+        const unsigned kind=op&3;
         auto* dst=a+*pc++;
         const unsigned n=*pc++;
         if (kind==0) {
             const auto count=*pc++;
-            const auto* first=a+*pc++;
-            std::copy_n(first,n,dst);
-            for (unsigned k=1;k<count;++k) {
+            if (!add) std::copy_n(a+*pc++,n,dst);
+            for (unsigned k=add?0:1;k<count;++k) {
                 const auto* v=a+*pc++;
                 for(unsigned i=0;i<n;++i) dst[i]+=v[i];
             }
@@ -233,19 +267,24 @@ class spin_tensor_plan {
             const auto* x=a+*pc++;
             const auto* y=a+*pc++;
             if (kind==1) {
-                for(unsigned i=0;i<n;++i) dst[i]=*x*y[i];
+                const auto scalar=*x;
+                if (add) {
+                    for(unsigned i=0;i<n;++i) dst[i]+=product(scalar,y[i]);
+                } else {
+                    for(unsigned i=0;i<n;++i) dst[i]=product(scalar,y[i]);
+                }
             } else {
                 const auto nx=*pc++;
                 const auto ny=*pc++;
                 const auto* ix=scatter+*pc++;
                 const auto* iy=scatter+*pc++;
-                if (nx*ny==n) {
+                if (!add && nx*ny==n) {
                     for(unsigned i=0;i<nx;++i)
-                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]=x[i]*y[j];
+                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]=product(x[i],y[j]);
                 } else {
-                    std::fill_n(dst,n,cdouble{});
+                    if (!add) std::fill_n(dst,n,cdouble{});
                     for(unsigned i=0;i<nx;++i)
-                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]+=x[i]*y[j];
+                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]+=product(x[i],y[j]);
                 }
             }
         }
