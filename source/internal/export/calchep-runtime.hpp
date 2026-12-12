@@ -230,6 +230,18 @@ inline std::string private_compiler_installation(
   if (level) flags << " -O" << level;
   if (omit_debug_symbols) flags << " -g0";
   flags << "\"\nexport CFLAGS\n";
+  // A large generated matrix can put data outside x86-64's signed 32-bit
+  // displacement range. Limit the large code model to this private C library.
+  // The system startup objects themselves use short relocations, and this
+  // matrix contains no constructors. Keep normal startup for all executables.
+#if defined(__linux__) && defined(__x86_64__)
+  const char* large = std::getenv("HEPCAT_CALCHEP_LARGE_MATRIX");
+  if (large && std::strcmp(large, "1") == 0) {
+    flags << "CFLAGS=\"$CFLAGS -g0 -mcmodel=large -fno-plt -fno-asynchronous-unwind-tables -fno-unwind-tables\"\n"
+             "SHARED=\"$SHARED -nostartfiles -Wl,--no-relax,--no-eh-frame-hdr\"\n"
+             "export CFLAGS SHARED\n";
+  }
+#endif
   if (!flags) throw std::runtime_error("Cannot save private CalcHEP optimization flags.");
   return directory;
 }

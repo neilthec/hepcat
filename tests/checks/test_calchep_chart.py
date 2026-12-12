@@ -22,6 +22,35 @@ class Binary128Compiler(unittest.TestCase):
     def setUp(self):
         self.discover = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['binary128_compiler']
 
+    def test_large_matrix_flags_are_local_to_linux_x86_64(self):
+        flags = self.discover.__globals__['large_matrix_flags']
+        with mock.patch.dict(os.environ), mock.patch.object(sys, 'platform', 'linux'), \
+                mock.patch.object(os, 'uname') as uname:
+            uname.return_value.machine = 'x86_64'
+            os.environ.pop('HEPCAT_CALCHEP_LARGE_MATRIX', None)
+            self.assertEqual(flags(), [])
+            os.environ['HEPCAT_CALCHEP_LARGE_MATRIX'] = '1'
+            self.assertIn('-mcmodel=large', flags())
+            self.assertIn('-nostartfiles', flags())
+            self.assertNotIn('-ffast-math', flags())
+            uname.return_value.machine = 'aarch64'
+            self.assertEqual(flags(), [])
+
+    @unittest.skipUnless(sys.platform == 'linux' and os.uname().machine == 'x86_64' and shutil.which('gcc'),
+                         'Requires Linux x86-64 and GCC')
+    def test_matrix_can_reach_data_beyond_two_gib(self):
+        # Separate the virtual addresses without generating gigabytes of code or data.
+        import resource
+        def bound_file_size():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024**2, 16 * 1024**2))
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HEPCAT_CALCHEP_LARGE_MATRIX='1'):
+            flags = self.discover.__globals__['large_matrix_flags']()
+            subprocess.run(['gcc', '-shared', '-fPIC', *flags, '-Wl,--section-start=.data=0x90000000',
+                            '-x', 'c', '-', '-o', 'matrix.so'], cwd=tmp, check=True,
+                           input='static volatile double x=2.; double matrix(void){return x;}',
+                           text=True, preexec_fn=bound_file_size)
+
     def test_linux_uses_path_gcc_and_respects_explicit_choices(self):
         with mock.patch.dict(os.environ), mock.patch.object(sys, 'platform', 'linux'), \
                 mock.patch.object(shutil, 'which', side_effect=lambda name: '/bin/' + name) as which, \

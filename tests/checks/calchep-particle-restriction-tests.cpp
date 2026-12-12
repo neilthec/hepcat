@@ -227,6 +227,24 @@ int main(int argc, char* argv[]) {
           text.find("CFLAGS=\"$CFLAGS -g0\"") == std::string::npos) return 18;
       std::cout << "CALCHEP_VALIDATION_LINK_FLAGS_PASS\n";
     }
+#if defined(__linux__) && defined(__x86_64__)
+    {
+      const char* request = std::getenv("HEPCAT_CALCHEP_LARGE_MATRIX");
+      const bool present = request != nullptr;
+      const std::string saved = present ? request : "";
+      if (setenv("HEPCAT_CALCHEP_LARGE_MATRIX", "1", 1)) return 26;
+      hepcat_spinas::CalcHEPProcess process(model, 2, external, parameters,
+          1.0, false, {11, 22}, 0, {}, true);
+      if (present) setenv("HEPCAT_CALCHEP_LARGE_MATRIX", saved.c_str(), 1);
+      else unsetenv("HEPCAT_CALCHEP_LARGE_MATRIX");
+      const double result = process.squared_amplitude(point);
+      const auto flags = read_file(process.work_directory() + "/optimized-calchep/FlagsForSh");
+      if (!std::isfinite(result) || std::abs(result - qed) > 1e-12 * std::abs(qed) ||
+          flags.find("-mcmodel=large") == std::string::npos ||
+          flags.find("-nostartfiles") == std::string::npos) return 27;
+      std::cout << "CALCHEP_LARGE_MATRIX_PASS\n";
+    }
+#endif
     {
       // Native constraints and every dependent Yukawa remain tied to the
       // explicitly matched masses after private numerical-scheme conversion.

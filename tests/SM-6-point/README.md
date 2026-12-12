@@ -61,6 +61,13 @@ outliers. An explicit `calchep-precision.py --timeout` still sets a single
 time limit for the entire replay. The point count, precision checks and
 acceptance thresholds are unchanged.
 
+On Linux x86-64, a generated CalcHEP matrix can exceed the signed 32-bit
+address range of the default compiler and linker. If its build log reports
+`relocation truncated to fit` or a PLT offset overflow, set
+`HEPCAT_CALCHEP_LARGE_MATRIX=1` for the retry. This selects the GCC large
+code model for the private matrix library and its precision replays. The
+standalone programs and the installed CalcHEP files keep their usual settings.
+
 For massless final and initial states, rounding a momentum can affect a
 small helicity amplitude even when the polarization sum is stable. If a
 nonzero helicity or the complete sum still disagrees after the MadGraph

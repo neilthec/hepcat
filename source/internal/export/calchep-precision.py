@@ -56,6 +56,15 @@ int main(int argc, char **argv) { return sqrtq((__float128)argc) != 1; }
                      'Set --gcc or HEPCAT_QUADMATH_CC. ' + '\n'.join(failures))
 
 
+def large_matrix_flags():
+    """Match the private CalcHEP matrix build, including the common-chart relink."""
+    if (os.environ.get('HEPCAT_CALCHEP_LARGE_MATRIX') == '1' and sys.platform == 'linux'
+            and os.uname().machine == 'x86_64'):
+        return ['-g0', '-mcmodel=large', '-fno-plt', '-fno-asynchronous-unwind-tables',
+                '-fno-unwind-tables', '-nostartfiles', '-Wl,--no-relax,--no-eh-frame-hdr']
+    return []
+
+
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -478,7 +487,7 @@ def replay(cleanup):
             helper = directory / 'sqme_aux.so'
             library = directory / 'hepcat_precision.so'
             for cmd in ([args.gcc, *flags, shared, '-I' + str(directory), str(calchep / 'c_source/num/sqme_aux.c'), str(calchep / 'c_source/num/ferror.c'), '-o', str(helper), '-lm', *(['-lquadmath'] if quad else [])],
-                        [args.gcc, *flags, shared, '-I' + str(directory), *[str(directory / name) for name in symbolic_hashes], str(helper), '-o', str(library), '-lm', *(['-lquadmath'] if quad else [])]):
+                        [args.gcc, *flags, shared, *large_matrix_flags(), '-I' + str(directory), *[str(directory / name) for name in symbolic_hashes], str(helper), '-o', str(library), '-lm', *(['-lquadmath'] if quad else [])]):
                 commands.append(cmd)
                 run(cmd, directory, output / ('build-' + mode + '-' + str(len(commands)) + '.log'), deadline)
             includes = directory
