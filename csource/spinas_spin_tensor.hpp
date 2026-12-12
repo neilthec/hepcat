@@ -1,0 +1,280 @@
+// Compile a polynomial in the two massive spinor columns of each leg.
+// The coefficient index is the number of plus columns on that leg. Coefficients
+// include the coherent sum over slot permutations, before normalization.
+// No assumption about parity, reality of couplings, or particle names.
+#pragma once
+#include <algorithm>
+#include <map>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace hepcat::spinas_detail {
+class spin_tensor_plan {
+    using shape = std::vector<int>;
+    using values = std::vector<std::string>;
+    struct node {
+        shape degree;
+        unsigned size = 1;
+        std::vector<unsigned> args;
+        bool sum = false;
+        values input;
+        unsigned offset = 0, uses = 0;
+    };
+    std::vector<node> nodes;
+    std::map<std::pair<unsigned, unsigned>, unsigned> products;
+    std::vector<unsigned> operations, maps;
+    std::map<std::pair<shape, shape>, unsigned> tables;
+    std::map<unsigned, std::vector<unsigned>> unused;
+    unsigned workspace = 0;
+    // Bound scratch space and generated tables for a single helicity.
+    bool too_large() const {
+        return workspace > 262144 || operations.size() > 524288 || maps.size() > 262144;
+    }
+    static unsigned size(const shape& degree) {
+        unsigned n = 1;
+        for (int d : degree)
+            n *= d + 1;
+        return n;
+    }
+    // The product uses mixed-radix addition. A degree-one times degree-one
+    // on the same leg gives {a0*b0, a0*b1+a1*b0, a1*b1}.
+    unsigned scatter(const shape& from, const shape& to) {
+        auto [it, fresh] = tables.try_emplace({from, to}, maps.size());
+        if (fresh) {
+            for (unsigned j = 0; j < size(from); ++j) {
+                unsigned k = j, stride = 1, dest = 0;
+                for (size_t i = 0; i < from.size(); ++i) {
+                    dest += stride * (k % (from[i] + 1));
+                    k /= from[i] + 1;
+                    stride *= to[i] + 1;
+                }
+                maps.push_back(dest);
+            }
+        }
+        return it->second;
+    }
+    unsigned append(node result) {
+        for (auto id : result.args)
+            ++nodes[id].uses;
+        result.size = size(result.degree);
+        nodes.push_back(std::move(result));
+        return nodes.size() - 1;
+    }
+    void allocate(node& x) {
+        auto& pool = unused[x.size];
+        if (pool.empty()) {
+            x.offset = workspace;
+            workspace += x.size;
+        } else {
+            x.offset = pool.back();
+            pool.pop_back();
+        }
+    }
+    static void table(std::ostream& out, const char* name, const std::vector<unsigned>& data) {
+        out << "    static constexpr unsigned " << name << "[] = {";
+        if (data.empty())
+            out << "0";
+        for (unsigned i = 0; i < data.size(); ++i) {
+            if (i % 24 == 0)
+                out << "\n        ";
+            out << data[i] << ",";
+        }
+        out << "\n    };\n";
+    }
+
+  public:
+    unsigned leaf(shape degree, values coefficients) {
+        if (coefficients.size() != size(degree))
+            throw std::logic_error("Bad spin tensor input size");
+        return append({std::move(degree), 1, {}, false, std::move(coefficients)});
+    }
+    unsigned combine(std::vector<unsigned> args, bool sum) {
+        if (args.empty())
+            throw std::logic_error("Missing spin tensor operands");
+        if (args.size() == 1)
+            return args.front();
+        if (sum) {
+            auto degree = nodes[args.front()].degree;
+            for (auto id : args)
+                if (nodes[id].degree != degree)
+                    throw std::logic_error("Spin tensor degree mismatch");
+            return append({std::move(degree), 1, std::move(args), true, {}});
+        }
+        // Accumulate coefficients and small factors before widening the tensor.
+        std::stable_sort(args.begin(), args.end(),
+                         [&](unsigned a, unsigned b) { return nodes[a].size < nodes[b].size; });
+        unsigned acc = args.front();
+        for (size_t i = 1; i < args.size(); ++i) {
+            const auto other = args[i];
+            auto [it, fresh] = products.try_emplace(std::minmax(acc, other), nodes.size());
+            if (fresh) {
+                auto degree = nodes[acc].degree;
+                for (size_t j = 0; j < degree.size(); ++j)
+                    degree[j] += nodes[other].degree[j];
+                append({std::move(degree), 1, {acc, other}, false, {}});
+            }
+            acc = it->second;
+        }
+        return acc;
+    }
+
+    // Pull common spin-dependent factors outside a sum. Every extracted
+    // bracket removes its spin slots from the work done inside the sum.
+    // Only group complete products, so overlapping groups never double count.
+    using product = std::vector<unsigned>;
+    unsigned sum_products(std::vector<product> terms) {
+        if (terms.size() == 1)
+            return combine(std::move(terms[0]), false);
+        std::map<unsigned, product> users;
+        for (unsigned i = 0; i < terms.size(); ++i) {
+            if (terms[i].size() == 1)
+                continue;
+            for (unsigned id : terms[i]) {
+                if (nodes[id].size == 1)
+                    continue;
+                auto& indices = users[id];
+                if (indices.empty() || indices.back() != i)
+                    indices.push_back(i);
+            }
+        }
+        product order;
+        for (const auto& [id, indices] : users)
+            if (indices.size() > 1)
+                order.push_back(id);
+        std::stable_sort(order.begin(), order.end(),
+                         [&](unsigned a, unsigned b) { return users.at(a).size() > users.at(b).size(); });
+        product result;
+        for (unsigned id : order) {
+            const auto& indices = users.at(id);
+            auto available = [&](unsigned i) { return !terms[i].empty(); };
+            if (std::count_if(indices.begin(), indices.end(), available) < 2)
+                continue;
+            std::vector<product> residual;
+            for (auto i : indices) {
+                if (!available(i))
+                    continue;
+                auto& row = terms[i];
+                row.erase(std::find(row.begin(), row.end(), id));
+                residual.emplace_back();
+                residual.back().swap(row);
+            }
+            result.push_back(combine({id, sum_products(std::move(residual))}, false));
+        }
+        for (auto& row : terms)
+            if (!row.empty())
+                result.push_back(combine(std::move(row), false));
+        return combine(std::move(result), true);
+    }
+
+    // Number input slots first. Intermediate arrays are recycled only after
+    // the last consuming instruction, including repeated operands and roots.
+    std::string emit(const std::vector<unsigned>& roots, const shape& degree, const std::string& metric) {
+        for (auto id : roots)
+            ++nodes[id].uses;
+        std::ostringstream init;
+        for (auto& x : nodes)
+            if (x.args.empty()) {
+                allocate(x);
+                for (unsigned i = 0; i < x.size; ++i)
+                    init << "    a[" << x.offset + i << "] = " << x.input[i] << ";\n";
+            }
+        for (auto& x : nodes)
+            if (!x.args.empty()) {
+                if (too_large())
+                    return {};
+                allocate(x);
+                if (x.sum) {
+                    operations.insert(operations.end(), {0, x.offset, x.size, unsigned(x.args.size())});
+                    for (auto id : x.args)
+                        operations.push_back(nodes[id].offset);
+                } else {
+                    const auto& u = nodes[x.args[0]];
+                    const auto& v = nodes[x.args[1]];
+                    if (u.size == 1 || v.size == 1) {
+                        operations.insert(operations.end(),
+                                          {1, x.offset, x.size, u.size == 1 ? u.offset : v.offset,
+                                           u.size == 1 ? v.offset : u.offset});
+                    } else {
+                        operations.insert(operations.end(),
+                                          {2, x.offset, x.size, u.offset, v.offset, u.size, v.size,
+                                           scatter(u.degree, x.degree), scatter(v.degree, x.degree)});
+                    }
+                }
+                for (auto id : x.args) {
+                    auto& src = nodes[id];
+                    if (!--src.uses)
+                        unused[src.size].push_back(src.offset);
+                }
+            }
+        if (too_large())
+            return {};
+        std::ostringstream out;
+        out << "    auto* a = spin_workspace<cdouble,true>(" << workspace << ");\n" << init.str();
+        table(out, "ops", operations);
+        table(out, "scatter", maps);
+        if (!operations.empty())
+            out << R"cpp(    const unsigned* pc=ops;
+    while (pc != ops + sizeof(ops)/sizeof(*ops)) {
+        const unsigned kind=*pc++;
+        auto* dst=a+*pc++;
+        const unsigned n=*pc++;
+        if (kind==0) {
+            const auto count=*pc++;
+            const auto* first=a+*pc++;
+            std::copy_n(first,n,dst);
+            for (unsigned k=1;k<count;++k) {
+                const auto* v=a+*pc++;
+                for(unsigned i=0;i<n;++i) dst[i]+=v[i];
+            }
+        } else {
+            const auto* x=a+*pc++;
+            const auto* y=a+*pc++;
+            if (kind==1) {
+                for(unsigned i=0;i<n;++i) dst[i]=*x*y[i];
+            } else {
+                const auto nx=*pc++;
+                const auto ny=*pc++;
+                const auto* ix=scatter+*pc++;
+                const auto* iy=scatter+*pc++;
+                if (nx*ny==n) {
+                    for(unsigned i=0;i<nx;++i)
+                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]=x[i]*y[j];
+                } else {
+                    std::fill_n(dst,n,cdouble{});
+                    for(unsigned i=0;i<nx;++i)
+                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]+=x[i]*y[j];
+                }
+            }
+        }
+    }
+)cpp";
+        // Each longitudinal projection has two normalized slot assignments.
+        // A mixed slot occurs once per term, with a 1/sqrt(2) in the amplitude.
+        out << "    static constexpr ldouble weight[] = {";
+        for (unsigned j = 0; j < size(degree); ++j) {
+            unsigned k = j, divisor = 1;
+            for (int d : degree) {
+                if (d == 2 && k % 3 == 1)
+                    divisor *= 2;
+                k /= d + 1;
+            }
+            if (j % 12 == 0)
+                out << "\n        ";
+            out << "ldouble(1)/" << divisor << ",";
+        }
+        out << "\n    };\n    ldouble total=0;\n    for(unsigned s=0;s<" << size(degree) << ";++s){\n";
+        for (unsigned i = 0; i < roots.size(); ++i) {
+            const auto& root = nodes[roots[i]];
+            if (root.degree != degree && root.size != 1)
+                throw std::logic_error("Incomplete spin tensor");
+            out << "        const auto basis" << i << "=a[" << root.offset << (root.size == 1 ? "" : "+s")
+                << "];\n";
+        }
+        out << "        total+=weight[s]*(" << metric << ");\n    }\n    return total;\n";
+        return out.str();
+    }
+};
+} // namespace hepcat::spinas_detail

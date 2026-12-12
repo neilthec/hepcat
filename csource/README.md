@@ -136,6 +136,19 @@ one formula per helicity, and straightforward spin loops. Chains with compound
 momentum insertions use explicit chiral matrices. Both styles use the same
 polarized and spin-summed API.
 
+For a polynomial in massive spinors, the optimized exporter can evaluate
+`spin_sum()` and `amp2()` by carrying only the spin labels that occur in
+each partial product. For instance, the two columns of a massive vector
+give three coefficients when multiplied. The middle one is
+`a_minus*b_plus + a_plus*b_minus`. It contributes half its squared norm
+after all terms in that spin state have interfered. The exporter also
+extracts repeated spinor factors from sums and keeps the full color metric.
+It makes no parity assumption. The polarized calls retain their individual
+spin assignments. Unsupported expressions, large workspaces and families
+requiring the conditioning checks keep the existing evaluation path.
+See the [spin sum benchmark](../tests/benchmarks/sm-spin-sum.cpp) for a
+comparison with an explicit sum over the polarized calls.
+
 For large helicity families the generated CMake project compiles groups of
 helicity functions separately, so a compiler can finish one group and release
 its memory. The complete formula source remains in `process.cpp`. The native

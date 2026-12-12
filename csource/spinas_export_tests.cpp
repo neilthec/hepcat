@@ -70,6 +70,41 @@ void check_color_export(const fs::path& directory, const model& sm, spinas_expor
         code.find("std::norm(basis0 + basis1)") == std::string::npos)
         throw std::runtime_error("Expected two kinematic coefficients and their coherent color sum");
 }
+// A synthetic e,E,W+,W- polynomial. The square of the repeated sum must use
+// both spin slots of each vector, as must the endpoints of <3|p1|3] and <4|p2|4].
+void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_export_options options) {
+    options.name = "mixed_spins";
+    const std::vector<std::string> legs{"e", "E", "W+", "W-"};
+    std::vector<std::string> masses;
+    for (const auto& leg : legs) masses.push_back(sm.particle(leg).mass);
+    auto brackets = [](int i, int j) {
+        const auto left = std::to_string(i), right = std::to_string(j);
+        return "Plus[SpinorChain[Spinor[\"Spin\",\"Angle\"," + left + "],Spinor[\"Spin\",\"Angle\"," + right +
+               "]],SpinorChain[Spinor[\"Spin\",\"Square\"," + left + "],Spinor[\"Spin\",\"Square\"," + right + "]]]";
+    };
+    const auto vectors = brackets(3, 4);
+    const auto polynomial =
+        "Plus[Times[" + brackets(1, 2) + ",Plus[Times[MomProd[1,2],Power[" + vectors + ",2]],"
+        "Times[SpinorChain[Spinor[\"Spin\",\"Angle\",3],Mom[1],Spinor[\"Spin\",\"Square\",3]],"
+        "SpinorChain[Spinor[\"Spin\",\"Angle\",4],Mom[2],Spinor[\"Spin\",\"Square\",4]]]]],"
+        "Times[MomProd[1,2]," + brackets(1, 3) + "," + brackets(2, 4) + "," + vectors + "]]";
+    const std::vector<spinas_component> family{{legs, amp_expression(polynomial, masses)}};
+    for (auto style : {spinas_code_style::optimized, spinas_code_style::readable}) {
+        options.code_style = style;
+        const bool optimized = style == spinas_code_style::optimized;
+        const auto path = directory / (optimized ? "optimized" : "readable");
+        const auto project = write_spinas_process(path, sm, family, options);
+        std::ifstream generated(path / "process.cpp");
+        const std::string code{std::istreambuf_iterator<char>(generated), {}};
+        const auto sum = code.find("::spin_sum() const");
+        if (project.spin2 != std::vector<int>{1, 1, 2, 2} || project.normalization != 0.25 ||
+            sum == std::string::npos || (code.find("tensor_spin_sum_", sum) != std::string::npos) != optimized ||
+            (!optimized && (code.find("tensor_spin_sum_") != std::string::npos ||
+                            code.find("amp_squared(spins)", sum) == std::string::npos)))
+            throw std::runtime_error("Incorrect mixed vector and fermion spin sum export");
+    }
+}
+
 void check_propagator_sums(const fs::path& directory, const model& sm, spinas_export_options options) {
     // Nonstandard beams. The first two channels admit shorter subsets,
     // despite opposite overall signs. Preserve ties, differences,
@@ -226,6 +261,7 @@ int main(int argc, char** argv) {
             std::regex_search(readable_code, std::regex(R"(chains\[|invariants\[|\bv[0-9]+\b)")))
             throw std::runtime_error("readable eeAA must use named SPINAS products and direct formulas");
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
+        check_tensor_spin_sum(directory / "mixed-spins", model(argv[1], 1), opts);
         check_shared_color_program(directory / "shared-colors", model(argv[1], 1), opts);
         check_propagator_sums(directory / "short-channel", model(argv[1], 1), opts);
         auto subset = family;

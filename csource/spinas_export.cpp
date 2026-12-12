@@ -1,6 +1,7 @@
 #include "spinas_export.hpp"
 #include "spinas_spin_schedule.hpp"
 #include "spinas_open_current.hpp"
+#include "spinas_spin_tensor.hpp"
 #include "reduce.hpp"
 #include "validation_numeric.hpp"
 #include "validation_color.hpp"
@@ -659,7 +660,7 @@ struct compiler {
             if (auto spin = spin_argument(endpoint, slots); !spin.empty()) spins.push_back(spin);
         return (minus ? "-" : "") + it->second.name + ".v(" + join(spins, ", ") + ")";
     }
-    std::string chain(const Node& n, ints& slots) {
+    std::string chain(const Node& n, ints& slots, std::string* table = nullptr) {
         if (n.args.size() < 2)
             throw std::invalid_argument("SPINAS chain requires two endpoints");
         endpoint l = end(n.args.front()), r = end(n.args.back());
@@ -707,6 +708,7 @@ struct compiler {
             }
             p.chain_lines.push_back(indent + statement);
         }
+        if (table) *table = name;
         return name + "[2 * " + left + " + " + right + "]";
     }
     std::string emit(Id id, ints& slots) {
@@ -1227,6 +1229,116 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
     p.color_sums.push_back("    " + branch + "return summed_color(" + name + "(spins));");
 }
 
+
+// Build the entire massive spin sum from the same scalar and spinor-chain
+// caches as the polarized evaluator. A cached node is independent of its
+// position among the slots because each leg will be symmetrized.
+std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_color_basis& basis,
+                        const std::string& metric) {
+    if (!p.optimized || (!p.has_higher_spin && !p.colored) || !p.conditioned_components.empty() ||
+        !p.color_tables.empty() || tree.size() > 100000)
+        return {};
+    ints rank(perm.size());
+    unsigned total = 0;
+    for (size_t i = 0; i < rank.size(); ++i) {
+        if (p.legs[i].massive)
+            rank[i] = p.project.spin2[i];
+        if (rank[i] > 2)
+            return {};
+        total += rank[i];
+    }
+    if (total < 4 || total > 12)
+        return {};
+    compiler gen{tree, p, perm, false, {}, {}};
+    spinas_detail::spin_tensor_plan tensors;
+    std::map<Id, bool> depends;
+    auto spinning = [&](auto& self, Id id) -> bool {
+        if (auto it = depends.find(id); it != depends.end())
+            return it->second;
+        const auto& node = tree.node(id);
+        if (head(node) == "SpinorChain")
+            return depends[id] = rank[gen.end(node.args.front()).leg] || rank[gen.end(node.args.back()).leg];
+        return depends[id] =
+                   std::any_of(node.args.begin(), node.args.end(), [&](Id x) { return self(self, x); });
+    };
+    std::map<Id, unsigned> memo;
+    bool supported = true;
+    auto compile = [&](auto& self, Id id) -> unsigned {
+        if (auto it = memo.find(id); it != memo.end())
+            return it->second;
+        const auto& node = tree.node(id);
+        const auto h = head(node);
+        if (spinning(spinning, id) && h != "SpinorChain") {
+            std::vector<unsigned> args;
+            if (h == "Plus") {
+                std::vector<spinas_detail::spin_tensor_plan::product> terms;
+                for (auto child : node.args) {
+                    auto& factors = terms.emplace_back();
+                    const auto& t = tree.node(child);
+                    if (head(t) == "Times") {
+                        for (auto x : t.args)
+                            factors.push_back(self(self, x));
+                    } else
+                        factors.push_back(self(self, child));
+                    if (!supported)
+                        return 0;
+                }
+                return memo[id] = tensors.sum_products(std::move(terms));
+            }
+            if (h == "Times") {
+                for (auto child : node.args) {
+                    args.push_back(self(self, child));
+                    if (!supported)
+                        return 0;
+                }
+            } else if (h == "Power") {
+                mpq_class power;
+                if (!tree.number(node.args[1], power) || power != 2) {
+                    supported = false;
+                    return 0;
+                }
+                auto base = self(self, node.args[0]);
+                if (!supported)
+                    return 0;
+                args = {base, base};
+            } else {
+                supported = false;
+                return 0;
+            }
+            return memo[id] = tensors.combine(std::move(args), false);
+        }
+        ints degree(perm.size());
+        gen.dependency = compiler::independent;
+        if (h != "SpinorChain") {
+            auto value = gen.emit(id, degree);
+            return memo[id] = tensors.leaf(std::move(degree), {std::move(value)});
+        }
+        // SPINAS stores each chain in the order 2*left+right. A massless
+        // endpoint has index zero. Tensor slots run from the lowest leg up.
+        std::string table;
+        gen.chain(node, degree, &table);
+        const int l = gen.end(node.args.front()).leg, r = gen.end(node.args.back()).leg;
+        const bool lm = rank[l] != 0, rm = rank[r] != 0;
+        strings entries(1 + lm + rm + (lm && rm && l != r));
+        for (int i = 0; i <= lm; ++i)
+            for (int j = 0; j <= rm; ++j) {
+                const unsigned col = i * (1 + (rm && r < l)) + j * (1 + (lm && l < r));
+                auto& entry = entries[col];
+                if (!entry.empty())
+                    entry += " + ";
+                entry += table + "[" + std::to_string(2 * i + j) + "]";
+            }
+        return memo[id] = tensors.leaf(std::move(degree), std::move(entries));
+    };
+    std::vector<unsigned> roots;
+    for (auto root : basis.amplitudes) {
+        roots.push_back(compile(compile, root));
+        if (!supported || !gen.expressions.empty())
+            return {};
+    }
+    return tensors.emit(roots, rank, metric);
+}
+
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
     const auto& names = family.front().particles;
     const size_t n = names.size();
@@ -1308,6 +1420,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             for (const auto& coefficient : basis.coefficients) result.amplitudes.push_back(coefficient[i]);
         }
     }
+    std::vector<std::pair<size_t, std::string>> tensor_sums;
     std::map<Id, spinas_detail::current_catalog> open_sums;
     std::function<void(ints&)> append = [&](ints& target) {
         if (target.size() < n) {
@@ -1376,6 +1489,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     p.project.exact_zero_helicities.push_back(target);
                 return;
             }
+            std::string metric = "std::norm(basis0)";
             strings contributions, members;
             bool zero = true;
             for (size_t ci = 0; ci < basis.amplitudes.size(); ++ci) {
@@ -1493,11 +1607,19 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                         color_choices.push_back("        case " + std::to_string(row) +
                             ": return normalization * (" + join(fixed_terms, " + ") + ");");
                     }
+                    metric = combinations.empty() ? "0" : join(combinations, " + ");
                     p.color_sums.push_back("    " + branch + "{\n" + join(evaluated, "\n") +
                         "\n        return " + (combinations.empty() ? "0" : join(combinations, " +\n            ")) + ";\n    }");
                 } else {
                     p.color_sums.push_back("    " + branch + "return " +
                         (contributions.empty() ? std::string("0") : join(contributions, " +\n        ")) + ";");
+                }
+                if (!basis.factored) {
+                    strings terms;
+                    for (size_t i = 0; i < members.size(); ++i)
+                        terms.push_back(literal(colors.summed_metric[i].get_d()) +
+                                        " * std::norm(basis" + std::to_string(i) + ")");
+                    metric = terms.empty() ? "0" : join(terms, " + ");
                 }
                 if (zero)
                     p.color_amps.push_back("    " + branch + "return {};");
@@ -1520,6 +1642,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                         join(lookup, ",") + "};\n        " + choose + "\n    }");
                 }
             }
+            if (tensor_sums.size() == p.project.helicities.size()) {
+                auto body = tensor_body(p, tree, perm, basis, metric);
+                if (!body.empty()) tensor_sums.emplace_back(p.functions.size() - 1, std::move(body));
+            }
             p.project.helicities.push_back(target);
             if (zero)
                 p.project.exact_zero_helicities.push_back(target);
@@ -1529,6 +1655,18 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     };
     ints t;
     append(t);
+    // Only replace the loop when the entire helicity family is covered.
+    if (!tensor_sums.empty() && tensor_sums.size() == p.project.helicities.size()) {
+        p.has_spin_schedule = true;
+        p.spin_sums.clear();
+        for (size_t i = 0; i < tensor_sums.size(); ++i) {
+            const auto name = "tensor_spin_sum_" + std::to_string(i);
+            const auto& [member, body] = tensor_sums[i];
+            p.spin_sums.push_back("    result += " + name + "();");
+            p.spin_declarations.push_back("    ldouble " + name + "() const;");
+            p.functions[member] += "\nldouble " + p.project.name + "::" + name + "() const {\n" + body + "}\n";
+        }
+    }
 }
 std::string header(const plan& p) {
     auto& name = p.project.name;

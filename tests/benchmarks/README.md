@@ -22,6 +22,24 @@ purpose; none is labeled as another kind of test.
 
 The [four- through nine-point QED survey](publication-qed/rate-study.md) compares generated process-source sizes, complete spin-summed evaluation times and independent checks for all 18 charged families. Its machine-readable records distinguish direct SPINAS builds from operand-table builds.
 
+### Six-point SM spin sums
+
+Use [export-sm-spin-sum.cpp](export-sm-spin-sum.cpp) with the complete set
+of native `amplitude.expr` graphs for one family. The command at the top of
+the file writes an optimized SPINAS project and its spin inventory. Follow
+the build instructions in [sm-spin-sum.cpp](sm-spin-sum.cpp) and supply
+that inventory, the point count, the sweep count and the starting point
+index. Every point checks both the raw spin sum and the normalized rate
+against an explicit sum over polarized calls. The optional final argument
+loads a matched MadGraph sum for the same process at zero widths.
+
+Times are median microseconds per phase-space point including the external
+spinors. Input generation, file I/O, compilation and validation are outside
+the timing loop. `speedup` divides explicit enumeration time by `amp2()`
+time. `mg_over_amp2` uses the MadGraph time as numerator. Record which
+MadGraph kernel supplied the sum, especially whether it recycled helicities.
+This timing check is separate from the full signed and polarized validation.
+
 ## Seven-point QED validation
 
 The [construction table](qed-seven-point.tsv) covers all 12 helicity representatives
