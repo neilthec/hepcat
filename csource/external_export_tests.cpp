@@ -93,6 +93,23 @@ int main(int argc, char **argv) {
       if (!r.passed())
         return 1;
     } else {
+      // MadGraph's binary128 replay also needs the shared spinor chart.
+      // Use a fresh directory so a previous CalcHEP export cannot supply it.
+      auto mg_only = o;
+      mg_only.run_calchep = false;
+      mg_only.run_madgraph = true;
+      mg_only.calchep_directory.clear();
+      mg_only.calchep_model_directory.clear();
+      const auto mg = write_spinas_process(tmp / "madgraph-only", catalog, components, export_options);
+      write_external_project(mg, elementary, mg_only);
+      for (const auto *file : {"madgraph-runtime.py", "calchep_chart.py", "spinas-quad.hpp"}) {
+        const auto contents = read(mg.directory / file);
+        if (contents.empty() || contents != read(mg_only.runtime_directory / file))
+          throw std::runtime_error(std::string("Missing or modified MadGraph replay dependency: ") + file);
+      }
+      if (fs::exists(mg.directory / "calchep-replay.json"))
+        throw std::runtime_error("MadGraph-only validation unexpectedly configured CalcHEP");
+
       auto no_preset = o;
       no_preset.matched_integration_cuts = false;
       write_external_project(project, model(argv[1], 1), no_preset);
