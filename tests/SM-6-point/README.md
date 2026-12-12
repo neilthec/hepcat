@@ -54,6 +54,13 @@ helicity assignment and the sum. Use `direct-campaign.py summary` and
 `direct-external.py status` with `--work` pointing at the campaign directory
 to inspect the separate outcomes.
 
+For a large CalcHEP replay, the default 30-minute allowance renews when
+the numerical output table grows. If the table stops growing, the worker
+stops at the next interval with no progress and retains the original
+outliers. An explicit `calchep-precision.py --timeout` still sets a single
+time limit for the entire replay. The point count, precision checks and
+acceptance thresholds are unchanged.
+
 For massless final and initial states, rounding a momentum can affect a
 small helicity amplitude even when the polarization sum is stable. If a
 nonzero helicity or the complete sum still disagrees after the MadGraph

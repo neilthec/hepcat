@@ -94,6 +94,53 @@ class CapturedCalcHEPSources(unittest.TestCase):
 
 
 class ReplayTimeBudget(unittest.TestCase):
+    def test_renew_only_while_the_result_table_grows(self):
+        run = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['run']
+        with tempfile.TemporaryDirectory() as directory, mock.patch('subprocess.Popen') as launch, \
+                mock.patch('os.killpg') as kill:
+            root = Path(directory)
+            values = root / 'GCC128.csv'
+            process = launch.return_value
+            waits = []
+
+            def advancing(timeout):
+                waits.append(timeout)
+                if len(waits) == 3:
+                    return 0
+                with values.open('a') as out:
+                    out.write(f'{len(waits)},1.0\n')
+                raise subprocess.TimeoutExpired('probe', timeout)
+
+            process.wait.side_effect = advancing
+            run(['probe'], root, root / 'probe.log', None, progress=values)
+            self.assertEqual(waits, [1800, 1800, 1800])
+            kill.assert_not_called()
+            # A preexisting table is not evidence of progress from a new run.
+            process.wait.side_effect = [subprocess.TimeoutExpired('probe', 1800), 0]
+            with self.assertRaisesRegex(TimeoutError, 'timed out'):
+                run(['probe'], root, root / 'stalled.log', None, progress=values)
+            kill.assert_called_once()
+
+    def test_growing_results_never_extend_an_explicit_deadline(self):
+        run = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['run']
+        with tempfile.TemporaryDirectory() as directory, mock.patch('subprocess.Popen') as launch, \
+                mock.patch('time.monotonic', return_value=500), mock.patch('os.killpg') as kill:
+            root = Path(directory)
+            values = root / 'spinas.csv'
+
+            def too_late(timeout):
+                if timeout == 5:  # Grace period after SIGTERM.
+                    return 0
+                values.write_text('1,0.7\n')
+                raise subprocess.TimeoutExpired('probe', timeout)
+
+            launch.return_value.wait.side_effect = too_late
+            with self.assertRaisesRegex(TimeoutError, 'timed out'):
+                run(['probe'], root, root / 'probe.log', 520, progress=values)
+            self.assertEqual(launch.return_value.wait.call_args_list,
+                             [mock.call(timeout=20), mock.call(timeout=5)])
+            kill.assert_called_once()
+
     def test_remaining_time_for_each_compiler_and_explicit_total_deadline(self):
         run = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['run']
         with tempfile.TemporaryDirectory() as directory, mock.patch('subprocess.Popen') as launch, \

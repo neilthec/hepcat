@@ -112,9 +112,17 @@ def normalize_points(source, target, count):
     return len(rows)
 
 
-def run(command, directory, log, deadline, environment=None):
-    # With no explicit total budget, each compiler and numerical comparison
-    # gets its own time allowance, including the final binary128 build.
+def run(command, directory, log, deadline, environment=None, *, progress=None):
+    # Numerical replays may need hours. Only growth of the actual result
+    # table can renew the default allowance. A caller's deadline is absolute.
+    def written():
+        try:
+            return progress.stat().st_size
+        except OSError:
+            return 0
+
+    track = deadline is None and progress is not None
+    last_size = written() if track else 0
     remaining = 1800.0 if deadline is None else deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError('The total precision-replay deadline expired.')
@@ -122,7 +130,15 @@ def run(command, directory, log, deadline, environment=None):
         process = subprocess.Popen(command, cwd=directory, env=environment,
             stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            code = process.wait(timeout=remaining)
+            while True:
+                try:
+                    code = process.wait(timeout=remaining)
+                    break
+                except subprocess.TimeoutExpired:
+                    size = written() if track else 0
+                    if size <= last_size:
+                        raise
+                    last_size = size
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGTERM)
             try:
@@ -299,7 +315,7 @@ def replay(cleanup):
     parser.add_argument('--gcc', help='GCC with libquadmath. Overrides HEPCAT_QUADMATH_CC and PATH discovery. '
                         'Set HEPCAT_QUADMATH_CXX to select the companion C++ precision compiler.')
     parser.add_argument('--relative-tolerance', type=float, default=1e-7)
-    parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. Defaults to 30 minutes per command.')
+    parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. By default, allow 30 minutes per command and renew while numerical results accumulate.')
     args = parser.parse_args()
     if ((args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0))
             or not math.isfinite(args.relative_tolerance) or args.relative_tolerance < 0
@@ -373,7 +389,7 @@ def replay(cleanup):
     for path in (export, Path(spinas_header), calchep / 'include', calchep / 'c_source/dynamicME/include', calchep / 'c_source/ntools/include'):
         command += ['-I' + str(path)]
     run(command, export / 'build', output / 'build-capture.log', deadline)
-    run([str(output / 'capture')], output, output / 'capture.log', deadline)
+    run([str(output / 'capture')], output, output / 'capture.log', deadline, progress=output / 'points.csv')
     if args.require_captured_values:
         if not args.points_csv:
             raise ValueError('Raw replay requires a CSV of the original outliers.')
@@ -441,7 +457,10 @@ def replay(cleanup):
         cmd = [args.gcc, '-std=gnu99', '-g', *(['-D_QUADGCC_'] if quad else []), '-I' + str(includes), str(output / 'replay.c'), '-o', str(executable), '-lm', *(['-lquadmath'] if quad else []), *(['-ldl'] if sys.platform != 'darwin' else [])]
         commands.append(cmd)
         run(cmd, output, output / ('build-probe-' + mode + '.log'), deadline)
-        run([str(executable), str(library), str(output / 'points.csv'), str(output / 'parameters.csv'), str(output / (mode + '.csv')), str(args.relative_tolerance), str(count)], output, output / (mode + '.log'), deadline)
+        values = output / (mode + '.csv')
+        run([str(executable), str(library), str(output / 'points.csv'), str(output / 'parameters.csv'),
+             str(values), str(args.relative_tolerance), str(count)], output, output / (mode + '.log'),
+            deadline, progress=values)
         results[mode] = json.loads((output / (mode + '.log')).read_text())
         results[mode]['Status'] = 'PASS' if results[mode]['Mismatches'] == 0 and results[mode]['Errors'] == 0 else 'FAIL'
         if results[mode]['Points'] != points:
@@ -474,7 +493,8 @@ def replay(cleanup):
             chart = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(chart)
             corrected = chart.replay(output, export, spinas_header, manifest, config, args.points_csv,
-                args.gcc, commands, seed, args.relative_tolerance, lambda cmd, cwd, log: run(cmd,cwd,log,deadline))
+                args.gcc, commands, seed, args.relative_tolerance,
+                lambda cmd, cwd, log, **kwargs: run(cmd, cwd, log, deadline, **kwargs))
             corrected['ChartHelperSHA256'] = sha256(helper)
             corrected['SPINASQuadAdapterSHA256'] = sha256(helper.with_name('spinas-quad.hpp'))
             summary['SameChartReplay'] = corrected

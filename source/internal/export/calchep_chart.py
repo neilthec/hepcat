@@ -255,11 +255,11 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     shifts = chart_points(output/'points.csv', points, chart_masses)
     source_hash = digest(points)
     cpp_input = digest(points)
-    run([spinas, points, chart/'spinas.csv'], chart, chart/'spinas.log')
+    run([spinas, points, chart/'spinas.csv'], chart, chart/'spinas.log', progress=chart/'spinas.csv')
     ch, library = build_calchep(chart, output, commands, run)
     ch_input = digest(points)
     run([ch,library,points,output/'parameters.csv',chart/'calchep.csv',str(tolerance),str(len(order))],
-        chart, chart/'calchep.log')
+        chart, chart/'calchep.log', progress=chart/'calchep.csv')
     if cpp_input != ch_input or cpp_input != source_hash or digest(points) != source_hash:
         raise ValueError('The common chart input changed.')
     values = [read_values(file, key) for file,key in [
