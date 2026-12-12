@@ -157,6 +157,47 @@ class ReplayTimeBudget(unittest.TestCase):
             self.assertEqual(launch.call_count, 2)
 
 
+class SharedChartInputs(unittest.TestCase):
+    def test_shared_inputs_are_matched_before_widening(self):
+        compiler = shutil.which('c++')
+        if not compiler:
+            self.skipTest('C++ compiler unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = root / 'parameters.csv'
+            inputs.write_text('name,hex_value\nMW,0xa.0c51eb851eb88p+3\n')
+            config = dict(ParameterNames=['Wmass', 'unused'], ParameterMap={'Wmass': 'MW'})
+            manifest = dict(ParameterOrder=['local', 'unused', 'Wmass'])
+            code = chart.shared_input_code(inputs, config, manifest)
+            source = r'''#include <array>
+#include <complex>
+using Scalar = std::complex<long double>;
+int check(Scalar mass) {
+    std::array<Scalar,3> parameters{Scalar(1,2), Scalar(0.31333L), mass};
+    @CODE@
+    return parameters[2].real() != static_cast<long double>(80.385)
+        || parameters[1].real() != static_cast<long double>(0.31333)
+        || parameters[0] != Scalar(1,2);
+}
+int main() {
+    return check(80.385L) || check(80.385) || check(80.386L) != 5
+        || check(Scalar(80.385L,1)) != 4;
+}
+'''
+            program = root / 'check'
+            subprocess.run([compiler, '-std=c++17', '-x', 'c++', '-', '-o', program],
+                           input=source.replace('@CODE@', code), text=True, check=True)
+            subprocess.run([program], check=True)
+
+    def test_ambiguous_or_nonfinite_capture_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inputs = Path(directory) / 'parameters.csv'
+            for rows in ['x,nan', 'x,0x1p0\nx,0x1p1']:
+                inputs.write_text('name,hex_value\n'+rows+'\n')
+                with self.assertRaises(ValueError):
+                    chart.shared_input_code(inputs, dict(ParameterNames=[]), {})
+
+
 class TwoBodyReplayTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

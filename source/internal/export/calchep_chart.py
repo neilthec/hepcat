@@ -2,6 +2,7 @@
 import csv
 from decimal import Decimal, localcontext
 import hashlib
+import math
 import os
 from pathlib import Path
 import re
@@ -121,6 +122,35 @@ def prepare_spinas(chart, export, include):
     return target, units, hashes
 
 
+def shared_input_code(parameters, config, manifest):
+    """Match checked_calchep_parameter's binary64 interface before either wide evaluation."""
+    with parameters.open(newline='') as stream:
+        captured = {}
+        for row in csv.DictReader(stream):
+            name = row['name']
+            value = float.fromhex(row['hex_value'])
+            if name in captured or not math.isfinite(value):
+                raise ValueError('Duplicate or nonfinite captured CalcHEP input.')
+            captured[name] = value
+    lines = []
+    for name in config['ParameterNames']:
+        slot = manifest['ParameterOrder'].index(name)
+        key = config.get('ParameterMap', {}).get(name, name)
+        # The exporter prints long double literals. Promoting these directly
+        # changes the independent masses relative to the original CalcHEP
+        # call. Keep derived functions and the kinematics at full precision.
+        lines.append(f'auto& p{slot} = parameters.at({slot});')
+        lines.append(f'const double v{slot} = static_cast<double>(p{slot}.real());')
+        lines.append(f'if (!std::isfinite(v{slot}) || p{slot}.imag() != 0 || '
+                     f'(v{slot} == 0 && p{slot}.real() != 0)) return 4;')
+        # CalcHEP can omit unused parameters from this subprocess. Check
+        # every available shared value independently before accepting it.
+        if key in captured:
+            lines.append(f'if (v{slot} != {captured[key].hex()}) return 5;')
+        lines.append(f'p{slot} = v{slot};')
+    return '\n    '.join(lines)
+
+
 def build_spinas(chart, export, include, config, manifest, gxx, run):
     target, units, hashes = prepare_spinas(chart, export, include)
     order = ','.join(str(x-1) for x in config['LegOrder'])
@@ -136,6 +166,7 @@ int main(int argc, char** argv) {
     process.set_widths_enabled(false);
     auto parameters = process.get_parameters();
     @WIDTHS@
+    @SHARED@
     process.set_parameters(parameters);
     const std::array<int,@LEGS@> order{@ORDER@};
     if (std::string(argv[1]) == "--masses") {
@@ -168,6 +199,7 @@ int main(int argc, char** argv) {
 '''
     (target / 'main.cpp').write_text(driver.replace('@CLASS@', manifest['Class']).replace('@ORDER@', order)
                                       .replace('@LEGS@', str(len(config['LegOrder'])))
+                                      .replace('@SHARED@', shared_input_code(chart.parent / 'parameters.csv', config, manifest))
                                       .replace('@WIDTHS@', widths).replace('@NORMALIZATION@', normalize))
     executable = target / 'evaluate'
     run([gxx, '-std=gnu++23', '-I'+str(target), '-include', 'spinas-quad.hpp',
@@ -284,7 +316,8 @@ def replay(output, export, spinas_header, manifest, config, raw_outliers, gcc, c
     failures=sum(max(r['RelativeError'], r['RawToRefinedSPINASRelativeChange'])>tolerance for r in rows)
     return dict(Status='FAIL' if failures else 'PASS',Seed=seed,Masses=masses,RequestedPoints=len(rows),ComparedPoints=len(rows),
                 Mismatches=failures, Errors=0, RelativeTolerance=tolerance, SPINASMantissaBits=113,
-                CalcHEPMantissaBits=113, SPINASChartMasses=[str(m) for m in chart_masses],
+                CalcHEPMantissaBits=113, SharedInputMantissaBits=53, ParametersSHA256=digest(output/'parameters.csv'),
+                SPINASChartMasses=[str(m) for m in chart_masses],
                 MaximumComponentChangeOverECM=max(shifts.values()),
                 ComponentChangeLimitOverECM=COMPONENT_LIMIT, MaximumRelativeError=max(r['RelativeError'] for r in rows),
                 MaximumSPINASRelativeChange=max(r['RawToRefinedSPINASRelativeChange'] for r in rows),
