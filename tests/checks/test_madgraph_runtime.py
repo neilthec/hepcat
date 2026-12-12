@@ -51,6 +51,26 @@ extern "C" void hepcat_mg_evaluate(const double* p, const int* h, double* answer
 @SUM_INTERFACE@
 '''
 
+MATCHED_SPINS = r'''
+#include <cstddef>
+extern "C" void hepcat_mg_chart_point(const double*, void*) {}
+extern "C" double hepcat_mg_chart_delta() { return 1e-16; }
+extern "C" int hepcat_mg_set_masses(const void*) { return 0; }
+extern "C" int hepcat_spinas_masses(int (*store)(const void*), const std::size_t*,
+    const long double*, std::size_t, std::size_t) { return store(nullptr); }
+extern "C" int hepcat_spinas_chart(void (*)(const double*, void*), const double* p,
+    const int* h, const std::size_t*, const long double*, std::size_t,
+    std::size_t, long double* answer) {
+  // Only the failing photon assignment at the flagged points is eligible.
+  // Native outgoing photon labels have the opposite sign from HELAS.
+  // A zero label on either fermion would skip the massive spin sum.
+  if (!h || std::abs(h[0]) != 1 || std::abs(h[1]) != 1 ||
+      h[2] != -2 || h[3] != 2 || p[11] <= 0) return 1;
+  *answer = 1.25L;
+  return 0;
+}
+'''
+
 
 HELPER_SOURCE = r'''
 import argparse
@@ -64,10 +84,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--config", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--precision-replay", action="store_true")
+parser.add_argument("--spinas-include")
 args = parser.parse_args()
 config = json.loads(args.config.read_text())
 output = args.output
-output.mkdir(exist_ok=args.precision_replay)
+output.mkdir(exist_ok=args.precision_replay or bool(args.spinas_include))
 mode = os.environ.get("HEPCAT_MG_RUNTIME_TEST_MODE", "pass")
 
 try:
@@ -96,13 +117,22 @@ try:
                "bad_init" if mode == "bad_init" else
                "updated" if coupling == 3 else "good")
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
-    if mode in ("mixed_replay", "mixed_replay_failure"):
+    if mode == "mixed_matched" and args.spinas_include:
+        (output / "precision/spinas").mkdir()
+        shutil.copyfile(Path(__file__).parent / ("sparse_unresolved" + suffix),
+                        output / "precision/spinas/spinors.so")
+        (output / "spinas-result.json").write_text(json.dumps({"Status": "READY"}))
+        sys.exit(0)
+    if mode in ("mixed_replay", "mixed_replay_failure", "mixed_matched"):
         library = "sparse_native"
         if args.precision_replay:
             library = "sparse_wide" if mode == "mixed_replay" else "sparse_unresolved"
             (output / "precision").mkdir()
             shutil.copyfile(Path(__file__).parent / (library + suffix),
                             output / "precision" / ("libhepcat_madgraph" + suffix))
+            if mode == "mixed_matched":
+                shutil.copyfile(Path(__file__).parent / (library + suffix),
+                                output / "precision" / ("chart_libhepcat_madgraph" + suffix))
             (output / "precision-result.json").write_text(json.dumps({"Status": "READY"}))
             sys.exit(0)
     shutil.copyfile(Path(__file__).parent / (library + suffix),
@@ -273,7 +303,8 @@ int main(int argc, char** argv) {
       process.probability_sum = 0.5L;
     }
   }
-  if (mode == "mixed_replay" || mode == "mixed_replay_failure") {
+  if (mode == "mixed_replay" || mode == "mixed_replay_failure" || mode == "mixed_matched") {
+    if (mode == "mixed_matched") config.spinas_include_directory = directory;
     config.check_polarization_sum = true;
     config.complete_polarization_sum = true;
     config.replay_binary128 = true;
@@ -347,7 +378,8 @@ class MadGraphRuntimeTests(unittest.TestCase):
                                        'extern "C" void hepcat_mg_evaluate_sum(const double*, double* answer) '
                                        '{ *answer = ' + ("16" if name == "sparse_native" else "NAN" if name.startswith("sparse_") else
                                          "80" if name == "polarized" else
-                                         '16 * ' + str(value)) + '; }'))
+                                         '16 * ' + str(value)) + '; }')
+                              + (MATCHED_SPINS if name == "sparse_unresolved" else ""))
             cls.compile([compiler, "-std=c++11"] + shared_flags +
                         [str(source), "-o", str(cls.directory / (name + cls.suffix))])
         (cls.directory / "helper.py").write_text(HELPER_SOURCE)
@@ -439,6 +471,24 @@ class MadGraphRuntimeTests(unittest.TestCase):
                         self.assertEqual(after, before)
                     else:
                         self.assertEqual(after['Mismatches'], 0 if expected else failed['Mismatches'])
+
+    def test_matched_replay_sums_massive_spins_and_retains_passing_rows(self):
+        report = self.run_case("mixed_matched")
+        self.assertTrue(report["Passed"], report["Message"])
+        old = report["ReferenceChartComparison"]["Rows"]
+        self.assertEqual(len(old), 5)
+        self.assertTrue(old[-1]["Passed"])
+        self.assertGreater(len(report["MatchedBinary128"]), 0)
+        for item in report["MatchedBinary128"]:
+            self.assertEqual(item["RowIndex"], 1)
+            self.assertEqual(item["OriginalHEPCATValue"], 0.5)
+            self.assertEqual(item["HEPCATValue"], 0.625)
+            self.assertEqual(item["MadGraphValue"], 0.625)
+        for before, after in zip(old, report["Rows"]):
+            if before["Passed"]:
+                self.assertEqual(before, after)
+            else:
+                self.assertEqual(before["Mismatches"], len(report["MatchedBinary128"]))
 
     def test_partial_family_compares_the_requested_helicity_sum(self):
         report = self.run_case("selected_summed")

@@ -956,19 +956,42 @@ end subroutine
 
 
 
-def massless_com_chart(bridge, legs):
-    """Keep the beam energy and outgoing momentum ratios on a massless two-incoming COM chart."""
-    if legs < 4:
-        raise ValueError("A massless scattering chart requires at least four legs.")
+def com_chart_bridge(bridge, legs, projection, declarations="", procedures=""):
+    """Share one on-shell projection between the reference and the SPINAS library."""
     module = """module hepcat_com_chart
   use iso_c_binding
   use, intrinsic :: ieee_arithmetic
   implicit none
   integer, parameter :: nlegs=@LEGS@
   real(kind=16) :: max_change=0.0_16
+@DECLARATIONS@
 contains
+@PROCEDURES@
   function chart_point(p) result(q)
     real(c_double), intent(in) :: p(4,nlegs)
+@PROJECTION@
+  end function
+  ! The other evaluator must see these exact binary128 components.
+  subroutine hepcat_mg_chart_point(p, buffer) bind(C)
+    real(c_double), intent(in) :: p(4,nlegs)
+    integer(c_int8_t), intent(out) :: buffer(64*nlegs)
+    buffer = transfer(chart_point(p), buffer)
+  end subroutine
+  real(c_double) function hepcat_mg_chart_delta() bind(C)
+    hepcat_mg_chart_delta = real(max_change,c_double)
+  end function
+end module
+"""
+    module = module.replace("@DECLARATIONS@", declarations).replace("@PROCEDURES@", procedures)
+    return module.replace("@LEGS@", str(legs)).replace("@PROJECTION@", projection) + bridge.replace(
+        "  use iso_c_binding", "  use hepcat_com_chart").replace("real(p,kind=16),", "chart_point(p),")
+
+
+def massless_com_chart(bridge, legs):
+    """Keep the beam energy and outgoing momentum ratios on a massless two-incoming COM chart."""
+    if legs < 4:
+        raise ValueError("A massless scattering chart requires at least four legs.")
+    return com_chart_bridge(bridge, legs, """
     real(kind=16) :: q(4,nlegs), beam, total, change
     integer :: i
     beam = real(p(1,1),kind=16)
@@ -990,20 +1013,72 @@ contains
     change = maxval(abs(q-real(p,kind=16))) / beam
     max_change = max(max_change,change)
     if (change > 16.0_16*epsilon(1.0_c_double)) q = ieee_value(beam,ieee_quiet_nan)
-  end function
-  ! The other evaluator must see these exact binary128 components.
-  subroutine hepcat_mg_chart_point(p, buffer) bind(C)
-    real(c_double), intent(in) :: p(4,nlegs)
-    integer(c_int8_t), intent(out) :: buffer(64*nlegs)
-    buffer = transfer(chart_point(p), buffer)
-  end subroutine
-  real(c_double) function hepcat_mg_chart_delta() bind(C)
-    hepcat_mg_chart_delta = real(max_change,c_double)
-  end function
-end module
+""")
+
+
+def massive_com_chart(bridge, masses):
+    """Preserve the beam momentum and independent outgoing directions and ratios."""
+    if len(masses) < 4 or any(not math.isfinite(m) or m < 0 for m in masses):
+        raise ValueError("Expected at least four finite nonnegative external masses.")
+    # Promote the actual binary64 inputs. Decimal literals at kind=16 would
+    # silently change the masses used to generate the original phase point.
+    constants = ", &\n      ".join(f"{float(m):.17e}_c_double" for m in masses)
+    declarations = """
+  real(kind=16), parameter :: original(nlegs) = real([ &
+      @MASSES@ ],kind=16)
+  real(kind=16) :: m(nlegs) = original
 """
-    return module.replace("@LEGS@", str(legs)) + bridge.replace("  use iso_c_binding", "  use hepcat_com_chart").replace(
-        "real(p,kind=16),", "chart_point(p),")
+    # A mass derived from other inputs must be reevaluated before constructing
+    # the point. The spinors check their own mass shell at binary128 precision.
+    procedures = """
+  integer(c_int) function hepcat_mg_set_masses(buffer) bind(C)
+    integer(c_int8_t), intent(in) :: buffer(16*nlegs)
+    real(kind=16) :: wide(nlegs)
+    hepcat_mg_set_masses = 1
+    wide = transfer(buffer,wide)
+    if (.not. all(ieee_is_finite(wide)) .or. any(wide < 0.0_16)) return
+    if (any(abs(wide-original) > 16*epsilon(1.0_c_double)*original)) return
+    m = wide
+    hepcat_mg_set_masses = 0
+  end function
+"""
+    projection = """
+    real(kind=16) :: q(4,nlegs), v(3,3:nlegs), norms(3:nlegs), e(3:nlegs)
+    real(kind=16) :: beam, energy, scale, slope, residual, change, incoming(2)
+    integer :: iteration
+    q = ieee_value(0.0_16,ieee_quiet_nan)
+    if (.not. all(ieee_is_finite(p))) return
+    beam = real(p(4,1),kind=16)
+    if (beam <= 0.0_16) return
+    incoming = sqrt(beam**2 + m(1:2)**2)
+    energy = sum(incoming)
+    if (energy <= sum(m(3:))) return
+    v(:,3:nlegs-1) = real(p(2:4,3:nlegs-1),kind=16)
+    v(:,nlegs) = -sum(v(:,3:nlegs-1),dim=2)
+    norms = sum(v**2,dim=1)
+    ! Energy is monotone in the common positive radial scale.
+    scale = 1.0_16
+    do iteration=1,16
+      e = sqrt(m(3:)**2 + scale**2 * norms)
+      if (minval(e) <= 0.0_16) return
+      residual = sum(e) - energy
+      if (abs(residual) <= 16*epsilon(1.0_16)*energy) exit
+      slope = sum(scale*norms/e)
+      if (slope <= 0.0_16) return
+      scale = scale - residual/slope
+      if (scale <= 0.0_16) return
+    enddo
+    if (iteration > 16) return
+    q = 0.0_16
+    q(1,1:2) = incoming
+    q(4,1:2) = [beam,-beam]
+    q(1,3:) = e
+    q(2:4,3:) = scale*v
+    change = maxval(abs(q-real(p,kind=16))) / maxval(incoming)
+    max_change = max(max_change,change)
+    if (change > 16*epsilon(1.0_c_double)) q = ieee_value(beam,ieee_quiet_nan)
+"""
+    return com_chart_bridge(bridge, len(masses), projection, declarations.replace("@MASSES@", constants), procedures)
 
 
 def build_precision_replay(data, output):
@@ -1070,17 +1145,21 @@ def build_precision_replay(data, output):
     run_logged([compiler, shared, "-fPIC", "-o", lib, path, obj, *archives], replay, log, deadline)
     chart = None
     legs = len(native["Masses"])
-    if legs >= 4 and all(m == 0 for m in native["Masses"]):
+    massless = all(m == 0 for m in data["Masses"])
+    if legs >= 4:
         chart = replay / ("chart_" + lib.name)
         chart_source = replay / "chart_bridge.f90"
-        chart_source.write_text(massless_com_chart(bridge, legs))
+        chart_source.write_text(massless_com_chart(bridge, legs) if massless else
+                                massive_com_chart(bridge, data["Masses"]))
         run_logged([compiler, shared, "-fPIC", "-o", chart, chart_source, obj, *archives], replay, log, deadline)
     return {"Status": "READY", "Process": native["Process"], "Library": str(lib),
             "MantissaBits": 113, "FortranCompiler": compiler, "FortranFlags": flags,
             "MatrixAndArchiveSourcesSHA256": source_hashes,
             "Input": "Identical binary64 momenta promoted to binary128 at the matrix boundary.",
-            "MasslessCOMChartLibrary": str(chart) if chart else None,
-            "MasslessTwoBodyChartLibrary": str(chart) if chart and legs == 4 else None}
+            "MasslessCOMChartLibrary": str(chart) if chart and massless else None,
+            "MasslessTwoBodyChartLibrary": str(chart) if chart and massless and legs == 4 else None,
+            "MassiveCOMChartLibrary": str(chart) if chart and not massless else None,
+            "ChartMasses": data["Masses"]}
 
 def build_spinas_replay(data, output, include):
     """Compile the unmodified exported algebra with binary128 spinor arithmetic."""
@@ -1096,6 +1175,24 @@ def build_spinas_replay(data, output, include):
 #include <algorithm>
 using Process = native_export::Process;
 using Chart = void (*)(const double*, void*);
+static void initialize(Process& proc, const long double* params, size_t count) {
+    Process::Parameters parameters{};
+    for (size_t i = 0; i < count; ++i) parameters[i] = hepcat_quad::real(params[i]);
+    proc.set_parameters(parameters);
+    proc.set_widths_enabled(false);
+}
+extern "C" __attribute__((visibility("default")))
+int hepcat_spinas_masses(int (*set_masses)(const void*), const size_t* order,
+                         const long double* params, size_t count, size_t legs) {
+    try {
+        if (legs != Process::leg_count || count != Process::parameter_count) return 1;
+        Process proc;
+        initialize(proc, params, count);
+        hepcat_quad::real masses[Process::leg_count];
+        for (size_t slot = 0; slot < legs; ++slot) masses[slot] = proc.masses().at(order[slot]);
+        return set_masses(masses);
+    } catch (...) { return 2; }
+}
 extern "C" __attribute__((visibility("default")))
 int hepcat_spinas_chart(Chart chart, const double* p, const int* spins, const size_t* order,
                         const long double* params, size_t count, size_t legs, long double* value) {
@@ -1108,11 +1205,8 @@ int hepcat_spinas_chart(Chart chart, const double* p, const int* spins, const si
             for (int j = 0; j < 4; ++j)
                 point.at(order[slot])[j] = components[4*slot+j];
         Process proc;
-        Process::Parameters parameters{};
-        for (size_t i = 0; i < count; ++i) parameters[i] = hepcat_quad::real(params[i]);
-        proc.set_parameters(parameters);
-        proc.set_widths_enabled(false);
-        for (auto m : proc.masses()) if (m != 0) return 2;
+        initialize(proc, params, count);
+        for (auto component : components) if (!hepcat_quad::isfinite(component)) return 2;
         proc.set_momenta(point);
         if (spins) {
             Process::Spins h{};

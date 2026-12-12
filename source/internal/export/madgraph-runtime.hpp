@@ -322,6 +322,15 @@ public:
     if (!spinor_value_) throw std::runtime_error("SPINAS chart replay is unavailable.");
   }
   bool has_spinors() const { return spinor_value_ != nullptr; }
+  void synchronize_masses(const std::vector<std::size_t>& order,
+                          const std::vector<long double>& params) const {
+    typedef int (*SetMasses)(const void*);
+    typedef int (*Masses)(SetMasses, const std::size_t*, const long double*, std::size_t, std::size_t);
+    auto store = reinterpret_cast<SetMasses>(dlsym(handle_, "hepcat_mg_set_masses"));
+    auto provide = reinterpret_cast<Masses>(dlsym(spinors_, "hepcat_spinas_masses"));
+    if (!store || !provide || provide(store, order.data(), params.data(), params.size(), order.size()))
+      throw std::runtime_error("Cannot match binary128 external masses within input rounding.");
+  }
   double spinor_value(const double* p, const int* spins, const std::vector<std::size_t>& order,
                       const std::vector<long double>& params) const {
     long double value = 0;
@@ -633,22 +642,24 @@ MadGraphValidationReport validate_madgraph(
     const std::string library = output + "/libhepcat_madgraph.so";
 #endif
     const auto masses = process.masses();
-    const bool massless_many_body = Process::leg_count > 4 &&
-        std::all_of(masses.begin(), masses.end(), [](ldouble m) { return m == 0; });
+    const bool massless = std::all_of(masses.begin(), masses.end(), [](ldouble m) { return m == 0; });
     // Each fixed helicity and the exhaustive MG sum have independent targets.
     // Their native outliers can be replayed individually for any external masses.
     // A sum assembled from selected helicities needs all contributions together.
     const bool selective = config.replay_binary128 &&
         (!config.check_polarization_sum || config.complete_polarization_sum);
+    // A matched replay needs an independent reference for each row.
+    // Preserve the original massless two-body policy for exact zeros.
+    const bool replay_nonzero = massless ? Process::leg_count > 4 :
+        selective && !config.spinas_include_directory.empty();
     std::vector<std::vector<std::size_t>> native_outliers(config.helicities.size() + 1);
     std::vector<std::vector<std::size_t>> chart_outliers(native_outliers.size());
     std::vector<long double> spinor_parameters;
     madgraph_detail::Reference native(library);
-    auto compare_reference = [&](madgraph_detail::Reference& reference, bool chart_replay) {
+    auto compare_reference = [&](madgraph_detail::Reference& reference, bool chart_replay, bool matched) {
       auto previous_rows = std::move(result.rows);
       result.rows.clear();
       const bool collecting = selective && &reference == &native;
-      const bool matched = reference.has_spinors();
       auto capture = [&](std::size_t row) -> std::vector<std::size_t>* {
         if (collecting) return &native_outliers[row];
         if (chart_replay && selective && !matched) return &chart_outliers[row];
@@ -675,8 +686,23 @@ MadGraphValidationReport validate_madgraph(
         for (std::size_t slot=0; slot<Process::leg_count; ++slot)
           for (std::size_t mu=0; mu<4; ++mu)
             p[4*slot+mu] = static_cast<double>(point[config.leg_order[slot]][mu]);
-        const ldouble value = config.normalization *
-            reference.spinor_value(p.data(), spins, config.leg_order, spinor_parameters);
+        // A zero in a massive helicity slot represents the entire spin basis.
+        // Use exactly the same enumeration as for the original fixed row.
+        auto evaluate = [&](const int* state) {
+          return reference.spinor_value(p.data(), state, config.leg_order, spinor_parameters);
+        };
+        ldouble squared;
+        if (spins) {
+          typename Process::Spins states{};
+          std::copy_n(spins, Process::leg_count, states.begin());
+          squared = madgraph_detail::sum_massive_spins(
+              process, config, states, 0, [&](const typename Process::Spins& state) {
+                return evaluate(state.data());
+              });
+        } else {
+          squared = evaluate(nullptr);
+        }
+        const ldouble value = config.normalization * squared;
         result.matched_points.push_back({row, options.point_offset + index + 1, original,
                                           value, std::numeric_limits<ldouble>::quiet_NaN()});
         return value;
@@ -702,7 +728,7 @@ MadGraphValidationReport validate_madgraph(
         row.expected_exact_zero = std::find(config.exact_zero_helicities.begin(),
           config.exact_zero_helicities.end(), helicities) != config.exact_zero_helicities.end();
         if ((selective && !collecting && previous_rows.at(result.rows.size()).report.passed) ||
-            (chart_replay && !massless_many_body && !row.expected_exact_zero)) {
+            (chart_replay && !replay_nonzero && !row.expected_exact_zero)) {
           result.rows.push_back(previous_rows.at(result.rows.size()));
           continue;
         }
@@ -760,7 +786,7 @@ MadGraphValidationReport validate_madgraph(
           [](const MadGraphHelicityReport& row) { return row.expected_exact_zero; });
       if (config.check_polarization_sum &&
           ((selective && !collecting && previous_rows.back().report.passed) ||
-           (chart_replay && !massless_many_body && !all_zero))) {
+           (chart_replay && !replay_nonzero && !all_zero))) {
         result.rows.push_back(previous_rows.back());
       } else if (config.check_polarization_sum) {
         MadGraphHelicityReport summed;
@@ -815,7 +841,7 @@ MadGraphValidationReport validate_madgraph(
         "Every requested massless-helicity comparison agrees.")
         : "At least one requested helicity comparison did not pass; inspect its first failing point.";
     };
-    compare_reference(native, false);
+    compare_reference(native, false, false);
     if (config.replay_binary128 && result.status == "FAIL") {
       std::ostringstream raw;
       write_madgraph_validation_report_json(raw, result);
@@ -827,33 +853,51 @@ MadGraphValidationReport validate_madgraph(
       if (replay == 0) {
         const auto basename = library.substr(library.find_last_of('/') + 1);
         madgraph_detail::Reference wide(output + "/precision/" + basename);
-        compare_reference(wide, false);
+        compare_reference(wide, false, false);
         result.message += " Rechecked discrepancies using the same points, helicities and MadGraph sources with 113-bit arithmetic.";
         if (result.status == "FAIL" && masses.size() >= 4 &&
-            std::all_of(masses.begin(), masses.end(), [](ldouble m) { return m == 0; }) &&
+            (massless || replay_nonzero) &&
             std::all_of(result.rows.begin(), result.rows.end(), [&](const MadGraphHelicityReport& row) {
-              return row.report.passed || ((massless_many_body || row.expected_exact_zero) && row.report.evaluation_errors == 0);
+              return row.report.passed || ((replay_nonzero || row.expected_exact_zero) && row.report.evaluation_errors == 0);
             })) {
           std::ostringstream unprojected;
           write_madgraph_validation_report_json(unprojected, result);
           result.unprojected_precision_report = unprojected.str();
           madgraph_detail::Reference chart(output + "/precision/chart_" + basename);
-          compare_reference(chart, true);
-          result.message += " Reconstructed the massless COM kinematics at 113 bits for the reference replay "
-              "using the sampled beam energy and outgoing momentum ratios. The HEPCAT values use the original "
-              "momenta. Both earlier comparisons and the maximum component change over beam energy are recorded.";
-          if (selective && massless_many_body && result.status == "FAIL" &&
+          auto prepare_spinors = [&]() {
+            if (chart.has_spinors()) return true;
+            const int built = madgraph_detail::run_helper(
+                {config.python_executable, config.helper_path, "--config", configuration, "--output",
+                 output, "--spinas-include", config.spinas_include_directory}, log, watchdog_budget);
+            if (built != 0) {
+              result.build_log += "\n[SPINAS precision replay]\n" + madgraph_detail::read_tail(log);
+              return false;
+            }
+            chart.load_spinors(output + "/precision/spinas/spinors.so");
+            for (const auto& p : process.get_parameters()) spinor_parameters.push_back(std::real(p));
+            if (!massless) chart.synchronize_masses(config.leg_order, spinor_parameters);
+            return true;
+          };
+          // Both chart comparisons must use exactly the same derived masses.
+          if (!massless && !prepare_spinors()) {
+            result.message += " Binary128 external masses unavailable.";
+            return result;
+          }
+          compare_reference(chart, true, false);
+          result.message += massless
+              ? " Reconstructed the massless COM kinematics at 113 bits using the sampled beam energy."
+              : " Reconstructed the COM kinematics at 113 bits using the sampled beam momentum and external masses.";
+          result.message += " The reference replay preserves outgoing momentum ratios. The HEPCAT values use "
+              "the original momenta. Both earlier comparisons and the maximum component change relative "
+              "to the larger beam energy are recorded.";
+          if (selective && replay_nonzero && result.status == "FAIL" &&
               !config.spinas_include_directory.empty() &&
               std::all_of(result.rows.begin(), result.rows.end(), [](const MadGraphHelicityReport& row) {
                 return row.report.passed || (!row.expected_exact_zero && !row.report.evaluation_errors);
               })) {
-            const int built = madgraph_detail::run_helper(
-                {config.python_executable, config.helper_path, "--config", configuration, "--output",
-                 output, "--spinas-include", config.spinas_include_directory}, log, watchdog_budget);
+            const bool built = prepare_spinors();
             result.spinor_build_json = madgraph_detail::read_text(output + "/spinas-result.json");
-            if (built == 0) {
-              chart.load_spinors(output + "/precision/spinas/spinors.so");
-              for (const auto& p : process.get_parameters()) spinor_parameters.push_back(std::real(p));
+            if (built) {
               std::size_t expected = 0;
               for (std::size_t i=0; i<result.rows.size(); ++i) {
                 if (result.rows[i].report.mismatches != chart_outliers[i].size())
@@ -868,13 +912,12 @@ MadGraphValidationReport validate_madgraph(
               result.chart_mismatch_points.resize(result.rows.size());
               for (auto& indices : result.chart_mismatch_points)
                 for (auto& index : indices) index += options.point_offset + 1;
-              compare_reference(chart, true);
+              compare_reference(chart, true, true);
               if (result.matched_points.size() != expected || !expected)
                 throw std::runtime_error("Incomplete matched binary128 replay.");
               result.message += " Rechecked the remaining nonzero discrepancies with SPINAS and MadGraph "
                   "on the same 113-bit on-shell momenta. All previous comparisons are retained.";
             } else {
-              result.build_log += "\n[SPINAS precision replay]\n" + madgraph_detail::read_tail(log);
               result.message += " Matched SPINAS precision replay unavailable.";
             }
           }

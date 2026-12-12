@@ -81,13 +81,21 @@ address range of the default compiler and linker. If its build log reports
 code model for the private matrix library and its precision replays. The
 standalone programs and the installed CalcHEP files keep their usual settings.
 
-For massless final and initial states, rounding a momentum can affect a
-small helicity amplitude even when the polarization sum is stable. If a
-nonzero helicity or the complete sum still disagrees after the MadGraph
-precision checks, the native exporter can rebuild the same SPINAS process
-with GNU binary128 arithmetic. Both calculations then use identical
-on-shell momenta at the flagged points. The tolerances stay fixed. This
-step requires the SPINAS sources, GNU C++ with libquadmath and GNU Fortran.
+Rounding can affect a small helicity amplitude or a cancellation in a
+massive-vector amplitude. If a discrepancy persists after replaying
+MadGraph at 113 bits, HEPCAT can reconstruct the same center-of-mass
+point on shell. With massive legs it keeps the beam momentum, balances
+the final three-momentum and rescales all outgoing three-momenta together
+to conserve energy. With all legs massless it keeps the beam energy.
+A component change greater than 16 times binary64 machine epsilon times
+the larger beam energy invalidates the replay.
+
+If a nonzero helicity row or the complete sum still disagrees, the
+native exporter can rebuild the same SPINAS process with GNU binary128
+arithmetic. Both calculations then use identical on-shell momenta at
+the flagged points. Each fixed row keeps its massless helicities and
+sums every massive spin state. The tolerances stay fixed. This step
+requires the SPINAS sources, GNU C++ with libquadmath and GNU Fortran.
 Set `HEPCAT_QUADMATH_CXX` to select a compatible C++ compiler.
 
 In `madgraph-comparison.json`, `ReferenceChartComparison` retains the

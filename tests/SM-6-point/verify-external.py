@@ -43,7 +43,7 @@ def verify_calchep(directory, points, seed):
 
 
 def verify_matched_replay(report, points, seed):
-    """Verify the remaining row/point discrepancies against the shared massless chart."""
+    """Verify the remaining row/point discrepancies at shared on-shell momenta."""
     required = {"MatchedBinary128", "ChartMismatchPoints", "ReferenceChartComparison", "SPINASPrecisionBuildJSON"}
     if required.isdisjoint(report):
         return
