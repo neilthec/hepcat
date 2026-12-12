@@ -184,9 +184,11 @@ int main(int argc, char* argv[]) {
       const std::string saved = present ? env : "";
       if (setenv("nParProc", "0", 1)) return 23;
       CompilerInstallation selected(installation);
-      hepcat_spinas::CalcHEPProcess serial(model,2,external,parameters);
+      std::ostringstream capture;
+      hepcat_spinas::CalcHEPProcess serial(model,2,external,parameters,1.0,false,{},0,{},false,true,&capture);
       if (present) setenv("nParProc", saved.c_str(), 1);
       else unsetenv("nParProc");
+      if (capture.str() != serial.work_directory() + "\n") return 25;
       const double value = serial.squared_amplitude(point);
       if (nPROCSS != previous_workers || read_file(serial.work_directory() + "/symbolic-workers") != "0\n" ||
           !std::isfinite(value) || std::abs(value - qed) > 1e-10 * std::abs(qed)) return 24;

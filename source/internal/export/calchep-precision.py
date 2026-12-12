@@ -112,10 +112,38 @@ def normalize_points(source, target, count):
     return len(rows)
 
 
+def capture_progress(output):
+    """Compare successive stages, since CalcHEP retires intermediate files."""
+    points = output / 'points.csv'
+    if points.is_file():
+        return 4, points.stat().st_size
+    state = output / 'reference-state.txt'
+    if not state.is_file():
+        return 0, 0
+    with state.open() as stream:
+        workspace = stream.readline().strip()
+    if not re.fullmatch(r'/tmp/hepcat-calchep-[A-Za-z0-9]{6}', workspace):
+        return 0, 0
+    aux = Path(workspace) / 'aux'
+    for stage, folder, pattern in ((3, 'results', '*.o'), (2, 'results', '*.c'),
+                                   (1, 'tmp', 'archive_*.bt')):
+        size = 0
+        for path in (aux / folder).glob(pattern):
+            try:
+                size += path.stat().st_size
+            except FileNotFoundError:
+                continue  # Finished compiling this file between glob and stat.
+        if size:
+            return stage, size
+    return 0, 0
+
+
 def run(command, directory, log, deadline, environment=None, *, progress=None):
-    # Numerical replays may need hours. Only growth of the actual result
-    # table can renew the default allowance. A caller's deadline is absolute.
+    # Only observable output growth can renew the default allowance.
+    # A caller's deadline is absolute.
     def written():
+        if callable(progress):
+            return progress()
         try:
             return progress.stat().st_size
         except OSError:
@@ -185,10 +213,11 @@ int main(){try{
  Process process;process.set_widths_enabled(false);
  auto values=process.get_parameters(); @WIDTHS@ process.set_parameters(values);
  std::vector<hepcat_spinas::CalcHEPParameter> parameters={@PARAMETERS@};
- hepcat_spinas::CalcHEPProcess reference(@MODEL@,@MODELNUMBER@,@PDGS@,parameters,@GG@,true,@ALLOWED@,0,@MASSES@);
+ std::ofstream state(@STATE@);
+ hepcat_spinas::CalcHEPProcess reference(@MODEL@,@MODELNUMBER@,@PDGS@,parameters,@GG@,true,@ALLOWED@,0,@MASSES@,false,true,&state);
  const std::array<std::size_t,Process::leg_count> order=@ORDER@;
  hepcat_spinas::check_calchep_masses(process.masses(),reference.masses(),order);
- std::ofstream state(@STATE@);state<<reference.work_directory()<<'\n'<<reference.process_name()<<'\n';
+ state<<reference.process_name()<<'\n';
  for(std::size_t i=0;i<reference.excluded_particle_names().size();++i){if(i)state<<',';state<<reference.excluded_particle_names()[i];}state<<'\n';state.close();
  auto text=reference.process_name();std::vector<char> description(text.begin(),text.end());description.push_back(0);
  char library[]="hepcat_validation",empty[]="";
@@ -316,7 +345,7 @@ def replay(cleanup):
     parser.add_argument('--gcc', help='GCC with libquadmath. Overrides HEPCAT_QUADMATH_CC and PATH discovery. '
                         'Set HEPCAT_QUADMATH_CXX to select the companion C++ precision compiler.')
     parser.add_argument('--relative-tolerance', type=float, default=1e-7)
-    parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. By default, allow 30 minutes per command and renew while numerical results accumulate.')
+    parser.add_argument('--timeout', type=float, help='Total seconds for the complete replay. By default, allow 30 minutes per command and renew while symbolic, compiler or numerical outputs advance.')
     args = parser.parse_args()
     if ((args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0))
             or not math.isfinite(args.relative_tolerance) or args.relative_tolerance < 0
@@ -390,7 +419,7 @@ def replay(cleanup):
     for path in (export, Path(spinas_header), calchep / 'include', calchep / 'c_source/dynamicME/include', calchep / 'c_source/ntools/include'):
         command += ['-I' + str(path)]
     run(command, export / 'build', output / 'build-capture.log', deadline)
-    run([str(output / 'capture')], output, output / 'capture.log', deadline, progress=output / 'points.csv')
+    run([str(output / 'capture')], output, output / 'capture.log', deadline, progress=lambda: capture_progress(output))
     if args.require_captured_values:
         if not args.points_csv:
             raise ValueError('Raw replay requires a CSV of the original outliers.')

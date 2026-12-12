@@ -157,6 +157,45 @@ class ReplayTimeBudget(unittest.TestCase):
             self.assertEqual(launch.call_count, 2)
 
 
+class CaptureProgress(unittest.TestCase):
+    def test_generation_and_compilation_before_first_point(self):
+        tools = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))
+        with tempfile.TemporaryDirectory() as directory, mock.patch('subprocess.Popen') as launch, \
+                mock.patch('os.killpg') as kill:
+            output = Path(directory)
+            progress = lambda: tools['capture_progress'](output)
+            state = output / 'reference-state.txt'
+            state.write_text('/tmp/unrelated\n')
+            self.assertEqual(progress(), (0, 0))
+            state.write_text('/tmp/hepcat-calchep-A1b2C3\n')
+            aux = output / 'aux'
+            (aux / 'tmp').mkdir(parents=True)
+            (aux / 'results').mkdir()
+            archive = aux / 'tmp/archive_1.bt'
+            source = aux / 'results/f1.c'
+            obj = aux / 'results/f1.o'
+            writes = iter([(archive, 128), (archive, 256), (source, 80), (obj, 50),
+                           (output / 'points.csv', 12), None])
+
+            def advance(timeout):
+                action = next(writes)
+                if not action:
+                    return 0
+                path, size = action
+                path.write_bytes(b'x' * size)
+                raise subprocess.TimeoutExpired('capture', timeout)
+
+            launch.return_value.wait.side_effect = advance
+            with mock.patch.dict(tools['capture_progress'].__globals__, {'Path': lambda _: output}):
+                tools['run'](['capture'], output, output / 'log', None, progress=progress)
+            kill.assert_not_called()
+            self.assertEqual(launch.return_value.wait.call_count, 6)
+            launch.return_value.wait.side_effect = [subprocess.TimeoutExpired('capture', 1800), 0]
+            with self.assertRaises(TimeoutError):
+                tools['run'](['capture'], output, output / 'stalled', None, progress=progress)
+            kill.assert_called_once()
+
+
 class SharedChartInputs(unittest.TestCase):
     def test_shared_inputs_are_matched_before_widening(self):
         compiler = shutil.which('c++')

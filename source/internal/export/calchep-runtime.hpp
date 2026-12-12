@@ -548,7 +548,8 @@ class CalcHEPProcess {
                  const std::vector<int>& allowed_particle_pdgs = std::vector<int>(),
                  int optimization_level = 0,
                  const std::vector<std::string>& independent_mass_parameters = std::vector<std::string>(),
-                 bool omit_debug_symbols = false, bool unitary_gauge = true)
+                 bool omit_debug_symbols = false, bool unitary_gauge = true,
+                 std::ostream* capture_state = nullptr)
       : lock_(calchep_detail::session_mutex(), std::try_to_lock),
         workspace_(keep_work_files), matrix_element_(NULL), pdgs_(physical_pdgs),
         strong_coupling_(strong_coupling), allowed_pdgs_(allowed_particle_pdgs),
@@ -580,6 +581,9 @@ class CalcHEPProcess {
         }
       }
     }
+    // A precision capture can spend most of its time generating the matrix.
+    // Let the parent observe the private files before the first event exists.
+    if (capture_state) *capture_state << workspace_.path() << std::endl;
     const std::string staged = calchep_detail::stage_model(
         model_directory, model_number, workspace_.path());
     promoted_mass_parameters_ = calchep_detail::promote_private_mass_inputs(
