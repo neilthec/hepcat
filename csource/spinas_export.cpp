@@ -1701,8 +1701,11 @@ std::string header(const plan& p) {
                         "spins,const Colors& colors) const;\n"
                       : "    cdouble amp(const Spins& spins) const;\n")
         << "    ldouble amp_squared(const Spins& spins) const;\n "
-           "   ldouble spin_sum() const;\n"
-        << "    ldouble amp2() const { return spin_sum() * " << literal(p.project.normalization) << "; }\n"
+           "   ldouble spin_sum() const;\n";
+    if (p.has_spin_schedule)
+        out << "    // Unaveraged spin and color sum at fixed massless helicities.\n"
+               "    ldouble fixed_helicity_spin_sum(Spins fixed) const;\n";
+    out << "    ldouble amp2() const { return spin_sum() * " << literal(p.project.normalization) << "; }\n"
         << "private:\n    using Indices = std::array<std::array<int, " << max_rank << ">, leg_count>;\n"
         << "    Parameters parameters;\n    std::array<ldouble, leg_count> external_masses{};\n"
         << "    Momenta momenta;\n    bool ready=false, widths_enabled=true;\n";
@@ -1991,7 +1994,23 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
            "spin_sum.\");\n"
         << "    ldouble result=0;\n    Spins spins{};\n";
     if (p.has_spin_schedule) {
-        out << join(p.spin_sums, "\n") << "\n    return result;\n}\n" << end << "} // namespace hepcat_generated\n";
+        // Both schedules and their explicit fallback blocks are emitted in
+        // physical helicity order. Reuse the same row without evaluating the
+        // other helicities or dividing by an initial spin or color count.
+        if (p.spin_sums.size() != project.helicities.size())
+            throw std::logic_error("Inconsistent spin sum and helicity counts");
+        out << join(p.spin_sums, "\n") << "\n    return result;\n}\n\n"
+            << "ldouble " << name << "::fixed_helicity_spin_sum(Spins fixed) const {\n"
+            << "    if (!ready) throw std::logic_error(\"Call set_momenta before fixed_helicity_spin_sum.\");\n"
+            << "    ldouble result=0;\n";
+        for (size_t i = 0; i < p.legs.size(); ++i)
+            if (p.legs[i].massive || !project.spin2[i])
+                out << "    fixed[" << i << "] = 0;\n";
+        for (size_t i = 0; i < project.helicities.size(); ++i)
+            out << "    if (fixed == Spins" << integer_list(project.helicities[i]) << ") {\n"
+                << p.spin_sums[i] << "\n        return result;\n    }\n";
+        out << "    throw std::invalid_argument(\"Unavailable helicity.\");\n}\n"
+            << end << "} // namespace hepcat_generated\n";
         return out.str();
     }
     for (size_t i = 0; i < p.legs.size(); ++i) {

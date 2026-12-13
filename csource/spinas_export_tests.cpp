@@ -137,9 +137,43 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
         const auto sum = code.find("::spin_sum() const");
         if (project.spin2 != std::vector<int>{1, 1, 2, 2} || project.normalization != 0.25 ||
             sum == std::string::npos || (code.find("tensor_spin_sum_", sum) != std::string::npos) != optimized ||
-            (!optimized && (code.find("tensor_spin_sum_") != std::string::npos ||
+            (!optimized && (code.find("fixed_helicity_spin_sum") != std::string::npos ||
+                            code.find("tensor_spin_sum_") != std::string::npos ||
                             code.find("amp_squared(spins)", sum) == std::string::npos)))
             throw std::runtime_error("Incorrect mixed vector and fermion spin sum export");
+    }
+}
+
+// A single mixed-helicity source supplies both photon orders. In the
+// restricted export the same helicity has a different row number.
+void check_fixed_helicity_spin_sum(const fs::path& directory, const model& sm, spinas_export_options options) {
+    options.name = "aaWW";
+    std::vector<spinas_component> family;
+    const std::vector<std::string> rows[] = {
+        {"A.+", "A.+", "W-", "W+"}, {"A.+", "A.-", "W-", "W+"}, {"A.-", "A.-", "W-", "W+"}};
+    for (const auto& legs : rows)
+        family.push_back({legs, sm.retrieve_amplitude(legs)});
+    for (bool restricted : {false, true}) {
+        if (restricted) options.fixed_helicities = {{0, 2}};
+        const auto path = restricted ? directory / "polarized" : directory;
+        const auto project = write_spinas_process(path, sm, family, options);
+        if (project.complete_helicities == restricted || project.helicities.size() != (restricted ? 2u : 4u) ||
+            !project.exact_zero_helicities.empty())
+            throw std::runtime_error("Incomplete photon helicity fixture");
+        std::ifstream generated(path / "process.cpp");
+        const std::string code{std::istreambuf_iterator<char>(generated), {}};
+        const auto start = code.find("::fixed_helicity_spin_sum(");
+        if (start == std::string::npos || code.find("fixed[2] = 0;", start) == std::string::npos ||
+            code.find("fixed[3] = 0;", start) == std::string::npos)
+            throw std::runtime_error("Expected a fixed photon sum over both massive vector spins");
+        const auto dispatch = std::regex_replace(code.substr(start), std::regex(R"(\s+)"), " ");
+        for (size_t i = 0; i < project.helicities.size(); ++i) {
+            const auto& h = project.helicities[i];
+            const auto row = "if (fixed == Spins{" + std::to_string(h[0]) + ", " + std::to_string(h[1]) +
+                             ", 0, 0}) { result += tensor_spin_sum_" + std::to_string(i) + "(); return result;";
+            if (dispatch.find(row) == std::string::npos)
+                throw std::runtime_error("Photon helicity does not dispatch to its own unaveraged tensor sum");
+        }
     }
 }
 
@@ -301,6 +335,7 @@ int main(int argc, char** argv) {
             throw std::runtime_error("readable eeAA must use named SPINAS products and direct formulas");
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
         check_tensor_spin_sum(directory / "mixed-spins", model(argv[1], 1), opts);
+        check_fixed_helicity_spin_sum(directory / "aaWW", model(argv[1], 2, "SM", 4), opts);
         check_shared_color_program(directory / "shared-colors", model(argv[1], 1), opts);
         check_propagator_sums(directory / "short-channel", model(argv[1], 1), opts);
         auto subset = family;

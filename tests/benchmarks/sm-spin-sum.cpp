@@ -7,6 +7,8 @@
    "$project/bench" "$project/benchmark-spins.tsv" 128 5 0
 */
 // Optionally append the path to libhepcat_madgraph.so for this exact process.
+// Alternatively append --fixed instead of a library to check and time
+// the massive spin sum for every fixed massless helicity separately.
 // With that library, append --summed-only for a long timing sweep after the
 // exhaustive check. This still compares amp2 to MadGraph at every point.
 // Use HEPCAT's standalone MadGraph bridge with matched parameters, zero widths
@@ -26,6 +28,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -84,6 +87,16 @@ struct Inventory {
     }
 };
 
+// Keep older exported projects usable for the ordinary summed benchmark.
+template <class P>
+auto fixed_sum(const P& p, const Spins& h, int) -> decltype(p.fixed_helicity_spin_sum(h)) {
+    return p.fixed_helicity_spin_sum(h);
+}
+template <class P>
+ldouble fixed_sum(const P&, const Spins&, long) {
+    throw std::runtime_error("This export has no optimized fixed-helicity spin sum");
+}
+
 // The standalone bridge accepts the two incoming legs first, then all
 // remaining legs in export order. It returns an unnormalized spin/color sum.
 struct MadGraph {
@@ -131,17 +144,32 @@ double median(std::vector<double> x) {
 
 int main(int argc, char** argv) try {
     const bool summed_only = argc == 7 && std::string(argv[6]) == "--summed-only";
+    const bool fixed = argc == 6 && std::string(argv[5]) == "--fixed";
     if (argc < 2 || (argc > 6 && !summed_only))
-        throw std::invalid_argument("Usage: bench SPINS.tsv [POINTS [SWEEPS [OFFSET [MG_LIBRARY [--summed-only]]]]]");
+        throw std::invalid_argument("Usage: bench SPINS.tsv [POINTS [SWEEPS [OFFSET [--fixed | MG_LIBRARY [--summed-only]]]]]");
     const unsigned count = argc > 2 ? number(argv[2]) : 128;
     const unsigned sweeps = argc > 3 ? number(argv[3]) : 5;
     const unsigned offset = argc > 4 ? number(argv[4]) : 0;
     if (!count || !sweeps || offset > std::numeric_limits<unsigned>::max() - count)
         throw std::invalid_argument("Invalid point range or sweep count");
     const Inventory inventory(argv[1]);
-    auto mg = argc >= 6 ? std::make_unique<MadGraph>(argv[5]) : nullptr;
+    auto mg = argc >= 6 && !fixed ? std::make_unique<MadGraph>(argv[5]) : nullptr;
     auto process = std::make_unique<Process>();
     process->set_widths_enabled(false);
+    std::map<Spins, std::vector<Spins>> rows;
+    if (fixed) {
+        for (const auto& state : inventory.states) {
+            auto h = state;
+            for (size_t j = 0; j < h.size(); ++j)
+                if (process->masses()[j] != 0) h[j] = 0;
+            rows[h].push_back(state);
+        }
+    }
+    const auto explicit_row = [&](const std::vector<Spins>& states) {
+        ldouble total = 0;
+        for (const auto& state : states) total += process->amp_squared(state);
+        return total;
+    };
     const auto incoming = Process::incoming_legs();
     const auto energy = hepcat_spinas::example_center_of_mass_energy(process->masses(), incoming);
     std::vector<Process::Momenta> points;
@@ -161,6 +189,12 @@ int main(int argc, char** argv) try {
             }
             return error;
         };
+        if (fixed) {
+            for (const auto& [h, states] : rows)
+                worst = std::max(worst, check("fixed_helicity_spin_sum", explicit_row(states),
+                                             fixed_sum(*process, h, 0), 1e-10L));
+            continue;
+        }
         const auto rate = process->amp2();
         if (!summed_only) {
             const auto raw = inventory.explicit_sum(*process);
@@ -179,7 +213,14 @@ int main(int argc, char** argv) try {
             const unsigned method = (sweep + pass) % methods + unsigned(summed_only);
             ldouble total = 0;
             const auto start = std::chrono::steady_clock::now();
-            if (method == 2) {
+            if (fixed) {
+                // The validator sets the momenta once per row and point.
+                for (const auto& [h, states] : rows)
+                    for (const auto& p : points) {
+                        process->set_momenta(p);
+                        total += method ? fixed_sum(*process, h, 0) : explicit_row(states);
+                    }
+            } else if (method == 2) {
                 for (unsigned i = 0; i < count; ++i)
                     total += inventory.normalization * mg->raw_sum(i);
             } else {
@@ -204,8 +245,9 @@ int main(int argc, char** argv) try {
         return 0;
     }
     const auto base = median(times[0]);
-    std::cout << "points\tsweeps\toffset\tstates\tmax_relative_error\texplicit_us\tamp2_us\tspeedup"
-                 "\texplicit_checksum\tamp2_checksum";
+    std::cout << "points\tsweeps\toffset\tstates\tmax_relative_error\texplicit_us\t"
+              << (fixed ? "fixed_us\tspeedup\texplicit_checksum\tfixed_checksum"
+                        : "amp2_us\tspeedup\texplicit_checksum\tamp2_checksum");
     if (mg) std::cout << "\tmg_us\tmg_over_amp2\tmg_max_relative_error\tmg_checksum";
     std::cout << '\n' << std::setprecision(12) << count << '\t' << sweeps << '\t' << offset << '\t'
               << inventory.states.size() << '\t' << worst << '\t' << base << '\t' << generated

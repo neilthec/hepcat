@@ -146,6 +146,18 @@ extracts repeated spinor factors from sums and keeps the full color metric.
 It makes no parity assumption. The polarized calls retain their individual
 spin assignments. Unsupported expressions, large workspaces and families
 requiring the conditioning checks keep the existing evaluation path.
+For each MadGraph helicity row, the massless helicities are held fixed
+while the massive spins are summed. When the exporter has a spin schedule,
+the validator calls the generated `fixed_helicity_spin_sum(spins)` for that
+row. It uses the physical massless helicities in the original leg order
+and ignores the massive spin entries. The result includes the color sum.
+The validator applies the initial averages and identical-particle factor
+once, just as it does for an explicit sum of `amp_squared(spins)`.
+Exports without this method still work through explicit summation.
+The MadGraph reference and the separate `amp2()` check keep their own
+spin sums. Rebuild the native library and re-export a process to use the
+new code in a previously generated project.
+
 See the [spin sum benchmark](../tests/benchmarks/sm-spin-sum.cpp) for a
 comparison with an explicit sum over the polarized calls.
 

@@ -123,9 +123,15 @@ using MadGraph's own generated matrix element. It fixes each massless \
 helicity combination, sums massive-particle spins and evaluates both \
 implementations on exactly the same physical momenta. Masses, couplings, \
 initial-state averages and identical-particle factors must agree."}],
-   "TechNoteText"], Cell[TextData[{"Select the MadGraph installation, UFO \
-model and particle content explicitly. The example uses sm-full for a massive \
-electron and then MadGraphAllowedParticles -> {11,22} to choose only the \
+   "TechNoteText"], Cell[TextData[{"In an optimized native C++ export, HEPCAT \
+can reuse the massive spin sum for each choice of massless helicities. For \
+example, with two photons and two massive W bosons, each photon helicity pair \
+has nine W spin combinations. HEPCAT evaluates these together when possible. \
+MadGraph computes its own sum and the full polarization sum is checked \
+separately."}], "TechNoteText"],
+  Cell[TextData[{"Select the MadGraph installation, UFO model and particle \
+content explicitly. The example uses sm-full for a massive electron and then \
+MadGraphAllowedParticles -> {11,22} to choose only the \
 electron/positron/photon sector. Without that filter the full Standard Model \
 also contains weak exchange in four-fermion processes. Parameter overrides \
 and maps must match the chosen reference theory; no fitted ratio hides a \

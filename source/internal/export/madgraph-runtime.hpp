@@ -584,6 +584,23 @@ template <class Process>
 auto squared_amplitude(Process& process, const typename Process::Spins& spins, ...)
     -> decltype(std::norm(process.amp(spins))) { return std::norm(process.amp(spins)); }
 
+// A row fixes the massless helicities only. Keep the raw spin and color
+// sum here so that the comparison applies its normalization exactly once.
+template <class Process>
+auto fixed_helicity_spin_sum(Process& process, const MadGraphConfiguration&,
+                             const typename Process::Spins& fixed, int)
+    -> decltype(process.fixed_helicity_spin_sum(fixed)) {
+  return process.fixed_helicity_spin_sum(fixed);
+}
+
+// Readable exports, older projects and unsupported spin structures.
+template <class Process>
+ldouble fixed_helicity_spin_sum(Process& process, const MadGraphConfiguration& config,
+                                typename Process::Spins spins, long) {
+  return sum_massive_spins(process, config, spins, 0,
+      [&](const typename Process::Spins& state) { return squared_amplitude(process, state, 0); });
+}
+
 } // namespace madgraph_detail
 
 template <class Process>
@@ -749,11 +766,8 @@ MadGraphValidationReport validate_madgraph(
           process.masses(), Process::incoming_legs(),
           [&](const Momenta<Process::leg_count>& momenta) {
             process.set_momenta(momenta);
-            auto spins = base_spins;
-            const ldouble squared = madgraph_detail::sum_massive_spins(
-              process, config, spins, 0, [&](const typename Process::Spins& state) {
-                return madgraph_detail::squared_amplitude(process, state, 0);
-              });
+            const ldouble squared = madgraph_detail::fixed_helicity_spin_sum(
+              process, config, base_spins, 0);
             if (row.expected_exact_zero && squared != 0)
               throw std::runtime_error("An exported symbolic zero evaluated to a nonzero squared amplitude.");
             return spinor_at(momenta, helicities.data(), reference_index, config.normalization * squared);

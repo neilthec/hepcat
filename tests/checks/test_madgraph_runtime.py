@@ -113,7 +113,7 @@ try:
     if mode == "cooperative_timeout":
         raise RuntimeError("The MadGraph preparation time limit expired.")
     library = ("wrong" if mode == "wrong" else
-               "polarized" if mode == "helicity_sensitive" else
+               "polarized" if mode in ("helicity_sensitive", "fast_rows", "fast_subset") else
                "bad_init" if mode == "bad_init" else
                "updated" if coupling == 3 else "good")
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
@@ -177,6 +177,19 @@ struct Process {
       return phases[index] * parameters[0];
     }
     return parameters[0];
+  }
+};
+
+struct FastRows : Process {
+  cdouble amp(const Spins&) {
+    throw std::logic_error("Fixed helicity unexpectedly enumerated massive spins");
+  }
+  ldouble fixed_helicity_spin_sum(const Spins& spins) const {
+    if (spins[0] || spins[1] || std::abs(spins[2]) != 2 || std::abs(spins[3]) != 2)
+      throw std::logic_error("Expected original doubled helicities and summed massive slots");
+    // The first outgoing MG photon is leg 4 with reversed helicity.
+    // Sum four massive spin states here. The runtime applies the 1/8 factor.
+    return 4 * (spins[3] < 0 ? 9 : 1);
   }
 };
 
@@ -292,6 +305,18 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (mode == "legacy_width_roles") config.width_parameter_indices = {0};
+
+  if (mode == "fast_rows" || mode == "fast_subset") {
+    FastRows process;
+    config.leg_order = {0, 1, 3, 2};
+    config.check_polarization_sum = true;
+    config.complete_polarization_sum = mode == "fast_rows";
+    if (!config.complete_polarization_sum)
+      config.helicities = {{0, 0, 2, -2}, {0, 0, -2, 2}};
+    process.probability_sum = config.complete_polarization_sum ? 10 : 5;
+    write_madgraph_validation_report_json(validate_madgraph(process, config, options), std::cout);
+    return 0;
+  }
 
   Process process;
   if (mode == "all_summed" || mode == "bad_summed" || mode == "selected_summed") {
@@ -440,6 +465,17 @@ class MadGraphRuntimeTests(unittest.TestCase):
         for row in report["Rows"]:
             self.assertEqual(row["ComparedPoints"], 7)
             self.assertEqual(row["MaximumRelativeError"], 0)
+
+    def test_fast_rows_use_original_helicities_and_one_normalization(self):
+        for mode, count in (("fast_rows", 4), ("fast_subset", 2)):
+            with self.subTest(mode=mode):
+                report = self.run_case(mode)
+                self.assertTrue(report["Passed"], report)
+                self.assertEqual([row["Kind"] for row in report["Rows"]],
+                                 ["FixedHelicity"] * count + ["PolarizationSum"])
+                for row in report["Rows"]:
+                    self.assertEqual(row["ComparedPoints"], 7)
+                    self.assertEqual(row["MaximumAbsoluteError"], 0)
 
     def test_each_massless_assignment_and_the_exhaustive_sum(self):
         report = self.run_case("all_summed")

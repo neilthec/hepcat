@@ -36,6 +36,15 @@ After checking the polarized calls, append `--summed-only` after the library
 path for longer sweeps. This compares the normalized sum to MadGraph at every
 point and omits the separate explicit enumeration.
 
+For an optimized export with a fixed-helicity spin sum, run
+`"$project/bench" "$project/benchmark-spins.tsv" 128 5 0 --fixed`.
+This compares every massless helicity row with the explicit sum of its
+massive spin states, including color interference. The timings cover all
+rows per phase-space point and include setting the momenta for each row.
+Use the same export for both paths to isolate the cost of the spin sum.
+Older exports without a fixed-helicity method still support the ordinary
+benchmark.
+
 To compare sewing algorithms from scratch, use the commands at the top of
 [benchmark-sewing-reuse.cpp](benchmark-sewing-reuse.cpp). They use the
 same 71 three-point and nine four-point inputs for both constructions.
