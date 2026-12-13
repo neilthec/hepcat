@@ -35,6 +35,32 @@ scRun[command_List] := Quiet[Check[RunProcess[command], <|"ExitCode" -> -1|>]];
 scSucceeded[report_] := AssociationQ[report] && Lookup[report, "ExitCode", -1] === 0;
 scSpinas = Replace[Environment["HEPCAT_SPINAS_DIRECTORY"],
   $Failed | "" -> FileNameJoin[{ParentDirectory[root], "spinas"}]];
+(* Scalar probes exercise the numerical propagator metadata without depending
+   on a particular model amplitude or opening an external installation. *)
+scSM = ReadModel[FileNameJoin[{root, "models"}], 1];
+scMZ = ModelParameter[scSM, "MZ"]; scWZ = ModelParameter[scSM, "wZ"];
+scQ = Mom[Multiparticle[1, 2]];
+scResonance[den_, model_:scSM, rules_:Automatic] :=
+  ConstructiveDiagrams`Private`spinasProcessIR[ConstantArray["h", 4], 1/den, model,
+    <|"IncomingLegs" -> {1, 2}, "ParameterRules" -> rules|>];
+scImplicit = scResonance[PropDen[scQ, scMZ]];
+scNumerical = ConstructiveDiagrams`Private`spinasCalcHEPNumericalConfiguration[
+  scImplicit, scSM, <|"CalcHEPDirectory" -> None|>];
+scSlot = First[FirstPosition[scImplicit["ParameterSymbols"], scWZ]];
+check["an implicit model width follows a derived mass into SPINAS and CalcHEP sampling",
+  scImplicit["OriginalExpression"] === 1/PropDen[scQ, scMZ, scWZ] &&
+    scImplicit["ParameterDefaults"][[scSlot]] > 0 &&
+    scNumerical["Supported"] && Lookup[scNumerical["Denominators"], "Width"] === {"wZ"} &&
+    ConstructiveDiagrams`Private`spinasValidationWidthIndices[scImplicit, scSM] === {scSlot - 1}];
+check["a local override can set a model width to zero and keep it editable",
+  scResonance[PropDen[scQ, scMZ], scSM, {"wZ" -> 0}]["ParameterDefaults"][[scSlot]] == 0];
+scAmbiguous = scSM;
+AppendTo[scAmbiguous[[1]], {"other", "X", "X", 999, 0, scMZ, 0, 1, 0, "X", "X"}];
+check["ambiguous widths require an explicit third argument, including an explicit zero",
+  FailureQ[scResonance[PropDen[scQ, scMZ], scAmbiguous]] &&
+    FreeQ[scResonance[PropDen[scQ, scMZ, 0], scAmbiguous]["ParameterSymbols"], scWZ] &&
+    scResonance[PropDen[scQ, scMZ, 1/10], scAmbiguous]["OriginalExpression"] ===
+      1/PropDen[scQ, scMZ, 1/10]];
 scModel = ReadModel[FileNameJoin[{root, "models"}], 4];
 scModelBefore = scModel;
 scGlobalsBefore = {OwnValues[Global`Me], OwnValues[Global`EE]};
@@ -82,6 +108,12 @@ check["explicitly disabled CalcHEP directories never trigger discovery",
   ConstructiveDiagrams`Private`spinasCalcHEPRoot[None] === "" &&
     ConstructiveDiagrams`Private`spinasCalcHEPNumericalRoot[None] === ""];
 scSelectedSource = ConstructiveDiagrams`Private`spinasCalcHEPSource["calchep_selected", scIR, scExplicit];
+scWidthSource = ConstructiveDiagrams`Private`spinasCalcHEPSource["calchep_zero_width", scIR,
+  Join[scExplicit, <|"ParameterNames" -> {"Me", "sampleWidth", "EE"}, "WidthParameterIndices" -> {1}|>]];
+check["validation zeros SPINAS widths and skips their inputs in the private zero-width CalcHEP model",
+  StringContainsQ[scWidthSource, "validation_parameters[1] = cdouble(0, 0);"] &&
+    StringContainsQ[scWidthSource, "checked_calchep_parameter(parameters[2], \"EE\")"] &&
+    StringFreeQ[scWidthSource, "sampleWidth"]];
 check["the generated runtime receives the explicit restriction and reports excluded native names",
   StringContainsQ[scSelectedSource, "const std::vector<int> allowed_particle_pdgs = {11, 22};"] &&
     StringContainsQ[scSelectedSource, "false, allowed_particle_pdgs, 0, {"] &&

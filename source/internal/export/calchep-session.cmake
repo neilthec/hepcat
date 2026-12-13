@@ -47,3 +47,14 @@ function(hepcat_prepare_calchep_session session use_cuts overwrite)
   configure_file("${defaults}" "${session}/aux/session.dat" COPYONLY)
   file(WRITE "${marker}" "${signature}\n")
 endfunction()
+
+# CalcHEP ships these without the lib prefix or an ELF SONAME. Keep the
+# actual filenames when CMake would otherwise substitute -lsqme_aux, etc.
+function(hepcat_link_calchep_helpers target)
+  foreach(helper IN ITEMS sqme_aux lhapdf)
+    add_library(hepcat_ch_${helper} UNKNOWN IMPORTED)
+    set_target_properties(hepcat_ch_${helper} PROPERTIES
+      IMPORTED_LOCATION "${CALCHEP_ROOT}/lib/${helper}.so")
+    target_link_libraries(${target} PRIVATE hepcat_ch_${helper})
+  endforeach()
+endfunction()

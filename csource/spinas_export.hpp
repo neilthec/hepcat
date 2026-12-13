@@ -39,8 +39,11 @@ struct spinas_project {
     std::vector<std::vector<int>> helicities, exact_zero_helicities;
     std::vector<std::size_t> width_parameters;
     std::map<std::string, int> mass_parameter_pdgs;
+    // Seed existing DECAY entries even for species absent from this amplitude.
+    std::map<std::string, double> particle_width_defaults;
     double normalization = 1, symmetry_factor = 1;
     bool complete_helicities = true;
+    bool has_fixed_helicity_spin_sum = false;
 };
 
 spinas_project write_spinas_process(const std::filesystem::path& directory, const model& vertices,

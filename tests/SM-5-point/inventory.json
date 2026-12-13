@@ -9,8 +9,8 @@
   "FlavorConvention": "Only the 36 certified simultaneous bijective quark/lepton generation maps are used. Representative relations do not mark a case or numerical validation complete.",
   "Files": {
     "models/amps1.mdl": "2c45632e6322fa4610f906e3747a8b9a15ee0370b875a79c5c059b86090d62b6",
-    "models/prtcls1.mdl": "c80f9f080061c9b2adc69b55bd447b62b21e2573ad21953d6d2ba50a2fbdf42d",
-    "models/vars1.mdl": "0818d43bbe803a4f1c35b6954c1677fcaa2d1243ce8ddb59bea6714859c40866",
+    "models/prtcls1.mdl": "e1fac239bac11069b1bd6228b44bb0f6b298b6f4de207f094fef3b3c2b37cee8",
+    "models/vars1.mdl": "84ee802c3b439afb0d5720bf7687a261a731b36e05ee6de9772692a5b1443ec8",
     "models/func1.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
     "tests/checks/fixtures/sm-factorization-catalog.json": "4885772f5a361db3ea5a399b14cbf905fc0c20dfa842f429508337c574a2c622"
   },

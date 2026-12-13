@@ -158,6 +158,21 @@ struct model_bindings {
     throw std::invalid_argument(
         "CalcHEP mass or width needs a real model binding: " + expr);
   }
+  int width_role(const std::string &width) const {
+    if (width.size() < 2 || width.front() != '!')
+      return role(width);
+    // !name asks CalcHEP to compute a decay width. The SPINAS matrix
+    // element has no decay calculator. Preserve a declared fixed input,
+    // otherwise the automatic tag supplies no width to the propagator.
+    const auto name = width.substr(1);
+    if (by_name.count(name))
+      return role(name);
+    for (const auto *entries : {&source.variables(), &source.functions()})
+      for (const auto &param : *entries)
+        if (param.name == name)
+          return role(name); // Reject unresolved or non-real inputs.
+    return -1;
+  }
   std::string expression(Id id, const std::function<void(int)> &on_slot) const {
     if (auto it = by_id.find(id); it != by_id.end()) {
       on_slot(it->second);
@@ -409,9 +424,10 @@ void numerical_ch(const spinas_project &p, const model &m,
          << number(b.defaults[i]) << "});\n";
   std::map<int, std::size_t> rows;
   for (const auto &particle : m.particles()) {
-    if (rows.count(std::abs(particle.pdg)))
+    // A placeholder with no PDG code is not a numerical species.
+    if (particle.pdg == 0 || rows.count(std::abs(particle.pdg)))
       continue;
-    auto mass = b.role(particle.mass), width = b.role(particle.width);
+    auto mass = b.role(particle.mass), width = b.width_role(particle.width);
     auto mass_name = mass < 0 ? "0" : b.parameters[mass]->name,
          width_name = width < 0 ? "0" : b.parameters[width]->name;
     auto n = bare(particle.name), anti = bare(particle.antiname);
@@ -469,6 +485,8 @@ void numerical_ch(const spinas_project &p, const model &m,
       for (const auto &term : plan.terms)
         for (const auto &edge : term.edges) {
           const auto &part = m.particle(edge.particle_a);
+          if (part.pdg == 0)
+            throw std::invalid_argument("CalcHEP sampling channel needs a physical PDG code");
           std::vector<int> legs;
           for (int l : edge.legs)
             legs.push_back(static_cast<int>(physical_slot.at(l - 1)));
@@ -481,7 +499,7 @@ void numerical_ch(const spinas_project &p, const model &m,
               (other.size() == legs.size() && other < legs))
             legs = other;
           denominators.emplace(std::move(legs), b.role(part.mass),
-                               b.role(part.width), rows.at(std::abs(part.pdg)));
+                               b.width_role(part.width), rows.at(std::abs(part.pdg)));
         }
   }
   for (const auto &[legs, mass, width, particle] : denominators) {
@@ -659,6 +677,8 @@ void write_external_project(const spinas_project &p, const model &m,
     << "inline std::vector<std::vector<int>> helicities(){return "
     << lists(p.helicities) << ";}\n"
     << "}\n";
+  if (p.has_fixed_helicity_spin_sum)
+    h << "#define HEPCAT_FIXED_HELICITY_SPIN_SUM 1\n";
   std::ostringstream mg, js;
   mg << "config.madgraph_directory = " << quote(abspath(o.madgraph_directory)) << ";\n"
      << "config.model = " << quote(o.madgraph_model) << ";\n"
@@ -695,10 +715,12 @@ void write_external_project(const spinas_project &p, const model &m,
      << ",\n  \"PhysicalPDGs\": " << list(pdgs, true) << ",\n  \"LegOrder\": " << list(one, true)
      << ",\n  \"AllowedParticlePDGs\": " << list(o.allowed_pdgs, true)
      << ",\n  \"Spin2\": " << list(p.spin2, true)
+     << ",\n  \"FixedHelicitySpinSum\": " << (p.has_fixed_helicity_spin_sum ? "true" : "false")
      << ",\n  \"HelicityConfigurations\": " << lists(p.helicities, true)
      << ",\n  \"Masses\": " << list(p.mass_defaults, true)
      << ",\n  \"InitialSpinAverage\": " << number(p.symmetry_factor / p.normalization)
      << ",\n  \"SymmetryFactor\": " << number(p.symmetry_factor)
+     << ",\n  \"ParticleWidthDefaults\": " << object(p.particle_width_defaults)
      << ",\n  \"ParameterNames\": " << list(p.parameter_names, true)
      << ",\n  \"ParameterDefaults\": " << list(p.parameter_defaults, true)
      << ",\n  \"ParameterMap\": " << object(o.madgraph_parameter_map)

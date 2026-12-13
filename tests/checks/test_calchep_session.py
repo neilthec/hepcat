@@ -46,6 +46,23 @@ class CalcHEPSessionTests(unittest.TestCase):
         self.assertEqual(self.saved.read_text(), 'user settings\n')
         self.assertFalse(self.archive.exists())
 
+    @unittest.skipUnless(shutil.which("cc"), "A C compiler is required for the CalcHEP link check")
+    def test_link_helpers_without_lib_prefix(self):
+        lib = self.project / "lib"
+        lib.mkdir()
+        for helper in ("sqme_aux", "lhapdf"):
+            subprocess.run(["cc", "-shared", "-fPIC", "-x", "c", "-", "-o", str(lib / (helper + ".so"))],
+                           input=f"int {helper}(void) {{ return 1; }}\n", text=True, check=True)
+        (self.project / "main.c").write_text(
+            "int sqme_aux(void), lhapdf(void);\nint main(void) { return sqme_aux()+lhapdf()!=2; }\n")
+        (self.project / "CMakeLists.txt").write_text(
+            'cmake_minimum_required(VERSION 3.10)\nproject(check C)\n'
+            'include("${HELPER}")\nset(CALCHEP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")\n'
+            'add_executable(n_calchep main.c)\nhepcat_link_calchep_helpers(n_calchep)\n')
+        for command in [[CMAKE, "-S", ".", "-B", "build", f"-DHELPER={HELPER}"],
+                        [CMAKE, "--build", "build"], ["./build/n_calchep"]]:
+            subprocess.run(command, cwd=self.project, check=True, capture_output=True, text=True)
+
     def test_migrate_legacy_session_only_when_requesting_and_overwriting_cuts(self):
         self.fallback.parent.mkdir(parents=True)
         self.saved.write_text('saved with blank cuts\n')

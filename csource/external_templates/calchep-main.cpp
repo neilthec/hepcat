@@ -3,6 +3,7 @@
 #ifdef HEPCAT_HAS_CALCHEP
 #include "calchep-runtime.hpp"
 #endif
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <iomanip>
@@ -42,7 +43,8 @@ int main(int argc, char **argv) {
           "CalcHEP requires the complete unpolarized helicity family.");
     native_export::Process proc;
     auto values = proc.get_parameters();
-    for (auto i : native_export::width_indices())
+    const auto widths = native_export::width_indices();
+    for (auto i : widths)
       values.at(i) = 0;
     proc.set_parameters(values);
     proc.set_widths_enabled(false);
@@ -50,6 +52,10 @@ int main(int argc, char **argv) {
     const auto names = native_export::calchep_names();
     double strong = 1;
     for (std::size_t i = 0; i < names.size(); ++i) {
+      // The private reference has zero widths. An automatic width in
+      // CalcHEP need not exist as an independently assignable parameter.
+      if (std::find(widths.begin(), widths.end(), static_cast<int>(i)) != widths.end())
+        continue;
       const double value = checked_calchep_parameter(values[i], names[i]);
       inputs.push_back({names[i], value});
       if (names[i] == "GG")

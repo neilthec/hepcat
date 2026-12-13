@@ -104,6 +104,8 @@ struct plan {
     std::vector<std::complex<long double>> defaults;
     std::map<std::string, std::pair<std::string, std::complex<long double>>> known;
     std::set<std::string> widths;
+    std::map<std::string, std::string> width_by_mass;
+    std::set<std::string> ambiguous_widths;
     strings masses, point_lines, chain_lines, derived_updates;
     struct point_cache {
         std::map<std::string, size_t> entries;
@@ -140,7 +142,6 @@ struct plan {
     std::string color_tables;
     std::map<size_t,size_t> color_functions;
     strings spin_declarations, spin_sums;
-    bool has_spin_schedule = false;
     bool has_polynomial_tables = false;
     bool optimized;
     bool colored = false;
@@ -163,14 +164,26 @@ struct plan {
                 if (auto it = values.find(key); it != values.end())
                     known.emplace(par.name, std::make_pair(key, it->second));
             }
-        for (auto& particle : m.particles())
-            if (particle.width != "0")
-                widths.insert(particle.width);
+        // PropDen(q,m) identifies a species by its symbolic mass, never by
+        // the current numerical value. A shared mass must have a unique width.
         for (const auto& particle : m.particles()) {
+            if (particle.mass == "0") continue;
+            auto name = particle.width;
+            if (!name.empty() && name.front() == '!') name.erase(0, 1);
+            if (name == "0" || !known.count(name)) name.clear();
+            if (!name.empty()) {
+                widths.insert(name);
+                const auto value = known.at(name).second;
+                if (particle.pdg && value.imag() == 0 && value.real() >= 0)
+                    p.particle_width_defaults.emplace(std::to_string(std::abs(particle.pdg)), value.real());
+            }
             auto par = std::find_if(known.begin(), known.end(),
                                     [&](const auto& item) { return item.second.first == particle.mass; });
-            if (par != known.end())
-                p.mass_parameter_pdgs.emplace(par->first, std::abs(particle.pdg));
+            if (par == known.end()) continue;
+            p.mass_parameter_pdgs.emplace(par->first, std::abs(particle.pdg));
+            auto [it, inserted] = width_by_mass.emplace(par->first, name);
+            if (!inserted && it->second != name)
+                ambiguous_widths.insert(par->first);
         }
         std::map<int, int> outgoing_counts;
         for (size_t i = 0; i < n; ++i) {
@@ -325,7 +338,7 @@ struct plan {
             p.parameter_defaults.push_back(it->second.second.imag() == 0
                                                ? it->second.second.real()
                                                : std::numeric_limits<double>::quiet_NaN());
-            if (widths.count(it->second.first))
+            if (widths.count(name))
                 p.width_parameters.push_back(index);
         }
         return optimized ? "parameters[" + std::to_string(index) + "]" : readable_parameters[index];
@@ -801,9 +814,22 @@ struct compiler {
             // themselves be arithmetic expressions of model parameters.
             compiler scalar{a, p, perm, false, {}, {}, true};
             auto mass = scalar.emit_raw(n.args[1], slots);
-            std::string w = n.args.size() == 2 ? ""
-                                               : " + (widths_enabled ? cdouble(0, 1) * " + mass + " * " +
-                                                     scalar.emit_raw(n.args[2], slots) + " : cdouble(0, 0))";
+            std::string width;
+            if (n.args.size() == 3) {
+                // An explicit width (including zero) overrides the model.
+                width = scalar.emit_raw(n.args[2], slots);
+            } else if (head(a.node(n.args[1])) == "ModelParameter") {
+                const auto& mass_node = a.node(n.args[1]);
+                const auto name = string_value(a.node(mass_node.args.at(0)).head);
+                if (p.ambiguous_widths.count(name))
+                    throw std::invalid_argument("Ambiguous particle width for " + name +
+                                                ". Specify the third argument of PropDen.");
+                auto found = p.width_by_mass.find(name);
+                if (found != p.width_by_mass.end() && !found->second.empty())
+                    width = p.parameter(found->second);
+            }
+            const auto w = width.empty() ? "" : " + (widths_enabled ? cdouble(0, 1) * " + mass +
+                                                   " * " + width + " : cdouble(0, 0))";
             const auto channel = vector({n.args[0]}, true);
             return p.cache("hepcat_spinas::mass2(" + channel + ") - " + mass + " * " + mass + w,
                            p.optimized ? "" : "pDen_" + channel);
@@ -920,7 +946,7 @@ bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
         rhs.pop_back();
         return false;
     }
-    p.has_spin_schedule = true;
+    p.project.has_fixed_helicity_spin_sum = true;
     const std::string type = track ? "Scalar" : "cdouble";
     const std::string prefix = track ? "template<class Scalar> " : "";
     const std::string signature = prefix + type + " ";
@@ -1657,7 +1683,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     append(t);
     // Only replace the loop when the entire helicity family is covered.
     if (!tensor_sums.empty() && tensor_sums.size() == p.project.helicities.size()) {
-        p.has_spin_schedule = true;
+        p.project.has_fixed_helicity_spin_sum = true;
         p.spin_sums.clear();
         for (size_t i = 0; i < tensor_sums.size(); ++i) {
             const auto name = "tensor_spin_sum_" + std::to_string(i);
@@ -1702,7 +1728,7 @@ std::string header(const plan& p) {
                       : "    cdouble amp(const Spins& spins) const;\n")
         << "    ldouble amp_squared(const Spins& spins) const;\n "
            "   ldouble spin_sum() const;\n";
-    if (p.has_spin_schedule)
+    if (p.project.has_fixed_helicity_spin_sum)
         out << "    // Unaveraged spin and color sum at fixed massless helicities.\n"
                "    ldouble fixed_helicity_spin_sum(Spins fixed) const;\n";
     out << "    ldouble amp2() const { return spin_sum() * " << literal(p.project.normalization) << "; }\n"
@@ -1734,7 +1760,7 @@ std::string header(const plan& p) {
         out << "    std::array<std::array<cdouble, 2>, " << p.partials.entries.size() << "> partials;\n";
     if (!p.coefficients.empty())
         out << "    std::array<cdouble, " << p.coefficients.size() << "> coefficients;\n";
-    if (p.has_spin_schedule)
+    if (p.project.has_fixed_helicity_spin_sum)
         out << "    template<class Scalar, bool Summing> static Scalar* spin_workspace(std::size_t);\n"
             << "    static constexpr bool checks_conditioning = "
             << (p.conditioned_components.empty() ? "false" : "true") << ";\n";
@@ -1791,7 +1817,7 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
     }
 }
 )cpp";
-    if (p.has_spin_schedule)
+    if (p.project.has_fixed_helicity_spin_sum)
         out << "template<class Scalar, bool Summing> Scalar* " << name << "::spin_workspace(std::size_t count) {\n"
             << "    static thread_local std::vector<Scalar> values;\n"
             << "    if (values.size() < count) values.resize(count);\n    return values.data();\n}\n";
@@ -1993,7 +2019,7 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
         << "::spin_sum() const {\n    if (!ready) throw std::logic_error(\"Call set_momenta before "
            "spin_sum.\");\n"
         << "    ldouble result=0;\n    Spins spins{};\n";
-    if (p.has_spin_schedule) {
+    if (p.project.has_fixed_helicity_spin_sum) {
         // Both schedules and their explicit fallback blocks are emitted in
         // physical helicity order. Reuse the same row without evaluating the
         // other helicities or dividing by an initial spin or color count.

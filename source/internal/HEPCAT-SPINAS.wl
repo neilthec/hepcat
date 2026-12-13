@@ -90,6 +90,33 @@ spinasModelHelicityStates[name_String, row_List, model_List] := Module[
 spinasPhysicalHelicity[helicity_Integer, rank_Integer, incoming_] :=
   If[!TrueQ[incoming] && OddQ[rank], -helicity, helicity];
 
+(* The particle table keeps width names as strings. A !name policy has a
+   numerical SPINAS width only if that name is a declared model input. *)
+spinasModelWidth[_, "0" | ""] := 0;
+spinasModelWidth[model_List, name_String] := With[{parameter = ModelParameter[model,
+    If[StringStartsQ[name, "!"], StringDrop[name, 1], name]]},
+  If[FailureQ[parameter], 0, parameter]];
+spinasModelWidth[_, value_] := value;
+
+(* The production card also needs widths of particles absent from this
+   particular amplitude. Independent validation uses its own configuration. *)
+spinasMadEventWidthDefaults[model_List, options_Association] := Module[
+  {inputs, resolved, width, value, defaults = <||>},
+  inputs = Cases[model[[3]], {p_ModelParameter, ___} :> p];
+  resolved = ModelParameterRules[model, Lookup[options, "ParameterRules", Automatic]];
+  If[!ListQ[resolved], Return[<||>]];
+  Do[
+    If[!ListQ[row] || Length[row] < 7 || !IntegerQ[row[[4]]] || row[[4]] == 0, Continue[]];
+    width = spinasModelWidth[model, row[[7]]];
+    If[!MemberQ[inputs, width], Continue[]];
+    value = N[width /. resolved];
+    (* A declared zero must override the external model too. *)
+    If[NumberQ[value] && TrueQ[Im[value] == 0 && Re[value] >= 0],
+      AssociateTo[defaults, ToString[Abs[row[[4]]]] -> Re[value]]],
+    {row, model[[1]]}];
+  If[defaults === <||>, <||>, <|"ParticleWidthDefaults" -> defaults|>]
+];
+
 spinasProcessIR[process_List, amplitude_, model_List, options_Association] := Module[
   {tag = Unique["spinasExport"], fail, count = Length[process], incoming,
    rows, masses, massRules, massValues, parameterRules, declared, usedParameters = {},
@@ -105,7 +132,7 @@ spinasProcessIR[process_List, amplitude_, model_List, options_Association] := Mo
    usedNames = {}, allocateName, cacheScalar, emitProduct, emitQuotient, emitSum,
    numerator, denominator, numeratorTerms, expressionPieces,
    numerical, coefficient, parts, head, explicit, indices, leg, slots, state,
-   canonicalSymbol, protectedCrossing, outgoing, pairRules = {}, normalizeInput,
+   canonicalSymbol, protectedCrossing, outgoing, pairRules = {}, normalizeInput, widthFor,
    allocateImplicit, spinSlot, slotDegrees, reservedSlots, availableSlots, assigned},
   fail[reason_String, value_: None] := Throw[Failure["SPINASExport", <|
     "MessageTemplate" -> reason, "UnsupportedExpression" -> HoldForm[value]|>], tag];
@@ -211,6 +238,19 @@ spinasProcessIR[process_List, amplitude_, model_List, options_Association] := Mo
         fail["Amplitude external mass rules must agree with the supplied process and model.", rule]],
       {rule, pairRules}];
     massRules = Thread[(Mass /@ Range[count]) -> masses];
+    (* Infer a width only from an exact symbolic mass in this model, before
+       derived masses are expanded. A third argument, including zero, wins. *)
+    widthFor[mass_ModelParameter] := widthFor[mass] = Module[{choices},
+      choices = DeleteDuplicates[Cases[model[[1]],
+        row_List /; Length[row] >= 7 && canonicalSymbol[row[[6]]] === mass :>
+          canonicalSymbol[spinasModelWidth[model, row[[7]]]]]];
+      If[Length[choices] > 1,
+        fail["The propagator mass has ambiguous particle widths. Specify the third argument of PropDen.", mass]];
+      First[choices, 0]];
+    widthFor[_] := 0;
+    original = original /. HoldPattern[PropDen[q_, mass_]] :>
+      With[{width = widthFor[mass /. massRules]},
+        If[width === 0, PropDen[q, mass], PropDen[q, mass, width]]];
     expression = original /. massRules;
     expression = modelExpandParameterDefinitions[expression, model, Lookup[options, "ParameterRules", Automatic]];
     If[FailureQ[expression], fail["The model's derived parameter definitions are cyclic or invalid.", expression]];
@@ -889,7 +929,7 @@ spinasCalcHEPConfiguration[ir_Association, data_List, supplied_Association] := M
 ];
 
 spinasCalcHEPSource[name_String, ir_Association, config_Association] := Module[
-  {start, body, parameterLines, aliases, used, base, alias, suffix, strongIndex, strongCode,
+  {start, body, parameterLines, inputs, aliases, used, base, alias, suffix, strongIndex, strongCode,
    identity, orderLines, massCheck, referencePoint, factorLines, amplitudeCode},
   start = {"#include \"process.hpp\"", "#include <iostream>", "#include <stdexcept>", "",
     "#ifdef HEPCAT_HAS_CALCHEP", "#include \"calchep-runtime.hpp\"", "#endif", "",
@@ -907,9 +947,12 @@ spinasCalcHEPSource[name_String, ir_Association, config_Association] := Module[
     base = spinasReadableIdentifier[parameter]; alias = base; suffix = 1;
     While[MemberQ[used, alias], suffix++; alias = base <> "_" <> ToString[suffix]];
     AppendTo[used, alias]; alias, {parameter, config["ParameterNames"]}];
-  parameterLines = MapIndexed["    const double " <> #1 <>
-    " = hepcat_spinas::checked_calchep_parameter(parameters[" <> ToString[First[#2] - 1] <> "], " <>
-    spinasCppQuoted[config["ParameterNames"][[First[#2]]]] <> ");" &, aliases];
+  (* CalcHEP's private zero-width model need not expose the numerical width inputs.
+     Retain the original SPINAS parameter slots for the other inputs. *)
+  inputs = Complement[Range[Length[aliases]], 1 + Lookup[config, "WidthParameterIndices", {}]];
+  parameterLines = ("    const double " <> aliases[[#]] <>
+    " = hepcat_spinas::checked_calchep_parameter(parameters[" <> ToString[# - 1] <> "], " <>
+    spinasCppQuoted[config["ParameterNames"][[#]]] <> ");" &) /@ inputs;
   strongIndex = FirstPosition[config["ParameterNames"], "GG", Missing["NotUsed"]];
   strongCode = If[MissingQ[strongIndex], "1.0", aliases[[First[strongIndex]]]];
   identity = config["LegOrder"] === Range[ir["LegCount"]];
@@ -945,8 +988,8 @@ spinasCalcHEPSource[name_String, ir_Association, config_Association] := Module[
     "    // Match the current SPINAS parameters to the CalcHEP model by name.",
     "    const auto parameters = spinas_process.get_parameters();"}, parameterLines, {
     "    const std::vector<hepcat_spinas::CalcHEPParameter> model_parameters = {"},
-    MapIndexed["      {" <> spinasCppQuoted[#1] <> ", " <> aliases[[First[#2]]] <> "}" <>
-      If[First[#2] < Length[aliases], ",", ""] &, config["ParameterNames"]], {
+    MapIndexed["      {" <> spinasCppQuoted[config["ParameterNames"][[#1]]] <> ", " <> aliases[[#1]] <> "}" <>
+      If[First[#2] < Length[inputs], ",", ""] &, inputs], {
     "    };", "",
     "    // Generate and compile the CalcHEP process in its private workspace.",
     "    hepcat_spinas::CalcHEPProcess calchep_process(",
@@ -2540,8 +2583,9 @@ spinasCalcHEPNumericalCMake[name_String, config_Association, overwrite_:False] :
   "  target_compile_definitions(n_calchep PRIVATE HEPCAT_CALCHEP_ROOT=\"${CALCHEP_ROOT}\")",
   "  find_library(CALCHEP_X11_LIBRARY NAMES X11 HINTS /opt/X11/lib /usr/X11R6/lib)",
   "  target_link_libraries(n_calchep PRIVATE " <> name <> "_process",
-  "    \"${CALCHEP_ROOT}/lib/num_c.a\" \"${CALCHEP_ROOT}/lib/sqme_aux.so\"",
-  "    \"${CALCHEP_ROOT}/lib/lhapdf.so\" \"${CALCHEP_ROOT}/lib/dynamic_me.a\")",
+  "    \"${CALCHEP_ROOT}/lib/num_c.a\")",
+  "  hepcat_link_calchep_helpers(n_calchep)",
+  "  target_link_libraries(n_calchep PRIVATE \"${CALCHEP_ROOT}/lib/dynamic_me.a\")",
   "  if(CALCHEP_X11_LIBRARY)",
   "    target_link_libraries(n_calchep PRIVATE \"${CALCHEP_ROOT}/lib/serv.a\" \"${CALCHEP_X11_LIBRARY}\")",
   "  else()",
@@ -2638,7 +2682,8 @@ WriteSPINASProcess[directory_String, process : {___String}, amplitude_, model_, 
   If[FailureQ[integration], Return[integration]];
   numerical = Join[spinasCalcHEPNumericalConfiguration[ir, data, fullOptions], integration];
   madgraph = spinasMadGraphConfiguration[ir, data, fullOptions, calchep];
-  madevent = Join[spinasMadEventConfiguration[dir, name, ir, madgraph], integration];
+  madevent = Join[spinasMadEventConfiguration[dir, name, ir, madgraph], integration,
+    spinasMadEventWidthDefaults[data, fullOptions]];
   If[TrueQ[fullOptions["RunMadGraphValidation"]] && madgraph["Status"] =!= "AVAILABLE",
     Return[Failure["MadGraphUnavailable", <|"MessageTemplate" -> madgraph["Reason"]|>]]];
   If[TrueQ[fullOptions["RunCalcHEPValidation"]] && calchep["Status"] =!= "AVAILABLE",
@@ -3536,7 +3581,8 @@ spinasWriteFamily[directory_String, entries_List, model_, opts_List, physicalSpe
   If[FailureQ[integration], Return[integration]];
   numerical = Join[spinasCalcHEPNumericalConfiguration[ir, data, options], integration];
   madgraph = spinasMadGraphConfiguration[ir, data, options, calchep];
-  madevent = Join[spinasMadEventConfiguration[dir, name, ir, madgraph], integration];
+  madevent = Join[spinasMadEventConfiguration[dir, name, ir, madgraph], integration,
+    spinasMadEventWidthDefaults[data, options]];
   If[TrueQ[options["RunMadGraphValidation"]] && madgraph["Status"] =!= "AVAILABLE",
     Return[Failure["MadGraphUnavailable", <|"MessageTemplate" -> madgraph["Reason"]|>]]];
   If[TrueQ[options["RunCalcHEPValidation"]] && calchep["Status"] =!= "AVAILABLE",

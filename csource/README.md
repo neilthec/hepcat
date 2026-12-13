@@ -154,6 +154,35 @@ and ignores the massive spin entries. The result includes the color sum.
 The validator applies the initial averages and identical-particle factor
 once, just as it does for an explicit sum of `amp_squared(spins)`.
 Exports without this method still work through explicit summation.
+
+The native C++ MadEvent bridge also uses this sum for supported colorless
+tree processes. Keep `nhel = 0`. HEPCAT checks the generated helicity table
+before replacing a complete block of massive spins by one call for each
+massless helicity. The individual photon weights are still available for
+event generation. A direct `MATRIX` call still returns a single spin choice.
+The spin average and identical-particle factor are applied once by MadEvent.
+Regenerate a project to pick up this change. A new build directory preserves
+the previous cards and events.
+
+### Widths in numerical runs
+
+The SM vertex and amplitude models define `wZ`, `wW`, `wt` and `wh` in GeV.
+The defaults are 2.4955, 2.14, 1.42 and 0.0030, respectively, from the
+[PDG boson tables](https://pdg.lbl.gov/2026/tables/rpp2026-sum-gauge-higgs-bosons.pdf)
+and [quark tables](https://pdg.lbl.gov/2026/tables/rpp2026-sum-quarks.pdf).
+The Higgs value comes from the indirect fit assuming the same effective
+couplings on and off shell. Change these parameters in CalcHEP or edit
+the corresponding `DECAY` entries in MadEvent's `Cards/param_card.dat`.
+
+At numerical export, `PropDen[Q,M]` uses the width attached to the symbolic
+mass in the model. If several particles share that mass but have different
+widths, supply the third argument explicitly. `PropDen[Q,M,0]` always keeps
+the zero-width denominator. A nonzero width adds \(i M \Gamma\) to
+\(Q^2-M^2\). This is a fixed-width prescription. It can disturb cancellations
+in gauge amplitudes, especially away from resonances. For the zero-width
+tree result, set the relevant widths to zero or call
+`set_widths_enabled(false)` before `set_momenta`. Independent validation
+does this on a private copy and leaves the numerical session unchanged.
 The MadGraph reference and the separate `amp2()` check keep their own
 spin sums. Rebuild the native library and re-export a process to use the
 new code in a previously generated project.

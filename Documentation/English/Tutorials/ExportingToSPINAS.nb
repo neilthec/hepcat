@@ -202,11 +202,24 @@ different PDF choice for the other. Beam energies and cuts remain in the \
 native run card. You can choose supported beam distributions there later; \
 rebuilding an existing session preserves your cards and events. The builder \
 generates and checks the native card include files before compiling Fortran."}\
-], "TechNoteText"], Cell[TextData[{"Use the native MadEvent commands and card \
-files to configure and run the calculation. Repeated preparation preserves \
-existing cards and events. The numerical integration and event generation use \
-the exported HEPCAT/SPINAS amplitude, while the separate validation \
-executable still compares it with an independent MadGraph matrix element."}],
+], "TechNoteText"], Cell[TextData[{"For optimized C++ exports with a complete \
+massive spin sum, MadEvent calls HEPCAT once for each combination of massless \
+helicities. For example, in a process with one photon and several massive \
+vector bosons, the two photon helicities keep separate weights. Leave nhel = \
+0 in the run card. Other exports sum the individual spin assignments."}],
+   "TechNoteText"], Cell[TextData[{"In the Standard Model, change wZ, wW, wt \
+and wh in CalcHEP or the corresponding DECAY entries in Cards/param_card.dat \
+in MadEvent. These widths are in GeV. The numerical export uses the width \
+associated with the mass in PropDen[Q, M]. An explicit third argument takes \
+precedence, so PropDen[Q, M, 0] leaves that propagator at zero width. The \
+fixed width can affect cancellations away from a resonance. Set the widths to \
+zero to reproduce the tree comparisons. The independent validators disable \
+widths without editing your cards."}], "TechNoteText"],
+  Cell[TextData[{"Use the native MadEvent commands and card files to \
+configure and run the calculation. Repeated preparation preserves existing \
+cards and events. The numerical integration and event generation use the \
+exported HEPCAT/SPINAS amplitude, while the separate validation executable \
+still compares it with an independent MadGraph matrix element."}],
    "TechNoteText"], Cell[TextData[{"Move or copy the whole PROC_eeAA \
 directory when you want to keep the numerical process elsewhere. Move it \
 outside build before deleting build, then enter that directory and run \

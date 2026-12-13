@@ -163,7 +163,8 @@ void check_fixed_helicity_spin_sum(const fs::path& directory, const model& sm, s
         std::ifstream generated(path / "process.cpp");
         const std::string code{std::istreambuf_iterator<char>(generated), {}};
         const auto start = code.find("::fixed_helicity_spin_sum(");
-        if (start == std::string::npos || code.find("fixed[2] = 0;", start) == std::string::npos ||
+        if (!project.has_fixed_helicity_spin_sum || start == std::string::npos ||
+            code.find("fixed[2] = 0;", start) == std::string::npos ||
             code.find("fixed[3] = 0;", start) == std::string::npos)
             throw std::runtime_error("Expected a fixed photon sum over both massive vector spins");
         const auto dispatch = std::regex_replace(code.substr(start), std::regex(R"(\s+)"), " ");
@@ -173,6 +174,38 @@ void check_fixed_helicity_spin_sum(const fs::path& directory, const model& sm, s
                              ", 0, 0}) { result += tensor_spin_sum_" + std::to_string(i) + "(); return result;";
             if (dispatch.find(row) == std::string::npos)
                 throw std::runtime_error("Photon helicity does not dispatch to its own unaveraged tensor sum");
+        }
+    }
+}
+
+void check_model_widths(const fs::path& directory, const model& sm, spinas_export_options options) {
+    // The same mass symbol labels different channels. Only the implicit
+    // propagators should acquire an editable model width.
+    const std::vector<std::string> legs(4, "h"), masses(4, sm.particle("h").mass);
+    options.name = "model_widths";
+    for (auto style : {spinas_code_style::optimized, spinas_code_style::readable}) {
+        options.code_style = style;
+        for (bool override_zero : {false, true}) {
+            const auto path = directory / (style == spinas_code_style::optimized ? "fast" : "text")
+                                        / (override_zero ? "stable" : "unstable");
+            const std::string den = "PropDen[Mom[Multiparticle[1,2]]," + sm.particle("Z").mass +
+                                    (override_zero ? ",0]" : "]");
+            const auto project = write_spinas_process(path, sm, {{legs, amp_expression(den, masses)}}, options);
+            const std::map<std::string, double> expected{{"23", 2.4955}, {"24", 2.14}, {"6", 1.42}, {"25", .003}};
+            if (project.particle_width_defaults != expected)
+                throw std::runtime_error("Missing SM decay-card defaults");
+            if (project.width_parameters.size() != (override_zero ? 0u : 1u))
+                throw std::runtime_error("Incorrect implicit or explicit propagator width");
+            if (!override_zero) {
+                const auto slot = project.width_parameters.front();
+                if (project.parameter_names.at(slot) != "wZ" ||
+                    std::abs(project.parameter_defaults.at(slot) - 2.4955) > 1e-12)
+                    throw std::runtime_error("Missing adjustable Z width or wrong default");
+                std::ifstream generated(path / "process.cpp");
+                const std::string code{std::istreambuf_iterator<char>(generated), {}};
+                if (code.find("widths_enabled ? cdouble(0, 1)") == std::string::npos)
+                    throw std::runtime_error("Expected a switchable imaginary part in the propagator");
+            }
         }
     }
 }
@@ -337,6 +370,7 @@ int main(int argc, char** argv) {
         check_tensor_spin_sum(directory / "mixed-spins", model(argv[1], 1), opts);
         check_fixed_helicity_spin_sum(directory / "aaWW", model(argv[1], 2, "SM", 4), opts);
         check_shared_color_program(directory / "shared-colors", model(argv[1], 1), opts);
+        check_model_widths(directory / "model-widths", model(argv[1], 1), opts);
         check_propagator_sums(directory / "short-channel", model(argv[1], 1), opts);
         auto subset = family;
         subset.pop_back();

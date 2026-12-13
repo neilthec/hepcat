@@ -130,6 +130,28 @@ def load_manifest(directory):
     return data, config, count
 
 
+def validation_inputs(manifest, config):
+    """Map only inputs that exist in the private zero-width CalcHEP model."""
+    names = manifest['ParameterOrder']
+    input_map = config.get('ParameterMap', {})
+    # Native manifests store these at the top level. Mathematica stores
+    # the same zero-based indices inside the CalcHEP validation metadata.
+    widths = manifest.get('WidthIndices', config.get('WidthParameterIndices', []))
+    if any(type(i) is not int or not 0 <= i < len(names) for i in widths):
+        raise ValueError('Invalid width index in the CalcHEP validation manifest.')
+    parameters = []
+    for name in config['ParameterNames']:
+        i = names.index(name)
+        if i not in widths:
+            target = json.dumps(input_map.get(name, name))
+            parameters.append('{' + target + ',hepcat_spinas::checked_calchep_parameter('
+                              f'values[{i}],{json.dumps(name)})' + '}')
+    gg_index = next((i for i, name in enumerate(names)
+                     if i not in widths and input_map.get(name, name) == 'GG'), None)
+    gg = float(manifest['ParameterDefaults'][gg_index]['Real']) if gg_index is not None else 1.0
+    return widths, ','.join(parameters), gg
+
+
 def normalize_points(source, target, count):
     columns = ['point'] + [f'p{leg}_{component}' for leg in range(1, count + 1) for component in range(4)]
     with source.open(newline='') as stream:
@@ -429,12 +451,7 @@ def replay(cleanup):
         points = normalize_points(supplied, output / 'input-points.csv', count)
         if args.points is not None and args.points != points:
             raise ValueError('The saved point count differs from --points; no rows are dropped.')
-    names = manifest['ParameterOrder']
-    input_map = config.get('ParameterMap', {})
-    parameters = ','.join('{' + json.dumps(input_map.get(name, name)) + ',hepcat_spinas::checked_calchep_parameter(values[' + str(names.index(name)) + '],' + json.dumps(name) + ')}'
-                          for name in config['ParameterNames'])
-    gg_index = next((i for i,name in enumerate(names) if input_map.get(name,name) == 'GG'), None)
-    gg = float(manifest['ParameterDefaults'][gg_index]['Real']) if gg_index is not None else 1.0
+    widths, parameters, gg = validation_inputs(manifest, config)
     if args.points_csv:
         loop = '''std::ifstream input(@INPUT@);std::string line;std::getline(input,line);
  while(std::getline(input,line)){std::stringstream row(line);std::string token;std::getline(row,token,',');std::size_t id=std::stoull(token);Process::Momenta point={};
@@ -444,7 +461,7 @@ def replay(cleanup):
  std::mt19937_64 engine(options.seed);for(std::size_t i=0;i<options.points;++i)evaluate(i+1,hepcat_spinas::make_random_validation_momenta(process.masses(),Process::incoming_legs(),engine,options));'''
     substitutions = {'CLASS': manifest['Class'], 'PARAMETERS': parameters,
         'ORDER': cpp_list([i-1 for i in config['LegOrder']]),
-        'WIDTHS': ''.join(f'values.at({int(i)})=0; ' for i in manifest.get('WidthIndices', [])),
+        'WIDTHS': ''.join(f'values.at({i})=0; ' for i in widths),
         'MODEL': json.dumps(config['ModelDirectory']), 'MODELNUMBER': config['ModelNumber'],
         'PDGS': cpp_list(config['PhysicalPDGs']), 'ALLOWED': cpp_list(config.get('AllowedParticlePDGs', [])),
         'MASSES': cpp_list(config.get('IndependentMassParameters', [])), 'GG': repr(gg),

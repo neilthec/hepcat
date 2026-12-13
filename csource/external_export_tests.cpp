@@ -139,6 +139,32 @@ int main(int argc, char **argv) {
       mixed_options.integration_cuts = {{"ptl", 13}, {"etaa", -1}, {"draa", 0}};
       mixed.mass_defaults[4] = 25; // MadEvent setcuts.f excludes this muon.
       write_external_project(mixed, sm, mixed_options);
+      // Keep the model widths available in the numerical session, including
+      // the resonant sampling channels. Only the validator disables them.
+      const model lower(argv[1], 2, sm.parameter_scope(), 4);
+      const std::vector<std::string> pair_legs{"e", "E", "M", "m"};
+      const auto pair = write_spinas_process(tmp / "widths", sm,
+          {{pair_legs, lower.retrieve_amplitude(pair_legs)}}, export_options);
+      auto pair_options = mixed_options;
+      pair_options.calchep_model_number = 1;
+      write_external_project(pair, sm, pair_options);
+      const auto metadata = read(pair.directory / "calchep-model.inc");
+      for (const auto *token : {"\"MZ\", \"wZ\", true", "\"MW\", \"wW\", false",
+                                "\"Mtp\", \"wt\", false", "\"Mh\", \"wh\", true"})
+        if (metadata.find(token) == std::string::npos)
+          throw std::runtime_error(std::string("Missing numerical CalcHEP width: ") + token);
+      const auto channels = metadata.find("c.denominators.push_back");
+      for (const auto *name : {"wZ", "wh"}) {
+        const auto input = std::find_if(sm.variables().begin(), sm.variables().end(),
+                                        [&](const auto &v) { return v.name == name; });
+        const auto slot = std::to_string(input - sm.variables().begin());
+        if (input == sm.variables().end() ||
+            metadata.find(", " + slot + ", ", channels) == std::string::npos ||
+            std::none_of(pair.width_parameters.begin(), pair.width_parameters.end(),
+                         [&](auto i) { return pair.parameter_names.at(i) == name &&
+                                              pair.parameter_defaults.at(i) > 0; }))
+          throw std::runtime_error(std::string("Unbound resonance width: ") + name);
+      }
       const auto mixed_session = read(mixed.directory / "calchep-session-defaults.dat");
       const auto mixed_card = read(mixed.directory / "madevent-config.json");
       for (const auto *token : {"lcut   | E, e |", "T(lcut)       | 13", "Y(lcut)", "T(a)",

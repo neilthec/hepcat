@@ -71,6 +71,21 @@ smeCheck["unconfigured exports require no numerical MadEvent launcher",
 smeFakeMG = CreateDirectory[smePath["chosen-MadGraph"]];
 CreateDirectory[FileNameJoin[{smeFakeMG, "bin"}]];
 Export[FileNameJoin[{smeFakeMG, "bin", "mg5_aMC"}], "#!/usr/bin/env python3\n", "Text"];
+(* A scalar probe uses only the Higgs width. The card must also configure
+   unused particles, including a width explicitly set to zero. *)
+smeSM = ReadModel[FileNameJoin[{smeRoot, "models"}], 1];
+smeSMExport = Block[{
+  ConstructiveDiagrams`Private`spinasMadGraphPython = Function[{directory}, "/source-only/python3"]},
+  WriteSPINASProcess[smePath["model-widths"], ConstantArray["h", 4],
+    1/PropDen[Mom[Multiparticle[1, 2]], ModelParameter[smeSM, "Mh"]], smeSM,
+    "ParameterRules" -> {"wZ" -> 4.321, "wW" -> 0}, "SPINASDirectory" -> smeSpinas,
+    "MadGraphDirectory" -> smeFakeMG, "MadGraphModel" -> "explicit-test-ufo",
+    "ProcessName" -> "model_widths", "ReturnDetails" -> True]];
+smeCheck["MadEvent card widths use all declared inputs, separate from zero-width validation",
+  AssociationQ[smeSMExport] && With[{
+      widths = Import[smePath["model-widths/madevent-config.json"], "RawJSON"]["ParticleWidthDefaults"]},
+    widths["23"] == 4.321 && widths["24"] == 0 && widths["6"] > 0 && widths["25"] > 0 &&
+      !KeyExistsQ[smeManifest[smeSMExport]["MadGraphValidation"], "ParticleWidthDefaults"]]];
 smeSelected = smeExport["combined", {"e", "E"} -> {"A", "A"},
   "MadGraphDirectory" -> smeFakeMG, "MadGraphModel" -> "explicit-test-ufo",
   "MadGraphAllowedParticles" -> {11, 22},

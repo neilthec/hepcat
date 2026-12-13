@@ -32,8 +32,10 @@ if(UNIX AND HEPCAT_CALCHEP AND NOT HEPCAT_CALCHEP_NUMERICAL_ERROR AND EXISTS "${
   target_compile_definitions(n_calchep PRIVATE HEPCAT_CALCHEP_ROOT="${CALCHEP_ROOT}")
   find_library(CALCHEP_X11_LIBRARY NAMES X11 HINTS /opt/X11/lib /usr/X11R6/lib)
   target_link_libraries(n_calchep PRIVATE ${HEPCAT_PROCESS}_process
-    "${CALCHEP_ROOT}/lib/num_c.a" "${CALCHEP_ROOT}/lib/sqme_aux.so"
-    "${CALCHEP_ROOT}/lib/lhapdf.so" "${CALCHEP_ROOT}/lib/dynamic_me.a")
+    "${CALCHEP_ROOT}/lib/num_c.a")
+  include("${CMAKE_CURRENT_LIST_DIR}/calchep-session.cmake")
+  hepcat_link_calchep_helpers(n_calchep)
+  target_link_libraries(n_calchep PRIVATE "${CALCHEP_ROOT}/lib/dynamic_me.a")
   if(CALCHEP_X11_LIBRARY)
     target_link_libraries(n_calchep PRIVATE "${CALCHEP_ROOT}/lib/serv.a" "${CALCHEP_X11_LIBRARY}")
   else()
@@ -46,7 +48,6 @@ if(UNIX AND HEPCAT_CALCHEP AND NOT HEPCAT_CALCHEP_NUMERICAL_ERROR AND EXISTS "${
   # A generator expression keeps multi-configuration builds in this same session.
   set_target_properties(n_calchep PROPERTIES BUILD_RPATH "${CALCHEP_ROOT}/lib"
     RUNTIME_OUTPUT_DIRECTORY "${CALCHEP_SESSION}$<0:>")
-  include("${CMAKE_CURRENT_LIST_DIR}/calchep-session.cmake")
   hepcat_prepare_calchep_session("${CALCHEP_SESSION}" "${HEPCAT_MATCHED_CUTS}" TRUE)
   file(MAKE_DIRECTORY "${CALCHEP_SESSION}/aux/models" "${CALCHEP_SESSION}/aux/tmp"
     "${CALCHEP_SESSION}/aux/results" "${CALCHEP_SESSION}/aux/so_generated")

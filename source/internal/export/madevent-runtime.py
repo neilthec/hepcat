@@ -115,6 +115,15 @@ def validate_config(data):
     seconds = finite_real(config.get("TimeConstraint", 900), "TimeConstraint")
     if seconds <= 0:
         raise MadEventSetupError("TimeConstraint must be positive.")
+    if type(config.get("FixedHelicitySpinSum", False)) is not bool:
+        raise MadEventSetupError("FixedHelicitySpinSum must be a boolean bridge capability.")
+    widths = config.get("ParticleWidthDefaults", {})
+    if not isinstance(widths, dict) or any(not isinstance(pdg, str) or not re.fullmatch(r"[1-9][0-9]*", pdg)
+                                           for pdg in widths):
+        raise MadEventSetupError("ParticleWidthDefaults requires positive PDG keys.")
+    config["ParticleWidthDefaults"] = {pdg: finite_real(w, "Decay width") for pdg, w in widths.items()}
+    if any(w < 0 for w in config["ParticleWidthDefaults"].values()):
+        raise MadEventSetupError("Negative particle width.")
     configurations = config.get("HelicityConfigurations", [])
     if not isinstance(configurations, list) or any(not isinstance(row, list) or len(row) != count for row in configurations):
         raise MadEventSetupError("HelicityConfigurations must list complete original-order spin selections.")
@@ -170,6 +179,17 @@ def validate_config(data):
     return config
 
 
+def apply_width_defaults(external, updates, defaults):
+    """Use the model's widths for unused DECAY slots. Live inputs and explicit rules win."""
+    if not defaults:
+        return
+    for key, parameter in external.items():
+        if parameter.lhablock.lower() == "decay" and len(parameter.lhacode) == 1:
+            pdg = str(abs(parameter.lhacode[0]))
+            if pdg in defaults:
+                updates.setdefault(key, defaults[pdg])
+
+
 def mapconfig_representatives(source):
     entries = {int(i): int(value) for i, value in re.findall(
         r"DATA\s+MAPCONFIG\(\s*(\d+)\s*\)\s*/\s*(\d+)\s*/", source, re.I)}
@@ -178,6 +198,39 @@ def mapconfig_representatives(source):
     if count <= 0 or any(i is None or i <= 0 for i in reps) or len(set(reps)) != count:
         raise MadEventSetupError("MadEvent MAPCONFIG must have distinct positive representatives for every active phase-space channel.")
     return reps
+
+
+def massive_spin_guard(prefix, config):
+    """Select one native NHEL index per massless row of a complete spin table."""
+    if not config.get("FixedHelicitySpinSum"):
+        return None
+    spins = config["_PhysicalSpin2"]
+    axes = [i for i, (m, s) in enumerate(zip(config["_PhysicalMasses"], spins)) if m and s]
+    if not axes:
+        return None
+    # Retain MadEvent's native row numbering, TS weights and event selection.
+    # A massless fermion can have only one allowed helicity. Check the full
+    # massive Cartesian product separately for each actual massless row.
+    pattern = r"DATA\s*\(NHEL\(I,\s*(\d+)\),\s*I=1,\s*\d+\)\s*/([^/]+)/"
+    groups = {}
+    size = re.search(r"PARAMETER\s*\(\s*NCOMB\s*=\s*(\d+)\s*\)", prefix, re.I)
+    rows = re.findall(pattern, prefix, re.I)
+    if not size or len(rows) != int(size.group(1)):
+        raise MadEventSetupError("Incomplete MadEvent spin table.")
+    for number, (index, values) in enumerate(rows, start=1):
+        row = tuple(int(x) for x in values.split(","))
+        if len(row) != len(spins) or int(index) != number:
+            raise MadEventSetupError("Malformed MadEvent spin table.")
+        key = tuple(v for i, v in enumerate(row) if i not in axes)
+        selected = tuple(row[i] for i in axes)
+        group = groups.setdefault(key, set())
+        if selected in group or any(row[i] not in range(-1, 2, 2 if spins[i] == 1 else 1) for i in axes):
+            raise MadEventSetupError("Invalid or duplicate massive spin assignment.")
+        group.add(selected)
+    expected = math.prod(spins[i] + 1 for i in axes)
+    if not groups or any(len(group) != expected for group in groups.values()):
+        raise MadEventSetupError("Incomplete massive spin coverage in MadEvent.")
+    return ".AND.".join(f"NHEL({i+1},I).EQ.NHEL({i+1},1)" for i in axes)
 
 
 def matrix_hook(source, config, parameter_expressions, mapconfig=None):
@@ -199,7 +252,19 @@ def matrix_hook(source, config, parameter_expressions, mapconfig=None):
     # which exported massive-spin configurations are evaluated.
     goodhel = r"IF\s*\(GOODHEL\(I\)\s*\.OR\.\s*NTRY\s*\.LE\.\s*MAXTRIES\.OR\.\(ISUM_HEL\.NE\.0\)\)\s*\n\s*\$\s*THEN"
     requires_full_spin_guard = "ISUM_HEL" in prefix.upper() or "GOODHEL" in prefix.upper()
-    prefix, pruning_count = re.subn(goodhel, "IF (.TRUE.) THEN", prefix, flags=re.I)
+    guard = massive_spin_guard(prefix, config)
+    if guard:
+        # Only change the exhaustive integration loop. Standalone MATRIX
+        # requests still mean one definite spin configuration.
+        prefix, changes = re.subn(
+            r"(?im)^([ \t]*REAL\*8\s+T\s*,\s*MATRIX)[ \t]*$", r"\1,HEPCAT_ROW", prefix)
+        if changes != 1 or not re.search(r"TS\(I\)\s*=\s*0D0", prefix, re.I):
+            raise MadEventSetupError("Unsupported MadEvent spin-weight initialization.")
+        prefix, changes = re.subn(
+            r"(?i)(" + goodhel + r"\s+T\s*=\s*)MATRIX(?=\s*\()", r"\1HEPCAT_ROW", prefix)
+        if changes != 1:
+            raise MadEventSetupError("Unsupported MadEvent full-sum loop.")
+    prefix, pruning_count = re.subn(goodhel, "IF (" + (guard or ".TRUE.") + ") THEN", prefix, flags=re.I)
     begin = re.search(r"(?im)^\s*NTRY\s*=\s*NTRY\s*\+\s*1\s*$", prefix)
     if requires_full_spin_guard and (pruning_count != 1 or begin is None):
         raise MadEventSetupError("Unsupported SMATRIX helicity-pruning layout; refusing an incomplete spin sum.")
@@ -210,9 +275,8 @@ def matrix_hook(source, config, parameter_expressions, mapconfig=None):
     guards = ""
     for leg in sorted(set(config.get("_MassiveLegs", [])) & {1, 2} | set(config.get("_FixedIncomingLegs", []))):
         guards += "      IF (POL(%d).NE.1D0) THEN\n        WRITE(*,*) 'Unsupported HEPCAT beam polarization, leg %d.'\n        STOP 1\n      ENDIF\n" % (leg, leg)
-    weights = "\n".join("      AMP2(%d)=AMP2(%d)+MATRIX" % (i, i) for i in reps)
     body = """
-      REAL*8 FUNCTION MATRIX(P,NHEL,IC,IVEC)
+      REAL*8 FUNCTION %(name)s(P,NHEL,IC,IVEC)
 C     HEPCAT SPINAS numerical amplitude; no HELAS calls in this routine.
       USE ISO_C_BINDING
       IMPLICIT NONE
@@ -232,7 +296,7 @@ C     HEPCAT SPINAS numerical amplitude; no HELAS calls in this routine.
       CHARACTER(KIND=C_CHAR),POINTER :: ERROR_TEXT(:)
       INTERFACE
         INTEGER(C_INT) FUNCTION HEPCAT_MATRIX(P,H,PARAM,ANSWER)
-     $    BIND(C,NAME='hepcat_madevent_matrix')
+     $    BIND(C,NAME='%(entry)s')
           USE ISO_C_BINDING
           REAL(C_DOUBLE),INTENT(IN) :: P(*),PARAM(*)
           INTEGER(C_INT),INTENT(IN) :: H(*)
@@ -259,14 +323,23 @@ C     HEPCAT SPINAS numerical amplitude; no HELAS calls in this routine.
         STOP 1
       ENDIF
 C     Native SMATRIX applies its incoming average and final factorial once.
-      MATRIX=RAW*%(scale)s
+      %(name)s=RAW*%(scale)s
 C     Uniform positive partition over the active native phase-space maps.
 %(weights)s
-      JAMP2(1)=JAMP2(1)+MATRIX
+      JAMP2(1)=JAMP2(1)+%(name)s
       END
-""" % {"nparams": max(1, len(parameter_expressions)), "guards": guards, "assignments": assignments,
-           "scale": ("%.17e" % scale).replace("e", "D"), "weights": weights}
-    return prefix + body + source[match.end() + end.end():]
+"""
+
+    def bridge(name, entry):
+        weights = "\n".join(f"      AMP2({i})=AMP2({i})+{name}" for i in reps)
+        return body % {"name": name, "entry": entry, "nparams": max(1, len(parameter_expressions)),
+                       "guards": guards, "assignments": assignments,
+                       "scale": ("%.17e" % scale).replace("e", "D"), "weights": weights}
+
+    hooks = bridge("MATRIX", "hepcat_madevent_matrix")
+    if guard:
+        hooks += bridge("HEPCAT_ROW", "hepcat_madevent_spin_sum")
+    return prefix + hooks + source[match.end() + end.end():]
 
 
 def fortran_parameter_expressions(process, names, matches):
@@ -320,6 +393,7 @@ def patch_subprocess(path, config, parameter_expressions):
     backup.write_text(original)
     matrix.write_text(matrix_hook(original, config, parameter_expressions, reps))
     return {"Subprocess": path.name, "MapConfigurations": reps,
+            "FixedHelicitySpinSum": "hepcat_madevent_spin_sum" in matrix.read_text(),
             "MGNormalizationDivisor": int(iden.group(1)), "RawSpinMultiplier": config["_MGInitialSpinDivisor"] / config["InitialSpinAverage"]}
 
 
@@ -623,6 +697,10 @@ def patch_linking(process, link):
 def configuration_fingerprint(config, link=None):
     keys = ("MadGraphDirectory", "MadGraphModel", "PhysicalPDGs", "AllowedParticlePDGs", "LegOrder", "Spin2", "Masses", "ParameterNames", "ParameterDefaults", "ParameterMap", "ParameterRules", "InitialSpinAverage", "SymmetryFactor", "HelicityConfigurations")
     payload = {k: config.get(k) for k in keys}
+    if config.get("FixedHelicitySpinSum"):
+        payload["FixedHelicitySpinSum"] = True
+    if config.get("ParticleWidthDefaults"):
+        payload["ParticleWidthDefaults"] = config["ParticleWidthDefaults"]
     if config.get("MassParameterPDGs"):
         payload["MassParameterPDGs"] = config["MassParameterPDGs"]
     if config.get("PhotonIntegrationCuts"):
@@ -767,6 +845,7 @@ def prepare(data, root=None, refresh_generated=False):
                     raise MadEventSetupError("Complex UFO parameter " + entries[target].name + " requires a complex numerical adapter.")
             updates, mass_matching = ref.match_external_masses(model, pdgs, masses, external, updates)
             updates = ref.synchronize_sm_yukawa(model, external, updates, rules)
+            apply_width_defaults(external, updates, config.get("ParticleWidthDefaults", {}))
             orders = ref.complete_tree_orders(model, len(pdgs))
             private_spec = ref.private_ufo_copy(model_path, restriction, support)
         process_string = " ".join(names[:2]) + " > " + " ".join(names[2:])
@@ -813,7 +892,7 @@ def prepare(data, root=None, refresh_generated=False):
                   "MatrixHashes": hashes, "UnsupportedPolarizationLegs": sorted(set(config["_MassiveLegs"]) & {1, 2} | set(config["_FixedIncomingLegs"])),
                   "MassiveLHE_SPINUP": 9, "PhysicalPDGs": pdgs,
                   "Scope": "LO colorless two-to-N; complete spin sums; native MadEvent cards, survey/refine and unweighted LHE. No MadSpin, reweighting, color-flow or NLO adapter.",
-                  "WidthPolicy": "Native model card widths remain adjustable; only widths explicitly used in the HEPCAT amplitude change its propagators. No amplitude is reconstructed by MG."}
+                  "WidthPolicy": "Edit matched widths in the parameter card to change the corresponding HEPCAT propagators. Explicit propagator widths take precedence."}
         ref.write_json(process / "hepcat-madevent.json", report)
         make = shutil.which("make")
         if not make:

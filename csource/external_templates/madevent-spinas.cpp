@@ -35,8 +35,8 @@ extern "C" const char* hepcat_madevent_error() { return last_error.c_str(); }
 // MadEvent supplies physical momenta in incoming-then-outgoing order.
 // The analytic exporter has already crossed outgoing momenta and spinors once.
 // Return raw |amp|^2; MadEvent performs the spin average and identical-state factor.
-extern "C" int hepcat_madevent_matrix(const double* momenta, const int* helicities,
-                                      const double* parameters, double* answer) {
+static int evaluate_matrix(const double* momenta, const int* helicities,
+                           const double* parameters, double* answer, bool sum_massive) {
   last_error.clear();
   if (answer) *answer = 0;
   try {
@@ -79,7 +79,13 @@ extern "C" int hepcat_madevent_matrix(const double* momenta, const int* heliciti
     if (!momenta_ready || physical != previous_momenta) {
       process->set_momenta(physical); previous_momenta = physical; momenta_ready = true;
     }
+#ifdef HEPCAT_FIXED_HELICITY_SPIN_SUM
+    const ldouble probability = sum_massive ? process->fixed_helicity_spin_sum(spins)
+                                            : process->amp_squared(spins);
+#else
+    (void)sum_massive;
     const ldouble probability = process->amp_squared(spins);
+#endif
     *answer = static_cast<double>(probability);
     if (!std::isfinite(*answer) || *answer < 0) throw std::runtime_error("Nonfinite HEPCAT squared amplitude.");
     return 0;
@@ -90,3 +96,17 @@ extern "C" int hepcat_madevent_matrix(const double* momenta, const int* heliciti
   if (answer) *answer = 0;
   return 1;
 }
+
+extern "C" int hepcat_madevent_matrix(const double* momenta, const int* helicities,
+                                      const double* parameters, double* answer) {
+  return evaluate_matrix(momenta, helicities, parameters, answer, false);
+}
+
+#ifdef HEPCAT_FIXED_HELICITY_SPIN_SUM
+// Only SMATRIX with full helicity summation may use this entry point.
+// Keep separate massless rows for beam weights and event helicity selection.
+extern "C" int hepcat_madevent_spin_sum(const double* momenta, const int* helicities,
+                                        const double* parameters, double* answer) {
+  return evaluate_matrix(momenta, helicities, parameters, answer, true);
+}
+#endif

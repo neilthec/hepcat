@@ -18,6 +18,24 @@ chart = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(chart)
 
 
+class ReplayInputs(unittest.TestCase):
+    def test_widths_are_not_reference_parameters_in_either_export_format(self):
+        inputs = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['validation_inputs']
+        names = ['mass', 'width', 'strong']
+        manifest = {'ParameterOrder': names, 'ParameterDefaults': [{'Real': x} for x in (12, 2, 1.2)]}
+        config = {'ParameterNames': names, 'ParameterMap': {'strong': 'GG'}}
+        native = inputs(dict(manifest, WidthIndices=[1]), config)
+        self.assertEqual(native, inputs(manifest, dict(config, WidthParameterIndices=[1])))
+        widths, parameters, gg = native
+        self.assertEqual(widths, [1])
+        self.assertNotIn('width', parameters)
+        self.assertIn('"GG",hepcat_spinas::checked_calchep_parameter(values[2],"strong")', parameters)
+        self.assertEqual(gg, 1.2)
+        self.assertIn('width', inputs(manifest, config)[1])
+        with self.assertRaises(ValueError):
+            inputs(dict(manifest, WidthIndices=[3]), config)
+
+
 class Binary128Compiler(unittest.TestCase):
     def setUp(self):
         self.discover = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['binary128_compiler']

@@ -883,6 +883,45 @@ class MadEventBuilderTests(unittest.TestCase):
                 with self.assertRaisesRegex(builder.MadEventSetupError, "pruning"):
                     builder.matrix_hook(bad + body, self.config, ["MDL_EE", "MDL_ME"], [1])
 
+    def test_particle_widths_seed_only_matching_decay_inputs(self):
+        widths = {"23": 2.4955, "24": 2.14, "25": 0}
+        config = builder.validate_config(dict(self.config, ParticleWidthDefaults=widths))
+        external = {"z": mock.Mock(lhablock="DECAY", lhacode=[23]),
+                    "w": mock.Mock(lhablock="decay", lhacode=[24]),
+                    "h": mock.Mock(lhablock="DECAY", lhacode=[25]),
+                    "mz": mock.Mock(lhablock="MASS", lhacode=[23]),
+                    "other": mock.Mock(lhablock="DECAY", lhacode=[91])}
+        updates = {"w": 4.321}
+        builder.apply_width_defaults(external, updates, config["ParticleWidthDefaults"])
+        self.assertEqual(updates, {"z": 2.4955, "w": 4.321, "h": 0})
+        self.assertNotEqual(builder.configuration_fingerprint(config),
+                            builder.configuration_fingerprint(self.config))
+        for bad in [{"23": -1}, {"z": 1.23}, {"23": float("nan")}, []]:
+            with self.assertRaises(builder.MadEventSetupError):
+                builder.validate_config(dict(self.config, ParticleWidthDefaults=bad))
+
+    def test_fast_sum_requires_complete_unique_massive_rows_in_physical_order(self):
+        config = builder.validate_config(dict(self.config, FixedHelicitySpinSum=True,
+                                              LegOrder=[3, 4, 1, 2], PhysicalPDGs=[22, 22, 11, -11],
+                                              SymmetryFactor=1))
+        prefix = "      PARAMETER (NCOMB=8)\n"
+        rows = [f"      DATA (NHEL(I,{k}),I=1,4) / {a},1,{b},{c}/\n"
+                for k, (a, b, c) in enumerate(((a, b, c) for a in (-1, 1)
+                                               for b in (-1, 1) for c in (-1, 1)), 1)]
+        table = prefix + "".join(rows)
+        self.assertEqual(builder.massive_spin_guard(table, config),
+                         "NHEL(3,I).EQ.NHEL(3,1).AND.NHEL(4,I).EQ.NHEL(4,1)")
+        previous = dict(config, FixedHelicitySpinSum=False)
+        self.assertIsNone(builder.massive_spin_guard(table, previous))
+        self.assertNotEqual(builder.configuration_fingerprint(config), builder.configuration_fingerprint(previous))
+        for bad in [prefix + "".join(rows[:4]), table.replace("NCOMB=8", "NCOMB=7")[:-len(rows[-1])],
+                    table.replace(rows[-1], rows[-2].replace("I,7", "I,8")),
+                    table.replace("I,1)", "I,2)"), table.replace("1,1,1,1/", "1,1,0,1/")]:
+            with self.assertRaises(builder.MadEventSetupError):
+                builder.massive_spin_guard(bad, config)
+        with self.assertRaisesRegex(builder.MadEventSetupError, "boolean"):
+            builder.validate_config(dict(self.config, FixedHelicitySpinSum="true"))
+
     def test_compiled_hook_uses_live_parameters_and_correct_normalization(self):
         compiler = shutil.which("gfortran")
         if compiler is None:
@@ -902,8 +941,42 @@ class MadEventBuilderTests(unittest.TestCase):
         (subprocess_dir / "coupl.inc").write_text("      DOUBLE PRECISION MDL_ME\n      COMMON/TEST_MASS/MDL_ME\n")
         (model / "input.inc").write_text("      DOUBLE PRECISION MDL_EE\n      COMMON/TEST_CHARGE/MDL_EE\n")
         config = dict(self.config, InitialSpinAverage=2, _MGInitialSpinDivisor=4,
-                      _MassiveLegs=[2, 3], _FixedIncomingLegs=[1])
-        source = "      REAL*8 FUNCTION MATRIX(P,NHEL,IC,IVEC)\n      END\n"
+                      _MassiveLegs=[2, 3], _FixedIncomingLegs=[1],
+                      FixedHelicitySpinSum=True, _PhysicalMasses=[0, 1, 1, 0],
+                      _PhysicalSpin2=[1, 0, 2, 2])
+        # One allowed incoming helicity, a scalar, a massive vector, a photon.
+        # The two photon blocks have different massive-spin orderings.
+        source = """      SUBROUTINE SMATRIX(P,TS)
+      IMPLICIT NONE
+      INTEGER NCOMB
+      PARAMETER (NCOMB=6)
+      INTEGER NHEL(4,NCOMB),I,IC(4),ISUM_HEL,NTRY
+      REAL*8 P(0:3,4),TS(NCOMB)
+      REAL*8 T,MATRIX
+      DATA (NHEL(I,1),I=1,4) /-1,0, 1, 1/
+      DATA (NHEL(I,2),I=1,4) /-1,0,-1, 1/
+      DATA (NHEL(I,3),I=1,4) /-1,0, 0, 1/
+      DATA (NHEL(I,4),I=1,4) /-1,0,-1,-1/
+      DATA (NHEL(I,5),I=1,4) /-1,0, 1,-1/
+      DATA (NHEL(I,6),I=1,4) /-1,0, 0,-1/
+      ISUM_HEL=0
+      NTRY=0
+      NTRY=NTRY+1
+      DO I=1,NCOMB
+        TS(I)=0D0
+        IF (GOODHEL(I) .OR. NTRY .LE. MAXTRIES.OR.(ISUM_HEL.NE.0))
+     $ THEN
+          T=MATRIX(P,NHEL(1,I),IC,1)
+          TS(I)=T
+        ENDIF
+      ENDDO
+      END
+      REAL*8 FUNCTION MATRIX(P,NHEL,IC,IVEC)
+      END
+"""
+        for bad in [source.replace("TS(I)=0D0", ""), source.replace("T=MATRIX", "T=OTHER")]:
+            with self.assertRaises(builder.MadEventSetupError):
+                builder.matrix_hook(bad, config, ["MDL_EE", "MDL_ME"], [1, 3])
         matrix = subprocess_dir / "matrix.f"
         matrix.write_text(builder.matrix_hook(source, config, ["MDL_EE", "MDL_ME"], [1, 3]))
         driver = subprocess_dir / "driver.f90"
@@ -911,6 +984,7 @@ class MadEventBuilderTests(unittest.TestCase):
   implicit none
   double precision p(0:3,4), amp2(3), jamp2(0:1), pol(2), mdl_ee, mdl_me, answer, matrix
   integer h(4), ic(4), i
+  double precision ts(6)
   common /to_amps/ amp2,jamp2
   common /to_polarization/ pol
   common /test_charge/ mdl_ee
@@ -929,6 +1003,10 @@ class MadEventBuilderTests(unittest.TestCase):
   answer=matrix(p,h,ic,1)
   if (abs(answer-22.72d0)>1d-12) stop 14
   if (abs(amp2(1)-43.4d0)>1d-12 .or. abs(amp2(3)-43.4d0)>1d-12) stop 15
+  amp2=0; jamp2=0; ts=-1
+  call smatrix(p,ts)
+  if (any(ts/=(/22d0,0d0,0d0,0d0,18d0,0d0/))) stop 16
+  if (any(amp2/=(/40d0,0d0,40d0/)) .or. jamp2(1)/=40d0) stop 17
   print *, 'COMPILED_MADEVENT_HOOK_PASS'
 end program
 integer(c_int) function numerical_matrix(p,h,param,answer) bind(C,name="hepcat_madevent_matrix")
@@ -939,6 +1017,15 @@ integer(c_int) function numerical_matrix(p,h,param,answer) bind(C,name="hepcat_m
   real(c_double), intent(out) :: answer
   answer=param(1)**2+param(2)**2+p(1)+p(5)+p(9)+p(13)
   numerical_matrix=0
+end function
+integer(c_int) function row(p,h,param,answer) bind(C,name="hepcat_madevent_spin_sum")
+  use iso_c_binding
+  implicit none
+  real(c_double), intent(in) :: p(*),param(*)
+  integer(c_int), intent(in) :: h(*)
+  real(c_double), intent(out) :: answer
+  answer=10d0+h(4)
+  row=0
 end function
 function numerical_error() bind(C,name="hepcat_madevent_error") result(ptr)
   use iso_c_binding
