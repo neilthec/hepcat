@@ -1,3 +1,5 @@
+#include "adjoint_frame.hpp"
+#include "adjoint_mhv.hpp"
 #include "sewing_blocks.hpp"
 #include "sewing_reuse.hpp"
 #include "generation_current.hpp"
@@ -302,6 +304,15 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
     if (m.is_feynman() || p.size() < 5)
         throw std::invalid_argument("Expected a matched constructive model and five or more legs");
     auto plans = spinor_tree_plans(m, p);
+    if (reuse) {
+        if (auto mhv = sew_adjoint_mhv(blocks, p)) {
+            tree_count = std::count_if(plans.begin(),plans.end(),[](const plan& t){return !t.terms.empty();});
+            reuse->inputs = tree_count;
+            return *mhv;
+        }
+    }
+    const auto selected = reuse ? adjoint_frame::select(blocks,p,plans) : std::nullopt;
+    const auto* frame = selected ? &*selected : nullptr;
     Algebra destination;
     auto names = set_masses(destination, m, p);
     ids terms;
@@ -337,9 +348,26 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
             // An adjoint helicity sum can carry different signed orientations
             // of the same color tensor. Sew its physical current before splitting.
             for (const auto& [species, contact] : blocks.adjoint_contacts) {
-                junction = sew_adjoint_tree(scratch, m, p, tree, species, contact);
+                junction = sew_adjoint_tree(scratch, m, p, tree, species, contact, frame);
                 if (junction)
                     break;
+            }
+            // Some models do not supply the full internal helicity sum.
+            // A missing current invalidates the common frame for ALL terms.
+            if (frame && !junction) {
+                const auto& species = blocks.adjoint_contacts.begin()->first;
+                const auto& vertices = tree.terms.front().vertices;
+                if (std::any_of(vertices.begin(),vertices.end(),[&](const auto& v) {
+                        const auto& legs = m.vertices()[v.row].legs;
+                        return std::all_of(legs.begin(),legs.end(),[&](const auto& leg) {
+                            return m.particle(leg).name == species;
+                        });
+                    })) {
+                    *reuse = {};
+                    auto ordinary = sew_trees(blocks,p,tree_count,nullptr);
+                    reuse->inputs = tree_count;
+                    return ordinary;
+                }
             }
             if (junction) {
                 ++tree_count;
@@ -351,8 +379,8 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
             for (auto& separated : group) {
                 ++tree_count;
                 const bool share = batch && shareable_tree(shared, m, p, separated);
-                const auto value = share ? sew_into_batch(shared, m, p, separated, *batch)
-                                         : sew(scratch, m, p, separated, false, true, true, true, true);
+                const auto value = share ? sew_into_batch(shared, m, p, separated, *batch, frame)
+                                         : sew(scratch, m, p, separated, false, true, true, true, true, false, frame);
                 auto& arena = share ? shared : scratch;
                 emit(arena, attach_open_contact(arena, blocks, p, separated, value));
             }
@@ -362,7 +390,8 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
     }
     if (reuse)
         reuse->inputs = tree_count;
-    return amp_expression(destination, destination.add(std::move(terms)), names);
+    const Id sum = destination.add(std::move(terms));
+    return amp_expression(destination, frame ? frame->finish(destination,sum) : sum, names);
 }
 
 amp_expression sew_matched_trees_explicit(const matched_vertices& blocks, const legs& p, std::size_t& count) {

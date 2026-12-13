@@ -6,6 +6,7 @@
 #include <map>
 
 namespace hepcat::generation {
+struct adjoint_frame;
 // Four massless vector legs, before relabeling to external and internal slots.
 Id four_null_pole_form(Algebra&, Id expression, int internal_slot);
 // Use the same continuation at the matching point and in attached trees.
@@ -19,7 +20,8 @@ Id matched_vector_contacts(Algebra&, const model&, const std::vector<std::string
                            const std::map<std::size_t, std::array<mpq_class,3>>&);
 // Contract a connected tree of minimal adjoint currents before splitting colors.
 std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector<std::string>& p,
-                                  const plan& row, const std::string& species, const mpq_class& contact);
+                                  const plan& row, const std::string& species, const mpq_class& contact,
+                                  const adjoint_frame* frame = nullptr);
 // A minimal cubic spin-one vertex attached to three certified vector currents.
 std::optional<Id> sew_vector_junction(Algebra&, const model&, const std::vector<std::string>&, const plan&);
 // The supplied worker arena extends the immutable model expression tree.
@@ -29,5 +31,5 @@ Id sew(Algebra& arena, const model&, const std::vector<std::string>& process, co
        bool replace_references, bool physical_references, bool resolve_emission, bool continue_vector_currents);
 Id sew(Algebra& arena, const model&, const std::vector<std::string>& process, const plan&, bool channel,
        bool replace_references, bool physical_references, bool resolve_emission, bool continue_vector_currents,
-       bool mutual_vectors);
+       bool mutual_vectors, const adjoint_frame* frame = nullptr);
 } // namespace hepcat::generation

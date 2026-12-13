@@ -1,3 +1,4 @@
+#include "adjoint_frame.hpp"
 #include "generation_sew.hpp"
 #include "sewing_reuse.hpp"
 #include "model_orbit.hpp"
@@ -29,6 +30,7 @@ struct current_junction {
     Id weight;
 };
 class sewing {
+    const adjoint_frame* frame = nullptr;
     Algebra& a;
     const model& mdl;
     const std::vector<std::string>& process;
@@ -238,7 +240,9 @@ class sewing {
             // Maximal cuts must share the same auxiliary spinor for this
             // external leg across every tree. A single channel can have
             // other, independently numbered references in its lower amplitude.
-            const Id reference = external_spinor(channel ? a.integer(next_reference++) : q,xi,ang);
+            const bool stripped = frame && frame->sign.at(external);
+            const Id reference = stripped ? frame->ref(a,ang) :
+                external_spinor(channel ? a.integer(next_reference++) : q,xi,ang);
             auto part = [&](int first, int second) {
                 int sign=1;
                 Id left=leg_spinor(v,first-1,ang,sign), right=leg_spinor(v,second-1,!ang,sign);
@@ -246,6 +250,7 @@ class sewing {
                                a.call("SpinorChain",{right,photon})});
             };
             auto numerator = a.add({part(i,j),part(j,i)});
+            if (stripped) return numerator;
             auto denominator = a.call("SpinorChain",{reference,external_spinor(q,helicity,ang)});
             stored_reference=true;
             return a.mul({numerator,a.pow(denominator,-1),a.pow(kinematic(v,bracket,cache),degree-1)});
@@ -728,6 +733,7 @@ class sewing {
     }
 
   public:
+    void use_frame(const adjoint_frame* f) { frame = f; }
     bool standard_port(std::size_t v, std::size_t i) { return standard_current(v,i); }
     void match_four_point_frame() { match_current = true; }
     sewing(Algebra& arena, const model& m, const std::vector<std::string>& p, const term& t, bool ch,
@@ -1160,8 +1166,8 @@ class sewing {
             const std::size_t plus = std::count(process.begin(), process.end(), species);
             if (std::min(plus, process.size()-plus) < 2) return zero;
         }
-        // Preserve the previous rooting of a single component by starting
-        // with the last terminal port in the original vertex order.
+        // Root each compressed component at its matter attachment.
+        // The ordinary path retains the original last terminal port.
         std::map<std::size_t,int,std::greater<std::size_t>> anchors;
         auto adjacent=[&](std::size_t v,int s){
             const auto& e=tree.edges.at(-s-1);
@@ -1177,7 +1183,7 @@ class sewing {
                     if(!standard_current(other,-s-1))return {};
                     used[other]=true;
                 }
-                anchors[v]=s;
+                if (!frame || (!frame->pure() && s<0)) anchors[v]=s;
             }
         }
         // A second null exchange may join two of the matter vertices
@@ -1199,14 +1205,23 @@ class sewing {
         auto momentum=[&](std::size_t v,int slot){
             return source{zero,zero,raw_label(v,slot),one};
         };
+        std::map<std::array<Id,3>,Id> insertions;
+        auto insertion = [&](const source& u, Id p) {
+            if (!frame || !frame->pure()) return a.call("SpinorChain",{u.angle,mom(p),u.square});
+            const std::array<Id,3> key{u.angle,p,u.square};
+            auto [it,fresh] = insertions.emplace(key,zero);
+            if (fresh) it->second = frame->insertion(a,u.angle,u.square,indices(p));
+            return it->second;
+        };
         auto contract=[&](const source& u,const source& w){
             const auto p=u.momentum, q=w.momentum;
             Id pair;
             // With <ij>[ij] = -2 p_i.p_j for null momenta, the pairing
             // of two insertion sources is -2 P.Q.
             if (p!=zero && q!=zero) pair=a.mul({a.integer(-2),a.call("MomProd",{p,q})});
-            else if (p!=zero) pair=a.call("SpinorChain",{w.angle,mom(p),w.square});
-            else if (q!=zero) pair=a.call("SpinorChain",{u.angle,mom(q),u.square});
+            else if (p!=zero) pair=insertion(w,p);
+            else if (q!=zero) pair=insertion(u,q);
+            else if (frame && (u.angle==w.angle || u.square==w.square)) return zero;
             else pair=a.mul({a.call("SpinorChain",{u.angle,w.angle}),a.call("SpinorChain",{u.square,w.square})});
             return a.mul({u.weight,w.weight,pair});
         };
@@ -1220,9 +1235,10 @@ class sewing {
             if(slot>0) {
                 const Id q=a.integer(slot);
                 const bool plus=mdl.particle(process[slot-1]).name==process[slot-1];
-                const Id ref=external_spinor(q,xi,plus),ph=external_spinor(q,helicity,!plus);
+                const Id ref=frame ? frame->ref(a,plus) : external_spinor(q,xi,plus);
+                const Id ph=external_spinor(q,helicity,!plus);
                 result.push_back({plus?ref:ph,plus?ph:ref,zero,
-                    a.pow(a.call("SpinorChain",{ref,external_spinor(q,helicity,plus)}),-1)});
+                    frame ? one : a.pow(a.call("SpinorChain",{ref,external_spinor(q,helicity,plus)}),-1)});
             }else{
                 auto f=adjacent(v,slot);
                 for(int i : {0,1}) {
@@ -1239,6 +1255,7 @@ class sewing {
             throw std::logic_error("missing adjoint port");
         };
         auto add=[&](current& c,const current& x,Id coeff) {
+            if (frame && coeff==zero) return;
             for(auto u:x) {
                 u.weight=a.mul({u.weight,coeff});
                 c.push_back(u);
@@ -1247,10 +1264,66 @@ class sewing {
         auto diff=[&](Id x, Id y){return a.add({x,a.mul({a.integer(-1),y})});};
         std::map<std::pair<std::size_t,int>,current> partial;
         std::set<std::size_t> covered;
+        // All-like currents in a fixed-end color ladder (Berends and Giele,
+        // Nucl. Phys. B306, 759). Sorting the first leaf fixes a Jacobi
+        // basis. A reversed cubic flips the sign. Non-ladders contribute
+        // through the ordered coefficient of the retained ladders.
+        struct word {
+            int hand, orientation;
+            std::vector<int> legs;
+        };
+        auto homogeneous = [&](auto& self, std::size_t v, int parent) -> std::optional<word> {
+            covered.insert(v);
+            auto side = [&](int s) -> std::optional<word> {
+                if (s > 0) return word{frame->sign[s],1,{s}};
+                const auto next = adjacent(v,s);
+                if (!nodes.count(next)) return {};
+                return self(self,next,s);
+            };
+            const auto [x,y] = ordered(v,parent);
+            auto l = side(x), r = side(y);
+            if (!l || !r || l->hand != r->hand) return {};
+            int parity = l->orientation*r->orientation;
+            if (r->legs.size()>1 || (l->legs.size()==1 && l->legs.front()>r->legs.front())) {
+                std::swap(l,r);
+                parity = -parity;
+            }
+            if (r->legs.size()>1 || l->legs.front()>r->legs.front()) parity = 0;
+            l->orientation = parity;
+            l->legs.insert(l->legs.end(),r->legs.begin(),r->legs.end());
+            return l;
+        };
+        auto ladder = [&](const word& w) {
+            current result;
+            if (!w.orientation) return result;
+            const bool angle = w.hand>0;
+            const auto& legs = w.legs;
+            // With a_i=<Q i> the ordered splits telescope by Schouten:
+            // sum_{r=i}^{j-1} <r,r+1>/(a_r a_{r+1})=<i j>/(a_i a_j).
+            // Thus -sum_{i<j}<ij>[ij]=P^2 cancels before evaluation.
+            ids factors{a.integer(w.orientation), a.pow(a.integer(2),legs.size()-1)};
+            for (std::size_t i=1; i<legs.size(); ++i) {
+                const Id bracket = a.call("SpinorChain",{frame->spinor(a,legs[i-1],angle),
+                                                         frame->spinor(a,legs[i],angle)});
+                factors.push_back(a.pow(bracket,-1));
+                if (i+1 < legs.size()) factors.push_back(frame->alpha(a,legs[i],angle));
+            }
+            const Id scale = a.mul(std::move(factors)), ref = frame->ref(a,angle);
+            for (int i : legs) {
+                const Id sp = frame->spinor(a,i,!angle);
+                result.push_back({angle?ref:sp, angle?sp:ref, zero,
+                                  a.mul({scale,frame->alpha(a,i,angle)})});
+            }
+            return result;
+        };
+        int bridge = 0;
         auto grow=[&](auto& self,std::size_t v,int parent)->const current& {
             const auto key=std::make_pair(v,parent);
             if(partial.count(key))return partial.at(key);
             covered.insert(v);
+            if (frame && parent < 0)
+                if (const auto w = homogeneous(homogeneous, v, parent))
+                    return partial.emplace(key,ladder(*w)).first->second;
             const auto [x,y]=ordered(v,parent);
             auto branch=[&](std::size_t at,int s)->current{
                 return s<0 && nodes.count(adjacent(at,s)) ? self(self,adjacent(at,s),s) : port_current(at,s);
@@ -1273,12 +1346,53 @@ class sewing {
                 const auto [u,w]=ordered(child,s);
                 const auto l=branch(child,u),r=branch(child,w);
                 const auto& spectator=s==x?right:left;
-                const Id local=a.mul({a.exact(s==x?-contact:contact),den(edges[-s-1])});
+                const Id local=a.mul({a.exact(s==x?-contact:contact),frame ? one : den(edges[-s-1])});
                 add(out,l,a.mul({local,dot(r,spectator)}));
                 add(out,r,a.mul({a.integer(-1),local,dot(l,spectator)}));
             }
+            // The branch owns its parent denominator. A local contact
+            // connects the grandchildren directly, bypassing that edge
+            // even when the cubic branch has collapsed to a ladder.
+            if (frame && parent<0 && parent!=bridge)
+                for (auto& u : out) u.weight=a.mul({u.weight,a.pow(den(edges[-parent-1]),-1)});
             return out;
         };
+        // Root a pure gauge tree between the two chiralities. If the
+        // cut separates two homogeneous sets, both half-currents supply
+        // a factor of P^2. One survives in the numerator. Otherwise use
+        // a mixed cut so no maximal homogeneous branch is split.
+        if (frame && frame->pure()) {
+            const int total = std::count(frame->sign.begin(),frame->sign.end(),1);
+            for (std::size_t i=0; i<edges.size(); ++i) {
+                const auto& e = tree.edges[i];
+                const int np = std::count_if(e.legs.begin(),e.legs.end(),[&](int j){return frame->sign[j]>0;});
+                const int nm = int(e.legs.size()) - np;
+                const int other = int(process.size()) - total;
+                const bool mixed = np && nm;
+                if (mixed != (np<total && nm<other)) continue;
+                bridge = -int(i+1);
+                const auto& l = grow(grow,e.a,bridge);
+                const auto& r = grow(grow,e.b,bridge);
+                if (!mixed) {
+                    // On this bridge the two contact pairings are equal.
+                    // Each contraction is an outer product in the two
+                    // common spinors, so its two-by-two determinant is zero.
+                    factors.push_back(a.mul({frame->helicity_invariant(a),dot(l,r)}));
+                    break;
+                }
+                const Id scale = a.pow(den(edges[i]),-1);
+                const auto ends = [&](std::size_t v) {
+                    auto side = [&](int s) { return s<0 ? grow(grow,adjacent(v,s),s) : port_current(v,s); };
+                    const auto [x,y] = ordered(v,bridge);
+                    return std::make_pair(side(x),side(y));
+                };
+                const auto [x,y] = ends(e.a);
+                const auto [u,w] = ends(e.b);
+                const Id local = diff(a.mul({dot(x,u),dot(y,w)}),a.mul({dot(x,w),dot(y,u)}));
+                factors.push_back(a.add({a.mul({scale,dot(l,r)}),a.mul({a.exact(contact),local})}));
+                break;
+            }
+        }
         // A matter line may connect several disconnected gauge subtrees.
         // Complete each one's internal helicity sum before sewing that line.
         for (const auto& [root,anchor] : anchors) {
@@ -1294,7 +1408,11 @@ class sewing {
             factors.push_back(kinematic(v,mdl.vertices()[tree.vertices[v].row].factor,cache));
             factors.push_back(vertex_color(a,mdl,tree,v,process));
         }
-        for(auto& e:edges) factors.push_back(a.pow(den(e),-1));
+        for (std::size_t i=0; i<edges.size(); ++i) {
+            const auto& edge = tree.edges[i];
+            if (frame && (nodes.count(edge.a) || nodes.count(edge.b))) continue;
+            factors.push_back(a.pow(den(edges[i]),-1));
+        }
         factors.push_back(a.integer(tree.edges.size()%2?-tree.sign:tree.sign));
         Id value=a.mul(std::move(factors));
         for(const auto& e:edges) {
@@ -1477,7 +1595,8 @@ Id matched_vector_contacts(Algebra& a, const model& m, const std::vector<std::st
 }
 
 std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector<std::string>& p,
-                                  const plan& row, const std::string& species, const mpq_class& contact) {
+                                  const plan& row, const std::string& species, const mpq_class& contact,
+                                  const adjoint_frame* frame) {
     if (row.terms.empty()) return {};
     const auto& base = row.terms.front();
     const auto is_node = [&](const vertex& v) {
@@ -1487,6 +1606,7 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
     };
     if (std::none_of(base.vertices.begin(),base.vertices.end(),is_node)) return {};
     sewing work(a,m,p,base,false,true,p.size()!=4,true);
+    work.use_frame(frame);
     const auto paired = work.currents(true);
     // Check every spectator helicity sum independently at fixed helicities
     // on the gauge subtree. Only then can the subtree use one representative
@@ -1593,7 +1713,7 @@ Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan
 }
 static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
                    bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors,
-                   bool match_current, sewing_batch* batch=nullptr) {
+                   bool match_current, sewing_batch* batch=nullptr, const adjoint_frame* frame=nullptr) {
     for (const auto& tree : row.terms)
         for (const auto& vertex : tree.vertices)
             if (m.vertices().at(vertex.row).pending_constructive_derivation)
@@ -1603,6 +1723,7 @@ static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p
     for (size_t i = 0; i < row.terms.size(); ++i) {
         const auto& term = row.terms[i];
         sewing work(a, m, p, term, channel, cyclic, phys, emission);
+        work.use_frame(frame);
         if (match_current) work.match_four_point_frame();
         auto [left, right] = work.branch();
         if (left && left == right) continue;
@@ -1618,8 +1739,9 @@ static Id sew_impl(Algebra& a, const model& m, const std::vector<std::string>& p
     return a.add(std::move(expressions));
 }
 Id sew(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row, bool channel,
-       bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors) {
-    return sew_impl(a, m, p, row, channel, cyclic, phys, emission, continue_vector_currents, mutual_vectors, false);
+       bool cyclic, bool phys, bool emission, bool continue_vector_currents, bool mutual_vectors,
+       const adjoint_frame* frame) {
+    return sew_impl(a, m, p, row, channel, cyclic, phys, emission, continue_vector_currents, mutual_vectors, false, nullptr, frame);
 }
 
 bool shareable_tree(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row) {
@@ -1640,8 +1762,8 @@ bool shareable_tree(Algebra& a, const model& m, const std::vector<std::string>& 
 }
 
 Id sew_into_batch(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row,
-                  sewing_batch& batch) {
-    return sew_impl(a, m, p, row, false, true, true, true, true, false, false, &batch);
+                  sewing_batch& batch, const adjoint_frame* frame) {
+    return sew_impl(a, m, p, row, false, true, true, true, true, false, false, &batch, frame);
 }
 
 Id sew_four_point_current(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row) {

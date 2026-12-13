@@ -477,6 +477,39 @@ reference must be consistent across all the terms in its amplitude.
 This treatment includes the color interference and introduces no spinor
 for an off-shell momentum.
 
+A gluon propagator can appear in an individual tree even when its residue
+vanishes in the sum. For example, on the $+++|---$ cut either helicity of
+the internal gluon requires a zero four-gluon amplitude. Evaluating a large
+sum divided by a small invariant in this channel can cost many digits.
+
+For minimal massless adjoint interactions, direct sewing uses a common
+spinor for each helicity. Take $a_i=\langle q i\rangle$ on a positive
+helicity branch. The Schouten identity gives
+$$
+\sum_{r=i}^{j-1}\frac{\langle r\,r{+}1\rangle}{a_r a_{r+1}}
+=\frac{\langle i j\rangle}{a_i a_j}.
+$$
+In the ordered current this exposes
+$-\sum_{i<j}\langle i j\rangle[i j]=P^2$.
+Cancel that factor analytically on each branch with equal helicities.
+When both sides supply it, one $P^2$ remains in the numerator. The cubic
+and local contributions are combined before forming the final spin sum.
+For a pure gluon amplitude with two helicities of one sign, the
+Parke-Taylor formula in a Del Duca, Dixon and Maltoni color basis
+cancels the bracket joining those two legs directly.
+
+One massive fundamental line can also radiate a branch of this kind.
+If all the gluons have positive helicity, the numerator with external
+normalizations stripped off is $F(q)=\mathcal A\prod_i\langle q i\rangle$.
+At $|q\rangle=|k\rangle$ both sides vanish. Differentiate once in the
+direction $p_s|k]$ of a massive emitter $s$ and cancel the common zero.
+Negative helicities use the conjugate identity. This step needs the
+matched gauge interaction and both emission helicities on every flavor
+on the line. Other interactions retain the ordinary sewing procedure.
+The explicit tree path remains available for signed comparisons.
+These cancellations remove redundant denominators. Physical collinear
+limits and small color components can still require higher precision.
+
 The prototype in `sewing_blocks.cpp` constructs a candidate with these
 fixed coefficients. It reads no five- or six-point expressions during this
 step. Standard construction still generates the channel products for

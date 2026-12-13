@@ -5,6 +5,7 @@
 #include <tuple>
 
 namespace hepcat::generation {
+struct adjoint_frame;
 // A slot identifies a linear spin sum, including the off-pole prescription.
 // The orientation and species-dependent factors live in its two operands.
 struct spin_cut {
@@ -41,5 +42,6 @@ class sewing_batch {
 // Collect eligible products before internal spin contraction. Other terms
 // still pass through the ordinary sewing and reference-continuation code.
 bool shareable_tree(Algebra&, const model&, const std::vector<std::string>&, const plan&);
-Id sew_into_batch(Algebra&, const model&, const std::vector<std::string>&, const plan&, sewing_batch&);
+Id sew_into_batch(Algebra&, const model&, const std::vector<std::string>&, const plan&, sewing_batch&,
+                  const adjoint_frame* frame = nullptr);
 } // namespace hepcat::generation

@@ -1,6 +1,9 @@
 // Compare grouped direct sewing with a separate contraction of every tree.
 // The elementary models already include all local inputs needed by these cases.
 #include "sewing_blocks.hpp"
+#include "adjoint_mhv.hpp"
+#include "high_energy_chart.hpp"
+#include "validation_color.hpp"
 #include "sewing_reuse.hpp"
 #include "generation_spin.hpp"
 
@@ -137,6 +140,76 @@ int main(int argc, char** argv) try {
     if (!blocks || blocks->adjoint_contacts.empty())
         throw std::runtime_error("Missing matched adjoint current");
     const model cuts(argv[1], 2, "SM", 5);
+    // In an MHV color ladder the two minority helicities are the ends.
+    // Their mutual bracket has already canceled. Check both phase conventions
+    // against the lower amplitudes, including a nontrivial permutation.
+    for (const std::vector<std::string>& legs : std::vector<std::vector<std::string>>{
+             {"G.+", "G.-", "G.-", "G.+"},
+             {"G.+", "G.+", "G.+", "G.-", "G.-"},
+             {"G.+", "G.+", "G.-", "G.-", "G.-"},
+             {"G.-", "G.+", "G.+", "G.-", "G.+", "G.+"},
+             {"G.+", "G.-", "G.-", "G.+", "G.-", "G.-"}}) {
+        const auto result = sew_adjoint_mhv(*blocks, legs);
+        if (!result || !cuts.nonphysical_denominators(legs, *result).empty())
+            throw std::runtime_error("Expected an adjoint MHV sum with only physical denominators");
+        if (legs.size() <= 5) {
+            identity_check_options check;
+            check.samples = 4;
+            check.seed = 990305;
+            check.color_representations.assign(legs.size(), 8);
+            if (!cuts.retrieve_amplitude(legs).check_identity(*result, check).passed())
+                throw std::runtime_error("Wrong sign, normalization or color in the adjoint MHV sum");
+        }
+    }
+    auto deformed = *blocks;
+    deformed.adjoint_contacts.at("G.+") += 1;
+    if (sew_adjoint_mhv(deformed, {"G.+", "G.+", "G.+", "G.+", "G.-", "G.-"}) ||
+        sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "G.-", "G.-", "G.-"}) ||
+        sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "G.+", "G.-", "A.-"}))
+        throw std::runtime_error("Applied MHV reduction outside the certified gauge sector");
+
+    // Homogeneous branches, a contact spanning the split and a mixture
+    // of direct emissions and gluon currents on a massive fermion line.
+    for (const std::vector<std::string>& legs : std::vector<std::vector<std::string>>{
+             {"G.+","G.+","G.+","G.-","G.-","G.-"},
+             {"G.-","G.+","G.-","G.+","G.-","G.+"},
+             {"b","B","G.+","G.+","G.+","G.-"},
+             {"b","B","G.-","G.-","G.-","G.-"},
+             {"u","U","Z","G.+","G.+","G.+"},
+             {"d","D","G.-","G.-","G.-"},
+             {"G.+","c","C","G.+","G.+"}}) {
+        std::size_t count = 0;
+        const auto result = sew_matched_trees(*blocks,legs,count);
+        if (!count || !result.complexity() || !cuts.nonphysical_denominators(legs,result).empty())
+            throw std::runtime_error("A vanishing adjoint channel survived sewing");
+        if (legs.front() == "G.+" && legs.size() == 6) {
+            // Check the bridge and its contact term against the ungrouped
+            // trees. A spanning set avoids enumerating 8^6 color values.
+            const auto reference = sew_matched_trees_explicit(*blocks,legs,count);
+            Algebra a;
+            a.setKinematics(std::vector<Id>(legs.size(),a.integer(0)),{});
+            const std::vector<Id> roots{validation_detail::import_expression(a,reference),
+                                        validation_detail::import_expression(a,result)};
+            const auto pairs = validation_detail::fundamental_color_projections(a,std::vector<int>(6,8))
+                                   .independent_components(roots);
+            if (pairs.empty() || !equal_at_external_point(a,pairs,961820,{}))
+                throw std::runtime_error("Wrong mixed-helicity adjoint bridge or contact");
+        }
+        if (legs.size() == 5 || legs[2] == "Z") {
+            const auto reference = legs.size()==5 ? cuts.retrieve_amplitude(legs)
+                                                   : sew_matched_trees_explicit(*blocks,legs,count);
+            identity_check_options check;
+            check.samples = 4;
+            check.seed = 961820;
+            for (const auto& leg : legs) {
+                const auto& part = cuts.particle(leg);
+                check.color_representations.push_back(part.color==3 && leg==part.antiname ? -3:part.color);
+            }
+            const auto report = reference.check_identity(result,check);
+            if (!report.passed()) throw std::runtime_error("Wrong signed adjoint current: "+report.detail);
+        }
+    }
+
     for (const std::vector<std::string>& legs : std::vector<std::vector<std::string>>{
              {"Z", "e", "E", "A.+", "h"}, {"Z", "e", "E", "A.-", "h"},
              {"e", "E", "u", "U", "G.+"}, {"e", "E", "u", "U", "G.-"},
