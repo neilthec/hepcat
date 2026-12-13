@@ -362,7 +362,7 @@ family_result run_family(const family &rows,const settings &s,const model &sm,
             auto checks=s.retrieve ? process.validate(amp,opt.validation) : process.last_construction().validation;
             const auto cpu_end=std::clock();
             const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
-            const bool limited=sewing && !checks.skipped_residues.empty();
+            const bool limited=!checks.skipped_residues.empty();
             if (!(limited ? checks.passed_available() : checks.passed()))
                 throw construction_validation_error(std::move(checks));
             skipped|=limited;

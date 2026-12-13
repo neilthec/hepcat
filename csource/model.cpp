@@ -20,6 +20,7 @@
 
 namespace hepcat {
 namespace fs = std::filesystem;
+std::shared_ptr<sewing_cache> new_sewing_cache();
 namespace {
 using fields = std::vector<std::string>;
 std::string trim(std::string_view s) {
@@ -34,6 +35,62 @@ std::string read_file(const fs::path& path) {
     if (in.bad()) throw std::runtime_error("cannot read model file " + path.string());
     return out.str();
 }
+// The particle and helicity multiset identifies a row even when the table
+// is reorganized. Keep the original slot order inside the actual amplitude.
+fields signature(fields legs) {
+    std::sort(legs.begin(), legs.end());
+    return legs;
+}
+
+struct sewing_flags {
+    bool declared = false;
+    std::size_t count = 0;
+    std::set<fields> four;
+
+    void parse(const std::string& key, std::istream& in) {
+        std::string token, extra;
+        if (key == "SewingModel") {
+            if (declared || !(in >> token) || in >> extra)
+                throw std::invalid_argument("Expected a single SewingModel declaration with a row count");
+            const auto end = token.data() + token.size();
+            const auto parsed = std::from_chars(token.data(), end, count);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+                throw std::invalid_argument("SewingModel expects a nonnegative integer");
+            declared = true;
+        } else if (key == "Sewing4") {
+            fields legs(4);
+            if (!declared || !(in >> legs[0] >> legs[1] >> legs[2] >> legs[3]) || in >> extra)
+                throw std::invalid_argument("Sewing4 requires SewingModel and four particle labels");
+            if (!four.insert(signature(std::move(legs))).second)
+                throw std::invalid_argument("Duplicate Sewing4 input");
+        }
+    }
+
+    // Complete the check only after reading any declared three- or four-point
+    // parts. A deliberately bounded read through three must still work.
+    void mark(std::vector<model_vertex>& vertices, std::size_t maximum) const {
+        if (!declared || count != four.size())
+            throw std::invalid_argument("SewingModel count disagrees with Sewing4 declarations");
+        std::set<fields> found, cubics;
+        for (auto& v : vertices) {
+            if (v.legs.size() == 3) {
+                if (v.pending_constructive_derivation || !cubics.insert(signature(v.legs)).second)
+                    throw std::invalid_argument("Pending or ambiguous cubic sewing input");
+            } else if (v.legs.size() == 4) {
+                auto key = signature(v.legs);
+                if (!four.count(key)) continue;
+                if (v.pending_constructive_derivation || !found.insert(std::move(key)).second)
+                    throw std::invalid_argument("Pending or ambiguous Sewing4 input");
+                v.sewing_input = true;
+            }
+        }
+        if (maximum >= 3 && cubics.empty())
+            throw std::invalid_argument("SewingModel requires cubic amplitudes");
+        if (maximum >= 4 && found.size() != count)
+            throw std::invalid_argument("Sewing4 refers to a missing amplitude");
+    }
+};
+
 struct amplitude_parts {
     std::size_t legs, files, rows;
 };
@@ -71,6 +128,13 @@ void read_rows(const fs::path& path, bool require_separator, F handle,
         const auto start = line.find_first_not_of(" \t\r");
         if (start == std::string::npos) continue;
         if (line.compare(start, part_file ? 6 : 4, part_file ? "======" : "====") == 0) return;
+        if ((parts || part_file) && line.compare(start, 6, "Sewing") == 0) {
+            const auto end = line.find_first_of(" \t\r|", start);
+            const auto key = line.substr(start, end - start);
+            if ((key == "SewingModel" || key == "Sewing4") &&
+                (part_file || !header || line.find('|') != line.npos))
+                throw std::invalid_argument(path.string() + ": sewing flags belong in the main amplitude header");
+        }
         constexpr std::string_view directive = "AmplitudeParts";
         if ((parts || part_file) && line.compare(start, directive.size(), directive) == 0 &&
             (start + directive.size() == line.size() ||
@@ -228,6 +292,8 @@ struct model::data {
     std::vector<model_parameter> variables, functions;
     bool feynman;
     unsigned sewing_arity = 0;
+    bool flagged = false;
+    std::size_t flagged_rows = 0;
     std::string sewing_self, sewing_peer;
     std::size_t maximum_multiplicity = std::numeric_limits<std::size_t>::max();
     bool physical_poles_only = false;
@@ -296,7 +362,8 @@ struct model::data {
             inspect(row.expression);
     }
     data() : feynman(false) {}
-    data(const fs::path& dir, unsigned number, std::string supplied_scope, std::size_t maximum)
+    data(const fs::path& dir, unsigned number, std::string supplied_scope, std::size_t maximum,
+         bool refresh_flags = false)
         : maximum_multiplicity(maximum) {
         auto file = [&](std::string_view stem) {
             return dir / (std::string(stem) + std::to_string(number) + ".mdl");
@@ -304,6 +371,7 @@ struct model::data {
         feynman = !fs::exists(file("amps")) && fs::exists(file("lgrng"));
         std::size_t sewing_rows = 0;
         std::string sewing_text;
+        sewing_flags flags;
         if (!feynman) {
             std::ifstream amplitudes(file("amps"));
             for (std::string line; std::getline(amplitudes, line) && line.find('|') == line.npos;) {
@@ -315,6 +383,7 @@ struct model::data {
                         throw std::invalid_argument("Expected VanishingTransverseBoundary followed by a multiplicity >= 5");
                     transverse_boundary_zero.insert(static_cast<std::size_t>(legs));
                 }
+                if (!refresh_flags) flags.parse(key, directive);
                 if (key == "SewingInputs") {
                     if (sewing_arity || !(directive >> sewing_arity >> sewing_rows >> sewing_self >> sewing_peer)
                         || (sewing_arity != 3 && sewing_arity != 4) || sewing_arity > maximum
@@ -325,6 +394,8 @@ struct model::data {
                 if (trim(line) == "Amplitudes [PreferPhysicalPoles]") prefer_physical_poles = true;
             }
         }
+        if (flags.declared && sewing_arity)
+            throw std::invalid_argument("A restricted sewing file cannot also be a SewingModel catalog");
         scope = supplied_scope.empty() ? native_scope(file("vars"), file("func"))
                                        : std::move(supplied_scope);
         if (scope.find_first_of("\"\\\r\n") != scope.npos)
@@ -444,6 +515,11 @@ struct model::data {
                 throw std::invalid_argument(table.string() + ": wrong number of amplitude rows for multiplicity " +
                                             std::to_string(batch.legs));
         }
+        if (flags.declared) {
+            flags.mark(vertices, maximum);
+            flagged = true;
+            flagged_rows = flags.count;
+        }
     }
 };
 
@@ -451,7 +527,9 @@ model::model(const fs::path& directory, unsigned number, std::string scope)
     : model(directory, number, std::move(scope), std::numeric_limits<std::size_t>::max()) {}
 
 model::model(const fs::path& directory, unsigned number, std::string scope, std::size_t maximum_multiplicity)
-    : data_(std::make_shared<data>(directory, number, std::move(scope), maximum_multiplicity)) {}
+    : data_(std::make_shared<data>(directory, number, std::move(scope), maximum_multiplicity)) {
+    if (has_sewing_flags()) sewing_cache_ = new_sewing_cache();
+}
 // Regenerate a minimal conserved current when only an elementary expression
 // and its external masses are available. A complete algebraic comparison
 // with the input is required before its current identity can be used.
@@ -475,8 +553,7 @@ model add_local_remainder(const model& source, const std::vector<std::string>& l
     const auto index = match == data->vertices.rend() ? data->vertices.size()
                                                      : static_cast<std::size_t>(std::distance(match, data->vertices.rend()) - 1);
     if (index == data->vertices.size()) data->vertices.push_back({legs, a.integer(1), a.integer(0)});
-    model result = source;
-    result.data_ = data;
+    model result(data);
     // The fit used external labels. Undo the actual diagram placement before
     // storing the correction in model slots, including permutations of equal
     // bosons. A contact and its seed can each depend on this choice off shell.
@@ -576,6 +653,31 @@ bool model::is_feynman() const { return data_->feynman; }
 bool model::is_sewing_cubic() const { return data_->sewing_arity == 3; }
 bool model::is_sewing_four_point() const { return data_->sewing_arity == 4; }
 
+bool model::has_sewing_flags() const { return data_->flagged; }
+
+model model::sewing_inputs() const {
+    if (!has_sewing_flags())
+        throw std::invalid_argument("A catalog with SewingModel flags is required");
+    if (data_->maximum_multiplicity < (data_->flagged_rows ? 4u : 3u))
+        throw std::invalid_argument("Load the catalog through all required sewing inputs");
+    auto selected = std::make_shared<data>(data_, false);
+    for (const auto& row : vertices()) {
+        if (row.legs.size() != 3 && !row.sewing_input) continue;
+        selected->vertices.push_back(row);
+        selected->vertices.back().sewing_input = false;
+    }
+    selected->maximum_multiplicity = 4;
+    return model(selected);
+}
+
+model model::without_sewing_flags() const {
+    if (!has_sewing_flags()) return *this;
+    auto plain = std::make_shared<data>(data_);
+    plain->origin = data_->origin;
+    for (auto& row : plain->vertices) row.sewing_input = false;
+    return model(plain);
+}
+
 bool model::same_catalog(const model& other) const {
     return data_ == other.data_ || (!data_->origin.empty() && data_->origin == other.data_->origin);
 }
@@ -590,12 +692,12 @@ model model::cubic_inputs(const model& four) const {
     if (four.data_->maximum_multiplicity < 4)
         throw std::invalid_argument("Cannot match sewing inputs without loading the four-point table");
     model result = *this;
-    if (is_sewing_cubic() || std::any_of(vertices().begin(), vertices().end(),
+    if (is_sewing_cubic() || has_sewing_flags() || std::any_of(vertices().begin(), vertices().end(),
             [](const auto& v) { return v.legs.size() != 3; })) {
         auto subset = std::make_shared<data>(data_, false);
         for (const auto& row : vertices())
             if (row.legs.size() == 3) subset->vertices.push_back(row);
-        result.data_ = std::move(subset);
+        result = model(std::move(subset));
     }
     if (result.vertices().empty() || std::any_of(result.vertices().begin(), result.vertices().end(),
             [](const auto& v) { return v.pending_constructive_derivation; }))
@@ -638,9 +740,87 @@ model sewing_validation_model(const sewing_model& source, const model* lower) {
     if (!data && base.data_->sewing_arity) data = std::make_shared<model::data>(base.data_);
     if (data) {
         data->maximum_multiplicity = std::max<std::size_t>(4, data->maximum_multiplicity);
-        result.data_ = std::move(data);
+        result = model(std::move(data));
     }
     return result;
+}
+
+std::size_t update_sewing_flags(const fs::path& directory, unsigned elementary_number,
+                                unsigned catalog_number) {
+    const auto table = directory / ("amps" + std::to_string(catalog_number) + ".mdl");
+    if (!fs::is_regular_file(fs::symlink_status(table)))
+        throw std::invalid_argument("Expected a regular amplitude catalog: " + table.string());
+    const auto original_time = fs::last_write_time(table);
+    const auto original_size = fs::file_size(table);
+
+    // Ignore even stale marks while rediscovering the inputs. No higher-point
+    // part files are opened, and existing marks never restrict the matching.
+    const model catalog(std::make_shared<model::data>(directory, catalog_number, "", 4, true));
+    if (catalog.is_sewing_cubic() || catalog.is_sewing_four_point())
+        throw std::invalid_argument("Update a complete catalog, not a restricted sewing file");
+    const auto elementary = elementary_number == catalog_number ? catalog
+        : model(directory, elementary_number, {}, 4);
+    const auto matched = make_sewing_model(elementary, catalog);
+    sewing_flags flags{true, matched.inputs.size(), {}};
+    for (const auto& names : matched.inputs) flags.four.insert(signature(names));
+    auto checked = catalog.vertices();
+    flags.mark(checked, 4);
+    auto cubics = [](const model& m) {
+        std::set<fields> result;
+        for (const auto& v : m.vertices())
+            if (v.legs.size() == 3) result.insert(signature(v.legs));
+        return result;
+    };
+    if (cubics(elementary) != cubics(catalog))
+        throw std::invalid_argument("Elementary and catalog three-point inputs differ");
+
+    // Rewrite just the declarations, retaining the original line endings and
+    // copying the (potentially very large) body byte-for-byte as a stream.
+    std::ifstream in(table, std::ios::binary);
+    std::string header, original, line;
+    std::streampos body = 0;
+    while (std::getline(in, line)) {
+        if (line.find('|') != line.npos) break;
+        std::istringstream tokens(line);
+        std::string word;
+        tokens >> word;
+        line += '\n';
+        original += line;
+        if (word != "SewingModel" && word != "Sewing4") header += line;
+        body = in.tellg();
+    }
+    if (!in || line.find('|') == line.npos)
+        throw std::runtime_error("Missing amplitude rows in " + table.string());
+    const auto newline = !line.empty() && line.back() == '\r' ? "\r\n" : "\n";
+    header += "SewingModel " + std::to_string(flags.count) + newline;
+    for (const auto& names : matched.inputs) {
+        header += "Sewing4";
+        for (const auto& name : names) header += " " + name;
+        header += newline;
+    }
+    if (header == original) return flags.count;
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto stage = directory / (".sewing-flags-" + std::to_string(nonce));
+    if (!fs::create_directory(stage)) throw std::runtime_error("Cannot stage sewing flags");
+    try {
+        const auto temporary = stage / table.filename();
+        std::ofstream out(temporary, std::ios::binary);
+        out.exceptions(std::ios::badbit | std::ios::failbit);
+        in.seekg(body);
+        out << header << in.rdbuf();
+        out.close();
+        if (fs::file_size(temporary) != original_size - original.size() + header.size() ||
+            fs::last_write_time(table) != original_time || fs::file_size(table) != original_size)
+            throw std::runtime_error("Catalog changed while computing sewing flags");
+        fs::permissions(temporary, fs::status(table).permissions());
+        fs::rename(temporary, table);
+        fs::remove(stage);
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove_all(stage, ignored);
+        throw;
+    }
+    return flags.count;
 }
 
 void write_sewing_model(const fs::path& directory, unsigned elementary_number,

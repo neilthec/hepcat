@@ -28,13 +28,13 @@ mpFirst[lines_] := mpWrite["amps91.4.1.mdl", Append[lines, "======"]];
 mpStreams = Streams[];
 mpWrite["amps91.mdl", Join[mpBase, mpPart1, mpPart2, mpSix, {"======"}]];
 mpOriginal = mpRead[];
-mpMain[{mpDeclaration, "AmplitudeParts 6 1 1"}];
+mpMain[{mpDeclaration, "SewingModel 1", "Sewing4 h h h h", "AmplitudeParts 6 1 1"}];
 mpFirst[mpPart1];
 mpWrite["amps91.4.2.mdl", Append[mpPart2, "======"]];
 mpCheck["missing part", MatchQ[mpRead[], Failure["ModelFileUnavailable", _]]];
 mpWrite["amps91.6.1.mdl", Append[mpSix, "======"]];
 mpModel = mpRead[];
-mpCheck["same model including row order and parameter scopes",
+mpCheck["native sewing flags preserve the same model including row order and parameter scopes",
   mpOriginal === mpModel && Length[mpModel[[2]]] == 4];
 mpCheck["retrieve shared expression from a part",
   RetreiveAmplitude[ConstantArray["h", 6], mpModel] ===

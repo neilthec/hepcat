@@ -1,5 +1,15 @@
 SM factorization: complete four- and five-point amplitudes
  Amplitudes [PreferPhysicalPoles]
+SewingModel 9
+Sewing4 A.+ A.- W- W+
+Sewing4 A.- Z W- W+
+Sewing4 A.+ Z W- W+
+Sewing4 G.+ G.+ G.- G.-
+Sewing4 h h h h
+Sewing4 h h W- W+
+Sewing4 h h Z Z
+Sewing4 W+ W+ W- W-
+Sewing4 Z Z W- W+
 P1   |P2   |P3   |P4   |>   Factor                   <|> Amplitude/Factor
 W+   |W-   |A.+  |     |Sqrt[2]*EE/MW                 |x12*<12>^2
 W+   |W-   |A.-  |     |Sqrt[2]*EE/MW                 |xt12*[12]^2

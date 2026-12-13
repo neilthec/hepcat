@@ -28,7 +28,9 @@ int main(int argc, char **argv) {
   require(score("Times[2,MomProd[1,2],Mom[1]]") == 13,
           "numerator momentum degree");
 
-  model vertices(argv[1], 3), channels(argv[1], 4);
+  // These regressions exercise the preexisting automatic, ordered, and
+  // lower-block routes. The flagged defaults are covered in sewing_model_tests.
+  model vertices(argv[1], 3), channels = model(argv[1], 4, vertices.parameter_scope(), 7).without_sewing_flags();
   amplitude process({"e", "E", "A.+", "A.-"}, vertices, channels);
   construct_options options;
   options.workers = 2;
@@ -123,7 +125,7 @@ int main(int argc, char **argv) {
 
   // Five massless vectors with a single opposite helicity have cubic
   // diagrams, including unphysical individual poles, but no nonzero cuts.
-  const model sm(argv[1], 1, "SM"), sm_cuts(argv[1], 2, "SM");
+  const model sm(argv[1], 1, "SM"), sm_cuts = model(argv[1], 2, "SM", 5).without_sewing_flags();
   {
     using construction_detail::radiation_pair;
     require(radiation_pair(sm, {"ne","E","A.+","Z","W-","h"}) == std::pair{1,3} &&
@@ -323,7 +325,7 @@ int main(int argc, char **argv) {
   // Only the single-cut inputs can determine the new overall coefficient.
   {
     const std::vector<std::string> legs{"e", "E", "A.+", "A.-", "A.-", "A.-"};
-    model lower(argv[1], 4, vertices.parameter_scope());
+    model lower(argv[1], 4, vertices.parameter_scope(), 6);
     amplitude generated(legs, vertices, lower, generation_references::physical);
     generated.generate_factorization_products(1);
     auto scaled = generated;

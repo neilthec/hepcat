@@ -61,7 +61,7 @@ std::string species(const std::string &particle) {
 }
 
 // Construct one all-incoming amplitude from cubic and quartic interactions.
-amplitude construct_case(const notebook_case &entry, const model &sm, const model &feynman,
+amplitude construct_case(const notebook_case &entry, const model &sm, const model &catalog, const model &feynman,
                          const settings &run, const amp_expression &reference) {
     // Cross the last two analytic legs to compare with the physical process in the notebook.
     for (unsigned leg = 0; leg < 2; ++leg) {
@@ -70,9 +70,9 @@ amplitude construct_case(const notebook_case &entry, const model &sm, const mode
             throw std::runtime_error("Physical crossing disagrees with the notebook");
     }
 
-    // Each four-point residue needs only the two three-point amplitudes.
+    // Only selected quartics calibrate sewing. Every residue uses two cubics.
     auto process = run.sewing ? amplitude(entry.particles, *run.sewing)
-                              : amplitude(entry.particles, sm, sm);
+                              : amplitude(entry.particles, sm, catalog.has_sewing_flags() ? catalog : sm);
     process.set_feynman_model(feynman);
     construct_options construction;
     construction.progress = notebook_output::print_stage;
@@ -163,7 +163,7 @@ bool run_family(const std::vector<notebook_case> &family, const model &sm, const
         log << entry.id << '\n';
         try {
             const auto reference = catalog.retrieve_amplitude(legs);
-            auto process = construct_case(entry, sm, feynman, config, reference);
+            auto process = construct_case(entry, sm, catalog, feynman, config, reference);
             if (!record_amplitude(entry, process, reference, directory, log, scores))
                 sizes_pass = false;
             generated.push_back({entry.particles, process.final_amplitude()});

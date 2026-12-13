@@ -28,6 +28,7 @@ struct amplitude_form_size {
 class Algebra;
 class model;
 struct sewing_model;
+struct sewing_cache;
 struct model_particle {
     std::string description, name, antiname;
     int pdg = 0, spin2 = 0;
@@ -39,6 +40,7 @@ struct model_vertex {
     std::vector<std::string> legs;
     std::uint32_t factor, expression; // Node IDs in model::algebra().
     bool pending_constructive_derivation = false;
+    bool sewing_input = false; // explicitly selected complete four-point amplitude
 };
 struct model_parameter {
     std::string name;
@@ -77,6 +79,11 @@ class model {
     bool is_feynman() const;
     bool is_sewing_cubic() const;
     bool is_sewing_four_point() const;
+    // A catalog may declare zero four-point inputs. Cubics are always implicit.
+    bool has_sewing_flags() const;
+    model sewing_inputs() const;
+    model without_sewing_flags() const;
+    std::shared_ptr<const sewing_model> matched_sewing_inputs(const model* elementary = nullptr) const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
     // scope belongs to another model and is omitted from the returned points.
     using parameter_points = std::vector<std::vector<std::pair<std::string, std::string>>>;
@@ -95,8 +102,15 @@ class model {
     friend model sewing_validation_model(const sewing_model&, const model*);
     bool same_catalog(const model&) const;
     model cubic_inputs(const model& four_point) const;
+    friend std::size_t update_sewing_flags(const std::filesystem::path&, unsigned, unsigned);
     struct data;
+    explicit model(std::shared_ptr<const data> contents) : data_(std::move(contents)) {}
     std::shared_ptr<const data> data_;
+    std::shared_ptr<sewing_cache> sewing_cache_;
 };
+// Discover the independent local interactions and replace only the sewing
+// declarations in the catalog header. Returns the number of four-point inputs.
+std::size_t update_sewing_flags(const std::filesystem::path& directory, unsigned elementary_number,
+                                unsigned catalog_number);
 std::uint32_t contract_model_couplings(Algebra&, std::uint32_t root, const model&);
 } // namespace hepcat

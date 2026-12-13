@@ -83,7 +83,17 @@ struct dirac_recursion {
         const Id spin = a.mul({chain(swapped, l, {}, h), chain(swapped, r, {}, h)}),
                  unit = chain(swapped, l, {}, r);
         auto mixed_terminal = [&](int end, int j) {
-            Id chi = chain(swapped, h, {end}, j), insertion = a.mul({chain(!swapped, j, {}, h), spin});
+            Id chi = chain(swapped, h, {end}, j);
+            if (hidx == 1) {
+                // No spectators. Move p_l through the endpoint bracket by
+                // Schouten, replace p_l+p_j+p_h by -p_r, and contract the
+                // two on-shell endpoints. The mass cancels the common 1/m.
+                auto endpoint = [&](int u, int v) {
+                    return a.mul({chain(swapped, u, {}, h), chain(!swapped, v, {}, j)});
+                };
+                return neg(a.mul({mass, chi, a.add({endpoint(l, r), endpoint(r, l)})}));
+            }
+            Id insertion = a.mul({chain(!swapped, j, {}, h), spin});
             return a.mul({chi, a.add({a.mul({unit, chi}), end == l ? neg(insertion) : insertion})});
         };
         // Combine the orbital vertex and Pauli insertion either touching the
@@ -572,6 +582,9 @@ Id mixed_dirac_line(Algebra& a, int left, int right, Id mass, Id coupling,
     vectors.insert(vectors.end(),minority.begin(),minority.end());
     opposite.resize(vectors.size(),true);
     dirac_recursion line{a,left,right,mass,coupling,vectors,opposite,swapped,(1u << vectors.size()) - 1};
+    // The grouped endpoint recursion also applies with zero or one
+    // spectator. There is then no need to split the current in the middle.
+    if (vectors.size() < 4 && physical) return line.grouped_one_minority();
     if (vectors.size() == 4) {
         if (minority.size() == 2) return line.midpoint(physical);
         return physical ? line.grouped_one_minority() : line.connected_emissions(false);

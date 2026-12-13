@@ -349,6 +349,9 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     report.total_seconds =
         std::chrono::duration<double>(clock::now() - start).count();
     staged.construction_ = std::move(report);
+    // Keep the supplied elementary model intact for a subsequent explicit
+    // diagram run on the same process.
+    if (staged.direct_sewn_) staged.vertices_model_ = vertices_model_;
     *this = std::move(staged);
     return final_amplitude();
   };
@@ -383,35 +386,109 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   auto supplied = [](const auto& rows) {
     return std::any_of(rows.begin(), rows.end(), [](const auto& row) { return !row.generated_; });
   };
+  // A certified single charged line can sum its attachments by subsets.
+  // This contraction needs only the cubic couplings, never a catalog value.
+  auto contract_line = [&](bool physical) {
+    Algebra tree;
+    std::vector<Id> masses;
+    for (const auto& m : masses_) masses.push_back(tree.parse(m));
+    tree.setKinematics(masses, {});
+    const auto line_start = clock::now();
+    auto line = certified_dirac_line(tree, *staged.vertices_model_, particles_, physical);
+    if (!line) return false;
+    const char* stage = "Sum emissions on a certified Dirac line";
+    report.seconds.emplace_back(stage, std::chrono::duration<double>(clock::now() - line_start).count());
+    if (options.progress) options.progress(stage);
+    if (staged.direct_sewn_) {
+      // The certificate checked all orderings on one minimally coupled line.
+      report.sewing_elementary_trees = 1;
+      for (std::size_t n = 2; n <= particles_.size() - 2; ++n) report.sewing_elementary_trees *= n;
+    } else {
+      report.first_method = report.final_method = method::ordinary;
+      report.selection_reason = "Certified second-order Dirac line";
+      run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
+    }
+    staged.completed_.emplace(tree, line->expression, staged.masses_);
+    if (line->summand)
+      staged.completed_->store_bose_summand(tree, *line->summand, std::move(line->vector_legs));
+    staged.before_final_reduction_ = staged.completed_;
+    if (!line->summand) {
+      run("Reduce the contracted spinor current", [&] {
+        auto& candidate = *staged.completed_;
+        candidate.reduce(policy);
+        const auto& input = *staged.before_final_reduction_;
+        // An identity can shorten the factored tree while increasing its
+        // expanded momentum weight. Keep the better of the two forms.
+        const auto weight = [](const amp_expression& e) -> std::optional<std::size_t> {
+          try { return e.complexity(); }
+          catch (const std::length_error&) { return {}; }
+          catch (const std::overflow_error&) { return {}; }
+        };
+        const auto initial = weight(input), reduced = weight(candidate);
+        const bool keep_input = initial && reduced && *initial != *reduced
+            ? *initial < *reduced : input.leaf_count() < candidate.leaf_count();
+        if (keep_input) candidate = input;
+      });
+    }
+    staged.report_ = {};
+    staged.report_.route = line->summand ? "EqualHelicityDiracLine" : "MixedHelicityDiracLine";
+    return true;
+  };
+
   // The calibrated inputs are distinct from the catalog used to audit cuts.
   // Freeze the same shared expression used by direct sewing, without a fit
   // to the target residues or an automatic switch to another constructor.
-  if (sewing_model_ && (requested == method::automatic || requested == method::sewing)) {
+  const bool flagged = staged.vertices_model_ && staged.channels_model_ && staged.channels_model_->has_sewing_flags();
+  const bool can_match = policy == generation_references::physical && !custom_inputs &&
+      !supplied(staged.diagrams_) && !supplied(staged.products_) && particles_.size() >= 4;
+  const bool request_matched = requested == method::automatic || requested == method::sewing;
+  if (request_matched && flagged && can_match && !staged.sewing_model_)
+    staged.sewing_model_ = staged.channels_model_->matched_sewing_inputs(&*staged.vertices_model_);
+  // An explicit cyclic pole preference or custom completion inputs still
+  // select their normal routes. A restricted file pair cannot provide those.
+  if (staged.sewing_model_ && request_matched && (!flagged || can_match)) {
     if (policy != generation_references::physical || custom_inputs ||
         supplied(staged.diagrams_) || supplied(staged.products_))
       throw std::invalid_argument("Direct sewing requires physical poles and no manual inputs or completion bases");
     if (particles_.size() < 4)
       throw std::invalid_argument("Direct sewing requires at least four external legs");
-    staged.vertices_model_ = sewing_model_->blocks.vertices;
+    staged.vertices_model_ = staged.sewing_model_->blocks.vertices;
     staged.diagrams_.clear();
     staged.products_.clear();
     staged.diagrams_generated_ = staged.channels_generated_ = false;
     staged.direct_sewn_ = true;
     report.first_method = report.final_method = method::sewing;
     report.selection_reason = requested == method::automatic ? "Matched sewing model" : "Forced direct sewing";
-    run("Sew matched three- and four-point inputs", [&] {
-      staged.completed_ = generation::sew_matched_trees(sewing_model_->blocks, particles_,
-                                                        report.sewing_elementary_trees);
-      staged.high_energy_result_ = staged.completed_;
+    const bool cubic_only = staged.sewing_model_->inputs.empty();
+    // At low multiplicity also keep the explicit sewing for the signed
+    // reduction check. Avoid building a factorial sum for longer lines.
+    if (!(cubic_only && particles_.size() >= 6 && contract_line(true))) {
+      run("Sew matched three- and four-point inputs", [&] {
+        staged.completed_ = generation::sew_matched_trees(staged.sewing_model_->blocks, particles_,
+                                                          report.sewing_elementary_trees);
+      });
       staged.before_final_reduction_.reset();
-      staged.report_ = {};
-      staged.report_.route = "FourPointMatchedSewing";
-      staged.high_energy_report_ = {};
-      staged.high_energy_report_.route = staged.report_.route;
-      staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));
-      staged.high_energy_report_.nodes_before_final_reduction =
-          staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
-    });
+      if (cubic_only && particles_.size() < 6) {
+        auto raw = *staged.completed_;
+        if (contract_line(true)) {
+          if (staged.completed_->complexity() < raw.complexity())
+            staged.before_final_reduction_ = std::move(raw);
+          else {
+            staged.completed_ = std::move(raw);
+            staged.before_final_reduction_.reset();
+          }
+        }
+      }
+    }
+    staged.high_energy_result_ = staged.completed_;
+    staged.report_ = {};
+    staged.report_.route = "FourPointMatchedSewing";
+    staged.high_energy_report_ = {};
+    staged.high_energy_report_.route = staged.report_.route;
+    staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));
+    staged.high_energy_report_.nodes_before_final_reduction = staged.before_final_reduction_
+        ? staged.before_final_reduction_->leaf_count() : staged.completed_->leaf_count();
+    staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
     run("Check physical denominators", [&] {
       const auto& final = staged.final_amplitude();
       Algebra a;
@@ -451,44 +528,9 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   if (requested == method::automatic && (model_inputs || cyclic_ordered_inputs) &&
       !custom_inputs && !options.high_energy.energy_bound && !supplied(staged.diagrams_) &&
       !supplied(staged.products_) && particles_.size() >= 6 && particles_.size() <= 9) {
-    Algebra tree;
-    std::vector<Id> masses;
-    for (const auto& m : masses_) masses.push_back(tree.parse(m));
-    tree.setKinematics(masses, {});
     const bool physical = physical_only || policy == generation_references::physical;
-    const auto line_start = clock::now();
-    if (auto line = certified_dirac_line(tree, *staged.vertices_model_, particles_, physical)) {
-      const char* stage = "Sum emissions on a certified Dirac line";
-      report.seconds.emplace_back(stage, std::chrono::duration<double>(clock::now() - line_start).count());
-      if (options.progress) options.progress(stage);
-      report.first_method = report.final_method = method::ordinary;
-      report.selection_reason = "Certified second-order Dirac line";
-      run("Generate lower-point factorization products", [&] { staged.generate_factorization_products(options.workers); });
-      staged.completed_.emplace(tree, line->expression, staged.masses_);
-      if (line->summand)
-        staged.completed_->store_bose_summand(tree, *line->summand, std::move(line->vector_legs));
-      staged.before_final_reduction_ = staged.completed_;
-      if (!line->summand) {
-        run("Reduce the contracted mixed-helicity current", [&] {
-          auto& candidate = *staged.completed_;
-          candidate.reduce(policy);
-          const auto& input = *staged.before_final_reduction_;
-          // An identity can shorten the factored tree while increasing its
-          // expanded momentum weight. Keep the better of the two forms.
-          const auto weight = [](const amp_expression& e) -> std::optional<std::size_t> {
-            try { return e.complexity(); }
-            catch (const std::length_error&) { return {}; }
-            catch (const std::overflow_error&) { return {}; }
-          };
-          const auto initial = weight(input), reduced = weight(candidate);
-          const bool keep_input = initial && reduced && *initial != *reduced
-              ? *initial < *reduced : input.leaf_count() < candidate.leaf_count();
-          if (keep_input) candidate = input;
-        });
-      }
+    if (contract_line(physical)) {
       staged.high_energy_result_ = staged.completed_;
-      staged.report_ = {};
-      staged.report_.route = line->summand ? "EqualHelicityDiracLine" : "MixedHelicityDiracLine";
       staged.report_.channels = staged.products_.size();
       staged.high_energy_report_ = {};
       staged.high_energy_report_.bound = 4 - static_cast<int>(masses_.size());

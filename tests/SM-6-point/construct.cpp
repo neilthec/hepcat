@@ -119,9 +119,12 @@ int main(int argc, char** argv) try {
     inputs << "\nCheckout " << root;
     std::optional<model> cuts;
     if (!sew || (!sewing_only && fs::exists(root/"models/amps2.mdl")))
-        cuts.emplace(root/"models", 2, "SM", legs.size()-1);
-    if (sew) {
-        inputs << "\nSewing inputs from " << sewing_dir;
+        cuts.emplace(root/"models", 2, "SM", std::max<std::size_t>(4,legs.size()-1));
+    const bool matched = sew || (cuts && cuts->has_sewing_flags() &&
+        (options.method == reconstruction_method::automatic || options.method == reconstruction_method::sewing));
+    if (matched) {
+        if (sew) inputs << "\nSewing inputs from " << sewing_dir;
+        else inputs << "\nSewing with the three-point interactions and flagged model 2 amplitudes";
         if (cuts) inputs << "\nPhysical residue checks against model 2";
         else inputs << "\nNo lower-amplitude catalog loaded. Unavailable residue checks will be marked SKIPPED.";
         inputs << "\nValidation model tests/reference-models/calchep/1";
@@ -164,7 +167,7 @@ int main(int argc, char** argv) try {
         const auto& checks = construction.validation;
         save_checks(output, checks);
         notebook_output::print_validation(checks);
-        const bool limited = sew && !checks.skipped_residues.empty();
+        const bool limited = matched && !checks.skipped_residues.empty();
         if (!(limited ? checks.passed_available() : checks.passed()) ||
             std::none_of(checks.numerical.begin(), checks.numerical.end(), [&](const auto& r) {
                 return r.kind == "Feynman" && r.status == check_outcome::pass && !r.failures
@@ -173,7 +176,7 @@ int main(int argc, char** argv) try {
             throw std::runtime_error("Incomplete signed Feynman validation");
         // Preserve the shared graph for direct sewing. Expanding repeated
         // subexpressions as a string can exhaust memory on six vector legs.
-        if (sew) {
+        if (matched) {
             Algebra arena;
             const auto graph = validation_detail::import_expression(arena, result);
             std::ofstream out(output/"amplitude.expr");
@@ -191,7 +194,7 @@ int main(int argc, char** argv) try {
         // expanded score is too costly to compute. Leave the numeric field
         // absent in this case so downstream comparisons see a missing score.
         try {
-            if (sew && result.leaf_count() > 100000) {
+            if (matched && result.leaf_count() > 100000) {
                 stats << "\nExpression complexity deferred";
             } else {
                 const auto score = result.complexity();

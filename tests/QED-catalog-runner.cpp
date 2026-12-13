@@ -192,7 +192,8 @@ spinas_component construct_helicity(const settings& run, const construction_mode
 
     // A four-point cut needs only cubic vertices. Higher-point cuts use the
     // lower-point amplitudes stored in the selected factorization model.
-    const model& cuts = legs.size() == 4 ? models.vertices : models.factorization;
+    const model& cuts = legs.size() == 4 && !models.factorization.has_sewing_flags()
+                      ? models.vertices : models.factorization;
     const auto preference = spurious ? generation_references::cyclic : generation_references::physical;
     amplitude amp(legs, models.vertices, cuts, preference);
     const bool separate_benchmarks = !run.lower_models.empty();
@@ -220,6 +221,7 @@ spinas_component construct_helicity(const settings& run, const construction_mode
         const auto& report = amp.last_construction();
         method = (amp.last_factorization().route == "EqualHelicityDiracLine" ||
                   amp.last_factorization().route == "MixedHelicityDiracLine") ? "dirac-line" :
+                 report.final_method == reconstruction_method::sewing ? "sewing" :
                  report.final_method == reconstruction_method::ordered ? "ordered" : "ordinary";
         for (const auto& [stage, seconds] : report.seconds)
             if (stage != "Validate") construction_seconds += seconds;
@@ -510,7 +512,7 @@ Process selection
   --preference MODE          physical, spurious, or both (default).
   --construct-only           Run the native construction and signed checks.
   --retrieve                 Read the amplitude from model 4 or 5 and validate it afresh.
-  --method MODE              auto, ordinary, or ordered. A forced method never switches.
+  --method MODE              auto, diagrams (ordinary), ordered, or sewing.
   --lower-models DIR         With --legs, construct using separate lower-point model tables.
                              Compare to the target catalog only after construction.
   --publication              Select the catalog through nine points.
@@ -605,9 +607,10 @@ settings options(int argc, char** argv) {
             s.lower_models = fs::absolute(v);
         else if (key == "--method") {
             if (v == "ordered") s.method = reconstruction_method::ordered;
-            else if (v == "ordinary") s.method = reconstruction_method::ordinary;
+            else if (v == "ordinary" || v == "diagrams") s.method = reconstruction_method::ordinary;
+            else if (v == "sewing") s.method = reconstruction_method::sewing;
             else if (v == "auto") s.method = reconstruction_method::automatic;
-            else throw std::invalid_argument("method must be auto, ordinary, or ordered");
+            else throw std::invalid_argument("method must be auto, diagrams (ordinary), ordered, or sewing");
         }
         else if (key == "--spinas")
             s.spinas = v;

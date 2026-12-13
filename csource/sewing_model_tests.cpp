@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <set>
 #include <stdexcept>
 
@@ -30,6 +31,62 @@ struct scratch {
     }
     ~scratch() { std::error_code ignored; fs::remove_all(dir, ignored); }
 };
+
+std::string contents(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    require(in.good(), "could not open " + path.string());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// Exercise discovery on unmarked, low-point tables. Keep the much larger
+// higher-point amplitudes out of the temporary fixture.
+void unmarked_copy(const fs::path& src, const fs::path& dir, int number) {
+    const auto suffix = std::to_string(number) + ".mdl";
+    for (const auto* stem : {"vars", "func", "prtcls", "extlib"}) {
+        const auto file = src / (stem + suffix);
+        if (fs::exists(file)) fs::copy_file(file, dir / file.filename());
+    }
+    const auto table = "amps" + suffix;
+    std::ifstream input(src / table);
+    std::ofstream output(dir / table);
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    require(input.good(), "missing fixture " + table);
+    for (std::string line; std::getline(input, line);) {
+        if (line.rfind("====", 0)==0 || (line.rfind("P1", 0)==0 && line.find("P5")!=line.npos)) break;
+        if (line.rfind("SewingModel ", 0) == 0 || line.rfind("Sewing4 ", 0) == 0 ||
+            line.rfind("AmplitudeParts ", 0) == 0) continue;
+        output << line << '\n';
+    }
+    output << "======\n";
+}
+
+void check_update(const fs::path& dir, unsigned elementary, unsigned catalog, std::size_t expected) {
+    const auto path = dir / ("amps" + std::to_string(catalog) + ".mdl");
+    const auto original = contents(path);
+    require(!model(dir, catalog).has_sewing_flags(), "fixture already marked");
+    require(update_sewing_flags(dir, elementary, catalog) == expected, "wrong number of discovered inputs");
+    const auto marked = contents(path);
+    const model loaded(dir, catalog);
+    require(loaded.has_sewing_flags(), "missing model declaration");
+    require(std::count_if(loaded.vertices().begin(), loaded.vertices().end(),
+            [](const auto& v) { return v.sewing_input; }) == static_cast<std::ptrdiff_t>(expected),
+            "wrong number of flagged rows");
+    require(marked.substr(marked.find("P1")) == original.substr(original.find("P1")),
+            "updating flags rewrote amplitude rows");
+    require(update_sewing_flags(dir, elementary, catalog) == expected && contents(path) == marked,
+            "flag generation is not idempotent");
+    auto bad = marked;
+    const auto header = bad.find("SewingModel ");
+    require(header != bad.npos, "missing sewing header");
+    bad.replace(header, bad.find('\n', header) - header, "SewingModel " + std::to_string(expected+1));
+    std::ofstream(path, std::ios::trunc) << bad;
+    rejects([&] { model broken(dir, catalog); }, "accepted a missing sewing flag");
+    bad.insert(bad.find('\n', header) + 1, "Sewing4 invalid invalid invalid invalid\n");
+    std::ofstream(path, std::ios::trunc) << bad;
+    rejects([&] { model broken(dir, catalog); }, "accepted a dangling sewing flag");
+    require(update_sewing_flags(dir, elementary, catalog)==expected && contents(path)==marked,
+            "could not regenerate stale sewing flags");
+}
 
 std::size_t passed_poles(const validation_report& checks) {
     return std::count_if(checks.checks.begin(), checks.checks.end(), [](const auto& row) {
@@ -62,6 +119,13 @@ int main(int argc, char** argv) try {
     const fs::path src = argv[1];
     scratch tmp(argv[2]);
     const auto sm = tmp.dir / "sm", qed = tmp.dir / "qed";
+    const auto tables = tmp.dir / "catalogs";
+    fs::create_directory(tables);
+    for (int n = 1; n <= 5; ++n) unmarked_copy(src, tables, n);
+    const model original(tables, 2, "SM");
+    check_update(tables, 1, 2, 9);
+    check_update(tables, 3, 4, 0);
+    check_update(tables, 3, 5, 0);
     std::cout << "Build matched SM inputs" << std::endl;
     write_sewing_model(src, 1, 2, sm);
     rejects([&] { write_sewing_model(src, 1, 2, sm); }, "overwrote existing directory");
@@ -71,6 +135,21 @@ int main(int argc, char** argv) try {
     std::set<legs> expected = {{"h","h","h","h"}, {"W+","W-","h","h"}, {"Z","Z","h","h"},
         {"W+","W-","W+","W-"}, {"W+","W-","Z","Z"}, {"W+","W-","Z","A.+"},
         {"W+","W-","Z","A.-"}, {"W+","W-","A.+","A.-"}, {"G.+","G.+","G.-","G.-"}};
+    const model regenerated(tables, 2, "SM");
+    const auto assert_flags = [&](const model& catalog) {
+        require(catalog.has_sewing_flags(), "SM catalog lacks sewing flags");
+        std::set<legs> flags;
+        for (const auto& v : catalog.vertices())
+            if (v.sewing_input) flags.insert(v.legs);
+        require(flags.size()==9, "expected nine distinct SM flags");
+        for (const auto& v : four.vertices())
+            require(flags.count(v.legs)==1, "SM sewing flag differs from the generated pair");
+    };
+    assert_flags(full);
+    assert_flags(regenerated);
+    require(full.sewing_inputs().vertices().size()==80, "unexpected SM construction inputs");
+    const model only_three(src, 2, "SM", 3);
+    rejects([&] { only_three.sewing_inputs(); }, "silently dropped required SM four-point inputs");
     for (const auto& v : four.vertices()) {
         auto row = std::find_if(expected.begin(), expected.end(), [&](const legs& names) {
             return std::is_permutation(names.begin(), names.end(), v.legs.begin(), v.legs.end());
@@ -109,9 +188,24 @@ int main(int argc, char** argv) try {
     require(passed_poles(audited.last_construction().validation)==25, "incomplete six-point inventory");
     require(audited.final_amplitude().str()==partial.final_amplitude().str(), "catalog changed construction");
     std::cout << "Method selection" << std::endl;
-    amplitude normal(h4, model(src,1,"SM"), full);
+    const model elementary(src, 1, "SM");
+    require(!elementary.has_sewing_flags(), "elementary model was marked");
+    amplitude normal(h4, elementary, original);
     normal.construct(settings);
     require(normal.last_construction().final_method==reconstruction_method::ordinary, "changed ordinary defaults");
+    amplitude from_catalog(h6, full);
+    settings.reference_amplitude = audited.final_amplitude();
+    check_direct(from_catalog, settings, true);
+    settings.reference_amplitude.reset();
+    require(passed_poles(from_catalog.last_construction().validation)==25,
+            "flagged catalog lost residue coverage");
+    amplitude with_flags(h4, elementary, full);
+    check_direct(with_flags, settings, true);
+    settings.method = reconstruction_method::diagrams;
+    with_flags.construct(settings);
+    require(with_flags.last_construction().final_method==reconstruction_method::ordinary &&
+            !with_flags.diagrams().empty(), "flags defeated diagram override");
+    settings.method = reconstruction_method::automatic;
     amplitude toggle(h4, cubic, four);
     check_direct(toggle, settings, true);
     settings.method = reconstruction_method::diagrams;
@@ -144,6 +238,41 @@ int main(int argc, char** argv) try {
     amplitude four_fermions(electrons, charge, local);
     settings.reference_amplitude = catalog.retrieve_amplitude(electrons);
     check_direct(four_fermions, settings, true);
+    const model vertices(src,3,"QED"), spurious(src,5,"QED",4);
+    require(!vertices.has_sewing_flags(), "QED elementary model was marked");
+    for (const auto* table : {&catalog, &spurious})
+        require(table->has_sewing_flags() &&
+                std::none_of(table->vertices().begin(), table->vertices().end(),
+                    [](const auto& v) { return v.sewing_input; }), "QED must declare zero local inputs");
+    require(model(src,4,"QED",3).sewing_inputs().vertices().size()==2, "QED needs only cubics");
+    amplitude qed_catalog(electrons, catalog);
+    check_direct(qed_catalog, settings, true);
+    const legs mixed{"e","E","A.+","A.-"};
+    settings.reference_amplitude = catalog.retrieve_amplitude(mixed);
+    amplitude emission(mixed, vertices, catalog);
+    check_direct(emission, settings, true);
+    require(emission.final_amplitude().complexity() <= 10, "lost the mixed endpoint contraction");
+    rejects([&] { amplitude conflict(mixed, catalog, spurious); }, "accepted different sewing catalogs");
+    const model through_five(src, 4, "QED", 5);
+    for (const auto& [labels, bound] : std::vector<std::pair<legs, std::size_t>>{
+            {{"e","E","A.+","A.+"}, 1}, {{"e","E","A.-","A.-","A.-"}, 27},
+            {{"e","E","A.-","A.+","A.-"}, 71}}) {
+        settings.reference_amplitude = through_five.retrieve_amplitude(labels);
+        amplitude line(labels, vertices, through_five);
+        check_direct(line, settings, true);
+        require(line.final_amplitude().complexity() <= bound, "lost the short charged-line contraction");
+        const auto& checks = line.last_construction().validation.numerical;
+        require(std::any_of(checks.begin(), checks.end(), [](const auto& probe) {
+            return probe.kind == "FinalReduction" && probe.status == check_outcome::pass &&
+                   probe.compared == 10000 && !probe.failures;
+        }), "no signed comparison with the explicit sewing");
+    }
+    settings.reference_amplitude = catalog.retrieve_amplitude(mixed);
+    settings.pole_preference = generation_references::cyclic;
+    amplitude cyclic(mixed, vertices, spurious);
+    cyclic.construct(settings);
+    require(cyclic.last_factorization().route != "FourPointMatchedSewing" &&
+            cyclic.last_construction().validation.passed(), "physical sewing overrode cyclic references");
     rejects([&]{ amplitude bad(h5,cubic,full); }, "accepted a mismatched input pair");
     std::ofstream(sm/"amps2.mdl",std::ios::trunc) << "incomplete\n";
     rejects([&]{ amplitude bad(h5,cubic,model(sm,2,"SM")); }, "accepted a damaged sewing input");

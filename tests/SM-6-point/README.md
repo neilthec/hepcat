@@ -2,32 +2,37 @@
 
 The inventory contains one family for each distinct multiset of external particles connected by a tree in SM model 1. It keeps flavors and charges explicit. For each family it lists every labeled photon and gluon helicity, including assignments whose amplitude can vanish. One crossing per family specifies the two incoming particles for the numerical checks.
 
-### Construct with a sewing model
+### Construct from the flagged SM catalog
 
-From the repository root, create a fresh pair of sewing tables. The native
-writer determines the required four-point inputs from the models.
+Model 2 already identifies the nine complete four-point amplitudes that
+supplement the three-point interactions in model 1. The default physical
+construction uses just those inputs. The runner checks residues against
+the full lower amplitudes in model 2 and compares the signed result with
+the Feynman amplitude. From the repository root, try the following example.
 
 ```sh
 work=tests/results/sm-sewing
 cmake -S tests/SM-6-point -B "$work/build" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$work/build" --target hepcat-write-sewing-model hepcat-sm-six-point
-"$work/build/native/hepcat-write-sewing-model" models 1 2 "$work/inputs"
-"$work/build/hepcat-sm-six-point" . "$work/neutrinos" 10000 960239 1 \
-    --sewing-model "$work/inputs" ne Ne nm Nm nl Nl
+"$work/build/hepcat-sm-six-point" . "$work/neutrinos" 10000 960239 1 ne Ne nm Nm nl Nl
 ```
 
-The marked files select direct sewing. The runner uses the complete SM
-amplitudes in model 2 for residue tests and the signed Feynman amplitude for
-an independent comparison. To work without model 2, use `--sewing-only`
-in place of `--sewing-model`. The example then reports nine skipped cuts.
+Use a new output directory for each run. To force the ordinary constructive
+diagram method insert `--method diagrams` before the particle names.
+After changing the low-point model, rediscover the flags with
+`"$work/build/native/hepcat-write-sewing-model" --flags models 1 2`.
+It updates the header of `amps2.mdl` and preserves all amplitude rows.
+
+To export the restricted inputs separately, run
+`"$work/build/native/hepcat-write-sewing-model" models 1 2 "$work/inputs"`.
+Insert `--sewing-model "$work/inputs"` before the particle names to use
+the pair with model 2 for validation. With `--sewing-only "$work/inputs"`
+the runner omits model 2. The example then reports nine skipped cuts.
 The saved amplitude is identical. A result labeled `RESIDUES_SKIPPED` does
 not qualify as `NATIVE_PASS`. With a supplied validation catalog the runner
 also returns a nonzero status for incomplete coverage.
 
-Use a new output directory for each run. To compare with the ordinary
-constructive diagrams, replace the sewing option and directory with
-`--method diagrams`. Without any sewing options, ordinary model files
-keep their previous method selection. The separate staged checks below
+The separate staged checks below
 preserve the hand-selected inputs for comparison with the generated files.
 
 ### Sew with only three- and four-point input

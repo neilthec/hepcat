@@ -139,7 +139,7 @@ int main(int argc, char** argv) try {
         check_block(vertices, lower, {"W+", "W-", "Z", "Z", "Z"}, 0);
         return 0;
     }
-    hepcat::amplitude process({"W+", "W-", "Z", "h", "h", "h"}, vertices, lower);
+    hepcat::amplitude process({"W+", "W-", "Z", "h", "h", "h"}, vertices, lower.without_sewing_flags());
     hepcat::construct_options options;
     options.workers = 2;
     options.validation.points = 10000;

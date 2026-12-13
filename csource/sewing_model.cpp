@@ -1,6 +1,7 @@
 #include "sewing_model.hpp"
 
 #include <algorithm>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 
@@ -64,6 +65,13 @@ std::set<legs> required_contacts(const model& cubic) {
 } // namespace
 
 sewing_model make_sewing_model(const model& elementary, const model& complete_four) {
+    if (complete_four.has_sewing_flags()) {
+        // The caller can reuse the full table to check cuts. Matching is
+        // deliberately blind to unselected quartics and higher amplitudes.
+        auto matched = *complete_four.matched_sewing_inputs(&elementary);
+        matched.four_point = complete_four;
+        return matched;
+    }
     const auto cubics = elementary.cubic_inputs(complete_four);
     for (const auto& p : cubics.particles()) {
         const auto& q = complete_four.particle(p.name);
@@ -93,6 +101,38 @@ sewing_model make_sewing_model(const model& elementary, const model& complete_fo
     if (complete_four.is_sewing_four_point() && selected.size() != complete_four.vertices().size())
         throw std::invalid_argument("Could not reproduce every four-point sewing input");
     return {std::move(*matched), std::move(selected), complete_four, same ? cubics : elementary};
+}
+
+// A catalog is immutable. Its copies share the calibration, even when
+// constructing many processes in parallel. Store just the restricted view,
+// which has no cache of its own, to avoid retaining a reference to ourselves.
+struct sewing_cache {
+    std::mutex lock;
+    std::shared_ptr<const sewing_model> single, paired;
+};
+
+std::shared_ptr<sewing_cache> new_sewing_cache() {
+    return std::make_shared<sewing_cache>();
+}
+
+std::shared_ptr<const sewing_model> model::matched_sewing_inputs(const model* elementary) const {
+    if (!sewing_cache_) throw std::invalid_argument("Expected a catalog with sewing flags");
+    if (elementary && elementary->parameter_scope() != parameter_scope())
+        throw std::invalid_argument("Sewing requires compatible parameter scopes");
+    const bool paired = elementary && !same_catalog(*elementary);
+    if (paired && elementary->has_sewing_flags())
+        throw std::invalid_argument("Supply one sewing catalog or pair it with elementary interactions");
+    const std::lock_guard<std::mutex> guard(sewing_cache_->lock);
+    auto& cached = paired ? sewing_cache_->paired : sewing_cache_->single;
+    if (cached && (!paired || cached->elementary.data_ == elementary->data_)) return cached;
+    const auto selected = sewing_inputs();
+    auto fitted = make_sewing_model(paired ? *elementary : selected, selected);
+    const auto count = std::count_if(selected.vertices().begin(), selected.vertices().end(),
+                                     [](const auto& v) { return v.legs.size() == 4; });
+    if (fitted.inputs.size() != static_cast<std::size_t>(count))
+        throw std::invalid_argument("Could not match every flagged four-point amplitude");
+    cached = std::make_shared<sewing_model>(std::move(fitted));
+    return cached;
 }
 
 } // namespace hepcat

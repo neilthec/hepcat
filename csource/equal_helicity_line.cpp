@@ -275,7 +275,7 @@ std::optional<dirac_line_result> certified_dirac_line(
   }
   if (!left || !right ||
       vertices.antiparticle(external[left - 1]) != external[right - 1] ||
-      photons.size() < 4 || photons.size() > 7)
+      photons.size() < (physical ? 2u : 4u) || photons.size() > 7)
     return {};
   std::size_t orders = 1;
   for (std::size_t k = 2; k <= photons.size(); ++k)
@@ -287,7 +287,7 @@ std::optional<dirac_line_result> certified_dirac_line(
   // Additional contact, exchange or nonminimal couplings invalidate this
   // identity.
   std::set<std::vector<int>> seen;
-  auto plans = generation::diagram_plans(vertices, external);
+  auto plans = generation::spinor_tree_plans(vertices, external);
   if (plans.size() != orders)
     return {};
   const auto &m = vertices.algebra();
@@ -359,6 +359,8 @@ std::optional<dirac_line_result> certified_dirac_line(
   auto folded = current;
   folded.symmetric_kernel = true;
   const Id explicit_sum = current.equal(physical);
+  // With at most one spectator the terminal pair is already explicit.
+  if (photons.size() < 4) return dirac_line_result{explicit_sum, std::nullopt, {}};
   Id kernel = a.mul({a.pow(a.integer(orders), -1), folded.equal(physical)});
   if (!physical) {
     const Id ordered = current.ordered_equal_spurious();

@@ -41,7 +41,7 @@ meWrite["prtcls91.mdl", StringRiffle[{
   "scalar | h | h | 25 | 0 | Me | 0 | 1 |   | h | h", "======"}, "\n"] <> "\n"];
 meWrite["vars91.mdl", "Export fixture\nName | Value | Comment\nMe | 3/2 | mass\nEE | 1/3 | coupling\n======\n"];
 meWrite["func91.mdl", "Export fixture\nName | Expression\nDoubleEE | 2*EE\n======\n"];
-meOriginal = "Export fixture\r\n Amplitudes\r\nP1 | P2 | P3 | P4 | Factor | Amplitude/Factor\r\n" <>
+meOriginal = "Export fixture\r\n Amplitudes\r\nSewingModel 0\r\nP1 | P2 | P3 | P4 | Factor | Amplitude/Factor\r\n" <>
   "% retained comment\r\ne | E | A.+ |   | -Sqrt[2]*EE | x12*<12>\r\n" <>
   "e | E | A.- |   | -Sqrt[2]*EE | xt12*[12]\r\n" <>
   "================================================================\r\n";
@@ -117,7 +117,7 @@ meCheck["atomic append preserves the model's file permissions",
   !MissingQ[mePermissions] &&
     Lookup[Association[FileInformation[meFile]], "UnixPermissionsCode", Missing["Unavailable"]] === mePermissions];
 meAfter = FromCharacterCode[BinaryReadList[meFile, "Byte"], "UTF-8"];
-meCheck["original rows comments and line endings remain unchanged",
+meCheck["original sewing declaration, rows, comments and line endings remain unchanged",
   StringStartsQ[meAfter, First[StringSplit[meOriginal, "================================================================"]]] &&
     StringEndsQ[meAfter, "================================================================\r\n"] &&
     !StringContainsQ[StringDelete[meAfter, "\r\n"], "\n"]];

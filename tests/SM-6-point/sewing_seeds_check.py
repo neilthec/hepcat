@@ -48,6 +48,9 @@ def check(root, binary=None, omit=False):
         full = list(read_legs(restricted / "amps2.mdl"))
         assert Counter(map(len, cubics)) == {3: 71}
         assert len(full) == len(expected) == 9 and {tuple(sorted(p)) for p in full} == expected
+        for number in (1, 2):
+            assert not any(line.lstrip().startswith(("SewingModel ", "Sewing4 "))
+                           for line in (restricted / f"amps{number}.mdl").read_text().splitlines())
         manifest = json.loads((restricted / "sewing-inputs.json").read_text())
         for filename, digest in manifest["files"].items():
             assert fingerprint((restricted / filename).read_bytes()) == digest

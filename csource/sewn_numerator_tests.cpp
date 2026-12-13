@@ -8,7 +8,9 @@ using namespace hepcat;
 
 int main(int argc, char** argv) {
     if (argc != 3) throw std::invalid_argument("Supply the constructive and Feynman model directories");
-    model vertices(argv[1],1,"SM"), lower(argv[1],2,"SM"), feynman(argv[2],1,"SM");
+    model vertices(argv[1],1,"SM"), feynman(argv[2],1,"SM");
+    // Exercise the lower-amplitude block reducer independently of matched sewing.
+    const auto lower = model(argv[1],2,"SM",4).without_sewing_flags();
     struct example {
         std::vector<std::string> legs;
         std::size_t max_score;

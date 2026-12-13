@@ -56,10 +56,21 @@ amplitude::amplitude(std::vector<std::string> particles, model vertices, generat
             vertices_model_->is_feynman() ? generation::feynman_external(*vertices_model_, name) : name;
         masses_.push_back(vertices_model_->particle(vertex_name).mass);
     }
+    // A full flagged catalog alone provides both a restricted construction
+    // view and the independent, complete table of residue targets.
+    if (vertices_model_->has_sewing_flags()) {
+        channels_model_ = *vertices_model_;
+        sewing_model_ = channels_model_->matched_sewing_inputs();
+        vertices_model_ = sewing_model_->blocks.vertices;
+    }
 }
 amplitude::amplitude(std::vector<std::string> particles, model vertices, model channels,
                      generation_references references)
     : amplitude(std::move(particles), std::move(vertices), references) {
+    // A second flagged table must refer to the same catalog. In particular
+    // do not silently match one theory and test the cuts of another.
+    if (sewing_model_ && channels_model_ && channels.has_sewing_flags())
+        sewing_model_ = channels_model_->matched_sewing_inputs(&channels);
     if (vertices_model_->is_sewing_cubic() || vertices_model_->is_sewing_four_point() ||
         channels.is_sewing_cubic() || channels.is_sewing_four_point()) {
         if (!vertices_model_->is_sewing_cubic() || !channels.is_sewing_four_point())

@@ -86,7 +86,7 @@ int main() try {
 
     // HEPCAT uses all momenta incoming. Here legs 1 and 2 are the beams.
     std::cout << "\nElectron-positron scattering\n";
-    amplitude scattering({"e", "E", "E", "e"}, vertices, vertices, feynman);
+    amplitude scattering({"e", "E", "E", "e"}, vertices, catalog, feynman);
     std::cout << scattering.construct(construction).plain_text() << '\n';
     show_checks(scattering.last_construction().validation);
 

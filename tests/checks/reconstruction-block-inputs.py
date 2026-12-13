@@ -12,6 +12,13 @@ def legs(row):
     return tuple(x.strip() for x in row.split("|")[:-2] if x.strip())
 
 
+def block_header(rows):
+    # The charged-sewing experiment uses open polarization endpoints, not
+    # the ordinary cubic amplitudes identified by the catalog's flags.
+    columns = next(row for row in rows if row.partition("|")[0].strip() == "P1")
+    return [rows[0], "Amplitudes", columns]
+
+
 def emission(helicity, external_numerator=False):
     # Project the s12 pole of e E E e onto the two helicity spinors of the
     # auxiliary pair. The surviving terms are <r b>[k a] + <r a>[k b] or
@@ -51,7 +58,7 @@ def external_blocks(root, destination):
     for name in ("vars", "func", "prtcls"):
         shutil.copyfile(source / f"{name}3.mdl", destination / f"{name}3.mdl")
     (destination / "amps3.mdl").write_text("\n".join(
-        rows[:3] + four + [emission("+", external_numerator=True), rows[-1]]) + "\n")
+        block_header(rows) + four + [emission("+", external_numerator=True), rows[-1]]) + "\n")
 
 
 def build(root, working, checked_rows=()):
@@ -91,7 +98,7 @@ def build(root, working, checked_rows=()):
         fields = rows[i].split("|")
         rows[i] = "|".join(fields[:-2] + [" 1 ", " " + expression])
     (models / "amps4.mdl").write_text("\n".join(rows) + "\n")
-    (blocks / "amps3.mdl").write_text("\n".join(rows[:3] +
+    (blocks / "amps3.mdl").write_text("\n".join(block_header(rows) +
         [matches[0], emission("+"), emission("-"), rows[-1]]) + "\n")
     (working / "tests").mkdir()
     (working / "tests/reference-models").symlink_to((root / "tests/reference-models").resolve(),
