@@ -545,7 +545,30 @@ class sewing {
         if (mass.size() != 3 || mass.at(photon - 1) != zero) return false;
         return mass[photon % 3] == mass[(photon + 1) % 3];
     }
+    // A common frame must depend on the external process, never on the
+    // particular tree. A diagonal cubic for v, i and anti-i makes the
+    // reference normalization 2 p_v.p_i a candidate physical channel.
+    bool can_emit(const std::string& vector, const std::string& leg) const {
+        const auto conjugate = mdl.antiparticle(leg);
+        for (const auto& v : mdl.vertices()) {
+            if (v.pending_constructive_derivation || v.legs.size() != 3) continue;
+            for (size_t j = 0; j < 3; ++j) {
+                if (v.legs[j] != vector) continue;
+                const auto& l = v.legs[(j + 1) % 3];
+                const auto& r = v.legs[(j + 2) % 3];
+                if ((l == leg && r == conjugate) || (r == leg && l == conjugate))
+                    return true;
+            }
+        }
+        return false;
+    }
     int physical_spectator(int photon) {
+        // Leave the four-point matching frame and individual pole charts
+        // alone. If no massive emitter exists, keep the generic frame.
+        if (shared_frame && physical && !channel && process.size() > 4)
+            for (size_t i = 0; i < mass.size(); ++i)
+                if (mass[i] != zero && can_emit(process.at(photon - 1), process[i]))
+                    return int(i + 1);
         // Try massive momenta first. A massless momentum is also a valid
         // reference insertion when its two-leg invariant is generic here.
         for (bool massive : {true, false})

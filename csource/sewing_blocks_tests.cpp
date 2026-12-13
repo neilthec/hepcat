@@ -129,6 +129,27 @@ int main(int argc, char** argv) try {
     if (!vectors.reused_contractions || !colored.grouped_summands || !quarks.reused_contractions)
         throw std::runtime_error("Expected reuse on both vector and fermion lines in the SM");
 
+    // A massive spectator need not couple to the emitted vector. Exercise
+    // both photon helicities with a neutral spectator and both gluon
+    // helicities with a color singlet first. The two-gluon case also needs
+    // the matched adjoint current for the gluon self-interaction.
+    const auto blocks = match_vector_blocks(model(argv[1], 1, "SM", 3), model(argv[1], 2, "SM", 4));
+    if (!blocks || blocks->adjoint_contacts.empty())
+        throw std::runtime_error("Missing matched adjoint current");
+    const model cuts(argv[1], 2, "SM", 5);
+    for (const std::vector<std::string>& legs : std::vector<std::vector<std::string>>{
+             {"Z", "e", "E", "A.+", "h"}, {"Z", "e", "E", "A.-", "h"},
+             {"e", "E", "u", "U", "G.+"}, {"e", "E", "u", "U", "G.-"},
+             {"e", "E", "u", "U", "G.+", "G.-"}}) {
+        std::size_t count = 0;
+        const auto result = sew_matched_trees(*blocks, legs, count);
+        const auto extra = cuts.nonphysical_denominators(legs, result);
+        if (!count || result.complexity() == 0 || !extra.empty())
+            throw std::runtime_error("Expected a nonzero amplitude with a physical reference for " +
+                                     legs[0] + ",...," + legs.back() +
+                                     (extra.empty() ? "" : " found " + extra.front()));
+    }
+
     // Exchange of identical fermions and all permutations of four photons.
     compare(qed, {"e", "E", "E", "e", "A.+"}, 8);
     const auto photons = compare(qed, {"e", "E", "A.+", "A.+", "A.-", "A.-"}, 24);
