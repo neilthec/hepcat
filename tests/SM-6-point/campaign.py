@@ -74,6 +74,31 @@ def read(path):
     return json.loads(path.read_text())
 
 
+def lower_parts(table, through=5):
+    """Only the declared amplitude parts needed for the lower-point cuts."""
+    with table.open() as stream:
+        for line in stream:
+            if '|' in line:
+                break
+            fields = line.split()
+            if fields[:1] != ['AmplitudeParts']:
+                continue
+            legs, count, rows = map(int, fields[1:])
+            if legs < 3 or not 1 <= count <= rows:
+                raise ValueError('Invalid AmplitudeParts header in ' + str(table))
+            if legs <= through:
+                for part in range(1, count + 1):
+                    yield table.with_name(f'{table.stem}.{legs}.{part}.mdl')
+
+
+def model_inputs(directory, number):
+    # A part such as amps2.6.1.mdl does not belong to model 1.
+    for path in sorted(directory.glob(f'*[a-z]{number}.mdl')):
+        yield path
+        if path.name == f'amps{number}.mdl':
+            yield from lower_parts(path)
+
+
 @contextmanager
 def locked(path):
     with path.open('a') as f:
@@ -148,6 +173,9 @@ def freeze(work, a):
         for prefix in ('amps', 'vars', 'func', 'prtcls', 'extlib'):
             model = ROOT/'models'/('{}{}.mdl'.format(prefix, i))
             shutil.copy2(str(model), str(frozen/'models'/model.name))
+            if prefix == 'amps':
+                for part in lower_parts(model):
+                    shutil.copy2(str(part), str(frozen/'models'/part.name))
     for sub in ('source/internal/export', 'csource/external_templates',
                 'tests/reference-models/calchep', 'tests/reference-models/madgraph'):
         (frozen/sub).parent.mkdir(parents=True, exist_ok=True)

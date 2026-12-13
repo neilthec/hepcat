@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from campaign import file_digest, native_pass
+from campaign import file_digest, model_inputs, native_pass
 from inventory import ROOT, inventory
 
 
@@ -93,7 +93,7 @@ def input_signature(root, binary):
     files = [("binary", binary)]
     for directory, numbers in (("models", (1, 2)), ("tests/reference-models/calchep", (1,))):
         for number in numbers:
-            for path in sorted((root / directory).glob(f"*{number}.mdl")):
+            for path in model_inputs(root / directory, number):
                 files.append((str(path.relative_to(root)), path))
     digest = hashlib.sha256()
     for name, path in files:

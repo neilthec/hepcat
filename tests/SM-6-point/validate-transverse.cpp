@@ -49,7 +49,7 @@ int main(int argc, char **argv) try {
     if (!count || count - 1 > std::numeric_limits<std::uint64_t>::max() - first_seed || argc - first_leg < 5)
         throw std::invalid_argument("Expected a nonempty seed range and at least five legs");
     const std::vector<std::string> legs(argv + first_leg, argv + argc);
-    const model vertices(root / "models", 1, "SM"), lower(root / "models", 2, "SM");
+    const model vertices(root / "models", 1, "SM"), lower(root / "models", 2, "SM", legs.size() - 1);
     amplitude process(legs, vertices, lower);
     const ordered_shift_evaluator prediction(process, {}, 2);
     const auto values = model_parameters(vertices);

@@ -156,7 +156,7 @@ int main(int argc, char **argv) try {
       throw std::invalid_argument("invalid replay request");
     pending[seed].insert(component);
   }
-  model vertices(root / "models", 1, "SM"), lower(root / "models", 2, "SM");
+  model vertices(root / "models", 1, "SM"), lower(root / "models", 2, "SM", legs.size() - 1);
   amplitude process(legs, vertices, lower);
   precise_ordered_shift_evaluator evaluate(process);
   std::ofstream out(argv[4]);

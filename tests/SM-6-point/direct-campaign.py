@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 import time
 
-from campaign import dump, file_digest, inventory, locked, native_pass, read
+from campaign import dump, file_digest, inventory, locked, model_inputs, native_pass, read
 
 POINTS = 100000
 STAGES = ('freeze', 'screen', 'audit')
@@ -44,8 +44,8 @@ def order(manifest):
 
 def prepare(work, shards, base_seed):
     files = [work/'native', work/'manifest.tsv', work/'seeds/sewing-inputs.json', *sorted((work/'seeds').glob('*.mdl'))]
-    files.extend(sorted((work/'checkout/models').glob('*2.mdl')))
-    files.extend(sorted((work/'checkout/tests/reference-models/calchep').glob('*1.mdl')))
+    files.extend(model_inputs(work/'checkout/models', 2))
+    files.extend(model_inputs(work/'checkout/tests/reference-models/calchep', 1))
     if not (work/'seeds/amps1.mdl').is_file() or not (work/'seeds/amps2.mdl').is_file():
         raise ValueError('Build the two restricted model files before initializing the campaign')
     signature = {str(p.relative_to(work)):file_digest(p) for p in files}

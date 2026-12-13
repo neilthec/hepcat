@@ -16,6 +16,33 @@ import campaign
 
 
 class CampaignTests(unittest.TestCase):
+    def test_multipart_model_inputs_follow_lower_point_cuts(self):
+        compare = runpy.run_path(str(Path(__file__).with_name("compare-sewing.py")))
+        ordered = runpy.run_path(str(Path(__file__).parents[1]/"SM-5-point/compare-ordered.py"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root/"models"
+            directory.mkdir()
+            binary = root/"runner"
+            binary.write_text("runner")
+            table = directory/"amps2.mdl"
+            table.write_text("SM\nAmplitudeParts 5 3 3\nAmplitudeParts 6 2 2\nP1 | P2 | P3\n")
+            parts = [directory/f"amps2.{n}.{i}.mdl" for n in (5, 6) for i in range(1, 4)]
+            for path in parts:
+                path.write_text("test")
+            self.assertEqual(list(campaign.model_inputs(directory, 1)), [])
+            self.assertEqual(list(campaign.model_inputs(directory, 2)), [table, *parts[:3]])
+            self.assertFalse(set(parts).intersection(ordered["inputs"](binary, root)))
+            signature = compare["input_signature"](root, binary)
+            for path in parts[3:]:
+                path.unlink()
+            self.assertEqual(compare["input_signature"](root, binary), signature)
+            parts[2].write_text("changed cut")
+            self.assertNotEqual(compare["input_signature"](root, binary), signature)
+            parts[2].unlink()
+            with self.assertRaises(FileNotFoundError):
+                compare["input_signature"](root, binary)
+
     def test_comparison_phase_timeouts_and_exit_status(self):
         comparison = runpy.run_path(str(Path(__file__).with_name("compare-sewing.py")))
         with tempfile.TemporaryDirectory() as tmp:

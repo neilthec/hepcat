@@ -429,7 +429,7 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
 int main(int argc,char **argv) try {
     const auto s=options(argc,argv);
     if (s.audit_poles) {
-        const model catalog(s.root/"models", 2, "SM");
+        const model catalog(s.root/"models", 2, "SM", 5);
         std::size_t checked = 0, failed = 0, pending = 0;
         for (const auto& entry : catalog.vertices()) {
             if (entry.legs.size() < 4 || entry.legs.size() > 5) continue;
@@ -481,7 +481,9 @@ int main(int argc,char **argv) try {
         }
         return 0;
     }
-    const model cuts(s.root/"models",2,"SM"), reference(s.external.calchep_model_directory,1,"Feynman");
+    // Only retrieval needs the five-point table. The cuts use at most four legs.
+    const model cuts(s.root/"models",2,"SM",s.retrieve ? 5 : 4);
+    const model reference(s.external.calchep_model_directory,1,"Feynman");
     fs::create_directories(s.output);
     auto run=s.output/("run-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
     if (!fs::create_directory(run)) throw std::runtime_error("Output directory already exists");

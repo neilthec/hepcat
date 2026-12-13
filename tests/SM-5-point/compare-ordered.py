@@ -23,7 +23,10 @@ def inputs(binary, root):
     files = [binary, root / "tests/SM-5-point/inventory.json"]
     for directory, numbers in [(root / "models", (1, 2)), (root / "tests/reference-models/calchep", (1,))]:
         for n in numbers:
-            files.extend(sorted(directory.glob(f"*{n}.mdl")))
+            # The native constructors use cuts through four legs. A file
+            # ending in ".6.1.mdl" is a six-point part, not model 1.
+            files.extend(sorted(directory.glob(f"*[a-z]{n}.mdl")))
+            files.extend(sorted(directory.glob(f"amps{n}.[34].*.mdl")))
     return files
 
 

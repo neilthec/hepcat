@@ -96,7 +96,7 @@ int main(int argc, char** argv) try {
     write_text(output / "inputs.txt", inputs.str());
     std::cout << inputs.str() << "Output " << output << std::endl;
 
-    model vertices(root / "models", 1, "SM"), cuts(root / "models", 2, "SM");
+    model vertices(root / "models", 1, "SM"), cuts(root / "models", 2, "SM", legs.size() - 1);
     amplitude process(legs, vertices, cuts);
     process.set_feynman_model(model(root / "tests/reference-models/calchep", 1, "Feynman"));
     using clock = std::chrono::steady_clock;

@@ -28,7 +28,7 @@ int main(int argc, char **argv) try {
     throw std::invalid_argument("prediction directory already exists");
   std::vector<std::string> legs(argv + 7, argv + 13);
   const model vertices(root / "models", 1, "SM"),
-      lower(root / "models", 2, "SM");
+      lower(root / "models", 2, "SM", legs.size() - 1);
   amplitude process(legs, vertices, lower);
   ordered_shift_evaluator evaluate(process, {}, workers);
   const auto numeric = model_parameters(vertices);
