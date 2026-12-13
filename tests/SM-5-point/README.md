@@ -10,34 +10,31 @@ It reads the actual reports in `tests/results/spinas-output/SM-5-point/`.
 The earlier Mathematica runner keeps its own `progress.json` and records in
 `tests/results/SM-5-point/`.
 
-The November 26, 2026 C++ calculation completed all 1,422 cases across all
-11 sectors. Every expression passed a signed comparison with the independent
-Feynman calculation at 100,000 points. All 869 families passed the CalcHEP
-polarization sum and the MadGraph comparisons for every labeled photon or
-gluon helicity assignment and their sum, each at 100,000 points. The reports
-preserve the original discrepancies whenever a higher-precision replay was
-needed. Use the progress command above to check which results are available
-in a particular checkout.
+### Physical poles in model 2
 
-The nonzero results are stored in [SM factorization model 2](../../models/amps2.mdl)
-for use in six-point cuts. Both HEPCAT readers recovered the signed formulas
-for all 1,418 stored entries. The five-gluon multisets with zero, one, four
-or five negative helicities retrieve zero. Use model 1 for elementary
-diagrams and model 2 for the complete lower-point amplitudes.
+The December 13, 2026 [direct sewing calculation](../SM-6-point/README.md#require-physical-poles-at-five-and-six-points)
+used the cubic interactions and nine matched four-point inputs. It covered
+1,586 labeled assignments in 869 families, including all permutations needed
+for the photon and gluon helicity sums. Each expression passed the physical
+denominator audit, the residue, reference, spurious-pole and high-energy
+checks, and a signed comparison with the independent Feynman calculation at
+100,000 points. For every family, the optimized SPINAS export passed MadGraph
+for each labeled helicity and the sum, and CalcHEP for the polarization sum,
+at 100,000 points with matched parameters and zero widths. The validation
+reports retain the original residuals for any precision replay.
 
-Model 2 prefers expressions whose displayed denominators are physical. Among
-validated alternatives it selects the physical form when its complexity is
-at most twice that of the simplest form with apparent spurious poles.
-Within either class it selects lower complexity, then fewer leaves. The
-numerical checks still require cancellation at every apparent spurious pole.
-Run `hepcat-sm-five-point --root . --audit-poles` to list those denominators
-and their processes. This optional strict audit exits with a nonzero status
-when it finds any, including in an intentionally retained compact form.
-Each replacement has a signed 100,000-point Feynman comparison. We also
-compare it directly with the previous row at two sets of model parameters
-and check that the C++ and Wolfram model readers recover the selected formula.
-The [formula digests](../checks/fixtures/sm-five-point-promotions.tsv) identify
-the replacements relative to the November 26 archive.
+The 1,586 assignments give 1,422 distinct particle and helicity multisets.
+[SM factorization model 2](../../models/amps2.mdl) stores all 1,418 nonzero
+representatives with only physical poles. The five-gluon multisets with
+zero, one, four or five negative helicities retrieve zero. The C++ reader
+was checked for all 1,586 assignments, including the signs of permutations.
+The Wolfram reader reproduced the signed formulas for all 1,418 stored
+entries. Use model 1 for elementary interactions and model 2 for complete
+lower-point amplitudes.
+
+The November 26 archive and its [earlier replacements](../checks/fixtures/sm-five-point-promotions.tsv)
+used a different selection rule that allowed compact expressions with
+spurious denominators. The measurements below describe that earlier study.
 
 ### Ordered and ordinary construction at five points
 
@@ -59,9 +56,9 @@ have only physical denominators, and the 666 where at least one has an apparent
 spurious denominator. In the last group the ordinary expression alone displays
 one in 648 cases, the ordered expression alone in 12, and both in 6. The
 `catalog_nonphysical_denominators` column separately records the denominator
-audit of the formula retrieved from model 2 at revision `e1694bd`. Of the 1,418
-nonzero five-point entries, 1,307 have only physical denominators and 111
-display spurious denominators.
+audit of the formula retrieved from model 2 at revision `e1694bd`. Of its 1,418
+nonzero five-point entries, 1,307 had only physical denominators and 111
+displayed spurious denominators.
 
 The four vanishing amplitudes have an undefined complexity ratio of 0/0.
 Construction wall time, construction CPU time and whole-process peak memory
