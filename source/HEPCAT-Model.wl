@@ -56,25 +56,25 @@ If[FailureQ[functionList],Return[functionList]];
 {particleList,amplitudeList,variableList,functionList}
 ]
 
-ConstructiveDiagrams`Private`readModelRows[file_]:=Module[
-  {stream,line,rows={},terminated=False,result},
+ConstructiveDiagrams`Private`readModelRows[file_, visit_:Automatic]:=Module[
+  {stream,raw,line,rows={},terminated=False},
 stream=Quiet[Check[OpenRead[file],$Failed]];
 If[!MatchQ[stream,_InputStream],Return[Failure["ModelFileUnavailable",
   <|"File"->file,"MessageTemplate"->"The model file could not be opened."|>]]];
-result=CheckAbort[
+Internal`WithLocalSettings[Null,
   While[True,
-    line=ReadLine[stream];
-    If[line===EndOfFile||!StringQ[line],Break[]];
-    line=StringTrim[StringSplit[line,"|"]];
+    raw=ReadLine[stream];
+    If[raw===EndOfFile||!StringQ[raw],Break[]];
+    line=StringTrim[StringSplit[raw,"|"]];
+    (* StringSplit drops a leading empty particle slot. Keep it for the arity check. *)
+    If[visit=!=Automatic && StringStartsQ[raw,"|"],PrependTo[line,""]];
     If[line==={},Continue[]];
     If[StringContainsQ[First[line],"======"],terminated=True;Break[]];
-    AppendTo[rows,line]
+    If[visit===Automatic, AppendTo[rows,line], visit[line,StringContainsQ[raw,"|"]]]
   ];
   If[terminated,rows,Failure["UnterminatedModelFile",
     <|"File"->file,"MessageTemplate"->"The model file is missing its final separator."|>]],
-  Close[stream];Abort[]];
-Close[stream];
-result
+  Close[stream]]
 ]
 
 
@@ -167,22 +167,65 @@ res
 
 
 (* ::Input::Initialization:: *)
-ReadAmplitudes[file_,particleList_]:=Module[{rows,amplitudeList={},line,scope,parsed,tag=Unique["modelAmplitudes"]},
-rows=ConstructiveDiagrams`Private`readModelRows[file];
-If[FailureQ[rows],Return[rows]];
-scope=ConstructiveDiagrams`Private`modelParameterScope[file];
-Block[{ConstructiveDiagrams`Private`$orbitReadCache=<||>},Catch[
-Do[
-If[Length[line]>=5&&line[[3]]!="P3"&&!StringContainsQ[line[[1]],"%"],
-parsed=ConstructiveDiagrams`Private`parseModelExpression[line[[-2]],scope];
-If[FailureQ[parsed],Throw[parsed,tag]];line[[-2]]=parsed;
-parsed=If[StringStartsQ[line[[-1]],"PendingConstructiveDerivation:"], Missing["PendingConstructiveDerivation"], ConvertAmplitude[line,particleList,scope]];
-If[FailureQ[parsed],Throw[parsed,tag]];line[[-1]]=parsed;
-AppendTo[amplitudeList,line];
-];
-,{line,rows}];
-(*AddOppositeHelicityAmplitudes[amplitudeList]*)
-amplitudeList,tag]]
+(* Parse one row at a time. Model parameters in every part belong to the
+   primary file, even when the part number is a valid model number itself. *)
+ReadAmplitudes[file_, particleList_] := Module[
+  {scope, parts = <||>, tag = Unique["modelAmplitudes"], readTable, fail,
+   partFile, total, result, count, rows},
+  scope = ConstructiveDiagrams`Private`modelParameterScope[file];
+  fail[path_, reason_] := Throw[Failure["InvalidAmplitudeParts",
+    <|"File" -> path, "MessageTemplate" -> reason|>], tag];
+  readTable[path_, expected_:None] := Module[
+    {header = True, n = 0, consume, status},
+    consume[fields_, delimited_] := Module[
+      {line = fields, tokens, multiplicity, partCount, rowCount, parsed},
+      If[StringMatchQ[First[line], RegularExpression["AmplitudeParts(?:\\s.*)?"]],
+        If[expected =!= None || !header || delimited,
+          fail[path, "AmplitudeParts belongs in the main amplitude table header."]];
+        tokens = Rest[StringSplit[First[line]]];
+        If[Length[tokens] =!= 3 ||
+            !AllTrue[tokens, StringMatchQ[#, RegularExpression["[0-9]+"]] &],
+          fail[path, "Expected AmplitudeParts followed by multiplicity, part count and row count."]];
+        {multiplicity, partCount, rowCount} = FromDigits /@ tokens;
+        If[multiplicity < 3 || !(1 <= partCount <= rowCount) ||
+            Max[multiplicity, rowCount] >= 2^64 || KeyExistsQ[parts, multiplicity],
+          fail[path, "Invalid counts or duplicate multiplicity in AmplitudeParts."]];
+        AssociateTo[parts, multiplicity -> {partCount, rowCount}];
+        Return[Null]];
+      If[!delimited, Return[Null]];
+      header = False;
+      If[First[line] === "P1" || StringContainsQ[First[line], "%"], Return[Null]];
+      If[expected =!= None && (Length[line] < 5 || MemberQ[Take[line, 3], ""] ||
+          Count[Drop[line, -2], Except[""]] =!= expected),
+        fail[path, "An amplitude has the wrong multiplicity for this part."]];
+      If[Length[line] < 5 || line[[3]] === "P3", Return[Null]];
+      parsed = ConstructiveDiagrams`Private`parseModelExpression[line[[-2]], scope];
+      If[FailureQ[parsed], Throw[parsed, tag]];
+      line[[-2]] = parsed;
+      parsed = If[StringStartsQ[line[[-1]], "PendingConstructiveDerivation:"],
+        Missing["PendingConstructiveDerivation"], ConvertAmplitude[line, particleList, scope]];
+      If[FailureQ[parsed], Throw[parsed, tag]];
+      line[[-1]] = parsed;
+      Sow[line, tag]; ++n];
+    status = ConstructiveDiagrams`Private`readModelRows[path, consume];
+    If[FailureQ[status], Throw[status, tag]];
+    If[expected =!= None && n == 0, fail[path, "Empty amplitude part."]];
+    n];
+  Block[{ConstructiveDiagrams`Private`$orbitReadCache = <||>}, Catch[
+    result = Reap[
+      readTable[file];
+      Do[
+        {count, rows} = parts[m];
+        total = 0;
+        Do[
+          partFile = FileNameJoin[{DirectoryName[file],
+            FileBaseName[file] <> "." <> ToString[m] <> "." <> ToString[i] <> ".mdl"}];
+          total += readTable[partFile, m],
+          {i, count}];
+        If[total =!= rows, fail[file, "Amplitude part row count does not match the declaration."]],
+        {m, Keys[parts]}],
+      tag][[2]];
+    If[result === {}, {}, First[result]], tag]]
 ]
 
 

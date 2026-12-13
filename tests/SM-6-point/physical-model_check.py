@@ -28,6 +28,15 @@ def reject_manifest(path, candidate, message):
 def check(build, work):
     seed_dir = work / "seeds"
     sewing_seeds.build(ROOT / "models", seed_dir)
+    # Test publication from the lower table even when the checkout already
+    # supplies its six-point rows in separate parts.
+    lower = work / "lower"
+    lower.mkdir()
+    (lower / "prtcls2.mdl").write_bytes((ROOT / "models/prtcls2.mdl").read_bytes())
+    with (ROOT / "models/amps2.mdl").open("rb") as src, (lower / "amps2.mdl").open("wb") as dest:
+        for line in src:
+            if not line.lstrip().startswith(b"AmplitudeParts "):
+                dest.write(line)
     writer = build / "hepcat-sm-physical-model"
     sewing = build / "hepcat-sm-physical-sewing"
     cases = {
@@ -63,10 +72,22 @@ def check(build, work):
             if not file.exists():
                 file.write_bytes((ROOT / "models" / file.name).read_bytes())
         for shared in (False, True):
-            count = stage["write_table"](ROOT / "models", table, points, body, shared)
+            count = stage["write_table"](lower, table, points, body, shared)
             if count != (3 if points == 5 else 2):
                 raise AssertionError("Failed to omit the zero and consolidate helicity permutations")
             subprocess.run([writer, "verify", work, *args], check=True)
+        original = table.read_bytes()
+        header = stage["table_header"](points).encode()
+        rows = original.split(header, 1)[1].splitlines(keepends=True)[:count]
+        limit = len(header) + max(map(len, rows)) + len(b"======\n")
+        files = stage["partition_table"](table, points, count, limit)
+        if len(files) < 2 or any(f.stat().st_size > limit for f in files):
+            raise AssertionError("Failed to respect the requested part size")
+        subprocess.run([writer, "verify", work, *args], check=True)
+        files[-1].unlink()
+        if not subprocess.run([writer, "verify", work, *args], stderr=subprocess.PIPE).returncode:
+            raise AssertionError("A missing part must not be interpreted as implicit zeros")
+        table.write_bytes(original)
         # Changing just the overall sign must invalidate the round trip even
         # though every polarization-summed squared amplitude would agree.
         table.write_text(table.read_text().replace(" | 1 | Shared[", " | -1 | Shared[", 1))

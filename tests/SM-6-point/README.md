@@ -84,6 +84,13 @@ including permutations of identical particles. Use `--candidate` only for
 a private table while checks are pending. Before installing a verified
 table, check the native and external reports for every row and confirm
 that the lower-point table used for the next audit has the same digest.
+For the six-point table, add `--shared --part-bytes 48000000` to the
+staging command. The writer keeps the lower amplitudes in `amps2.mdl`
+and divides the new rows among numbered files such as `amps2.6.1.mdl`.
+Each row stays intact. The main header gives the multiplicity, number of
+files and total number of new rows. The final retrieval check reads these
+files as one model. Copy all the files together and check the digests in
+`model-summary.json` before publishing.
 Run `python3 tests/SM-6-point/physical-model_check.py --build "$work/build"`
 to test both table formats and the rejection of a sign change.
 

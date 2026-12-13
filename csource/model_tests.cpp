@@ -45,6 +45,44 @@ struct fixture {
         if (!(f << body)) throw std::runtime_error("could not write fixture");
     }
 };
+void amplitude_parts_test() {
+    fixture files;
+    files.write("vars1.mdl", "Name|Value|Comment\ng|2|coupling\n======\n");
+    files.write("func1.mdl", "Name|Expression\n======\n");
+    files.write("prtcls1.mdl", "h|h|h|25|0|0|0|1||h|h\ns|s|s|26|0|0|0|1||s|s\n======\n");
+    const std::string base = "h|h|h||g|1\n";
+    const std::string a = "h|h|h|h|h|h|1|Shared[g;-2;*:1,2]\n";
+    const std::string b = "s|h|h|h|h|h|g|3\n";
+    const std::string header = "P1|P2|P3|P4|P5|P6|Factor|Amplitude/Factor\n";
+    const std::string end = "======\n";
+    const std::string declaration = "AmplitudeParts 6 2 2\n";
+    auto load = [&] { return model(files.dir, 1, "PartTest"); };
+    files.write("amps1.mdl", base + a + b + end);
+    const auto original = load();
+    files.write("amps1.mdl", declaration + base + end);
+    files.write("amps1.6.1.mdl", header + a + end);
+    rejects(load, "missing amplitude part was silently read as zero");
+    const model lower(files.dir, 1, "PartTest", 5);
+    check(lower.vertices().size() == 1, "multiplicity cutoff required an unused amplitude part");
+    files.write("amps1.6.2.mdl", header + b + end);
+    const auto split = load();
+    check(split.vertices().size() == 3, "lost an amplitude in a split table");
+    for (const auto& v : original.vertices())
+        check(original.retrieve_amplitude(v.legs).str() == split.retrieve_amplitude(v.legs).str(),
+              "splitting a table changed the amplitude or its parameter scope");
+    for (const std::string invalid : {"6 2", "2 2 2", "6 0 0", "-6 2 2", "6 +2 2",
+                                      "6 2 3", "6 2 1", "6 2 2 extra", "6 2 2\nAmplitudeParts 06 1 1"}) {
+        files.write("amps1.mdl", "AmplitudeParts " + invalid + "\n" + base + end);
+        rejects(load, "invalid amplitude part declaration: " + invalid);
+    }
+    files.write("amps1.mdl", base + declaration + end);
+    rejects(load, "accepted an amplitude part declaration after the first row");
+    files.write("amps1.mdl", declaration + base + end);
+    for (const auto& bad : {header + end, b, base + end, declaration + b + end}) {
+        files.write("amps1.6.2.mdl", bad);
+        rejects(load, "accepted an empty, truncated, wrong-multiplicity or nested part");
+    }
+}
 // An EFT may give a spin-one field additional cubic interactions. Only the
 // minimal one-derivative spinor monomial permits the mutual-frame shortcut.
 void cubic_current_recognition() {
@@ -679,6 +717,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         fixture_tests();
+        amplitude_parts_test();
         cubic_current_recognition();
         massive_cubic_recognition();
         massless_locality_controls();

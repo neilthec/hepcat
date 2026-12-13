@@ -39,20 +39,40 @@ numbered ", Cell[BoxData[RowBox[{"3"}]], "InlineFormula"],
      Cell[BoxData[RowBox[{"{", "particles", ",", " ", "amplitudes", ",", " ",
          "variables", ",", " ", "functions", "}"}]], "InlineFormula"], ". \
 Usually you can pass it on unchanged rather than unpacking its tables."}],
-   "Notes"], Cell[TextData[{"The amplitude column uses angle and square \
-brackets. For example, [13]<24> is the product of two brackets. In \
-<1,(2+3),4], the insertion is the sum of momenta 2 and 3. The particle table \
-identifies the ordinary massive and massless spinors. A marked endpoint such \
-as p3 in <p3,1> is a polarization spinor that still needs its photon \
-reference choice."}], "Notes"],
-  Cell[TextData[{"The bundled QED factorization catalogs contain amplitudes \
-through nine external legs. Choose model 4 for AllPhysical or model 5 for \
-AllSpurious. Some large rows are stored as signed sums over external particle \
-labels. ", ButtonBox["RetreiveAmplitude", BaseStyle -> "Link",
-      ButtonData -> "paclet:HEPCAT/ref/RetreiveAmplitude"], " evaluates the \
-permutations, fixes each photon reference in the requested expression and \
-returns ordinary spinor products. The same expansion is used when the row \
-participates in factorization."}], "Notes"],
+   "Notes"], Cell[TextData[{"If you copy a model, keep its amplitude files \
+together. For example, the header ",
+     Cell[BoxData[RowBox[{"AmplitudeParts", " ", "6", " ", "3", " ",
+         "1200"}]], "InlineFormula"], Cell[BoxData[RowBox[{" ", "in", " "}]],
+      "InlineFormula"], Cell[BoxData[RowBox[{"amps2", ".", "mdl"}]],
+      "InlineFormula"], Cell[BoxData[RowBox[{" ", "tells", " ", "[",
+         "ReadModel", "]", "(", "paclet", ":", "HEPCAT", "/", "ref", "/",
+         "ReadModel", ")", " ", "to", " ", "read", " ", "1", ",", "200", " ",
+         "six", "-", "point", " ", "amplitudes", " ", "from", " "}]],
+      "InlineFormula"], ButtonBox["ReadModel", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/ReadModel"],
+     " to read 1,200 six-point amplitudes from ",
+     Cell[BoxData[RowBox[{"amps2", ".6", ".1", ".", "mdl"}]],
+      "InlineFormula"], Cell[BoxData[RowBox[{",", " "}]], "InlineFormula"],
+     Cell[BoxData[RowBox[{"amps2", ".6", ".2", ".", "mdl"}]],
+      "InlineFormula"], Cell[BoxData[RowBox[{" ", "and", " "}]],
+      "InlineFormula"], Cell[BoxData[RowBox[{"amps2", ".6", ".3", ".",
+         "mdl"}]], "InlineFormula"], " in the same directory. Load model 2 as \
+usual. A missing part or an incorrect total returns a failure so that missing \
+data cannot be mistaken for a zero amplitude."}], "Notes"],
+  Cell[TextData[{"The amplitude column uses angle and square brackets. For \
+example, [13]<24> is the product of two brackets. In <1,(2+3),4], the \
+insertion is the sum of momenta 2 and 3. The particle table identifies the \
+ordinary massive and massless spinors. A marked endpoint such as p3 in <p3,1> \
+is a polarization spinor that still needs its photon reference choice."}],
+   "Notes"], Cell[TextData[{"The bundled QED factorization catalogs contain \
+amplitudes through nine external legs. Choose model 4 for AllPhysical or \
+model 5 for AllSpurious. Some large rows are stored as signed sums over \
+external particle labels. ", ButtonBox["RetreiveAmplitude",
+      BaseStyle -> "Link", ButtonData ->
+       "paclet:HEPCAT/ref/RetreiveAmplitude"], " evaluates the permutations, \
+fixes each photon reference in the requested expression and returns ordinary \
+spinor products. The same expansion is used when the row participates in \
+factorization."}], "Notes"],
   Cell[TextData[{"Particle names in a process are strings from that model, \
 including their case and helicity suffixes. In the bundled QED model, ",
      Cell[BoxData[RowBox[{"\"e\""}]], "InlineFormula"],

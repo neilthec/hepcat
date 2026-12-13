@@ -38,7 +38,7 @@ def extract_rows(source, multiplicity, allowed):
     title = (b"SM cubic sewing inputs\n" if multiplicity == 3 else b"SM complete four-point sewing inputs\n")
     output, selected, seen = [title], [], set()
     for n, raw in enumerate(source.read_bytes().splitlines(keepends=True), start=1):
-        if n == 1 or raw.strip().startswith(b"VanishingTransverseBoundary "):
+        if n == 1 or raw.strip().startswith((b"VanishingTransverseBoundary ", b"AmplitudeParts ")):
             continue
         fields = [value.strip() for value in raw.decode().split("|")]
         if len(fields) == 1 or fields[0] == "P1":

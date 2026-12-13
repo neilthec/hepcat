@@ -901,6 +901,8 @@ The amplitude column uses angle and square brackets. For example, `[13]<24>` is 
 
 For a calculation at a fixed multiplicity, `model(directory, number, scope, maximum_multiplicity)` reads only vertices and amplitudes through that number of external legs. The particle and parameter definitions retain their original scope. The QED catalog runner uses the largest selected process as its limit. Looking up a larger process in a bounded model reports the cutoff. The three-argument constructor reads the complete table.
 
+A large model may split a multiplicity across several files. For example, `AmplitudeParts 6 3 1200` in the header of `amps2.mdl` declares 1,200 six-point rows divided among `amps2.6.1.mdl`, `amps2.6.2.mdl` and `amps2.6.3.mdl`. Keep all parts beside the main table. Each part uses the same row format, parameter scope and final `======` separator. The reader checks the multiplicity and total row count. A model limited to five points skips these files entirely.
+
 The table syntax is `LegOrbit[groups;projections;common;formula]`. The last field is the spinor formula to sum. For example, `-1.3,+5.6` antisymmetrizes legs 1 and 3 and symmetrizes legs 5 and 6. The reader permutes the external labels, applies the listed substitutions to marked polarization endpoints, and multiplies the sum by the common factor. The rule `A5=6` takes the angle endpoint of photon 5 from leg 6. The rule `A5=5@1` uses the square spinor of leg 5 contracted with momentum 1. A dash denotes an empty group or substitution list.
 
 ```cpp

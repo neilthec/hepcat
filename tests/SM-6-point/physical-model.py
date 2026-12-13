@@ -9,7 +9,8 @@ Build hepcat-sm-physical-model in tests/SM-6-point. From the run directory:
 Use staged-five/models in the six-point residue checks. A candidate is private
 and may precede validation. For a validated stage remove --candidate, supply
 the completed manifest and choose a fresh output directory. Then run with
---models verified-five/models --points 6 and the matching six-point manifest.
+--models verified-five/models --points 6 --shared --part-bytes 48000000 and
+the matching six-point manifest. The public model reader verifies every part.
 
 The campaign supplies one TSV row per labeled helicity. Its columns are legs
 (comma-separated), path (graph relative to the TSV or absolute), sha256 and,
@@ -83,6 +84,8 @@ def write_table(models, staged, points, body, shared):
     count = 0
     with (models / "amps2.mdl").open(newline="") as old, staged.open("w", newline="") as dest:
         for line in old:
+            if line.lstrip().startswith("AmplitudeParts "):
+                raise ValueError("Stage from the unsplit lower-point table")
             if line.lstrip().startswith("===="):
                 separator = line
                 break
@@ -98,7 +101,7 @@ def write_table(models, staged, points, body, shared):
             dest.write(line)
         else:
             raise ValueError("Missing model terminator")
-        dest.write(" | ".join(f"P{i+1}" for i in range(points)) + " | Factor | Amplitude/Factor\n")
+        dest.write(table_header(points))
         with body.open() as rows:
             for line in rows:
                 fields = [s.strip() for s in line.split("|")]
@@ -117,7 +120,67 @@ def write_table(models, staged, points, body, shared):
     return count
 
 
-def build(models, manifest, points, binary, output, candidate=False, shared=False):
+def table_header(points):
+    return " | ".join(f"P{i+1}" for i in range(points)) + " | Factor | Amplitude/Factor\n"
+
+
+def partition_table(table, points, expected, limit):
+    """Split only the freshly written last block, preserving every row byte for byte."""
+    header = table_header(points).encode()
+    end = b"======\n"
+    files = []
+    count = 0
+    part = None
+    try:
+        with table.open("rb") as source:
+            for line in source:
+                if line == header:
+                    break
+            else:
+                raise ValueError("No new amplitude block")
+            for line in source:
+                if line.lstrip().startswith(b"===="):
+                    break
+                if len(header) + len(line) + len(end) > limit:
+                    raise ValueError("A single amplitude exceeds the part size")
+                if part is None or part.tell() + len(line) + len(end) > limit:
+                    if part is not None:
+                        part.write(end)
+                        part.close()
+                    path = table.with_name(f"{table.stem}.{points}.{len(files)+1}.mdl")
+                    part = path.open("xb")
+                    files.append(path)
+                    part.write(header)
+                part.write(line)
+                count += 1
+            else:
+                raise ValueError("Missing terminator in the new block")
+            if count != expected or not count or source.read().strip():
+                raise ValueError("Incorrect row count or trailing data in staged table")
+            part.write(end)
+    finally:
+        if part is not None:
+            part.close()
+
+    # Write the declaration before the first column header, then copy the lower
+    # amplitudes unchanged. The caller works inside a private staging directory.
+    primary = table.with_suffix(".tmp")
+    with table.open("rb") as source, primary.open("xb") as output:
+        title = source.readline()
+        if not title or b"|" in title:
+            raise ValueError("Expected the SM table title before the columns")
+        output.write(title)
+        output.write(f"AmplitudeParts {points} {len(files)} {count}\n".encode())
+        for line in source:
+            if line == header:
+                break
+            output.write(line)
+        output.write(end)
+    primary.replace(table)
+    return files
+
+
+def build(models, manifest, points, binary, output, candidate=False, shared=False, part_bytes=None):
     if output.exists() or models.name != "models":
         raise ValueError("Supply a models directory and a new output path")
     manifest_hash = digest(manifest)
@@ -146,12 +209,15 @@ def build(models, manifest, points, binary, output, candidate=False, shared=Fals
             subprocess.run([binary, "write", models, str(points), graphs, body], check=True, stdout=log)
             count = write_table(models, table, points, body, shared)
             body.unlink()
+            parts = partition_table(table, points, count, part_bytes) if part_bytes is not None else []
             subprocess.run([binary, "verify", staged, str(points), graphs, body], check=True, stdout=log)
         if any(digest(path) != expected for _, path, expected in entries) or digest(manifest) != manifest_hash:
             raise ValueError("Campaign inputs changed during staging")
         shutil.copyfile(manifest, work / "manifest.tsv")
         summary = dict(points=points, candidate=candidate, labeled=len(entries), rows=count,
-                       implicit_zeros=len(signatures) - count, shared=shared, bytes=table.stat().st_size,
+                       implicit_zeros=len(signatures) - count, shared=shared,
+                       bytes=sum(p.stat().st_size for p in [table, *parts]),
+                       parts={p.name: digest(p) for p in parts},
                        sha256=digest(table), parent_sha256=digest(models / "amps2.mdl"),
                        manifest_sha256=manifest_hash)
         (work / "model-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -168,4 +234,5 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--candidate", action="store_true", help="Private stage pending numerical checks")
     parser.add_argument("--shared", action="store_true", help="Keep the compact model graph for large rows")
+    parser.add_argument("--part-bytes", type=int, help="Store new rows in parts of at most this many bytes")
     build(**vars(parser.parse_args()))

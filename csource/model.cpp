@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -31,17 +32,58 @@ std::string read_file(const fs::path& path) {
     if (in.bad()) throw std::runtime_error("cannot read model file " + path.string());
     return out.str();
 }
-template <class F> void read_rows(const fs::path& path, bool require_separator, F handle) {
+struct amplitude_parts {
+    std::size_t legs, files, rows;
+};
+void declare_parts(const std::string& line, std::vector<amplitude_parts>& parts) {
+    std::istringstream tokens(line);
+    std::string word;
+    tokens >> word; // AmplitudeParts
+    auto positive = [&]() {
+        if (!(tokens >> word)) throw std::invalid_argument("incomplete AmplitudeParts declaration");
+        std::size_t value = 0;
+        const auto end = word.data() + word.size();
+        const auto parsed = std::from_chars(word.data(), end, value);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || !value)
+            throw std::invalid_argument("AmplitudeParts expects positive decimal integers");
+        return value;
+    };
+    const amplitude_parts batch{positive(), positive(), positive()};
+    if (batch.legs < 3 || batch.files > batch.rows || tokens >> word)
+        throw std::invalid_argument("invalid AmplitudeParts multiplicity, file count or row count");
+    for (const auto& existing : parts)
+        if (batch.legs == existing.legs)
+            throw std::invalid_argument("duplicate AmplitudeParts multiplicity");
+    parts.push_back(batch);
+}
+template <class F>
+void read_rows(const fs::path& path, bool require_separator, F handle,
+               std::vector<amplitude_parts>* parts = nullptr, bool part_file = false) {
     std::ifstream in(path);
     if (!in) throw std::runtime_error("cannot open model file " + path.string());
     std::string line;
     size_t number = 0;
+    bool header = true;
     while (std::getline(in, line)) {
         ++number;
         const auto start = line.find_first_not_of(" \t\r");
         if (start == std::string::npos) continue;
-        if (line.compare(start, 4, "====") == 0) return;
+        if (line.compare(start, part_file ? 6 : 4, part_file ? "======" : "====") == 0) return;
+        constexpr std::string_view directive = "AmplitudeParts";
+        if ((parts || part_file) && line.compare(start, directive.size(), directive) == 0 &&
+            (start + directive.size() == line.size() ||
+             std::string_view(" \t\r|").find(line[start + directive.size()]) != std::string_view::npos)) {
+            try {
+                if (part_file || !header || line.find('|') != line.npos)
+                    throw std::invalid_argument("AmplitudeParts must be in the main amplitude file header");
+                declare_parts(line, *parts);
+            } catch (const std::exception& e) {
+                throw std::invalid_argument(path.string() + ":" + std::to_string(number) + ": " + e.what());
+            }
+            continue;
+        }
         if (line.find('|') == std::string::npos) continue;
+        header = false;
         fields row;
         size_t i = 0;
         while (i < line.size()) {
@@ -270,7 +312,7 @@ struct model::data {
                                  int_field(arena, parse(row[7])), row[8], row[9], row[10]});
         });
         if (particles.empty()) throw std::invalid_argument("empty particle model");
-        read_rows(file(feynman ? "lgrng" : "amps"), !feynman, [&](const fields& row) {
+        auto read_vertex = [&](const fields& row, std::size_t part_legs = 0) {
             if (row[0] == "P1" || row[0].find('%') != std::string::npos) return;
             if (row.size() < 5 || (feynman && row.size() != 6))
                 throw std::invalid_argument("invalid vertex arity");
@@ -284,6 +326,8 @@ struct model::data {
                 if (!feynman) massive.push_back(find(row[i]).mass != "0");
                 v.legs.push_back(row[i]);
             }
+            if (part_legs && v.legs.size() != part_legs)
+                throw std::invalid_argument("amplitude multiplicity differs from AmplitudeParts declaration");
             if (v.legs.size() > maximum_multiplicity) return;
             v.factor = parse(row[row.size() - 2]);
             if (feynman && feynman_tensor(arena, v.factor))
@@ -306,7 +350,27 @@ struct model::data {
                 }
             }
             vertices.push_back(std::move(v));
-        });
+        };
+        const auto table = file(feynman ? "lgrng" : "amps");
+        std::vector<amplitude_parts> parts;
+        read_rows(table, !feynman, read_vertex, feynman ? nullptr : &parts);
+        // Stream additional rows into the same algebra and parameter scope.
+        // Lower-point users never need to open the higher multiplicities.
+        for (const auto& batch : parts) {
+            if (batch.legs > maximum_multiplicity) continue;
+            const auto before = vertices.size();
+            const auto prefix = table.stem().string() + "." + std::to_string(batch.legs) + ".";
+            for (std::size_t i = 0; i < batch.files; ++i) {
+                const auto path = dir / (prefix + std::to_string(i + 1) + ".mdl");
+                const auto start = vertices.size();
+                read_rows(path, true, [&](const fields& row) { read_vertex(row, batch.legs); }, nullptr, true);
+                if (vertices.size() == start)
+                    throw std::invalid_argument(path.string() + ": empty amplitude part");
+            }
+            if (vertices.size() - before != batch.rows)
+                throw std::invalid_argument(table.string() + ": wrong number of amplitude rows for multiplicity " +
+                                            std::to_string(batch.legs));
+        }
     }
 };
 
