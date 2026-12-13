@@ -190,7 +190,11 @@ class spin_tensor_plan {
 
     // Number input slots first. Intermediate arrays are recycled only after
     // the last consuming instruction, including repeated operands and roots.
-    std::string emit(const std::vector<unsigned>& roots, const shape& degree, const std::string& metric) {
+    std::string emit(const std::vector<unsigned>& roots, const shape& degree, const std::string& metric,
+                     const std::string& checked_helicities = {}) {
+        const bool track = !checked_helicities.empty();
+        if (track && roots.size() != 1)
+            throw std::logic_error("Conditioned tensor evaluation requires a single colorless amplitude");
         for (auto id : roots)
             ++nodes[id].uses;
         // A single-use product can write straight into its sum when each
@@ -242,14 +246,19 @@ class spin_tensor_plan {
         if (too_large())
             return {};
         std::ostringstream out;
-        out << "    auto* a = spin_workspace<cdouble,true>(" << workspace << ");\n" << init.str();
+        if (!track) out << "    using Scalar = cdouble;\n";
+        out << "    auto* a = spin_workspace<Scalar,true>(" << workspace << ");\n" << init.str();
         table(out, "ops", operations);
         table(out, "scatter", maps);
-        if (!operations.empty())
-            out << R"cpp(    const auto product=[](const cdouble& x, const cdouble& y) {
+        if (!operations.empty()) {
+            if (track)
+                out << "    const auto product=[](Scalar x, Scalar y) { return x*y; };\n";
+            else
+                out << R"cpp(    const auto product=[](const cdouble& x, const cdouble& y) {
         return cdouble{x.real()*y.real()-x.imag()*y.imag(),x.real()*y.imag()+x.imag()*y.real()};
     };
-    const unsigned* pc=ops;
+)cpp";
+            out << R"cpp(    const unsigned* pc=ops;
     while (pc != ops + sizeof(ops)/sizeof(*ops)) {
         const unsigned op=*pc++;
         const bool add=(op&4)!=0;
@@ -282,7 +291,7 @@ class spin_tensor_plan {
                     for(unsigned i=0;i<nx;++i)
                         for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]=product(x[i],y[j]);
                 } else {
-                    if (!add) std::fill_n(dst,n,cdouble{});
+                    if (!add) std::fill_n(dst,n,Scalar{});
                     for(unsigned i=0;i<nx;++i)
                         for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]+=product(x[i],y[j]);
                 }
@@ -290,6 +299,7 @@ class spin_tensor_plan {
         }
     }
 )cpp";
+        }
         // Each longitudinal projection has two normalized slot assignments.
         // A mixed slot occurs once per term, with a 1/sqrt(2) in the amplitude.
         out << "    static constexpr ldouble weight[] = {";
@@ -312,7 +322,25 @@ class spin_tensor_plan {
             out << "        const auto basis" << i << "=a[" << root.offset << (root.size == 1 ? "" : "+s")
                 << "];\n";
         }
-        out << "        total+=weight[s]*(" << metric << ");\n    }\n    return total;\n";
+        if (track) {
+            // Decode only an ill-conditioned projection. amp_squared performs
+            // the existing Bose retry and includes its longitudinal normalization.
+            out << "        if (hepcat_spinas::relative_condition(basis0) > "
+                   "1/std::sqrt(std::numeric_limits<ldouble>::epsilon())) {\n"
+                << "            Spins spins" << checked_helicities << ";\n";
+            unsigned stride = 1;
+            for (unsigned j = 0; j < degree.size(); ++j) {
+                const int rank = degree[j];
+                if (rank == 0) continue;
+                out << "            spins[" << j << "] = 2*int((s/" << stride << ")%"
+                    << rank + 1 << ")-" << rank << ";\n";
+                stride *= rank + 1;
+            }
+            out << "            total += amp_squared(spins);\n"
+                   "        } else total += weight[s]*std::norm(basis0.value);\n";
+        } else
+            out << "        total+=weight[s]*(" << metric << ");\n";
+        out << "    }\n    return total;\n";
         return out.str();
     }
 };

@@ -1260,8 +1260,8 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
 // caches as the polarized evaluator. A cached node is independent of its
 // position among the slots because each leg will be symmetrized.
 std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_color_basis& basis,
-                        const std::string& metric) {
-    if (!p.optimized || (!p.has_higher_spin && !p.colored) || !p.conditioned_components.empty() ||
+                        const std::string& metric, const ints& helicities, bool track) {
+    if (!p.optimized || (!p.has_higher_spin && !p.colored) ||
         !p.color_tables.empty() || tree.size() > 100000)
         return {};
     ints rank(perm.size());
@@ -1275,7 +1275,7 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
     }
     if (total < 4 || total > 12)
         return {};
-    compiler gen{tree, p, perm, false, {}, {}};
+    compiler gen{tree, p, perm, track, {}, {}};
     spinas_detail::spin_tensor_plan tensors;
     std::map<Id, bool> depends;
     auto spinning = [&](auto& self, Id id) -> bool {
@@ -1352,17 +1352,26 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
                 auto& entry = entries[col];
                 if (!entry.empty())
                     entry += " + ";
-                entry += table + "[" + std::to_string(2 * i + j) + "]";
+                const auto value = table + "[" + std::to_string(2 * i + j) + "]";
+                entry += track ? "Scalar(" + value + ")" : value;
             }
         return memo[id] = tensors.leaf(std::move(degree), std::move(entries));
     };
     std::vector<unsigned> roots;
     for (auto root : basis.amplitudes) {
         roots.push_back(compile(compile, root));
-        if (!supported || !gen.expressions.empty())
+        if (!supported || (!track && !gen.expressions.empty()))
             return {};
     }
-    return tensors.emit(roots, rank, metric);
+    auto body = tensors.emit(roots, rank, metric, track ? integer_list(helicities) : "");
+    if (body.empty() || !track) return body;
+    // Propagate the same forward-error estimate as the polarized evaluator,
+    // including purely kinematic subexpressions which may themselves cancel.
+    std::ostringstream prelude;
+    prelude << "    using Scalar = hepcat_spinas::conditioned_complex;\n";
+    for (size_t i = 0; i < gen.expressions.size(); ++i)
+        prelude << "    const Scalar v" << i << " = " << gen.expressions[i] << ";\n";
+    return prelude.str() + body;
 }
 
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
@@ -1669,7 +1678,8 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 }
             }
             if (tensor_sums.size() == p.project.helicities.size()) {
-                auto body = tensor_body(p, tree, perm, basis, metric);
+                const bool track = p.conditioned_components.count(p.functions.size() - 1) != 0;
+                auto body = tensor_body(p, tree, perm, basis, metric, target, track);
                 if (!body.empty()) tensor_sums.emplace_back(p.functions.size() - 1, std::move(body));
             }
             p.project.helicities.push_back(target);

@@ -153,7 +153,12 @@ row. It uses the physical massless helicities in the original leg order
 and ignores the massive spin entries. The result includes the color sum.
 The validator applies the initial averages and identical-particle factor
 once, just as it does for an explicit sum of `amp_squared(spins)`.
-Exports without this method still work through explicit summation.
+For massive vectors with identical photons, inverse spinor products can
+make individual projections sensitive to cancellation. In this case the
+optimized spin sum carries a roundoff estimate for each spin projection.
+Only a poorly conditioned projection goes back through `amp_squared` to
+try equivalent permutations. That result already includes longitudinal
+normalization. Exports without a spin schedule still use explicit summation.
 
 The native C++ MadEvent bridge also uses this sum for supported colorless
 tree processes. Keep `nhel = 0`. HEPCAT checks the generated helicity table

@@ -142,6 +142,27 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
                             code.find("amp_squared(spins)", sum) == std::string::npos)))
             throw std::runtime_error("Incorrect mixed vector and fermion spin sum export");
     }
+    // A photon reference denominator activates the Bose conditioning test.
+    // Keep the massive tensor sum and recover just a suspect projection.
+    auto with_photons = legs;
+    with_photons.insert(with_photons.end(), {"A.+", "A.+"});
+    masses.insert(masses.end(), {"0", "0"});
+    const auto guarded = "Times[" + polynomial +
+        ",Power[SpinorChain[Spinor[\"Helicity\",\"Angle\",5],Mom[1],"
+        "Spinor[\"Helicity\",\"Square\",5]],-1]]";
+    options.code_style = spinas_code_style::optimized;
+    options.fixed_helicities = {{4, 2}, {5, 2}};
+    const auto path = directory / "conditioned";
+    const auto project = write_spinas_process(path, sm, {{with_photons, amp_expression(guarded, masses)}}, options);
+    std::ifstream generated(path / "process.cpp");
+    const std::string code{std::istreambuf_iterator<char>(generated), {}};
+    if (!project.has_fixed_helicity_spin_sum ||
+        code.find("relative_condition(basis0)") == std::string::npos ||
+        code.find("spins[0] = 2*int((s/1)%2)-1;") == std::string::npos ||
+        code.find("spins[3] = 2*int((s/12)%3)-2;") == std::string::npos ||
+        code.find("total += amp_squared(spins);") == std::string::npos ||
+        code.find("weight[s]*std::norm(basis0.value)") == std::string::npos)
+        throw std::runtime_error("Missing per-projection stability check in tensor sum");
 }
 
 // A single mixed-helicity source supplies both photon orders. In the
