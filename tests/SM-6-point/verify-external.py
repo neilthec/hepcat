@@ -43,7 +43,7 @@ def verify_calchep(directory, points, seed):
     return "PRECISION_REPLAY_PASS"
 
 
-def verify_matched_replay(report, points, seed):
+def verify_matched_replay(report, points, seed, *, point_offset=0):
     """Verify the remaining row/point discrepancies at shared on-shell momenta."""
     required = {"MatchedBinary128", "ChartMismatchPoints", "ReferenceChartComparison", "SPINASPrecisionBuildJSON"}
     if required.isdisjoint(report):
@@ -69,7 +69,7 @@ def verify_matched_replay(report, points, seed):
     for item in report["MatchedBinary128"]:
         row, point = item["RowIndex"], item["Point"]
         if (type(row) is not int or type(point) is not int or not 0 <= row < len(old["Rows"])
-                or not 1 <= point <= points or (row, point) in replays):
+                or not point_offset < point <= point_offset + points or (row, point) in replays):
             raise ValueError("Invalid or duplicate matched row and point")
         original, value, target = (item[k] for k in ("OriginalHEPCATValue", "HEPCATValue", "MadGraphValue"))
         if (not all(math.isfinite(v) and v >= 0 for v in (original, value, target))
@@ -104,7 +104,9 @@ def verify_matched_replay(report, points, seed):
             raise ValueError("Matched replay lost the original failing point")
 
 
-def verify_madgraph(directory, points, seed, leg_count=6):
+def verify_madgraph(directory, points, seed, leg_count=6, *, point_offset=0):
+    if type(point_offset) is not int or point_offset < 0:
+        raise ValueError("Invalid MadGraph point offset")
     config = json.loads((directory / "madevent-config.json").read_text())
     report = json.loads((directory / "madgraph-comparison.json").read_text())
     if "MadGraph helicity validation: PASS" not in (directory / "madgraph-comparison.log").read_text().splitlines():
@@ -131,8 +133,40 @@ def verify_madgraph(directory, points, seed, leg_count=6):
                 or any(row[k] != points for k in ("Points", "RequestedPoints", "GeneratedPoints", "ComparedPoints"))
                 or any(not math.isfinite(row[k]) or row[k] < 0 for k in ("MaximumRelativeError", "MaximumAbsoluteError"))):
             raise ValueError(f"Incomplete MadGraph {row['Kind']} row for {row['Helicities']}")
-    verify_matched_replay(report, points, seed)
+    verify_matched_replay(report, points, seed, point_offset=point_offset)
     return len(expected)
+
+
+def verify_madgraph_ranges(ranges, points, seed, leg_count=6):
+    """Check disjoint runs of one exported process, keeping all precision reports.
+
+    Each entry gives a report directory, the zero-based --point-offset and
+    the --points count from its run receipt. The validator numbers outliers
+    from one in the original seeded sample, even in later ranges.
+    """
+    next_offset = 0
+    configuration = None
+    reports = set()
+    for directory, offset, count in ranges:
+        if (type(offset) is not int or type(count) is not int or offset != next_offset
+                or count <= 0 or offset + count > points):
+            raise ValueError("Missing or overlapping MadGraph range")
+        path = directory / "madgraph-comparison.json"
+        stat = path.stat()
+        identity = (stat.st_dev, stat.st_ino)
+        if identity in reports:
+            raise ValueError("Reused MadGraph range report")
+        reports.add(identity)
+        current = json.loads((directory / "madevent-config.json").read_bytes())
+        if configuration is None:
+            configuration = current
+        elif configuration != current:
+            raise ValueError("MadGraph ranges use different process configurations")
+        helicities = verify_madgraph(directory, count, seed, leg_count, point_offset=offset)
+        next_offset += count
+    if not reports or next_offset != points:
+        raise ValueError("Incomplete MadGraph range coverage")
+    return helicities
 
 
 def verify_external(directory, points, seed, leg_count=6, with_calchep=False):

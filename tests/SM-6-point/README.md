@@ -136,6 +136,16 @@ requires every flagged row and point to be accounted for, including the
 first failure, and preserves passing rows. An unresolved discrepancy
 leaves the family incomplete.
 
+For a long MadGraph replay, the same exported validator can run disjoint
+ranges of one seeded sample. Keep the command, log, JSON report and
+`madevent-config.json` for each range. Pass the ordered list of
+`(directory, point_offset, count)` tuples from the run receipts to
+`verify_madgraph_ranges` in `verify-external.py`. For example, a run with
+`--point-offset 10000 --points 10000` covers points 10001 through 20000.
+The verifier checks the original point numbers in each precision report
+and requires contiguous coverage of the full sample with the same seed and
+configuration. Check the recorded executable and input hashes as well.
+
 To recheck a failed family after a compiled exporter fix, build the new
 `hepcat-sm-six-validate` separately. On a compute node run
 

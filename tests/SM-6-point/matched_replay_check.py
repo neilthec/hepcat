@@ -1,4 +1,4 @@
-"""Check the evidence required for a massless mixed-precision MadGraph replay."""
+"""Check evidence for serial and disjoint mixed-precision MadGraph replays."""
 import json
 from pathlib import Path
 import runpy
@@ -65,6 +65,41 @@ class MatchedReplay(unittest.TestCase):
     def test_preserves_non_replayed_rows_and_rechecks_all_outliers(self):
         verify(sample(), 100000, 961813)
         verify({}, 100000, 961813)  # No matched replay was needed.
+
+    def test_disjoint_ranges_keep_global_replay_numbers(self):
+        check = checker['verify_madgraph_ranges']
+        with tempfile.TemporaryDirectory() as tmp:
+            first, last = Path(tmp)/'first', Path(tmp)/'last'
+            config = dict(HelicityConfigurations=[[0]*6], Spin2=[2]*6, Masses=[80]*6)
+            for folder in (first, last):
+                folder.mkdir()
+                (folder/'madevent-config.json').write_text(json.dumps(config))
+                (folder/'madgraph-comparison.log').write_text('MadGraph helicity validation: PASS\n')
+                data = sample()
+                data.update(Passed=True, Status='PASS', Seed=961813)
+                for stage in (data, data['ReferenceChartComparison']):
+                    stage['Rows'][0]['Helicities'] = [0]*6
+                    for row in stage['Rows']:
+                        row.update(Points=100000, MaximumAbsoluteError=1e-20)
+                if folder == last:
+                    data['ReferenceChartComparison']['Rows'][0]['FirstFailure']['Point'] = 100001
+                    data['ChartMismatchPoints'][0] = [100001, 200000]
+                    for item, point in zip(data['MatchedBinary128'], data['ChartMismatchPoints'][0]):
+                        item['Point'] = point
+                (folder/'madgraph-comparison.json').write_text(json.dumps(data))
+            ranges = [(first, 0, 100000), (last, 100000, 100000)]
+            self.assertEqual(check(ranges, 200000, 961813), 1)
+            for part in ([], ranges[:1], [ranges[0], (last, 99999, 100000)],
+                         [ranges[0], (last, 100001, 99999)], [ranges[0], (first, 100000, 100000)]):
+                with self.subTest(part=part), self.assertRaises(ValueError):
+                    check(part, 200000, 961813)
+            with self.assertRaisesRegex(ValueError, 'matched row and point'):
+                checker['verify_madgraph'](last, 100000, 961813)
+            with self.assertRaisesRegex(ValueError, 'matched row and point'):
+                checker['verify_madgraph'](first, 100000, 961813, point_offset=100000)
+            (last/'madevent-config.json').write_text(json.dumps(dict(config, Masses=[81]*6)))
+            with self.assertRaisesRegex(ValueError, 'different process'):
+                check(ranges, 200000, 961813)
 
     def test_incomplete_or_inconsistent_replay_is_rejected(self):
         for change in (
