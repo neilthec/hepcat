@@ -313,7 +313,85 @@ Run from the repository root or pass `--root DIR`. By default the executable loo
 
 For four massive vectors, the final reduction proposes shorter spinor tensors on each physical pole, then fits the remaining local term to the complete amplitude at generic kinematics. A candidate must also agree on 24 independent exact rational samples away from the poles. Colored amplitudes use an exact SU(3) tensor basis. The constructor completes each independent coefficient, recombines them, and validates the full amplitude including color interference. Once the color terms are back together, the four-point reducer factors common products, recognizes exact binomial squares, and tries collecting over existing propagators. It ranks equivalent candidates first by momentum-weighted complexity and then by expression size. This can shorten a printed formula even when the weighted score is already minimal among the candidates.
 
-### Sew model amplitudes directly
+### Use a sewing model
+
+A pair of **marked sewing files** selects direct sewing in `construct()`. Normal
+model files keep their existing method selection. Renaming ordinary files or
+putting them in a directory called `sewing` does not select this method.
+
+Build the writer from the repository root and give it an unused directory.
+
+```sh
+build=tests/results/sewing-build
+cmake -S csource -B "$build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build" --target hepcat-write-sewing-model
+"$build/hepcat-write-sewing-model" models 1 2 tests/results/sm-sewing
+```
+
+The arguments are the input directory, elementary model number, complete
+amplitude model number and output directory. For QED use 3 and 4. If a
+single complete table contains both multiplicities, supply its number twice.
+The same operation is available as
+`hepcat::write_sewing_model("models", 1, 2, "tests/results/sm-sewing")`.
+
+The writer keeps the three-point amplitudes. It subtracts their exchange
+contributions from complete four-point amplitudes and matches the remaining
+local interactions in the supported scalar and vector bases. It checks the
+declared quartics and the independent vector combinations required by the
+cubic couplings. An independent local interaction absent from both input
+tables cannot be inferred. Supply complete four-point data for the theory.
+For the SM this gives 71 cubics in model 1 and nine complete four-point
+amplitudes in model 2. QED needs no extra local term. The original order of
+each row is retained. Move the two tables and their companion files together.
+Regenerate them after changing the underlying model.
+
+```cpp
+#include "hepcat.hpp"
+
+void six_higgs() {
+    using namespace hepcat;
+    const std::vector<std::string> legs(6, "h");
+    model cubic("tests/results/sm-sewing", 1, "SM");
+    model four("tests/results/sm-sewing", 2, "SM");
+    amplitude amp(legs, cubic, four);
+    amp.construct();
+
+    // For many processes, match once and supply a separate validation catalog.
+    const auto inputs = make_sewing_model(cubic, four);
+    model lower("models", 2, "SM", 5);
+    amplitude checked(legs, inputs, lower);
+    checked.construct();
+}
+```
+
+Direct sewing uses physical poles and no higher-point amplitudes in construction.
+The lower catalog is used only after the expression has been formed. Use the
+same parameter scope for all three tables. To work in memory, call
+`make_sewing_model(elementary, complete)` directly on the original models and
+pass the result to `amplitude`. This explicitly selects the same method.
+
+Each residue needs the full sum over exchanged states. If an input is missing,
+HEPCAT checks the other poles and lists the affected cuts and required
+amplitudes in `amp.last_construction().validation.skipped_residues`. Six Higgs
+bosons have ten cuts joining two four-point amplitudes and fifteen joining
+three- and five-point amplitudes. The sewing files alone allow the first ten
+checks. The full catalog allows all 25. A skipped residue prevents
+`passed()` from returning true. Use `passed_available()` to ask whether
+every check that could be performed passed. A failed or unresolved check
+still stops construction. The reference, spurious-pole, high-energy and
+requested independent comparisons still run.
+
+To force the constructive diagram method, use
+`options.method = hepcat::reconstruction_method::diagrams` with the ordinary
+elementary and lower models, or pass `--method diagrams` in the SM drivers.
+This is the existing `ordinary` method. It does not build the result from
+Feynman rules. The four-, five- and six-point drivers accept
+`--sewing-model DIR` to use the generated pair. At four points both sides
+of every cut are cubic. That driver also compares the result with the
+stored amplitude. At five and six points, `--sewing-only DIR` tests the
+pair without loading a separate lower catalog.
+
+### Sew using ordinary model files
 
 Set `options.method = hepcat::reconstruction_method::sewing` before calling
 `amp.construct(options)`. Both the four- and five-point SM drivers accept `--method sewing`.
@@ -510,9 +588,9 @@ The explicit tree path remains available for signed comparisons.
 These cancellations remove redundant denominators. Physical collinear
 limits and small color components can still require higher precision.
 
-The prototype in `sewing_blocks.cpp` constructs a candidate with these
+The implementation in `sewing_blocks.cpp` constructs a candidate with these
 fixed coefficients. It reads no five- or six-point expressions during this
-step. Standard construction still generates the channel products for
+step. With ordinary model files the constructor generates channel products for
 validation. Starting at six legs, if the earlier sewing attempts leave
 an incomplete result with at least two color-singlet massive vectors or
 an external massless adjoint vector,

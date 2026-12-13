@@ -1,4 +1,5 @@
 #include "amplitude.hpp"
+#include "sewing_model.hpp"
 #include "generation_plan.hpp"
 #include "generation_sew.hpp"
 #include "generation_current.hpp"
@@ -59,6 +60,32 @@ amplitude::amplitude(std::vector<std::string> particles, model vertices, generat
 amplitude::amplitude(std::vector<std::string> particles, model vertices, model channels,
                      generation_references references)
     : amplitude(std::move(particles), std::move(vertices), references) {
+    if (vertices_model_->is_sewing_cubic() || vertices_model_->is_sewing_four_point() ||
+        channels.is_sewing_cubic() || channels.is_sewing_four_point()) {
+        if (!vertices_model_->is_sewing_cubic() || !channels.is_sewing_four_point())
+            throw std::invalid_argument("Supply the matching cubic and four-point sewing files in that order");
+        sewing_model_ = std::make_shared<sewing_model>(make_sewing_model(*vertices_model_, channels));
+        vertices_model_ = sewing_model_->blocks.vertices;
+    } else {
+        attach_channels(std::move(channels));
+    }
+}
+
+amplitude::amplitude(std::vector<std::string> particles, const sewing_model& inputs,
+                     std::optional<model> lower, generation_references references)
+    : amplitude(std::move(particles), inputs.blocks.vertices, references) {
+    sewing_model_ = std::make_shared<sewing_model>(inputs);
+    if (lower) {
+        if (lower->is_sewing_cubic() || lower->is_sewing_four_point() ||
+            lower->parameter_scope() != vertices_model_->parameter_scope())
+            throw std::invalid_argument("Use a compatible lower-point catalog in the same parameter scope");
+        attach_channels(std::move(*lower));
+    } else if (!inputs.four_point.is_sewing_four_point()) {
+        attach_channels(inputs.four_point);
+    }
+}
+
+void amplitude::attach_channels(model channels) {
     if (channels.is_feynman())
         throw std::invalid_argument("factorization requires complete on-shell amplitudes from ampsN.mdl");
     for (std::size_t i = 0; i < particles_.size(); ++i) {

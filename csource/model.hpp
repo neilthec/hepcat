@@ -27,6 +27,7 @@ struct amplitude_form_size {
 
 class Algebra;
 class model;
+struct sewing_model;
 struct model_particle {
     std::string description, name, antiname;
     int pdg = 0, spin2 = 0;
@@ -74,6 +75,8 @@ class model {
     // Multiplicities declared constructible under the all-line transverse shift.
     bool has_vanishing_transverse_boundary(std::size_t legs) const;
     bool is_feynman() const;
+    bool is_sewing_cubic() const;
+    bool is_sewing_four_point() const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
     // scope belongs to another model and is omitted from the returned points.
     using parameter_points = std::vector<std::vector<std::pair<std::string, std::string>>>;
@@ -88,6 +91,10 @@ class model {
 
   private:
     friend model add_local_remainder(const model&, const std::vector<std::string>&, const amp_expression&);
+    friend sewing_model make_sewing_model(const model&, const model&);
+    friend model sewing_validation_model(const sewing_model&, const model*);
+    bool same_catalog(const model&) const;
+    model cubic_inputs(const model& four_point) const;
     struct data;
     std::shared_ptr<const data> data_;
 };

@@ -1,6 +1,9 @@
 #include "amplitude.hpp"
 #include "chart_scalar.hpp"
 #include "generation_feynman.hpp"
+#include "generation_plan.hpp"
+#include "sewing_model.hpp"
+#include "validation_inventory.hpp"
 #include "native_fit.hpp"
 #include "validation_feynman.hpp"
 #include "validation_dirac_current.hpp"
@@ -12,6 +15,7 @@
 #include <cmath>
 #include <limits>
 #include <set>
+#include <sstream>
 #include <thread>
 
 namespace hepcat {
@@ -132,6 +136,96 @@ std::optional<dirac_reference> compile_dirac_reference(const model& rules,
     return dirac_reference{validation::dirac_current::recursion(species),coupling.real()};
 }
 
+// A physical residue is a coherent sum. Identify every possible intermediate
+// state from the sewing topology before asking which signed targets are stored.
+// A product table alone cannot distinguish a missing partner from a true zero.
+using legs = std::vector<std::string>;
+using pole = std::pair<std::vector<int>, std::string>;
+using states_by_pole = std::map<pole, std::set<std::string>>;
+
+states_by_pole sewing_states(const model& vertices, const legs& particles) {
+    states_by_pole states;
+    for (const auto& plan : generation::spinor_tree_plans(vertices, particles))
+        for (const auto& term : plan.terms)
+            for (const auto& edge : term.edges) {
+                // Match the orientation in generation::channel_plans. The
+                // two ends of a massless vector have opposite helicity tags.
+                auto side = edge.legs;
+                const bool flip = 2 * side.size() > particles.size() ||
+                    (2 * side.size() == particles.size() && side.front() != 1);
+                if (flip) {
+                    side.clear();
+                    for (int i = 1; i <= static_cast<int>(particles.size()); ++i)
+                        if (!std::binary_search(edge.legs.begin(), edge.legs.end(), i)) side.push_back(i);
+                }
+                const auto& port = flip ? edge.particle_b : edge.particle_a;
+                states[{side, vertices.particle(port).mass}].insert(port);
+            }
+    return states;
+}
+
+// The catalog omits all-equal and single-opposite tree helicities. This
+// selection rule needs the minimal adjoint match, not just a massless field.
+bool implicit_zero(const generation::matched_vertices& blocks, const legs& side) {
+    if (side.size() < 4 || blocks.adjoint_contacts.empty()) return false;
+    const auto& p = blocks.vertices.particle(side.front());
+    auto found = blocks.adjoint_contacts.find(p.name);
+    if (found == blocks.adjoint_contacts.end() || found->second != -2 || p.name == p.antiname)
+        return false;
+    const auto n = std::count(side.begin(), side.end(), p.name);
+    const auto m = std::count(side.begin(), side.end(), p.antiname);
+    return static_cast<std::size_t>(n + m) == side.size() && std::min(n, m) < 2;
+}
+
+template<class T> std::string labels(const std::vector<T>& side) {
+    std::ostringstream text;
+    for (std::size_t i = 0; i < side.size(); ++i) text << (i ? "," : "") << side[i];
+    return text.str();
+}
+
+std::vector<generation::plan> available_channels(
+        const generation::matched_vertices& blocks, const model& lower, const legs& particles,
+        std::vector<numerator_shell>& skipped, std::vector<std::string>& notes) {
+    std::map<legs, bool> stored;
+    for (const auto& row : lower.vertices()) {
+        if (row.legs.size() >= particles.size()) continue;
+        auto key = row.legs;
+        std::sort(key.begin(), key.end());
+        stored[key] = !row.pending_constructive_derivation;
+    }
+    std::set<pole> incomplete;
+    for (const auto& [cut, ports] : sewing_states(blocks.vertices, particles)) {
+        std::set<legs> missing;
+        for (const auto& port : ports) {
+            legs left{port}, right{blocks.vertices.antiparticle(port)};
+            for (std::size_t i = 0; i < particles.size(); ++i)
+                (std::binary_search(cut.first.begin(), cut.first.end(), int(i+1)) ? left : right)
+                    .push_back(particles[i]);
+            std::sort(left.begin(), left.end());
+            std::sort(right.begin(), right.end());
+            if ((!stored.count(left) && implicit_zero(blocks, left)) ||
+                (!stored.count(right) && implicit_zero(blocks, right))) continue;
+            for (const auto* side : {&left, &right}) {
+                const auto it = stored.find(*side);
+                if (it == stored.end() || !it->second) missing.insert(*side);
+            }
+        }
+        if (missing.empty()) continue;
+        incomplete.insert(cut);
+        skipped.push_back({cut.first, cut.second});
+        auto note = "PropDen[Mom[Multiparticle[" + labels(cut.first) + "]]," + cut.second +
+                    "] needs";
+        for (const auto& side : missing) note += " {" + labels(side) + "}";
+        notes.push_back(std::move(note));
+    }
+    auto plans = generation::channel_plans(lower, particles);
+    plans.erase(std::remove_if(plans.begin(), plans.end(), [&](const auto& plan) {
+        const auto& edge = plan.terms.front().edges.front();
+        return incomplete.count({edge.legs, lower.particle(edge.particle_a).mass}) != 0;
+    }), plans.end());
+    return plans;
+}
+
 enum class comparison { finite, reduction, reference, feynman, reference_amplitude };
 struct probe {
     comparison type;
@@ -140,7 +234,18 @@ struct probe {
 };
 } // namespace
 
+std::vector<numerator_shell> validation_detail::sewing_channel_shells(const model& m, const legs& particles) {
+    std::vector<numerator_shell> out;
+    for (const auto& item : sewing_states(m, particles))
+        out.push_back({item.first.first, item.first.second});
+    return out;
+}
+
 bool validation_report::passed() const {
+    return skipped_residues.empty() && passed_available();
+}
+
+bool validation_report::passed_available() const {
     return requested >= 10000 && !checks.empty() && !numerical.empty() &&
            std::all_of(checks.begin(), checks.end(),
                        [](const auto& r) { return r.status == check_outcome::pass; }) &&
@@ -224,17 +329,26 @@ validation_report amplitude::validate_impl(amp_expression candidate, const amp_e
             // Validating a separately supplied result must preserve that result even
             // when the lower-point products have yet to be generated.
             std::optional<amplitude> staged;
-            if (channels_model_ && !channels_generated_) {
+            std::vector<numerator_shell> skipped;
+            if (direct_sewn_) {
+                if (!sewing_model_) throw std::logic_error("Missing sewing inputs for residue validation");
+                staged = *this;
+                staged->channels_model_ = sewing_validation_model(*sewing_model_, channels_model_ ? &*channels_model_ : nullptr);
+                const auto plans = available_channels(sewing_model_->blocks, *staged->channels_model_, particles_,
+                                                      skipped, report.skipped_residues);
+                staged->channels_generated_ = false;
+                staged->products_.clear();
+                staged->generate_rows(false, true, false, options.workers, true, false, &plans);
+            } else if (channels_model_ && !channels_generated_) {
                 staged = *this;
                 staged->generate_factorization_products(options.workers);
             }
             const amplitude& inventory = staged ? *staged : *this;
             if (exact.parameter_points.empty() && vertices_model_)
                 inventory.bind_model_parameters(tree, root, exact, true);
-            report.checks =
-                native_builtin_checks(inventory, candidate, bound, exact.parameter_points,
-                                      options.samples_per_cut, options.energy_directions, seed, colors,
-                                      options.workers);
+            report.checks = validation_detail::sewing_builtin_checks(
+                inventory, candidate, bound, exact.parameter_points, options.samples_per_cut,
+                options.energy_directions, seed, colors, options.workers, skipped);
         } catch (const std::exception& e) {
             report.checks.push_back(
                 {"BuiltIn", "External-kinematics checks", check_outcome::unresolved, 0, e.what()});

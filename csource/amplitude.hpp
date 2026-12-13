@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <stdexcept>
@@ -14,6 +15,7 @@
 
 namespace hepcat {
 namespace generation { struct plan; }
+struct sewing_model;
 
 struct factorization_options {
     std::size_t workers = 0;
@@ -53,7 +55,9 @@ struct high_energy_report {
 };
 
 
-enum class reconstruction_method { automatic, ordinary, ordered, sewing };
+// With matched sewing inputs, automatic means direct sewing. Other models
+// retain the ordinary/ordered policy. "diagrams" names the ordinary method.
+enum class reconstruction_method { automatic, ordinary, ordered, sewing, diagrams = ordinary };
 
 struct construct_options {
     std::size_t workers = 0;
@@ -121,6 +125,11 @@ public:
               generation_references references = generation_references::automatic);
     amplitude(std::vector<std::string> particles, model vertex_model, model factorization_model,
               model feynman_model, generation_references references = generation_references::automatic);
+    // Reuse calibrated spin sums. A full lower-point catalog, when supplied,
+    // is for the independent residue checks and explicit diagram construction.
+    amplitude(std::vector<std::string> particles, const sewing_model& inputs,
+              std::optional<model> lower = std::nullopt,
+              generation_references references = generation_references::automatic);
     // A separate CalcHEP model supplies the independent, off-shell diagrams.
     amplitude& set_feynman_model(model rules);
     amplitude& generate_feynman_diagrams(std::size_t workers = 0);
@@ -159,7 +168,8 @@ public:
 
     // The externally reduced expression from the last successful high-energy completion.
     const amp_expression& final_amplitude() const;
-    // Publish only when generation, both completions and independent checks succeed.
+    // With direct sewing, missing residue inputs are individually reported.
+    // All available checks must succeed before publishing an expression.
     const amp_expression& construct(const construct_options& options = {});
     const construction_report& last_construction() const;
     validation_report validate_against(const amp_expression& reference, const validation_options& options = {});
@@ -226,7 +236,10 @@ private:
     void bind_model_parameters(Algebra&, std::uint32_t seed, high_energy_options&, bool include_targets = false) const;
     void bind_model_parameters(Algebra&, std::uint32_t seed, high_energy_options&, bool include_targets, unsigned first_variant) const;
     std::vector<std::string> masses_, particles_;
+    void attach_channels(model channels);
     std::optional<model> vertices_model_, channels_model_, feynman_model_;
+    std::shared_ptr<const sewing_model> sewing_model_;
+    bool direct_sewn_ = false;
     generation_references references_ = generation_references::automatic;
     bool diagrams_generated_ = false, channels_generated_ = false, feynman_generated_ = false;
     std::vector<amplitude_item> diagrams_, products_, feynman_rows_;

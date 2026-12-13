@@ -5,10 +5,12 @@
 //   tests/results/native-reduce-build/hepcat-sm-five-point --family hhhhh
 // Omit the filter for the full SM. --sector selects a notebook sector. Use --start-at
 // FAMILY to continue a sweep at a family with an unfinished report. Each invocation
-// writes a fresh run under tests/results/spinas-output/SM-5-point. A case is saved
-// only after its native amplitude checks pass. The separate family result includes
+// writes a fresh run under tests/results/spinas-output/SM-5-point. The separate family result includes
 // CalcHEP and MadGraph. --native-only runs the signed native checks alone.
-// --method auto (default), ordinary, ordered or sewing selects the reconstruction method.
+// --sewing-model DIR uses the pair from hepcat-write-sewing-model and checks
+// residues with model 2 when available. --sewing-only DIR omits this catalog.
+// RESIDUES_SKIPPED marks a saved expression with incomplete residue coverage.
+// --method diagrams uses the ordinary models even if a sewing directory is given.
 // --retrieve reads a complete five-point amplitude from SM model 2 and runs fresh checks.
 // --audit-poles lists any stored four- or five-point expressions with a nonphysical denominator.
 // The default is one worker and 100,000 phase-space points per numerical comparison.
@@ -16,6 +18,7 @@
 // missing Bose-related helicity orderings and validates each explicit expression.
 
 #include "hepcat.hpp"
+#include "sewing_model.hpp"
 #include "construction-progress.hpp"
 #include "process_memory.hpp"
 
@@ -29,6 +32,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -68,7 +72,8 @@ std::string species(const std::string &p) { return p.substr(0,p.find('.')); }
 legs sorted(legs v) { std::sort(v.begin(),v.end()); return v; }
 
 struct settings {
-    fs::path root, output, spinas;
+    fs::path root, output, spinas, sewing_dir;
+    bool sewing_only = false;
     std::string family, sector, start, case_id;
     bool list = false, list_cases = false, native_only = false, retrieve = false, independent_helicities = false;
     bool audit_poles = false;
@@ -96,9 +101,13 @@ settings options(int argc, char **argv) {
         std::string arg=argv[i];
         if (arg=="--help") {
             std::cout << "hepcat-sm-five-point [--list | --list-cases | --audit-poles] [--sector NAME] [--family NAME|ID] [--case ID --native-only]\n"
-                         "  [--start-at NAME|ID] [--native-only] [--method auto|ordinary|ordered|sewing] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
+                         "  [--start-at NAME|ID] [--native-only] [--method auto|ordinary|ordered|sewing|diagrams] [--independent-helicities] [--points N] [--seed N] [--workers N]\n"
+                         "  [--sewing-model DIR | --sewing-only DIR]\n"
                          "  [--root DIR] [--output DIR] [--retrieve] [--spinas DIR] [--calchep DIR] [--madgraph DIR]\n"
-                         "  [--python EXE] [--cmake EXE]\n";
+                         "  [--python EXE] [--cmake EXE]\n"
+                         "  --sewing-model reads a generated sewing pair and checks residues with model 2 if available.\n"
+                         "  --sewing-only omits the lower-amplitude catalog. Skipped checks are reported.\n"
+                         "  --method diagrams uses the ordinary SM models.\n";
             std::exit(0);
         }
         if (arg=="--list") { s.list=true; continue; }
@@ -111,6 +120,11 @@ settings options(int argc, char **argv) {
         if (++i==argc) throw std::invalid_argument("Missing value for "+arg);
         std::string value=argv[i];
         if (arg=="--method") set_method(notebook_output::method_option(value));
+        else if (arg=="--sewing-model" || arg=="--sewing-only") {
+            if (value.empty() || !s.sewing_dir.empty()) throw std::invalid_argument("Specify one sewing directory.");
+            s.sewing_dir=value;
+            s.sewing_only=arg=="--sewing-only";
+        }
         else if (arg=="--root") s.root=value;
         else if (arg=="--output") s.output=value;
         else if (arg=="--case") s.case_id=value;
@@ -128,6 +142,10 @@ settings options(int argc, char **argv) {
         else throw std::invalid_argument("Unknown option "+arg);
     }
     if (s.retrieve && method_given) throw std::invalid_argument("Choose a construction method or --retrieve.");
+    if (!s.sewing_dir.empty() && (s.retrieve || s.audit_poles))
+        throw std::invalid_argument("Sewing inputs apply to construction only.");
+    if (s.sewing_only && s.method!=reconstruction_method::automatic && s.method!=reconstruction_method::sewing)
+        throw std::invalid_argument("The requested method needs the ordinary models. Omit --sewing-only.");
     if (s.retrieve && s.independent_helicities)
         throw std::invalid_argument("Independent helicity constructions require construction mode.");
     if (!s.case_id.empty() && !s.native_only && !s.list && !s.list_cases)
@@ -245,6 +263,8 @@ void save_checks(const fs::path &path,const validation_report &v) {
     out<<"seed "<<v.seed<<", points "<<v.requested<<"\n";
     for (const auto &r:v.checks)
         out<<r.kind<<'\t'<<r.label<<'\t'<<notebook_output::status(r.status)<<'\t'<<r.samples<<'\t'<<r.detail<<'\n';
+    for (const auto &note:v.skipped_residues)
+        out<<"Physical\t"<<note<<"\tSKIPPED\t0\tLower amplitudes unavailable\n";
     out << std::setprecision(std::numeric_limits<long double>::max_digits10);
     for (const auto &r:v.numerical) {
         out<<r.kind<<'\t'<<notebook_output::status(r.status)<<'\t'<<r.compared<<'\t'<<r.failures
@@ -286,12 +306,16 @@ void add_helicity_orderings(const legs& labels, std::vector<construction_target>
     } while (std::next_permutation(other.begin(),other.end()));
 }
 
-bool run_family(const family &rows,const settings &s,const model &sm,const model &cuts,
+enum class family_result { passed, skipped_residues, failed };
+
+family_result run_family(const family &rows,const settings &s,const model &sm,
+                const std::optional<sewing_model> &sewing,const std::optional<model> &cuts,
                 const model &reference,const fs::path &run,std::ostream &ledger) {
     const auto &f=*rows.front();
     const auto dir=run/f.family_id;
     fs::create_directory(dir);
     std::vector<spinas_component> components;
+    bool skipped=false;
     std::vector<construction_target> targets;
     std::set<legs> scheduled;
     for (const auto* row : rows) {
@@ -308,7 +332,7 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
         for (const auto& particle : p) std::cout<<' '<<particle;
         std::cout<<std::endl;
         try {
-            amplitude process(p,sm,cuts);
+            auto process=sewing ? amplitude(p,*sewing,cuts) : amplitude(p,sm,cuts.value());
             process.set_feynman_model(reference); // construct() consults this only in its final validation stage.
             construct_options opt;
             opt.method=s.method;
@@ -325,11 +349,11 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             opt.validation.workers=s.workers;
             const auto cpu_start=std::clock();
             const auto start=std::chrono::steady_clock::now();
-            auto amp=s.retrieve ? cuts.retrieve_amplitude(p) : process.construct(opt);
+            auto amp=s.retrieve ? cuts->retrieve_amplitude(p) : process.construct(opt);
             if (s.retrieve) {
-                const auto poles=cuts.nonphysical_denominators(p,amp);
+                const auto poles=cuts->nonphysical_denominators(p,amp);
                 if (!poles.empty()) {
-                    if (cuts.requires_physical_poles())
+                    if (cuts->requires_physical_poles())
                         throw std::runtime_error("Stored amplitude has a displayed nonphysical denominator: "+poles.front());
                     std::cout << "    Stored representation has " << poles.size()
                               << " distinct nonphysical denominator factors." << std::endl;
@@ -338,7 +362,10 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
             auto checks=s.retrieve ? process.validate(amp,opt.validation) : process.last_construction().validation;
             const auto cpu_end=std::clock();
             const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
-            if (!checks.passed()) throw construction_validation_error(std::move(checks));
+            const bool limited=sewing && !checks.skipped_residues.empty();
+            if (!(limited ? checks.passed_available() : checks.passed()))
+                throw construction_validation_error(std::move(checks));
+            skipped|=limited;
             save_checks(stem.string()+".checks.tsv",checks);
             const auto &numerical=checks.numerical;
             if (std::none_of(numerical.begin(),numerical.end(),[&](const auto& r){
@@ -382,8 +409,9 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
                 auto ordering=output(stem.string()+".particles");
                 for (const auto& leg : p) ordering<<leg<<'\n';
             }
-            ledger<<target.id<<'\t'<<f.name<<'\t'
-                  <<(target.independent_order ? "LABELED_PASS" : (s.retrieve ? "MODEL_PASS" : "NATIVE_PASS"))<<'\t'<<amp.complexity()<<'\t'<<amp.leaf_count()
+            const auto status=limited ? "RESIDUES_SKIPPED" : target.independent_order ? "LABELED_PASS" :
+                              s.retrieve ? "MODEL_PASS" : "NATIVE_PASS";
+            ledger<<target.id<<'\t'<<f.name<<'\t'<<status<<'\t'<<amp.complexity()<<'\t'<<amp.leaf_count()
                   <<'\t'<<seconds<<"\t\t"<<std::endl;
             notebook_output::print_validation(checks);
             components.push_back({p,amp});
@@ -403,9 +431,10 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
     }
     if (components.size()!=targets.size()) {
         ledger<<f.family_id<<'\t'<<f.name<<"\tINCOMPLETE_FAMILY\t\t\t\t\t"<<std::endl;
-        return false;
+        return family_result::failed;
     }
-    if (s.native_only) return true;
+    const auto outcome=skipped ? family_result::skipped_residues : family_result::passed;
+    if (s.native_only) return outcome;
     spinas_export_options w;
     w.name=f.name; w.spinas_directory=s.spinas; w.runtime_directory=s.external.runtime_directory;
     const auto proj=write_spinas_process(dir/"spinas",sm,components,w);
@@ -422,7 +451,7 @@ bool run_family(const family &rows,const settings &s,const model &sm,const model
     ledger<<f.family_id<<'\t'<<f.name<<'\t'<<(checked.passed()?"EXTERNAL_PASS":"EXTERNAL_FAILED")
           <<"\t\t\t\t"<<checked.calchep<<'\t'<<checked.madgraph<<std::endl;
     if (checked.passed()) fs::remove_all(proj.directory);
-    return checked.passed();
+    return checked.passed() ? outcome : family_result::failed;
 }
 } // namespace
 
@@ -451,7 +480,9 @@ int main(int argc,char **argv) try {
         if (pending) std::cout << pending << " additional catalog entries are pending.\n";
         return failed || pending ? 1 : 0;
     }
-    const model sm(s.root/"models",1,"SM");
+    const bool use_sewing=!s.sewing_dir.empty() &&
+        (s.method==reconstruction_method::automatic || s.method==reconstruction_method::sewing);
+    const model sm(use_sewing ? s.sewing_dir : s.root/"models",1,"SM");
     const auto all=audit_inventory(sm);
     std::vector<family> selected;
     bool started=s.start.empty();
@@ -481,8 +512,20 @@ int main(int argc,char **argv) try {
         }
         return 0;
     }
-    // Only retrieval needs the five-point table. The cuts use at most four legs.
-    const model cuts(s.root/"models",2,"SM",s.retrieve ? 5 : 4);
+    // Match once for the entire run. Only retrieval reads the five-point table.
+    std::optional<sewing_model> sewing;
+    if (use_sewing) {
+        const model four(s.sewing_dir,2,"SM");
+        if (!sm.is_sewing_cubic() || !four.is_sewing_four_point())
+            throw std::invalid_argument("Use the pair generated by hepcat-write-sewing-model.");
+        sewing=make_sewing_model(sm,four);
+        std::cout<<"Sewing inputs from "<<s.sewing_dir<<'\n';
+    }
+    std::optional<model> cuts;
+    if (!sewing || (!s.sewing_only && fs::exists(s.root/"models/amps2.mdl")))
+        cuts.emplace(s.root/"models",2,"SM",s.retrieve ? 5 : 4);
+    else
+        std::cout<<"No lower-amplitude catalog loaded. Unavailable residue checks will be marked SKIPPED.\n";
     const model reference(s.external.calchep_model_directory,1,"Feynman");
     fs::create_directories(s.output);
     auto run=s.output/("run-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
@@ -491,11 +534,15 @@ int main(int argc,char **argv) try {
     ledger<<"id\tfamily\tstatus\tcomplexity\tleaves\tseconds\tcalchep_exit\tmadgraph_exit\n";
     std::cout<<(s.retrieve ? "SM five-point model validation, " : "SM five-point construction, ")<<selected.size()<<" families, "<<s.external.points
              <<" points per comparison, seed "<<*s.external.seed<<"\nOutput: "<<run<<std::endl;
-    std::size_t passed=0;
+    std::size_t passed=0, limited=0;
     for (const auto &group:selected) {
         const auto &f=*group.front();
         std::cout<<"\n"<<f.sector<<"   "<<f.name<<"   "<<f.incoming<<" -> "<<f.outgoing<<std::endl;
-        try { passed+=run_family(group,s,sm,cuts,reference,run,ledger); }
+        try {
+            const auto result=run_family(group,s,sm,sewing,cuts,reference,run,ledger);
+            passed+=result==family_result::passed;
+            limited+=result==family_result::skipped_residues;
+        }
         catch(const std::exception &error) {
             output(run/f.family_id/"family-error.txt")<<error.what()<<'\n';
             ledger<<f.family_id<<'\t'<<f.name<<"\tUNRESOLVED_FAMILY\t\t\t\t\t"<<std::endl;
@@ -504,5 +551,6 @@ int main(int argc,char **argv) try {
     }
     std::cout<<"\n"<<passed<<"/"<<selected.size()<<" families passed "
              <<(s.native_only?"native checks":"native, CalcHEP and MadGraph checks")<<".\n";
-    return passed==selected.size()?0:1;
+    if (limited) std::cout<<limited<<" families saved with skipped residue checks.\n";
+    return passed+(!cuts ? limited : 0)==selected.size()?0:1;
 } catch (const std::exception &e) { std::cerr<<e.what()<<'\n'; return 2; }

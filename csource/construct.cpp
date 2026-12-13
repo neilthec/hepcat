@@ -4,6 +4,7 @@
 #include "local_completion.hpp"
 #include "generation_plan.hpp"
 #include "sewing_blocks.hpp"
+#include "sewing_model.hpp"
 #include "reduce.hpp"
 #include "validation_inventory.hpp"
 #include "residue.hpp"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iostream>
 #include <sstream>
 
 namespace hepcat {
@@ -259,7 +261,17 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   const auto start = clock::now();
   if (vertices_model_ && vertices_model_->is_feynman())
     throw std::invalid_argument("Construction requires a constructive vertex model. Supply a Feynman model for validation.");
+  if (!sewing_model_ && vertices_model_ &&
+      (vertices_model_->is_sewing_cubic() || vertices_model_->is_sewing_four_point()))
+    throw std::invalid_argument("Construction requires both files of the sewing model");
   amplitude staged = *this;
+  staged.direct_sewn_ = false;
+  // In a four-point diagram calculation both sides of every cut are
+  // cubic, so a generated pair already contains the complete targets.
+  if (sewing_model_ && !staged.channels_model_ && particles_.size() == 4 &&
+      (options.method == method::diagrams || options.method == method::ordered ||
+       options.ordered_transverse_reconstruction))
+    staged.attach_channels(sewing_validation_model(*sewing_model_));
   construction_report report;
   auto run = [&](const char *name, auto action) {
     if (options.progress)
@@ -323,7 +335,15 @@ const amp_expression &amplitude::construct(const construct_options &options) {
           options.reference_amplitude
               ? staged.validate_against(*options.reference_amplitude, validation)
               : staged.validate(validation);
-      if (!report.validation.passed())
+      if (staged.direct_sewn_ && !report.validation.skipped_residues.empty()) {
+        const auto count = report.validation.skipped_residues.size();
+        const auto note = "Skipped " + std::to_string(count) +
+            (count == 1 ? " physical residue check" : " physical residue checks") +
+            " because lower amplitudes are unavailable. See skipped_residues.";
+        if (options.progress) options.progress(note);
+        else std::clog << "HEPCAT: " << note << '\n';
+      }
+      if (!(staged.direct_sewn_ ? report.validation.passed_available() : report.validation.passed()))
         throw construction_validation_error(std::move(report.validation));
     });
     report.total_seconds =
@@ -363,6 +383,48 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   auto supplied = [](const auto& rows) {
     return std::any_of(rows.begin(), rows.end(), [](const auto& row) { return !row.generated_; });
   };
+  // The calibrated inputs are distinct from the catalog used to audit cuts.
+  // Freeze the same shared expression used by direct sewing, without a fit
+  // to the target residues or an automatic switch to another constructor.
+  if (sewing_model_ && (requested == method::automatic || requested == method::sewing)) {
+    if (policy != generation_references::physical || custom_inputs ||
+        supplied(staged.diagrams_) || supplied(staged.products_))
+      throw std::invalid_argument("Direct sewing requires physical poles and no manual inputs or completion bases");
+    if (particles_.size() < 4)
+      throw std::invalid_argument("Direct sewing requires at least four external legs");
+    staged.vertices_model_ = sewing_model_->blocks.vertices;
+    staged.diagrams_.clear();
+    staged.products_.clear();
+    staged.diagrams_generated_ = staged.channels_generated_ = false;
+    staged.direct_sewn_ = true;
+    report.first_method = report.final_method = method::sewing;
+    report.selection_reason = requested == method::automatic ? "Matched sewing model" : "Forced direct sewing";
+    run("Sew matched three- and four-point inputs", [&] {
+      staged.completed_ = generation::sew_matched_trees(sewing_model_->blocks, particles_,
+                                                        report.sewing_elementary_trees);
+      staged.high_energy_result_ = staged.completed_;
+      staged.before_final_reduction_.reset();
+      staged.report_ = {};
+      staged.report_.route = "FourPointMatchedSewing";
+      staged.high_energy_report_ = {};
+      staged.high_energy_report_.route = staged.report_.route;
+      staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));
+      staged.high_energy_report_.nodes_before_final_reduction =
+          staged.high_energy_report_.nodes_after_final_reduction = staged.completed_->leaf_count();
+    });
+    run("Check physical denominators", [&] {
+      const auto& final = staged.final_amplitude();
+      Algebra a;
+      a.setKinematics(final.import_masses(a), {});
+      const auto allowed = validation_detail::sewing_channel_shells(*staged.vertices_model_, particles_);
+      const auto bad = validation_detail::nonphysical_factors(a, final.import_into(a), allowed);
+      if (!bad.empty())
+        throw reconstruction_unresolved("Direct sewing produced a nonphysical denominator: " + a.format(bad.front()));
+    });
+    return validate_and_publish();
+  }
+  if (sewing_model_ && !staged.channels_model_)
+    throw std::invalid_argument("Diagram and ordered construction require a separate lower-point catalog");
   // Ordered reconstruction does not consume hand-entered diagrams. Explicit
   // residue products, however, are valid input to a forced ordered run.
   if (requested == method::ordered && supplied(staged.diagrams_))

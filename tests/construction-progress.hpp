@@ -20,10 +20,10 @@ namespace notebook_output {
 inline hepcat::reconstruction_method method_option(const std::string& value) {
     using method = hepcat::reconstruction_method;
     if (value == "auto") return method::automatic;
-    if (value == "ordinary") return method::ordinary;
+    if (value == "ordinary" || value == "diagrams") return method::ordinary;
     if (value == "ordered") return method::ordered;
     if (value == "sewing") return method::sewing;
-    throw std::invalid_argument("Use --method auto, ordinary, ordered or sewing.");
+    throw std::invalid_argument("Use --method auto, diagrams (ordinary), ordered or sewing.");
 }
 
 inline std::string number(std::size_t value) {
@@ -121,7 +121,8 @@ inline void print_validation(const hepcat::validation_report& report, std::ostre
             table << passed << " passed, " << failed << " failed, " << unresolved << " unresolved";
         } else if (kind == "Spurious" && samples == 0 && checks.size() == 1 &&
                    checks.front()->label == "Kinematic denominator cancellation") {
-            table << "Covered by propagator checks";
+            table << (report.skipped_residues.empty() ? "Covered by propagator checks"
+                                                      : "No extra kinematic denominators");
         } else if (checks.size() == 1 && samples == 0 && !checks.front()->detail.empty()) {
             table << checks.front()->detail;
         } else if (kind == "HighEnergy" && checks.size() == 1) {
@@ -137,6 +138,13 @@ inline void print_validation(const hepcat::validation_report& report, std::ostre
                       << ": " << check->detail << '\n';
     }
 
+    if (!report.skipped_residues.empty()) {
+        const auto n = report.skipped_residues.size();
+        columns("Physical residues", "SKIPPED") << number(n)
+            << (n == 1 ? " cut needs" : " cuts need") << " lower-point inputs\n";
+        for (const auto& label : report.skipped_residues)
+            table << "        " << label << '\n';
+    }
     for (const auto& row : report.numerical) {
         columns(check_name(row.kind), status(row.status)) << number(row.compared);
         if (row.compared != report.requested) table << '/' << number(report.requested);

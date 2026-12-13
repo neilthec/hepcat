@@ -6,11 +6,16 @@
 // Each invocation needs a new output directory. NATIVE_PASS includes signed Feynman validation.
 // For a paired 4-, 5- or 6-point benchmark, insert --method ordinary or
 // --method sewing before the all-incoming legs and use a fresh process per method.
+// --sewing-model DIR selects the pair from hepcat-write-sewing-model and checks
+// residues with model 2 when available. --sewing-only DIR omits the catalog.
+// --method diagrams uses the ordinary SM inputs. RESIDUES_SKIPPED marks any
+// result lacking complete residue coverage and is distinct from NATIVE_PASS.
 // For six-point sewing with restricted inputs, use --method direct --seeds DIRECTORY.
 // Optional stages following DIRECTORY are --freeze-only, --screen-frozen SOURCE or
 // --audit-frozen SOURCE. Every invocation writes a new output directory.
 
 #include "hepcat.hpp"
+#include "sewing_model.hpp"
 #include "process_memory.hpp"
 #include "residue.hpp"
 #include "direct-sewing.hpp"
@@ -24,6 +29,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -34,6 +40,14 @@ using sm_six::write_text;
 using sm_six::save_checks;
 
 namespace {
+constexpr auto usage =
+    "hepcat-sm-six-point CHECKOUT NEW_OUTPUT POINTS SEED WORKERS\n"
+    "  [--method auto|ordinary|ordered|sewing|diagrams] [--sewing-model DIR | --sewing-only DIR] LEG...\n"
+    "  --sewing-model reads a generated sewing pair and checks residues with model 2 if available.\n"
+    "  --sewing-only omits the lower-amplitude catalog. Skipped checks are reported.\n"
+    "  --method diagrams uses the ordinary SM models.\n"
+    "  --method direct --seeds DIR runs the separate restricted-input experiment.\n";
+
 const char* method_name(reconstruction_method method) {
     switch (method) {
         case reconstruction_method::automatic: return "auto";
@@ -42,13 +56,6 @@ const char* method_name(reconstruction_method method) {
         case reconstruction_method::sewing: return "sewing";
     }
     throw std::logic_error("Unknown reconstruction method");
-}
-
-reconstruction_method parse_method(std::string_view name) {
-    for (const auto method : {reconstruction_method::automatic, reconstruction_method::ordinary,
-                              reconstruction_method::ordered, reconstruction_method::sewing})
-        if (name == method_name(method)) return method;
-    throw std::invalid_argument("Unknown construction method: " + std::string(name));
 }
 
 template<class T> T integer(std::string_view text) {
@@ -64,8 +71,11 @@ template<class T> T integer(std::string_view text) {
 }
 
 int main(int argc, char** argv) try {
-    if (argc < 10)
-        throw std::invalid_argument("Usage: hepcat-sm-six-point CHECKOUT NEW_OUTPUT POINTS SEED WORKERS [--method auto|ordinary|ordered|sewing] LEG...");
+    if (argc == 2 && std::string_view(argv[1]) == "--help") {
+        std::cout << usage;
+        return 0;
+    }
+    if (argc < 10) throw std::invalid_argument(usage);
     const auto root = fs::canonical(argv[1]);
     const auto output = fs::absolute(argv[2]);
     construct_options options;
@@ -76,11 +86,27 @@ int main(int argc, char** argv) try {
         throw std::invalid_argument("Specify at least one worker and at least 10000 validation points");
     if (std::string_view(argv[6]) == "--method" && std::string_view(argv[7]) == "direct")
         return sm_six::run_direct(root, output, options, argc-8, argv+8);
+    fs::path sewing_dir;
+    bool sewing_only = false, method_given = false;
     int first_leg = 6;
-    if (std::string_view(argv[first_leg]) == "--method") {
-        options.method = parse_method(argv[first_leg + 1]);
+    while (first_leg < argc && std::string_view(argv[first_leg]).substr(0,2) == "--") {
+        const std::string_view flag(argv[first_leg]);
+        if (first_leg+1 == argc || !*argv[first_leg+1]) throw std::invalid_argument(usage);
+        if (flag == "--method" && !method_given) {
+            options.method = notebook_output::method_option(argv[first_leg+1]);
+            method_given = true;
+        } else if ((flag == "--sewing-model" || flag == "--sewing-only") && sewing_dir.empty()) {
+            sewing_dir = argv[first_leg+1];
+            sewing_only = flag == "--sewing-only";
+        } else {
+            throw std::invalid_argument(usage);
+        }
         first_leg += 2;
     }
+    const bool sew = !sewing_dir.empty() && (options.method == reconstruction_method::automatic ||
+                                             options.method == reconstruction_method::sewing);
+    if (sewing_only && !sew)
+        throw std::invalid_argument("The requested method needs the ordinary models. Omit --sewing-only.");
     const std::vector<std::string> legs(argv + first_leg, argv + argc);
     if (legs.size() < 4 || legs.size() > 6)
         throw std::invalid_argument("Specify four, five or six all-incoming particle labels");
@@ -90,14 +116,31 @@ int main(int argc, char** argv) try {
     std::ostringstream inputs;
     inputs << "All-incoming legs";
     for (const auto& leg : legs) inputs << ' ' << leg;
-    inputs << "\nCheckout " << root << "\nVertex model 1, factorization model 2, validation model tests/reference-models/calchep/1"
-           << "\nSeed " << *options.validation.seed << "\nPoints " << options.validation.points
+    inputs << "\nCheckout " << root;
+    std::optional<model> cuts;
+    if (!sew || (!sewing_only && fs::exists(root/"models/amps2.mdl")))
+        cuts.emplace(root/"models", 2, "SM", legs.size()-1);
+    if (sew) {
+        inputs << "\nSewing inputs from " << sewing_dir;
+        if (cuts) inputs << "\nPhysical residue checks against model 2";
+        else inputs << "\nNo lower-amplitude catalog loaded. Unavailable residue checks will be marked SKIPPED.";
+        inputs << "\nValidation model tests/reference-models/calchep/1";
+    } else {
+        inputs << "\nVertex model 1, factorization model 2, validation model tests/reference-models/calchep/1";
+    }
+    inputs << "\nSeed " << *options.validation.seed << "\nPoints " << options.validation.points
            << "\nWorkers " << options.workers << "\nRequested method " << method_name(options.method) << '\n';
     write_text(output / "inputs.txt", inputs.str());
     std::cout << inputs.str() << "Output " << output << std::endl;
 
-    model vertices(root / "models", 1, "SM"), cuts(root / "models", 2, "SM", legs.size() - 1);
-    amplitude process(legs, vertices, cuts);
+    const model vertices(sew ? sewing_dir : root/"models", 1, "SM");
+    auto process = [&] {
+        if (!sew) return amplitude(legs, vertices, cuts.value());
+        const model four(sewing_dir, 2, "SM");
+        if (!vertices.is_sewing_cubic() || !four.is_sewing_four_point())
+            throw std::invalid_argument("Use the pair generated by hepcat-write-sewing-model.");
+        return amplitude(legs, make_sewing_model(vertices, four), cuts);
+    }();
     process.set_feynman_model(model(root / "tests/reference-models/calchep", 1, "Feynman"));
     using clock = std::chrono::steady_clock;
     const auto begin = clock::now();
@@ -121,13 +164,25 @@ int main(int argc, char** argv) try {
         const auto& checks = construction.validation;
         save_checks(output, checks);
         notebook_output::print_validation(checks);
-        if (!checks.passed() || std::none_of(checks.numerical.begin(), checks.numerical.end(), [&](const auto& r) {
+        const bool limited = sew && !checks.skipped_residues.empty();
+        if (!(limited ? checks.passed_available() : checks.passed()) ||
+            std::none_of(checks.numerical.begin(), checks.numerical.end(), [&](const auto& r) {
                 return r.kind == "Feynman" && r.status == check_outcome::pass && !r.failures
                     && r.compared == options.validation.points;
             }))
             throw std::runtime_error("Incomplete signed Feynman validation");
-        // The exact native representation suffices for subsequent simplification or export.
-        write_text(output / "amplitude.expr", result.str() + "\n");
+        // Preserve the shared graph for direct sewing. Expanding repeated
+        // subexpressions as a string can exhaust memory on six vector legs.
+        if (sew) {
+            Algebra arena;
+            const auto graph = validation_detail::import_expression(arena, result);
+            std::ofstream out(output/"amplitude.expr");
+            out.exceptions(std::ios::badbit | std::ios::failbit);
+            sm_catalog::write_expression(out, arena, {legs, sm_six::ordered_masses(vertices, legs), graph});
+            out.close();
+        } else {
+            write_text(output / "amplitude.expr", result.str() + "\n");
+        }
         std::ostringstream stats;
         stats << std::setprecision(12) << "Method " << method_name(construction.final_method)
               << "\nFirst method " << method_name(construction.first_method)
@@ -136,8 +191,12 @@ int main(int argc, char** argv) try {
         // expanded score is too costly to compute. Leave the numeric field
         // absent in this case so downstream comparisons see a missing score.
         try {
-            const auto score = result.complexity();
-            stats << "\nExpression complexity " << score;
+            if (sew && result.leaf_count() > 100000) {
+                stats << "\nExpression complexity deferred";
+            } else {
+                const auto score = result.complexity();
+                stats << "\nExpression complexity " << score;
+            }
         } catch (const std::length_error& e) {
             stats << "\nComplexity unavailable: " << e.what();
         } catch (const std::overflow_error& e) {
@@ -154,9 +213,11 @@ int main(int argc, char** argv) try {
         if (peak_bytes > 0) stats << "Process peak RSS (bytes) " << peak_bytes << '\n';
         for (const auto& [stage, seconds] : construction.seconds) stats << stage << '\t' << seconds << '\n';
         write_text(output / "construction.txt", stats.str());
-        write_text(output / "status.tmp", "NATIVE_PASS\n");
+        const std::string status = limited ? "RESIDUES_SKIPPED" : "NATIVE_PASS";
+        write_text(output / "status.tmp", status + "\n");
         fs::rename(output / "status.tmp", output / "status");
-        std::cout << stats.str() << "NATIVE_PASS" << std::endl;
+        std::cout << stats.str() << status << std::endl;
+        if (limited && cuts) return 1;
     } catch (const construction_validation_error& e) {
         save_checks(output, e.report);
         const auto failed = [](const auto& r) { return r.status == check_outcome::fail; };

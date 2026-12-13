@@ -8,7 +8,7 @@ find_library(GMPXX_LIBRARY gmpxx REQUIRED)
 find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
-    local_completion.cpp sewing_blocks.cpp sewing_reuse.cpp
+    local_completion.cpp sewing_blocks.cpp sewing_reuse.cpp sewing_model.cpp
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
     color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp model_sewing.cpp sewn_numerator.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
@@ -19,8 +19,11 @@ add_library(hepcat_reduce
 target_sources(hepcat_reduce PRIVATE transverse_expression.cpp)
 target_compile_features(hepcat_reduce PUBLIC cxx_std_17)
 target_include_directories(hepcat_reduce PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_include_directories(hepcat_reduce SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+target_include_directories(hepcat_reduce SYSTEM PUBLIC ${GMP_INCLUDE_DIR})
 target_link_libraries(hepcat_reduce PRIVATE ${GMPXX_LIBRARY} ${GMP_LIBRARY} Threads::Threads)
+add_executable(hepcat-write-sewing-model write_sewing_model.cpp)
+target_link_libraries(hepcat-write-sewing-model PRIVATE hepcat_reduce)
+
 add_executable(hepcat-reduce benchmark.cpp)
 target_include_directories(hepcat-reduce SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 target_link_libraries(hepcat-reduce PRIVATE hepcat_reduce)
@@ -80,6 +83,9 @@ if(BUILD_TESTING)
     add_test(NAME permutation_sum COMMAND test_permutation_sum "${HEPCAT_TEST_MODELS}")
     add_test(NAME six_point_derivation COMMAND hepcat-derive-example "${HEPCAT_TEST_MODELS}")
     add_test(NAME generation_plan COMMAND test_generation_plan "${HEPCAT_TEST_MODELS}")
+    add_executable(test_sewing_model sewing_model_tests.cpp)
+    target_link_libraries(test_sewing_model PRIVATE hepcat_reduce)
+    add_test(NAME sewing_model COMMAND test_sewing_model "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_BINARY_DIR}/Testing/sewing-model")
     add_executable(test_sewing_blocks sewing_blocks_tests.cpp)
     target_include_directories(test_sewing_blocks SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_sewing_blocks PRIVATE hepcat_reduce)

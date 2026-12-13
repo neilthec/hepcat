@@ -36,6 +36,15 @@ and a complete amplitude matters. Use elementary interactions for ",
 For example, a five-point factorization channel can require a known \
 four-point amplitude, even though the five-point diagrams are built from \
 three-point vertices."}], "GuideAbstract"],
+  Cell[TextData[{"In the native C++ library, write_sewing_model selects the \
+three-point interactions and the complete four-point amplitudes needed for \
+direct sewing. The C++ construct function recognizes this pair of files. A \
+separate catalog supplies any additional lower-point amplitudes for checking \
+residues. The report lists each residue it could not check. In Mathematica, \
+continue to use the interaction and factorization models with ",
+     ButtonBox["ConstructAmplitude", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/ConstructAmplitude"], "."}],
+   "GuideAbstract"],
   Cell[TextData[{"After obtaining and checking a new result, ",
      ButtonBox["AppendModelAmplitudes", BaseStyle -> "Link",
       ButtonData -> "paclet:HEPCAT/ref/AppendModelAmplitudes"], " can write \

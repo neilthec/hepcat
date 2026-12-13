@@ -40,7 +40,11 @@ struct validation_report {
     std::size_t requested = 0;
     std::vector<builtin_check> checks;
     std::vector<numerical_check> numerical;
-    bool passed() const;
+    // An entire pole is unavailable if even one required intermediate
+    // spin/species contribution lacks its independent lower amplitude.
+    std::vector<std::string> skipped_residues;
+    bool passed_available() const;
+    bool passed() const;  // also requires full residue coverage
 };
 
 } // namespace hepcat

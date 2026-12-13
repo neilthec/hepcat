@@ -16,7 +16,9 @@ struct matched_vertices {
     std::map<std::vector<std::string>, std::array<mpq_class,3>> open_contacts;
     std::map<std::string,mpq_class> adjoint_contacts;
 };
-std::optional<matched_vertices> match_vector_blocks(const model& elementary, const model& four_point);
+// With a selection log, also accept a cubic model needing no contact.
+std::optional<matched_vertices> match_vector_blocks(const model& elementary, const model& four_point,
+                         std::vector<std::vector<std::string>>* selected = nullptr);
 
 // This step has no factorization model, target data, or validation inputs.
 struct sewing_reuse_report {

@@ -130,13 +130,17 @@ bool explicit_reference(const Algebra& a, Id root) {
 }
 
 builtin_check spurious(Algebra& a, const cut_inventory& inventory, const std::vector<point>& params,
-                       std::size_t sample_offset) {
+                       std::size_t sample_offset, const std::vector<Id>& unavailable = {}) {
     builtin_check row{"Spurious", "Kinematic denominator cancellation", pass, 0, {}};
     if (inventory.other_denominators.empty()) {
-        row.detail = "Every kinematic denominator is covered by a propagator check";
+        row.detail = unavailable.empty() ? "Every kinematic denominator is covered by a propagator check"
+                                         : "No additional kinematic denominators outside the propagator inventory";
         return row;
     }
+    // The location of an allowed pole is known even if its residue needs
+    // an as-yet unavailable lower amplitude. Clear each such factor once.
     std::vector<Id> factors{inventory.final};
+    factors.insert(factors.end(), unavailable.begin(), unavailable.end());
     for (const auto& channel : inventory.channels)
         if (channel.supplied)
             factors.push_back(channel.propagator);
@@ -284,6 +288,15 @@ std::vector<builtin_check> native_builtin_checks(const amplitude& process, const
                                                  std::size_t offset,
                                                  const std::vector<int>& color_representations,
                                                  std::size_t workers) {
+    return validation_detail::sewing_builtin_checks(process, expression, bound, parameter_points,
+        samples_per_cut, energy_directions, offset, color_representations, workers, {});
+}
+
+std::vector<builtin_check> validation_detail::sewing_builtin_checks(
+        const amplitude& process, const amp_expression& expression, int bound,
+        const validation_parameter_points& parameter_points, std::size_t samples_per_cut,
+        std::size_t energy_directions, std::size_t offset, const std::vector<int>& color_representations,
+        std::size_t workers, const std::vector<numerator_shell>& unavailable) {
     if (samples_per_cut < 4 || energy_directions == 0)
         throw std::invalid_argument(
             "validation requires all four cut branches and at least one energy direction");
@@ -301,6 +314,24 @@ std::vector<builtin_check> native_builtin_checks(const amplitude& process, const
         rows.push_back({"Reference", "Reference independence", pass, 0, "No explicit Xi spinors"});
     try {
         auto inventory = validation_detail::validation_inventory(a, process, expression);
+        std::vector<Id> clear;
+        if (!unavailable.empty()) {
+            // A cut can also be found by scanning a neighboring residue or
+            // the proposal. Never compare its missing signed sum against zero.
+            std::set<std::pair<std::vector<int>, Id>> excluded;
+            for (const auto& shell : unavailable) {
+                const auto mass = a.parse(shell.mass);
+                if (!excluded.emplace(shell.legs, mass).second) continue;
+                std::vector<Id> legs;
+                for (int i : shell.legs) legs.push_back(a.integer(i));
+                const auto momentum = a.call("Mom", {a.call("Multiparticle", std::move(legs))});
+                clear.push_back(a.call("PropDen", {momentum, mass}));
+            }
+            auto& channels = inventory.channels;
+            channels.erase(std::remove_if(channels.begin(), channels.end(), [&](const auto& channel) {
+                return excluded.count({channel.shell.legs, a.parse(channel.shell.mass)});
+            }), channels.end());
+        }
         std::vector<Id> roots{inventory.final};
         for (const auto& channel : inventory.channels)
             roots.push_back(channel.target);
@@ -313,8 +344,9 @@ std::vector<builtin_check> native_builtin_checks(const amplitude& process, const
             rows.push_back({"Physical", "Factorization inventory", unresolved, 0,
                             "No channel products were generated or supplied"});
         } else if (inventory.channels.empty()) {
-            rows.push_back({"Physical", "Factorization inventory", pass, 0,
-                            "Generated process has no exchange channels"});
+            if (unavailable.empty())
+                rows.push_back({"Physical", "Factorization inventory", pass, 0,
+                                "Generated process has no exchange channels"});
         } else {
             // Residues are linear in the two roots. Use a pair of IDs for
             // de-duplication because their difference can contain distinct sewn
@@ -356,7 +388,7 @@ std::vector<builtin_check> native_builtin_checks(const amplitude& process, const
             finals.insert(version.front());
         rows.push_back(components(finals, [&](Id id) {
             inventory.final = id;
-            return spurious(a, inventory, points, offset + 1);
+            return spurious(a, inventory, points, offset + 1, clear);
         }));
         rows.push_back(components(finals, [&](Id id) {
             return energy_check(a, id, bound, points, energy_directions, offset + 2);

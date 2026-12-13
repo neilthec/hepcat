@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "sewing_model.hpp"
 #include "model_expression.hpp"
 #include "model_orbit.hpp"
 #include "generation_plan.hpp"
@@ -6,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -111,7 +113,7 @@ bool identifier(const std::string& s) {
 // A native scope is a non-secret fingerprint of a directory and its two scalar
 // tables. Prefix lengths distinguish the fields even when the file text is empty.
 // An importing caller can supply its existing Wolfram scope instead.
-std::string native_scope(const fs::path& vars, const fs::path& funcs) {
+std::string fingerprint(const fields& inputs) {
     std::uint64_t lo = 0x243f6a8885a308d3ULL, hi = 0x13198a2e03707344ULL;
     auto byte = [&](unsigned char x) {
         lo = (lo ^ x) * 1099511628211ULL;
@@ -127,13 +129,62 @@ std::string native_scope(const fs::path& vars, const fs::path& funcs) {
         for (unsigned char c : input)
             byte(c);
     };
-    append(fs::absolute(vars).lexically_normal().parent_path().string());
-    append(read_file(vars));
-    append(read_file(funcs));
+    for (const auto& item : inputs) append(item);
     std::ostringstream out;
-    out << "native-" << std::hex << std::setfill('0') << std::setw(16) << hi << std::setw(16) << lo;
+    out << std::hex << std::setfill('0') << std::setw(16) << hi << std::setw(16) << lo;
     return out.str();
 }
+std::string native_scope(const fs::path& vars, const fs::path& funcs) {
+    return "native-" + fingerprint({fs::absolute(vars).lexically_normal().parent_path().string(),
+                                    read_file(vars), read_file(funcs)});
+}
+
+std::string sewing_digest(const fs::path& dir, unsigned number, unsigned arity,
+                          const std::string& rows) {
+    auto file = [&](const std::string& stem) {
+        return read_file(dir / (stem + std::to_string(number) + ".mdl"));
+    };
+    return fingerprint({std::to_string(arity), file("prtcls"), file("vars"), file("func"), rows});
+}
+
+void append_row(std::string& text, const fields& row) {
+    for (std::size_t i = 0; i < row.size(); ++i) {
+        if (i) text += " | ";
+        text += row[i];
+    }
+    text += '\n';
+}
+
+// Extract the original factor and spinor expression in slot order, including
+// rows supplied in declared parts. Never copy the complete catalog or use
+// the formatted display expression as a model wire format.
+std::string sewing_rows(const fs::path& table, unsigned arity, const std::vector<fields>& selected) {
+    std::string text;
+    std::size_t index = 0;
+    auto select = [&](const fields& row) {
+        if (row[0] == "P1" || row[0].find('%') != std::string::npos || row.size() < 5) return;
+        fields names;
+        for (std::size_t k=0; k+2<row.size(); ++k)
+            if (!row[k].empty()) names.push_back(row[k]);
+        if (names.size() != arity || index == selected.size() || names != selected[index]) return;
+        names.resize(4);
+        names.push_back(row[row.size()-2]);
+        names.push_back(row.back());
+        append_row(text,names);
+        ++index;
+    };
+    std::vector<amplitude_parts> parts;
+    read_rows(table, true, select, &parts);
+    for (const auto& part : parts) {
+        if (part.legs != arity) continue;
+        for (std::size_t n=1; n<=part.files; ++n)
+            read_rows(table.parent_path() / (table.stem().string() + "." + std::to_string(arity) + "." +
+                      std::to_string(n) + ".mdl"), true, select, nullptr, true);
+    }
+    if (index != selected.size()) throw std::runtime_error("Could not recover every selected sewing row");
+    return text;
+}
+
 int int_field(const Algebra& a, Id x) {
     mpq_class q;
     if (!a.number(x, q) || q.get_den() != 1 || !q.get_num().fits_sint_p())
@@ -158,21 +209,26 @@ struct model::data {
     // A construction-local overlay owns its parent for the lifetime of its node IDs.
     std::shared_ptr<const data> parent;
     Algebra arena;
-    explicit data(std::shared_ptr<const data> source)
+    explicit data(std::shared_ptr<const data> source, bool keep_vertices = true)
         : parent(std::move(source)), arena(&parent->arena), scope(parent->scope),
           particles(parent->particles), by_label(parent->by_label), tensor_auxiliaries(parent->tensor_auxiliaries),
-          vertices(parent->vertices), variables(parent->variables), functions(parent->functions),
+          variables(parent->variables), functions(parent->functions),
           feynman(parent->feynman), maximum_multiplicity(parent->maximum_multiplicity),
           physical_poles_only(parent->physical_poles_only), prefer_physical_poles(parent->prefer_physical_poles),
-          transverse_boundary_zero(parent->transverse_boundary_zero) {}
+          transverse_boundary_zero(parent->transverse_boundary_zero) {
+        if (keep_vertices) vertices = parent->vertices;
+    }
 
     std::string scope;
+    fs::path origin;
     std::vector<model_particle> particles;
     std::unordered_map<std::string, size_t> by_label;
     std::unordered_map<std::string, model_particle> tensor_auxiliaries;
     std::vector<model_vertex> vertices;
     std::vector<model_parameter> variables, functions;
     bool feynman;
+    unsigned sewing_arity = 0;
+    std::string sewing_self, sewing_peer;
     std::size_t maximum_multiplicity = std::numeric_limits<std::size_t>::max();
     bool physical_poles_only = false;
     bool prefer_physical_poles = false;
@@ -246,6 +302,8 @@ struct model::data {
             return dir / (std::string(stem) + std::to_string(number) + ".mdl");
         };
         feynman = !fs::exists(file("amps")) && fs::exists(file("lgrng"));
+        std::size_t sewing_rows = 0;
+        std::string sewing_text;
         if (!feynman) {
             std::ifstream amplitudes(file("amps"));
             for (std::string line; std::getline(amplitudes, line) && line.find('|') == line.npos;) {
@@ -256,6 +314,12 @@ struct model::data {
                     if (!(directive >> legs) || legs < 5 || directive >> extra)
                         throw std::invalid_argument("Expected VanishingTransverseBoundary followed by a multiplicity >= 5");
                     transverse_boundary_zero.insert(static_cast<std::size_t>(legs));
+                }
+                if (key == "SewingInputs") {
+                    if (sewing_arity || !(directive >> sewing_arity >> sewing_rows >> sewing_self >> sewing_peer)
+                        || (sewing_arity != 3 && sewing_arity != 4) || sewing_arity > maximum
+                        || (sewing_arity == 3 && !sewing_rows) || directive >> extra)
+                        throw std::invalid_argument("Invalid or truncated SewingInputs declaration");
                 }
                 if (trim(line) == "Amplitudes [PhysicalPolesOnly]") physical_poles_only = true;
                 if (trim(line) == "Amplitudes [PreferPhysicalPoles]") prefer_physical_poles = true;
@@ -328,6 +392,11 @@ struct model::data {
             }
             if (part_legs && v.legs.size() != part_legs)
                 throw std::invalid_argument("amplitude multiplicity differs from AmplitudeParts declaration");
+            if (sewing_arity) {
+                if (v.legs.size() != sewing_arity)
+                    throw std::invalid_argument("Wrong multiplicity in restricted sewing table");
+                append_row(sewing_text, row);
+            }
             if (v.legs.size() > maximum_multiplicity) return;
             v.factor = parse(row[row.size() - 2]);
             if (feynman && feynman_tensor(arena, v.factor))
@@ -353,7 +422,11 @@ struct model::data {
         };
         const auto table = file(feynman ? "lgrng" : "amps");
         std::vector<amplitude_parts> parts;
+        origin = fs::absolute(table).lexically_normal();
         read_rows(table, !feynman, read_vertex, feynman ? nullptr : &parts);
+        if (sewing_arity && (!parts.empty() || vertices.size() != sewing_rows ||
+                sewing_self != sewing_digest(dir, number, sewing_arity, sewing_text)))
+            throw std::invalid_argument("Sewing table is incomplete or changed. Regenerate the pair.");
         // Stream additional rows into the same algebra and parameter scope.
         // Lower-point users never need to open the higher multiplicities.
         for (const auto& batch : parts) {
@@ -394,6 +467,7 @@ std::string model::antiparticle(const std::string& name) const {
 model add_local_remainder(const model& source, const std::vector<std::string>& legs, const amp_expression& local) {
     auto data = std::make_shared<model::data>(source.data_);
     auto& a = data->arena;
+    data->maximum_multiplicity = std::max(data->maximum_multiplicity, legs.size());
     Id correction = validation_detail::import_expression(a, local);
     auto match = std::find_if(data->vertices.rbegin(), data->vertices.rend(), [&](const auto& row) {
         return row.legs.size() == legs.size() && std::is_permutation(legs.begin(), legs.end(), row.legs.begin());
@@ -499,4 +573,133 @@ bool model::has_vanishing_transverse_boundary(std::size_t legs) const {
     return data_->transverse_boundary_zero.count(legs) != 0;
 }
 bool model::is_feynman() const { return data_->feynman; }
+bool model::is_sewing_cubic() const { return data_->sewing_arity == 3; }
+bool model::is_sewing_four_point() const { return data_->sewing_arity == 4; }
+
+bool model::same_catalog(const model& other) const {
+    return data_ == other.data_ || (!data_->origin.empty() && data_->origin == other.data_->origin);
+}
+
+model model::cubic_inputs(const model& four) const {
+    if (is_feynman() || four.is_feynman() || parameter_scope() != four.parameter_scope())
+        throw std::invalid_argument("Sewing needs two constructive tables in the same parameter scope");
+    if ((data_->sewing_arity || four.data_->sewing_arity) &&
+        (!is_sewing_cubic() || !four.is_sewing_four_point() ||
+         data_->sewing_self != four.data_->sewing_peer || data_->sewing_peer != four.data_->sewing_self))
+        throw std::invalid_argument("Expected a matching pair of cubic and four-point sewing files");
+    if (four.data_->maximum_multiplicity < 4)
+        throw std::invalid_argument("Cannot match sewing inputs without loading the four-point table");
+    model result = *this;
+    if (is_sewing_cubic() || std::any_of(vertices().begin(), vertices().end(),
+            [](const auto& v) { return v.legs.size() != 3; })) {
+        auto subset = std::make_shared<data>(data_, false);
+        for (const auto& row : vertices())
+            if (row.legs.size() == 3) subset->vertices.push_back(row);
+        result.data_ = std::move(subset);
+    }
+    if (result.vertices().empty() || std::any_of(result.vertices().begin(), result.vertices().end(),
+            [](const auto& v) { return v.pending_constructive_derivation; }))
+        throw std::invalid_argument("Expected a complete nonempty cubic input table");
+    return result;
+}
+
+model sewing_validation_model(const sewing_model& source, const model* lower) {
+    const auto& base = lower ? *lower : source.four_point;
+    if (base.is_feynman() || base.parameter_scope() != source.elementary.parameter_scope())
+        throw std::invalid_argument("Residues need constructive amplitudes in the sewing parameter scope");
+    // The explicit validation table takes precedence, including pending rows.
+    // Borrow its arena. Copy only missing low-point nodes from the two seeds.
+    auto key = [](fields v) { std::sort(v.begin(), v.end()); return v; };
+    std::set<fields> supplied;
+    for (const auto& row : base.vertices())
+        if (row.legs.size() <= 4) supplied.insert(key(row.legs));
+    std::shared_ptr<model::data> data;
+    auto append = [&](const model& input, std::size_t n) {
+        std::unordered_map<Id,Id> imported;
+        auto copy = [&](auto&& self, Id id) -> Id {
+            if (auto it = imported.find(id); it != imported.end()) return it->second;
+            const auto& node = input.algebra().node(id);
+            auto args = node.args;
+            for (auto& child : args) child = self(self,child);
+            return imported[id] = data->arena.raw(node.head,std::move(args),node.compound);
+        };
+        for (const auto& vertex : input.vertices()) {
+            if (vertex.legs.size() != n || supplied.count(key(vertex.legs))) continue;
+            auto row = vertex;
+            if (!data) data = std::make_shared<model::data>(base.data_);
+            row.factor = copy(copy,row.factor);
+            row.expression = copy(copy,row.expression);
+            data->vertices.push_back(std::move(row));
+        }
+    };
+    append(source.elementary, 3);
+    if (lower) append(source.four_point, 4);
+    model result = base;
+    if (!data && base.data_->sewing_arity) data = std::make_shared<model::data>(base.data_);
+    if (data) {
+        data->maximum_multiplicity = std::max<std::size_t>(4, data->maximum_multiplicity);
+        result.data_ = std::move(data);
+    }
+    return result;
+}
+
+void write_sewing_model(const fs::path& directory, unsigned elementary_number,
+                        unsigned four_number, const fs::path& output) {
+    if (output.empty() || fs::exists(fs::symlink_status(output)))
+        throw std::invalid_argument("Specify a new sewing model directory");
+    const model elementary(directory, elementary_number, {}, 4);
+    const model four = elementary_number == four_number ? elementary : model(directory, four_number, {}, 4);
+    const auto selected = make_sewing_model(elementary, four);
+    std::vector<fields> cubics;
+    for (const auto& v : elementary.vertices())
+        if (v.legs.size() == 3) cubics.push_back(v.legs);
+    auto source = [&](const std::string& name, unsigned number) {
+        return directory / (name + std::to_string(number) + ".mdl");
+    };
+    const auto cubic_rows = sewing_rows(source("amps", elementary_number), 3, cubics);
+    const auto four_rows = sewing_rows(source("amps", four_number), 4, selected.inputs);
+    auto target = output;
+    while (target.filename().empty()) target = target.parent_path();
+    const auto parent = target.parent_path();
+    if (!parent.empty()) fs::create_directories(parent);
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto stage = parent / (".sewing-" + std::to_string(nonce));
+    if (!fs::create_directory(stage)) throw std::runtime_error("Could not create a private sewing directory");
+    try {
+        for (const auto& stem : {"prtcls","vars","func","extlib"}) {
+            for (unsigned i : {1u,2u}) {
+                const auto file = source(stem, i == 1 ? elementary_number : four_number);
+                if (std::string_view(stem) == "extlib" && !fs::exists(file)) continue;
+                fs::copy_file(file, stage / (stem + std::to_string(i) + ".mdl"));
+            }
+        }
+        const auto cubic_id = sewing_digest(stage,1,3,cubic_rows);
+        const auto four_id = sewing_digest(stage,2,4,four_rows);
+        auto write = [&](unsigned index, const model& input, const std::string& text, std::size_t count,
+                         const std::string& self, const std::string& peer) {
+            std::ofstream out(stage / ("amps" + std::to_string(index) + ".mdl"));
+            out.exceptions(std::ios::badbit | std::ios::failbit);
+            out << (index == 1 ? "Cubic sewing interactions\n" : "Complete four-point sewing inputs\n")
+                << "SewingInputs " << index+2 << ' ' << count << ' ' << self << ' ' << peer << '\n';
+            if (input.requires_physical_poles()) out << "Amplitudes [PhysicalPolesOnly]\n";
+            else if (input.prefers_physical_poles()) out << "Amplitudes [PreferPhysicalPoles]\n";
+            else out << "Amplitudes\n";
+            out << "P1 | P2 | P3 | P4 | Factor | Amplitude/Factor\n" << text << "======\n";
+            out.close();
+        };
+        write(1, elementary, cubic_rows, cubics.size(), cubic_id, four_id);
+        write(2, four, four_rows, selected.inputs.size(), four_id, cubic_id);
+        // Check markers, counts, fingerprints and scopes before publishing either file.
+        const model left(stage,1), right(stage,2);
+        if (!left.is_sewing_cubic() || !right.is_sewing_four_point() ||
+            left.parameter_scope() != right.parameter_scope())
+            throw std::runtime_error("Could not reload the generated sewing model");
+        if (fs::exists(fs::symlink_status(target))) throw std::runtime_error("Sewing destination already exists");
+        fs::rename(stage,target);
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove_all(stage, ignored);
+        throw;
+    }
+}
 } // namespace hepcat

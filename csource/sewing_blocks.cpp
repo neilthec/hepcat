@@ -256,7 +256,9 @@ Id attach_open_contact(Algebra& a, const matched_vertices& blocks, const legs& p
 }
 } // namespace
 
-std::optional<matched_vertices> match_vector_blocks(const model& m, const model& lower) {
+std::optional<matched_vertices> match_vector_blocks(const model& m, const model& lower,
+                                                     std::vector<legs>* selected) {
+    if (selected) selected->clear();
     if (m.is_feynman() || lower.is_feynman() || m.parameter_scope() != lower.parameter_scope()) return {};
     if (std::any_of(m.vertices().begin(), m.vertices().end(),
                     [](const auto& v) { return v.legs.size() > 4; })) return {};
@@ -269,6 +271,7 @@ std::optional<matched_vertices> match_vector_blocks(const model& m, const model&
             if (!result.adjoint_contacts.count(first.name)) {
                 if (auto coefficient=match_adjoint(m,lower,row.legs)) {
                     result.adjoint_contacts.emplace(first.name,*coefficient);
+                    if (selected) selected->push_back(row.legs);
                     ++result.corrections;
                 }
             }
@@ -284,6 +287,14 @@ std::optional<matched_vertices> match_vector_blocks(const model& m, const model&
         }
         if (!supported || (vectors != 0 && vectors != 2 && vectors != 4) ||
             (light && vectors && (vectors != 4 || light > 2))) continue;
+        // Like-helicity polarizations of a single massless species
+        // do not resolve an additional independent contact.
+        if (selected && vectors == 4 && light == 2) {
+            legs massless;
+            for (const auto& leg : row.legs)
+                if (m.particle(leg).mass == "0") massless.push_back(leg);
+            if (massless[0] == massless[1] && m.antiparticle(massless[0]) != massless[0]) continue;
+        }
         legs key = row.legs;
         std::sort(key.begin(), key.end());
         if (!seen.insert(key).second) return {};
@@ -292,17 +303,18 @@ std::optional<matched_vertices> match_vector_blocks(const model& m, const model&
         if (!local || local->str() == "0") continue;
         if (light && vectors) result.open_contacts.emplace(key, coefficients);
         else result.vertices = add_local_remainder(result.vertices, row.legs, *local);
+        if (selected) selected->push_back(row.legs);
         ++result.corrections;
     }
-    if (!result.corrections) return {};
+    if (!result.corrections && !selected) return {};
     return result;
 }
 
 static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, std::size_t& tree_count,
                                 sewing_reuse_report* reuse) {
     const model& m = blocks.vertices;
-    if (m.is_feynman() || p.size() < 5)
-        throw std::invalid_argument("Expected a matched constructive model and five or more legs");
+    if (m.is_feynman() || p.size() < 4)
+        throw std::invalid_argument("Expected a matched constructive model and four or more legs");
     auto plans = spinor_tree_plans(m, p);
     if (reuse) {
         if (auto mhv = sew_adjoint_mhv(blocks, p)) {
@@ -378,8 +390,11 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
             resolve_diagram_colors(group, m, p);
             for (auto& separated : group) {
                 ++tree_count;
-                const bool share = batch && shareable_tree(shared, m, p, separated);
-                const auto value = share ? sew_into_batch(shared, m, p, separated, *batch, frame)
+                const bool share = p.size() > 4 && batch && shareable_tree(shared, m, p, separated);
+                // Calibrating and attaching a contact must use the same
+                // continuation of its three-vector spinor current.
+                const auto value = p.size() == 4 ? sew_four_point_current(scratch, m, p, separated)
+                                 : share ? sew_into_batch(shared, m, p, separated, *batch, frame)
                                          : sew(scratch, m, p, separated, false, true, true, true, true, false, frame);
                 auto& arena = share ? shared : scratch;
                 emit(arena, attach_open_contact(arena, blocks, p, separated, value));
