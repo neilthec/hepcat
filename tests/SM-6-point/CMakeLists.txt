@@ -6,6 +6,14 @@ add_executable(hepcat-sm-six-point construct.cpp)
 target_link_libraries(hepcat-sm-six-point PRIVATE hepcat_reduce)
 target_include_directories(hepcat-sm-six-point SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 
+add_executable(hepcat-sm-physical-sewing ../SM-5-point/physical-sewing.cpp)
+target_link_libraries(hepcat-sm-physical-sewing PRIVATE hepcat_reduce)
+target_include_directories(hepcat-sm-physical-sewing SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+
+add_executable(hepcat-sm-physical-model physical-model.cpp)
+target_link_libraries(hepcat-sm-physical-model PRIVATE hepcat_reduce)
+target_include_directories(hepcat-sm-physical-model SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+
 add_executable(hepcat-sm-six-validate validate-family.cpp)
 target_link_libraries(hepcat-sm-six-validate PRIVATE hepcat_reduce)
 target_include_directories(hepcat-sm-six-validate SYSTEM PRIVATE ${GMP_INCLUDE_DIR})

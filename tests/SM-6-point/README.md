@@ -40,6 +40,55 @@ gluon junctions keep their separate continuations.
 The [paired benchmark](../benchmarks/benchmark-sewing-reuse.cpp) checks
 these expressions against the original tree-by-tree implementation.
 
+### Require physical poles at five and six points
+
+The physical-only driver calls `generation::sew_matched_trees` directly.
+It never selects ordinary or ordered construction as a fallback. It saves the
+graph before opening the validation models. A denominator outside the set of
+allowed channels stops the run. A complexity score can be deferred when a
+large product is costly to expand. The pole and numerical tests still run.
+
+From the repository root, the following example constructs five Higgs
+bosons and tests the saved expression.
+
+```sh
+work=tests/results/sm-physical
+python3 tests/SM-5-point/physical-inventory.py --output "$work/five.tsv"
+python3 tests/SM-6-point/inventory.py --root . --output "$work/six.tsv"
+python3 tests/SM-6-point/sewing_seeds.py --models models --output "$work/seeds"
+cmake -S tests/SM-6-point -B "$work/build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$work/build" --target hepcat-sm-physical-sewing hepcat-sm-six-validate hepcat-sm-physical-model
+family=$(awk -F '\t' '$4=="h,h,h,h,h" {print $2}' "$work/five.tsv")
+driver="$work/build/hepcat-sm-physical-sewing"
+"$driver" . "$work/frozen" 100000 1011813 1 --method direct --seeds "$work/seeds" --freeze-only h h h h h
+"$driver" . "$work/native/none" 100000 1011813 1 --method direct --seeds "$work/seeds" --audit-frozen "$work/frozen" h h h h h
+```
+
+With SPINAS, CalcHEP and MadGraph configured, compare the same graph
+against the independent programs and verify their reports.
+
+```sh
+"$work/build/hepcat-sm-six-validate" . "$work/five.tsv" "$family" "$work/native" "$work/external" 100000 961813 1 5
+python3 tests/SM-6-point/physical-external.py . "$work/five.tsv" "$family" "$work/native" "$work/external" 961813 5
+```
+
+At six points use six legs, the six-point inventory and a final argument
+of `6` in both external commands. This requests MadGraph alone. For
+massless vectors, supply every labeled helicity under its own native
+subdirectory. The five-point audit uses the lower amplitudes through
+four points. The six-point audit uses them through five points.
+
+`physical-model.py` stages a complete inventory in a new directory.
+It checks the graph hashes, omits exact zeros and verifies signed retrieval,
+including permutations of identical particles. Use `--candidate` only for
+a private table while checks are pending. Before installing a verified
+table, check the native and external reports for every row and confirm
+that the lower-point table used for the next audit has the same digest.
+Run `python3 tests/SM-6-point/physical-model_check.py --build "$work/build"`
+to test both table formats and the rejection of a sign change.
+
+### Run the original six-point experiment
+
 From the repository root, run a six-Higgs example using fresh output paths.
 
 ```sh
