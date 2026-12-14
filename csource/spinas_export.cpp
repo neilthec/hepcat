@@ -139,7 +139,7 @@ struct plan {
     std::map<std::string, std::string> readable_momenta, readable_matrices;
     std::vector<std::string> functions;
     std::vector<std::string> dispatch, color_sums, color_amps;
-    std::string color_tables;
+    std::string color_tables, tensor_color_tables;
     std::map<size_t,size_t> color_functions;
     strings spin_declarations, spin_sums;
     bool has_polynomial_tables = false;
@@ -1085,19 +1085,118 @@ Id orient_structures(Algebra& a, const std::vector<Id>& tensors, std::vector<Id>
     return a.mul(std::move(factors));
 }
 
+// Do not allocate one entry per external color tuple. Each delta matching
+// is a collection of open generator chains and closed traces. For a fixed
+// assignment, each B matrix has at most one nonzero entry in each row and
+// column, so following a line only requires a lookup per insertion.
+using color_constant = validation_detail::color_number;
+using color_gram = std::vector<std::vector<color_constant>>;
+
+std::string color_literal(const color_constant& z) {
+    if (z.imag()==0) return compiler::rational(z.real());
+    return "cdouble(" + compiler::rational(z.real()) + ", " + compiler::rational(z.imag()) + ")";
+}
+
+std::optional<std::string> emit_color_lines(Algebra& a, const ints& reps, const std::vector<Id>& tensors,
+                                           color_gram& gram) {
+    using namespace validation_detail;
+    std::vector<color_flows> flows;
+    color_polynomial split(a);
+    for (Id id : tensors) {
+        const auto terms=split.split(id);
+        if (terms.size()!=1 || !terms.front().coefficients.empty()) return {};
+        auto lines=color_network(a,reps,terms.front().tensors).flows(reps);
+        if (!lines) return {};
+        flows.push_back(std::move(*lines));
+    }
+    const size_t nf=std::count(reps.begin(),reps.end(),3), na=std::count(reps.begin(),reps.end(),8);
+    const size_t n=tensors.size(), ends=nf+2*na;
+    for (size_t i=0; i<n; ++i)
+        for (size_t j=i; j<n; ++j) gram[i][j]=color_overlap(flows[i],flows[j],na);
+
+    std::ostringstream out;
+    out << "namespace {\n"
+        << "struct color_line { unsigned basis; cdouble factor; unsigned pair[" << ends << "]; };\n"
+        << "static const color_line lines[] = {\n";
+    for (size_t i=0; i<n; ++i)
+        for (const auto& [pair,w] : flows[i]) {
+            bool single_trace=false;
+            for (size_t j=nf; j<ends; j+=2)
+                if (pair[j]==j+1) single_trace=true;
+            if (single_trace) continue; // Tr(B)=0 for every fixed color
+            out << "    {" << i << ", " << color_literal(w) << ", {";
+            for (auto j : pair) out << j << ",";
+            out << "}},\n";
+        }
+    out << "};\nstruct color_step { unsigned next; cdouble weight; };\n"
+        << "static const color_step steps[8][2][3] = {\n";
+    for (const auto& matrix : color_basis::instance().b) {
+        out << "    {";
+        for (int flip : {0,1}) {
+            out << "{";
+            for (int i=0; i<3; ++i) {
+                int next=0;
+                std::complex<int> weight{};
+                for (int j=0; j<3; ++j) {
+                    auto entry=flip ? matrix[j][i] : matrix[i][j];
+                    if (entry==std::complex<int>{}) continue;
+                    next=j;
+                    weight=entry;
+                }
+                out << "{" << next << ", cdouble(" << weight.real() << "," << weight.imag() << ")},";
+            }
+            out << "},";
+        }
+        out << "},\n";
+    }
+    out << "};\nstatic cdouble fixed_color(unsigned long long assignment, const std::array<cdouble," << n << ">& b) {\n"
+        << "    constexpr unsigned open = " << nf << ", ends = " << ends << ";\n"
+        << "    unsigned colors[" << nf+na << "];\n";
+    size_t fundamental=0, adjoint=nf;
+    for (int dim : reps)
+        if (dim>1) out << "    colors[" << (dim==3 ? fundamental++ : adjoint++) << "] = assignment % "
+                       << dim << "; assignment /= " << dim << ";\n";
+    out << R"(    cdouble result{};
+    for (const auto& line : lines) {
+        cdouble factor = line.factor;
+        unsigned visited = 0;
+        for (unsigned i = 0; i < ends; ++i) {
+            if (visited & (1u << i)) continue;
+            visited |= 1u << i;
+            cdouble sum{};
+            const bool trace = i >= open;
+            for (unsigned start = 0; start < (trace ? 3u : 1u); ++start) {
+                unsigned value = trace ? start : colors[i];
+                unsigned j = trace ? i : line.pair[i];
+                cdouble weight(1);
+                while (j >= open) {
+                    visited |= (1u << j) | (1u << (j ^ 1u));
+                    const auto& step = steps[colors[open + (j-open)/2]][j%2][value];
+                    value = step.next;
+                    weight *= step.weight;
+                    j = line.pair[j ^ 1u];
+                    if (j == i) break;
+                }
+                visited |= 1u << j;
+                if (value == (trace ? start : colors[j])) sum += weight;
+            }
+            factor *= sum;
+            if (factor == cdouble{}) break;
+        }
+        result += factor * b[line.basis];
+    }
+    return result;
+}
+)";
+    return out.str();
+}
+
 // For external colors c, the amplitude is w_c.b. Reduce the positive
 // quadratic form sum_c metric_c |w_c.b|^2 over the Gaussian rationals.
 // Completing each square keeps the numerical result a sum of norms.
-std::string shared_color_code(Algebra& a, const validation_detail::projected_colors& colors) {
+std::string explicit_color_table(Algebra& a, const validation_detail::projected_colors& colors, color_gram& gram) {
     using number = validation_detail::color_number;
     const size_t n = colors.components.front().size();
-    std::vector<std::vector<number>> gram(n, std::vector<number>(n));
-    // Preserve rational factors until the generated scalar arithmetic,
-    // including wider precision builds and complex mixed-color bases.
-    const auto scalar = [](const number& z) {
-        if (z.imag() == 0) return compiler::rational(z.real());
-        return "cdouble(" + compiler::rational(z.real()) + ", " + compiler::rational(z.imag()) + ")";
-    };
     chart_detail::Parameters parameters(a, 0);
     std::map<Id,size_t> index;
     strings weights;
@@ -1117,7 +1216,7 @@ std::string shared_color_code(Algebra& a, const validation_detail::projected_col
             const auto& c = parameters.value(id).c;
             if (c[1] || c[3]) throw std::logic_error("unexpected irrational SU(3) weight");
             row.emplace_back(c[0], c[2]);
-            if (inserted) weights.push_back(scalar(row.back()));
+            if (inserted) weights.push_back(color_literal(row.back()));
         }
         out << "},\n";
         for (size_t i = 0; i < n; ++i) {
@@ -1134,8 +1233,22 @@ std::string shared_color_code(Algebra& a, const validation_detail::projected_col
         << "    for (unsigned j = 0; j < " << n << "; ++j) {\n"
         << "        const auto& w = color_weights[row[j]];\n"
         << "        if (w != cdouble{}) result += w * b[j];\n"
-        << "    }\n    return result;\n}\n"
-        << "static ldouble summed_color(const std::array<cdouble," << n << ">& b) {\n"
+        << "    }\n    return result;\n}\n";
+    return out.str();
+}
+
+std::string shared_color_code(Algebra& a, const ints& reps, const std::vector<Id>& tensors) {
+    using number = validation_detail::color_number;
+    const auto n=tensors.size();
+    color_gram gram(n, std::vector<number>(n));
+    std::ostringstream out;
+    if (auto code=emit_color_lines(a,reps,tensors,gram))
+        out << *code;
+    else {
+        validation_detail::fundamental_color_projections projection(a,reps);
+        out << explicit_color_table(a,projection.components(tensors),gram);
+    }
+    out << "static inline ldouble summed_color(const std::array<cdouble," << n << ">& b) {\n"
         << "    ldouble result = 0;\n";
     for (size_t i = 0; i < n; ++i) {
         const auto pivot = gram[i][i].real();
@@ -1145,7 +1258,7 @@ std::string shared_color_code(Algebra& a, const validation_detail::projected_col
         for (size_t j = i + 1; j < n; ++j) {
             if (gram[i][j] == number{}) continue;
             const number multiple = gram[i][j] / pivot;
-            out << "\n        + " << scalar(multiple) << " * b[" << j << "]";
+            out << "\n        + " << color_literal(multiple) << " * b[" << j << "]";
             for (size_t k = j; k < n; ++k)
                 gram[j][k] -= std::conj(multiple) * gram[i][k];
         }
@@ -1247,7 +1360,7 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
     size_t stride = 1;
     for (size_t i = 0; i < perm.size(); ++i) {
         if (p.project.color_dimensions[i] > 1)
-            strides.push_back(std::to_string(stride) + " * colors[" + std::to_string(perm[i]) + "]");
+            strides.push_back(std::to_string(stride) + "ULL * colors[" + std::to_string(perm[i]) + "]");
         stride *= p.project.color_dimensions[i];
     }
     p.color_amps.push_back("    " + branch + "return normalization * fixed_color(" +
@@ -1273,7 +1386,9 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
             return {};
         total += rank[i];
     }
-    if (total < 4 || total > 12)
+    // A rank-16 product has at most 2^16 spinor-column pairs.
+    // The planner bounds live coefficients and constant tables separately.
+    if (total < 4 || total > 16)
         return {};
     // This arena is shared by all helicities. Bound the expression being
     // compiled, not unrelated roots left in the same arena.
@@ -1421,6 +1536,22 @@ void emit_conditioned_sums(plan& p, const std::vector<std::pair<size_t, std::str
     p.functions[tensors.front().first] += dispatcher.str();
 }
 
+std::string explicit_spin_loop(const plan& p, const ints& target) {
+    std::ostringstream loop;
+    loop << "    {\n        Spins spins" << integer_list(target) << ";\n";
+    std::string indent = "        ";
+    for (size_t i = 0; i < p.legs.size(); ++i) {
+        if (!p.legs[i].massive || !p.project.spin2[i]) continue;
+        const auto sub = "spins[" + std::to_string(i) + "]";
+        const auto rank = p.project.spin2[i];
+        loop << indent << "for (" << sub << " = " << -rank << "; " << sub
+             << " <= " << rank << "; " << sub << " += 2)\n";
+        indent += "    ";
+    }
+    loop << indent << "result += amp_squared(spins);\n    }";
+    return loop.str();
+}
+
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
     const auto& names = family.front().particles;
     const size_t n = names.size();
@@ -1435,11 +1566,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     std::set<ints> provided;
     std::map<Id, export_color_basis> projected;
     const auto& dimensions = p.project.color_dimensions;
-    // Small color spaces, readable code and symmetric higher-spin slots
-    // continue through the existing unrolled emitter. Above 32K assignments
-    // duplicating the fixed-color table for each helicity is very costly.
+    // Share the color metric across helicities without changing the spin
+    // evaluator. Keep the existing unrolled path for small color spaces.
     const double assignments = std::accumulate(dimensions.begin(), dimensions.end(), 1., std::multiplies<>{});
-    const bool shared = p.optimized && p.colored && !p.has_higher_spin && assignments > 32768;
+    const bool shared = p.optimized && p.colored && assignments >= 4096;
     std::vector<Id> roots, normalized;
     for (auto& row : family) {
         if (row.expression.particle_count() != n || row.particles.size() != n)
@@ -1489,8 +1619,8 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     if (!roots.empty()) {
         auto basis = decompose_color(tree, dimensions, normalized);
         if (!basis.tensors.empty()) {
-            validation_detail::fundamental_color_projections project(tree, dimensions);
-            p.color_tables = shared_color_code(tree, project.components(basis.tensors));
+            auto& tables = !p.has_higher_spin && assignments > 32768 ? p.color_tables : p.tensor_color_tables;
+            tables = shared_color_code(tree, dimensions, basis.tensors);
         }
         for (size_t i = 0; i < roots.size(); ++i) {
             auto& result = projected.at(roots[i]);
@@ -1645,21 +1775,8 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     }
                     body.push_back("}");
                     p.functions.push_back(join(body, "\n"));
-                    if (!p.colored) {
-                        std::ostringstream loop;
-                        loop << "    {\n        Spins spins" << integer_list(target) << ";\n";
-                        std::string indent = "        ";
-                        for (size_t i = 0; i < n; ++i) {
-                            if (!p.legs[i].massive || !p.project.spin2[i]) continue;
-                            const auto sub = "spins[" + std::to_string(i) + "]";
-                            const auto rank = p.project.spin2[i];
-                            loop << indent << "for (" << sub << " = " << -rank << "; " << sub
-                                 << " <= " << rank << "; " << sub << " += 2)\n";
-                            indent += "    ";
-                        }
-                        loop << indent << "result += amp_squared(spins);\n    }";
-                        p.spin_sums.push_back(loop.str());
-                    }
+                    if (!p.colored)
+                        p.spin_sums.push_back(explicit_spin_loop(p, target));
                 }
                 members.push_back(member + (track ? "<Scalar>" : "") + "(indices)");
                 if (p.colored && !basis.factored && !component_zero)
@@ -1675,6 +1792,23 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     choices.push_back("        case " + std::to_string(ci) + ": return " + members[ci] + ";");
                 p.dispatch.push_back("    " + branch + "{\n      switch (color_component) {\n" +
                                      join(choices, "\n") + "\n      }\n    }");
+                if (basis.factored && !p.tensor_color_tables.empty()) {
+                    strings components, values, strides;
+                    for (size_t i=0; i<members.size(); ++i) {
+                        components.push_back("basis"+std::to_string(i));
+                        values.push_back("evaluate<cdouble>(spins, "+std::to_string(i)+")");
+                    }
+                    size_t stride=1;
+                    for (size_t i=0; i<n; ++i) {
+                        if (dimensions[i]>1)
+                            strides.push_back(std::to_string(stride)+"ULL * colors["+std::to_string(perm[i])+"]");
+                        stride*=dimensions[i];
+                    }
+                    metric = "summed_color({"+join(components,", ")+"})";
+                    p.color_sums.push_back("    "+branch+"return summed_color({"+join(values,", ")+"});");
+                    p.color_amps.push_back("    "+branch+"return normalization * fixed_color("+
+                                           join(strides," + ")+", {"+join(values,", ")+"});");
+                } else {
                 strings evaluated, combinations, color_choices;
                 if (basis.factored) {
                     chart_detail::Parameters weights(tree, 0);
@@ -1730,11 +1864,13 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                     p.color_amps.push_back("    " + branch + "{\n        static constexpr unsigned profile[] = {" +
                         join(lookup, ",") + "};\n        " + choose + "\n    }");
                 }
+                }
             }
             if (tensor_sums.size() == p.project.helicities.size()) {
                 const bool track = p.conditioned_components.count(p.functions.size() - 1) != 0;
                 auto body = tensor_body(p, tree, perm, basis, metric, target, track, batch);
-                if (!body.empty()) tensor_sums.emplace_back(p.functions.size() - 1, std::move(body));
+                if (!body.empty() || !batch)
+                    tensor_sums.emplace_back(p.functions.size() - 1, std::move(body));
             }
             p.project.helicities.push_back(target);
             if (zero)
@@ -1745,8 +1881,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     };
     ints t;
     append(t);
-    // Only replace the loop when the entire helicity family is covered.
-    if (!tensor_sums.empty() && tensor_sums.size() == p.project.helicities.size()) {
+    // A difficult helicity need not disable reuse on the other rows.
+    // A batch with Bose retries can change rows and still needs full coverage.
+    if (tensor_sums.size() == p.project.helicities.size() &&
+        std::any_of(tensor_sums.begin(), tensor_sums.end(), [](const auto& t) { return !t.second.empty(); })) {
         p.project.has_fixed_helicity_spin_sum = true;
         p.spin_sums.clear();
         if (batch) {
@@ -1756,6 +1894,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
         for (size_t i = 0; i < tensor_sums.size(); ++i) {
             const auto name = "tensor_spin_sum_" + std::to_string(i);
             const auto& [member, body] = tensor_sums[i];
+            if (body.empty()) {
+                p.spin_sums.push_back(explicit_spin_loop(p, p.project.helicities[i]));
+                continue;
+            }
             p.spin_sums.push_back("    result += " + name + "();");
             p.spin_declarations.push_back("    ldouble " + name + "() const;");
             p.functions[member] += "\nldouble " + p.project.name + "::" + name + "() const {\n" + body + "}\n";
@@ -1891,7 +2033,7 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
             << "    if (values.size() < count) values.resize(count);\n    return values.data();\n}\n";
     const std::string core = units.empty() ? "" : "#if !defined(HEPCAT_PROCESS_UNIT) || HEPCAT_PROCESS_UNIT == 0\n";
     const std::string end = units.empty() ? "" : "#endif\n";
-    out << core << p.color_tables << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
+    out << p.tensor_color_tables << core << p.color_tables << name << "::" << name << "() : " << name << "(default_parameters()) {}\n"
         << name << "::" << name << "(const Parameters& values) { set_parameters(values); }\n\n";
     if (!p.readable_products.empty())
         out << "// Spinor products point to the particles owned by each process object.\n"

@@ -28,13 +28,24 @@ class spin_tensor_plan {
     std::vector<unsigned> operations, maps;
     std::map<std::pair<shape, shape>, unsigned> tables;
     std::map<unsigned, std::vector<unsigned>> unused;
-    unsigned workspace = 0;
+    static constexpr unsigned table_words = 524288 + 262144;
+    unsigned workspace = 0, workspace_limit;
+    // A selected axis is stored at one physical projection only when its
+    // degree is complete. A partial vector still has both spinor columns.
+    shape axes;
+    std::vector<unsigned> shifts;
+    unsigned tile_size(const shape& degree) const {
+        if (axes.empty()) return size(degree);
+        unsigned n = 1;
+        for (std::size_t i = 0; i < degree.size(); ++i)
+            if (degree[i] != axes[i]) n *= degree[i] + 1;
+        return n;
+    }
     // Bound scratch space and generated tables for a single helicity.
     bool too_large() const {
         // Both constant tables store unsigned words. Unused scatter space
         // can hold more instructions without increasing the memory budget.
-        constexpr unsigned table_words = 524288 + 262144;
-        return workspace > 262144 || operations.size() + maps.size() > table_words;
+        return workspace > workspace_limit || operations.size() + maps.size() > table_words;
     }
     static unsigned size(const shape& degree) {
         unsigned n = 1;
@@ -47,14 +58,23 @@ class spin_tensor_plan {
     unsigned scatter(const shape& from, const shape& to) {
         auto [it, fresh] = tables.try_emplace({from, to}, maps.size());
         if (fresh) {
-            for (unsigned j = 0; j < size(from); ++j) {
-                unsigned k = j, stride = 1, dest = 0;
+            const auto n = tile_size(to), count = tile_size(from);
+            for (unsigned j = 0; j < count; ++j) {
+                unsigned k = j, stride = 1, dest = 0, tag = 0;
                 for (size_t i = 0; i < from.size(); ++i) {
-                    dest += stride * (k % (from[i] + 1));
+                    if (!axes.empty() && axes[i] && from[i] == axes[i]) continue;
+                    const auto digit = k % (from[i] + 1);
                     k /= from[i] + 1;
-                    stride *= to[i] + 1;
+                    if (!axes.empty() && axes[i] && to[i] == axes[i]) {
+                        // This product completes a split vector. Keep its
+                        // plus-column count in the high part of the index.
+                        tag |= digit << shifts[i];
+                    } else {
+                        dest += stride * digit;
+                        stride *= to[i] + 1;
+                    }
                 }
-                maps.push_back(dest);
+                maps.push_back(dest + n * tag);
             }
         }
         return it->second;
@@ -81,7 +101,8 @@ class spin_tensor_plan {
         if (!--src.uses)
             unused[src.size].push_back(src.offset);
     }
-    // Bit 2 adds to the existing result. The low bits select sum, scale or tensor product.
+    // Bit 2 adds to the existing result. Low bits select sum, scale,
+    // ordinary tensor product or tensor product at a fixed projection.
     void multiply(const node& x, unsigned offset, bool add) {
         const auto& u = nodes[x.args[0]];
         const auto& v = nodes[x.args[1]];
@@ -89,8 +110,13 @@ class spin_tensor_plan {
             operations.insert(operations.end(), {add ? 5u : 1u, offset, x.size,
                               u.size == 1 ? u.offset : v.offset, u.size == 1 ? v.offset : u.offset});
         } else {
-            operations.insert(operations.end(), {add ? 6u : 2u, offset, x.size, u.offset, v.offset,
-                              u.size, v.size, scatter(u.degree, x.degree), scatter(v.degree, x.degree)});
+            unsigned mask = 0;
+            for (std::size_t i = 0; i < axes.size(); ++i)
+                if (axes[i] && u.degree[i] && v.degree[i]) mask |= 3u << shifts[i];
+            operations.insert(operations.end(), {(add ? 4u : 0u) + (mask ? 3u : 2u), offset,
+                              x.size, u.offset, v.offset, u.size, v.size,
+                              scatter(u.degree, x.degree), scatter(v.degree, x.degree)});
+            if (mask) operations.push_back(mask);
         }
         release(x.args[0]);
         release(x.args[1]);
@@ -108,6 +134,8 @@ class spin_tensor_plan {
     }
 
   public:
+    explicit spin_tensor_plan(unsigned max_coefficients = 262144) : workspace_limit(max_coefficients) {}
+
     static std::string weights(const shape& degree) {
         std::ostringstream out;
         // Each longitudinal projection has two normalized slot assignments.
@@ -214,6 +242,73 @@ class spin_tensor_plan {
     // the last consuming instruction, including repeated operands and roots.
     std::string emit(const std::vector<unsigned>& roots, const shape& degree, const std::string& metric,
                      const std::string& checked_helicities = {}, bool batch = false) {
+        auto body = emit_plan(roots, degree, metric, checked_helicities, batch);
+        // The fast full-width schedule always wins if it fits. For a wide
+        // schedule, choose a projection with many completed intermediate
+        // coefficients. Prefer axes with fewer partial states to replay.
+        if (!body.empty() || operations.size() > table_words) return body;
+        // Two bits per selected leg encode --, longitudinal and ++.
+        // Keep at least four coefficients in a tile, with at most 81
+        // passes over the instructions. If these limits cannot be met,
+        // the ordinary polarized evaluator remains available.
+        if (std::any_of(degree.begin(), degree.end(), [](int rank) { return rank > 2; }))
+            return {};
+        axes.assign(degree.size(), 0);
+        shifts.resize(degree.size());
+        for (unsigned cut = 0; cut < 4; ++cut) {
+            std::vector<double> savings(degree.size());
+            for (const auto& x : nodes)
+                for (std::size_t i = 0; i < degree.size(); ++i)
+                    if (!axes[i] && degree[i] && degree[i] == x.degree[i])
+                        savings[i] += x.size * double(degree[i]) / (degree[i] + 1);
+            auto best = std::max_element(savings.begin(), savings.end());
+            if (best == savings.end() || *best == 0) break;
+            const auto axis = best - savings.begin();
+            axes[axis] = degree[axis];
+            shifts[axis] = cut * 2;
+            if (size(degree) / size(axes) < 4) break;
+            operations.clear();
+            maps.clear();
+            tables.clear();
+            unused.clear();
+            workspace = 0;
+            for (auto& x : nodes) {
+                x.size = tile_size(x.degree);
+                x.uses = 0;
+            }
+            for (const auto& x : nodes)
+                for (auto id : x.args) ++nodes[id].uses;
+            body = emit_plan(roots, degree, metric, checked_helicities, batch);
+            if (!body.empty()) break;
+        }
+        return body;
+    }
+
+  private:
+    // Select a full-spin coefficient from the tiny table of a chain.
+    // Unsliced columns and partial vector columns stay on the inner axes.
+    std::string input(const node& x, unsigned j) const {
+        if (x.size == x.input.size()) return x.input[j];
+        std::ostringstream out;
+        out << "std::array<Scalar," << x.input.size() << ">{";
+        for (const auto& v : x.input) out << v << ",";
+        out << "}[";
+        unsigned stride = 1, base = 0;
+        for (std::size_t i = 0; i < axes.size(); ++i) {
+            if (axes[i] && axes[i] == x.degree[i])
+                out << "((tile >> " << shifts[i] << ") & 3u)*" << stride << "+";
+            else {
+                base += (j % (x.degree[i] + 1)) * stride;
+                j /= x.degree[i] + 1;
+            }
+            stride *= x.degree[i] + 1;
+        }
+        out << base << "]";
+        return out.str();
+    }
+
+    std::string emit_plan(const std::vector<unsigned>& roots, const shape& degree,
+                          const std::string& metric, const std::string& checked_helicities, bool batch) {
         const bool track = !checked_helicities.empty();
         if (track && roots.size() != 1)
             throw std::logic_error("Conditioned tensor evaluation requires a single colorless amplitude");
@@ -235,7 +330,7 @@ class spin_tensor_plan {
             if (x.args.empty()) {
                 allocate(x);
                 for (unsigned i = 0; i < x.size; ++i)
-                    init << "    a[" << x.offset + i << "] = " << x.input[i] << ";\n";
+                    init << "    a[" << x.offset + i << "] = " << input(x, i) << ";\n";
             }
         for (unsigned index = 0; index < nodes.size(); ++index) {
             auto& x = nodes[index];
@@ -267,11 +362,59 @@ class spin_tensor_plan {
         }
         if (too_large())
             return {};
-        std::ostringstream out;
+        std::ostringstream out, begin_tile, end_tile;
+        if (!axes.empty()) {
+            // Scatter only completed coefficients, in the original physical
+            // order. This also preserves the conditioned Bose retry interface.
+            const auto count = tile_size(degree);
+            shape inner = degree;
+            for (std::size_t i = 0; i < degree.size(); ++i)
+                if (axes[i]) inner[i] = 0;
+            const auto inner_map = maps.size();
+            for (unsigned j = 0; j < count; ++j) {
+                unsigned k = j, stride = 1, dest = 0;
+                for (std::size_t i = 0; i < degree.size(); ++i) {
+                    dest += stride * (k % (inner[i] + 1));
+                    k /= inner[i] + 1;
+                    stride *= degree[i] + 1;
+                }
+                maps.push_back(dest);
+            }
+            begin_tile << "    for (unsigned block=0; block<" << size(axes) << "; ++block) {\n"
+                          "        const unsigned tile = 0";
+            unsigned stride = 1;
+            for (std::size_t i = 0; i < axes.size(); ++i)
+                if (axes[i]) {
+                    begin_tile << " | (((block/" << stride << ")%" << axes[i] + 1 << ") << " << shifts[i] << ")";
+                    stride *= axes[i] + 1;
+                }
+            begin_tile << ";\n";
+            end_tile << "        const unsigned base = 0";
+            stride = 1;
+            for (std::size_t i = 0; i < axes.size(); ++i) {
+                if (axes[i]) end_tile << " + ((tile >> " << shifts[i] << ") & 3u)*" << stride;
+                stride *= degree[i] + 1;
+            }
+            end_tile << ";\n";
+            for (auto id : roots) {
+                auto& x = nodes[id];
+                if (x.degree != degree || x.size != count) continue;
+                if (workspace + size(degree) > workspace_limit) return {};
+                end_tile << "        for (unsigned j=0; j<" << count << "; ++j) a[" << workspace
+                         << "+base+scatter[" << inner_map << "+j]]=a[" << x.offset << "+j];\n";
+                x.offset = workspace;
+                workspace += size(degree);
+                x.size = size(degree);
+            }
+            end_tile << "    }\n";
+            if (too_large()) return {};
+        }
         if (!track) out << "    using Scalar = cdouble;\n";
-        out << "    auto* a = spin_workspace<Scalar,true>(" << workspace << ");\n" << init.str();
+        out << "    auto* a = spin_workspace<Scalar,true>(" << workspace << ");\n";
+        if (axes.empty()) out << init.str();
         table(out, "ops", operations);
         table(out, "scatter", maps);
+        if (!axes.empty()) out << begin_tile.str() << init.str();
         if (!operations.empty()) {
             if (track)
                 out << "    const auto product=[](Scalar x, Scalar y) { return x*y; };\n";
@@ -309,7 +452,19 @@ class spin_tensor_plan {
                 const auto ny=*pc++;
                 const auto* ix=scatter+*pc++;
                 const auto* iy=scatter+*pc++;
-                if (!add && nx*ny==n) {
+)cpp";
+            if (!axes.empty()) out << R"cpp(                if (kind==3) {
+                    // Digits 0,1,2 select --, (-+ and +-), ++ coherently.
+                    const unsigned base=n*(tile & *pc++);
+                    if (!add) std::fill_n(dst,n,Scalar{});
+                    for(unsigned i=0;i<nx;++i)
+                        for(unsigned j=0;j<ny;++j) {
+                            const unsigned k=ix[i]+iy[j]-base;
+                            if (k<n) dst[k]+=product(x[i],y[j]);
+                        }
+                } else
+)cpp";
+            out << R"cpp(                if (!add && nx*ny==n) {
                     for(unsigned i=0;i<nx;++i)
                         for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]=product(x[i],y[j]);
                 } else {
@@ -322,6 +477,7 @@ class spin_tensor_plan {
     }
 )cpp";
         }
+        out << end_tile.str();
         if (batch) {
             const auto& root = nodes[roots.front()];
             if (!track || root.degree != degree)

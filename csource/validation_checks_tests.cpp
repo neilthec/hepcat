@@ -82,6 +82,72 @@ int main() {
     };
     const std::vector<int> reps{3, -3, 3, -3};
     Algebra colors;
+    // Compare every Gram entry, including imaginary interference terms,
+    // with explicit matrices on every fixed color. This tests the singlet
+    // subtraction on open generators, traces and the phase of f(a,b,c).
+    {
+        using namespace validation_detail;
+        const std::vector<int> mixed{3,-3,8,8};
+        auto line=[&](std::string x, std::string y) {
+            return std::vector<Id>{colors.parse("ColorGenerator["+c1+",j,"+x+"]"),
+                                   colors.parse("ColorGenerator[j,"+c2+","+y+"]")};
+        };
+        const std::vector<std::vector<Id>> factors{
+            line(c3,c4), line(c4,c3),
+            {colors.parse("ColorGenerator["+c1+","+c2+",a]"),
+             colors.parse("ColorStructure[a,"+c3+","+c4+"]")},
+            {colors.parse(delta(c1,c2)),colors.parse(delta(c3,c4))},
+            {colors.parse(delta(c1,c2)),colors.parse("ColorTrace["+c3+","+c4+"]")}};
+        std::vector<color_network> networks;
+        std::vector<color_flows> lines;
+        for (const auto& term : factors) {
+            networks.emplace_back(colors,mixed,term);
+            lines.push_back(networks.back().flows(mixed).value());
+        }
+        std::vector<std::vector<color_number>> gram(lines.size(),std::vector<color_number>(lines.size()));
+        for (int i=0; i<3; ++i) for (int j=0; j<3; ++j)
+            for (int x=0; x<8; ++x) for (int y=0; y<8; ++y) {
+                std::vector<color_number> w;
+                for (const auto& net : networks) w.push_back(net({i,j,x,y}));
+                const mpq_class weight(1,color_basis::metric(x)*color_basis::metric(y));
+                for (size_t a=0; a<w.size(); ++a)
+                    for (size_t b=0; b<w.size(); ++b) gram[a][b]+=std::conj(w[a])*w[b]*weight;
+            }
+        for (size_t a=0; a<lines.size(); ++a)
+            for (size_t b=0; b<lines.size(); ++b)
+                if (gram[a][b]!=color_overlap(lines[a],lines[b],2))
+                    throw std::runtime_error("Direct and enumerated SU(3) interference differ");
+        auto basis=independent_color_rows(networks,mixed);
+        if (!basis || basis->size()!=3 || gram[0][2].imag()==0)
+            throw std::runtime_error("Incorrect mixed SU(3) projection rank or phase");
+        const auto tied=color_polynomial(colors).split(colors.parse(generators)).front();
+        const auto pair=color_network(colors,reps,tied.tensors).flows(reps).value();
+        if (color_overlap(pair,pair,0)!=color_number(2))
+            throw std::runtime_error("Internal SU(3) generator contraction lost singlet subtraction");
+    }
+    // Eight adjoints exceed the old 2^21 assignment limit. The chain has
+    // norm squared dim(adj) C_A^6 and its first swap is exactly its negative.
+    {
+        using namespace validation_detail;
+        const std::vector<int> adjoints(8,8);
+        const std::vector<Id> factors{
+            colors.parse("ColorStructure[ColorIndex[1],ColorIndex[2],a]"),
+            colors.parse("ColorStructure[a,ColorIndex[3],b]"),
+            colors.parse("ColorStructure[b,ColorIndex[4],c]"),
+            colors.parse("ColorStructure[c,ColorIndex[5],d]"),
+            colors.parse("ColorStructure[d,ColorIndex[6],e]"),
+            colors.parse("ColorStructure[e,ColorIndex[7],ColorIndex[8]]")};
+        auto reversed=factors;
+        reversed.front()=colors.parse("ColorStructure[ColorIndex[2],ColorIndex[1],a]");
+        const auto chain=color_network(colors,adjoints,factors).flows(adjoints).value();
+        if (color_overlap(chain,chain,8)!=color_number(8*729))
+            throw std::runtime_error("Incorrect eight-adjoint norm");
+        const auto rows=fundamental_color_projections(colors,adjoints)
+            .independent_components({colors.mul(factors),colors.mul(reversed)});
+        if (rows.size()!=1 || rows[0][0]==colors.integer(0) ||
+            colors.add(rows.front())!=colors.integer(0))
+            throw std::runtime_error("Eight-adjoint spanning rows lost antisymmetry");
+    }
     // Six adjoint legs have 8^6 color assignments. Compare the sparse map
     // with a direct contraction, including zero entries, before using it for
     // the exact spanning projections and the spin/color sum.

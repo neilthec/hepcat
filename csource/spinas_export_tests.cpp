@@ -155,6 +155,23 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
                             code.find("amp_squared(spins)", sum) == std::string::npos)))
             throw std::runtime_error("Incorrect mixed vector and fermion spin sum export");
     }
+    // Eight massive vectors have 16 spinor slots, but only 3^8 physical
+    // projections. This schedule fits the same bounded tensor workspace.
+    {
+        options.code_style = spinas_code_style::optimized;
+        const auto path = directory / "wide";
+        const std::vector<std::string> wide{"W+", "W-", "W+", "W-", "W+", "W-", "W+", "W-"};
+        std::string product = "Times[";
+        for (int i = 1; i < 8; i += 2)
+            product += std::string(i > 1 ? "," : "") + "Power[" + brackets(i, i + 1) + ",2]";
+        const auto expr = amp_expression(product + "]", std::vector<std::string>(8, sm.particle("W+").mass));
+        const auto project = write_spinas_process(path, sm, {{wide, expr}}, options);
+        std::ifstream generated(path / "process.cpp");
+        const std::string code{std::istreambuf_iterator<char>(generated), {}};
+        if (!project.has_fixed_helicity_spin_sum || code.find("tensor_spin_sum_") == std::string::npos ||
+            code.find("s<6561;") == std::string::npos)
+            throw std::runtime_error("Wide vector spin sum lost a physical projection");
+    }
     // A photon reference denominator activates the Bose conditioning test.
     // All massive projections share the retry at each Bose ordering.
     auto with_photons = legs;
@@ -319,6 +336,9 @@ void check_shared_color_program(const fs::path& directory, const model& sm, spin
     const std::string code{std::istreambuf_iterator<char>(generated), {}};
     if (code.find("summed_color(") == std::string::npos || code.find("fixed_color(") == std::string::npos)
         throw std::runtime_error("Expected both shared color lookups");
+    if (code.find("color_profiles[]") != std::string::npos || code.find("color_line") == std::string::npos ||
+        code.find("ldouble(648.0L) * std::norm(b[0]") == std::string::npos)
+        throw std::runtime_error("Expected a direct six-adjoint Gram sum and compact fixed-color lines");
 }
 
 void check_open_currents() {

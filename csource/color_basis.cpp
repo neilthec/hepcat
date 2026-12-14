@@ -4,6 +4,274 @@
 
 #include <algorithm>
 #include <map>
+#include <tuple>
+
+namespace hepcat::validation_detail {
+
+// Resolve internal adjoint sums with SU(3) completeness. The external
+// fundamental legs come first, then the row and column of each external
+// generator. A matching of these open ends represents a product of deltas.
+std::optional<color_flows> color_network::flows(const std::vector<int>& reps) const {
+    std::vector<unsigned> pin(reps.size());
+    unsigned ends = 0;
+    for (int dim : {3,8})
+        for (size_t i=0; i<reps.size(); ++i)
+            if (std::abs(reps[i])==dim) {
+                pin[i] = ends;
+                ends += dim==3 ? 1 : 2;
+            }
+    if (ends > 24 || ends%2) return {};
+    unsigned size = ends;
+    std::vector<bool> used(reps.size()), commutator(indices.size());
+    std::vector<unsigned> next(indices.size());
+    for (size_t i=0; i<indices.size(); ++i) {
+        const auto& idx = indices[i];
+        if (idx.leg<0) {
+            next[i] = size;
+            size += idx.dimension==3 ? 1 : 4;
+        } else {
+            if (idx.incidence!=1 || used[idx.leg]) return {};
+            used[idx.leg]=true;
+            next[i]=pin[idx.leg];
+        }
+    }
+    for (size_t i=0; i<reps.size(); ++i)
+        if (std::abs(reps[i])>1 && !used[i]) return {};
+
+    using edges = std::vector<std::pair<unsigned,unsigned>>;
+    struct choice { edges first, second; mpq_class ratio; };
+    std::vector<choice> choices;
+    edges fixed;
+    color_number scale(1);
+    for (const auto& t : tensors) {
+        std::vector<unsigned> p;
+        for (int s : t.slots) {
+            p.push_back(next[s]);
+            if (indices[s].dimension==8) next[s]+=2;
+            if (t.type==kind::structure) commutator[s]=true;
+        }
+        if (t.type==kind::generator) {
+            fixed.emplace_back(p[0],p[2]);
+            fixed.emplace_back(p[1],p[2]+1);
+        } else if (t.type==kind::structure) {
+            // f(a,b,c) = -2i Tr([B_a,B_b] B_c).
+            scale *= color_number(0,-2);
+            const unsigned a=p[0], b=p[1], c=p[2];
+            choices.push_back({{{a+1,b},{b+1,c},{c+1,a}},{{a+1,c},{c+1,b},{b+1,a}},-1});
+        } else if (t.type==kind::delta && indices[t.slots[0]].dimension==3) {
+            fixed.emplace_back(p[0],p[1]);
+        } else {
+            if (t.type==kind::delta) scale *= mpq_class(2); // 2 Tr(B_a B_b)
+            if (p.empty()) scale *= mpq_class(3);
+            for (size_t i=0; i<p.size(); ++i) fixed.emplace_back(p[i]+1,p[(i+1)%p.size()]);
+        }
+    }
+    for (int s : sums) {
+        if (indices[s].dimension!=8) continue;
+        const unsigned a=next[s]-4, b=a+2;
+        scale /= mpq_class(2);
+        // Sum T_ij T_kl = (delta_il delta_jk - delta_ij delta_kl/3)/2.
+        // The singlet cancels if either generator is in a commutator.
+        if (commutator[s]) {
+            fixed.emplace_back(a,b+1);
+            fixed.emplace_back(a+1,b);
+        } else choices.push_back({{{a,b+1},{a+1,b}},{{a,a+1},{b,b+1}},mpq_class(-1,3)});
+    }
+
+    // Limit branching for pathological graphs and retain the explicit
+    // projector as a fallback for tensors outside this representation.
+    std::vector<unsigned> project;
+    for (size_t s=0; s<indices.size(); ++s)
+        if (indices[s].leg>=0 && indices[s].dimension==8 && !commutator[s])
+            project.push_back(pin[indices[s].leg]);
+    if (choices.size()+project.size()>16) return {};
+
+    struct lines {
+        std::vector<unsigned> parent;
+        color_number weight;
+        unsigned root(unsigned i) const {
+            while (parent[i]!=i) i=parent[i];
+            return i;
+        }
+        void link(const edges& links) {
+            for (auto [i,j] : links) {
+                i=root(i); j=root(j);
+                if (i==j) weight *= mpq_class(3); // a closed fundamental loop
+                else parent[i]=j;
+            }
+        }
+    };
+    lines initial{{},scale};
+    for (unsigned i=0; i<size; ++i) initial.parent.push_back(i);
+    initial.link(fixed);
+    color_flows out;
+    auto visit = [&](auto&& self, size_t depth, lines state) -> void {
+        if (depth<choices.size()) {
+            const auto& fork=choices[depth];
+            auto other=state;
+            other.weight *= fork.ratio;
+            other.link(fork.second);
+            state.link(fork.first);
+            self(self,depth+1,std::move(state));
+            self(self,depth+1,std::move(other));
+            return;
+        }
+        color_pairing pair(ends);
+        std::vector<unsigned> start(size,ends);
+        for (unsigned i=0; i<ends; ++i) {
+            auto& j=start[state.root(i)];
+            if (j==ends) j=i;
+            else { pair[i]=j; pair[j]=i; }
+        }
+        out[pair]+=state.weight;
+    };
+    visit(visit,0,std::move(initial));
+    // Apply the traceless projector once per open generator. This leaves
+    // fixed colors unchanged and makes the external Gram contraction a
+    // simple overlay of two matchings, with one factor 1/2 per adjoint.
+    for (unsigned i : project) {
+        color_flows next;
+        for (const auto& [flow,w] : out) {
+            const auto x=flow[i], y=flow[i+1];
+            if (x==i+1 || w==color_number{}) continue;
+            next[flow]+=w;
+            auto singlet=flow;
+            singlet[i]=i+1; singlet[i+1]=i;
+            singlet[x]=y; singlet[y]=x;
+            next[singlet]-=w/mpq_class(3);
+        }
+        out=std::move(next);
+    }
+    for (auto it=out.begin(); it!=out.end();)
+        if (it->second==color_number{}) it=out.erase(it);
+        else ++it;
+    return out;
+}
+
+namespace {
+unsigned loop_factor(const color_pairing& a, const color_pairing& b) {
+    unsigned visited=0, multiplicity=1;
+    for (unsigned i=0; i<a.size(); ++i) {
+        if (visited & (1u<<i)) continue;
+        unsigned j=i;
+        do {
+            visited |= (1u<<j) | (1u<<a[j]);
+            j=b[a[j]];
+        } while (j!=i);
+        multiplicity*=3;
+    }
+    return multiplicity;
+}
+
+// Products of commutators often have just two opposite weights. In that
+// case accumulate the signed loop count exactly before touching rationals.
+bool unit_signs(const color_flows& terms, std::vector<int>& signs) {
+    const auto& first=terms.begin()->second;
+    const auto opposite=-first;
+    for (const auto& term : terms) {
+        if (term.second==first) signs.push_back(1);
+        else if (term.second==opposite) signs.push_back(-1);
+        else return false;
+    }
+    return true;
+}
+} // namespace
+
+color_number color_overlap(const color_flows& left, const color_flows& right, unsigned adjoints) {
+    if (left.empty() || right.empty()) return {};
+    const mpq_class denominator(1u<<adjoints);
+    if (sizeof(long)>=8 && left.size()*right.size()>=16) {
+        std::vector<int> x,y;
+        if (unit_signs(left,x) && unit_signs(right,y)) {
+            // At most 2^16 matchings on either side, at most 3^12 per pair.
+            long count=0;
+            size_t i=0;
+            for (const auto& l : left) {
+                size_t j=0;
+                for (const auto& r : right)
+                    count+=long(x[i]*y[j++])*loop_factor(l.first,r.first);
+                ++i;
+            }
+            return std::conj(left.begin()->second)*right.begin()->second*mpq_class(mpq_class(count)/denominator);
+        }
+    }
+    color_number result{};
+    for (const auto& [a,x] : left)
+        for (const auto& [b,y] : right)
+            result+=(std::conj(x)*y)*mpq_class(loop_factor(a,b));
+    return result/denominator;
+}
+
+// With W the assignment-by-tensor matrix and M the positive external
+// color metric, ker(W* M W)=ker(W). The pivot rows of this Gram matrix
+// therefore test all signed linear identities, including interferences.
+// Only build the row of a tensor when its residual norm is nonzero.
+std::optional<std::vector<std::vector<color_number>>> independent_color_rows(
+    const std::vector<color_network>& networks, const std::vector<int>& reps) {
+    // Internal dummy names and the order of equivalent tensors can differ
+    // across helicities. Contract their common matching only once.
+    using key = std::vector<std::tuple<color_pairing,mpq_class,mpq_class>>;
+    std::map<key,size_t> index;
+    std::vector<color_flows> flows;
+    std::vector<std::pair<size_t,color_number>> columns;
+    for (const auto& network : networks) {
+        auto f=network.flows(reps);
+        if (!f) return {};
+        key signature;
+        const auto scale=f->empty() ? color_number(1) : f->begin()->second;
+        for (auto& [pair,weight] : *f) {
+            weight/=scale;
+            signature.emplace_back(pair,weight.real(),weight.imag());
+        }
+        const auto [it,added]=index.emplace(std::move(signature),flows.size());
+        if (added) flows.push_back(std::move(*f));
+        columns.emplace_back(it->second,scale);
+    }
+    const unsigned adjoints=std::count_if(reps.begin(),reps.end(),[](int d){return std::abs(d)==8;});
+    std::vector<std::vector<color_number>> rows;
+    std::vector<mpq_class> norms;
+    std::vector<size_t> pivots;
+    const size_t count=flows.size();
+    for (size_t i=0; i<count; ++i) {
+        auto norm=color_overlap(flows[i],flows[i],adjoints);
+        for (size_t k=0; k<rows.size(); ++k)
+            norm-=std::conj(rows[k][i])*rows[k][i]*norms[k];
+        if (norm==color_number{}) continue;
+        if (norm.imag()!=0 || norm.real()<=0)
+            throw std::logic_error("invalid SU(3) Gram pivot");
+        std::vector<color_number> row(count);
+        row[i]=color_number(1);
+        for (size_t j=i+1; j<count; ++j) {
+            auto z=color_overlap(flows[i],flows[j],adjoints);
+            for (size_t k=0; k<rows.size(); ++k)
+                z-=std::conj(rows[k][i])*rows[k][j]*norms[k];
+            row[j]=z/norm.real();
+        }
+        norms.push_back(norm.real());
+        pivots.push_back(i);
+        rows.push_back(std::move(row));
+    }
+    // Use sparse coefficient rows instead of unnecessarily dense overlaps
+    // in the subsequent kinematic checks.
+    for (size_t k=rows.size(); k>0; --k) {
+        const auto pivot=pivots[k-1];
+        for (size_t i=0; i<k-1; ++i) {
+            const auto factor=rows[i][pivot];
+            if (factor==color_number{}) continue;
+            for (size_t j=pivot; j<count; ++j)
+                rows[i][j]-=factor*rows[k-1][j];
+        }
+    }
+    for (auto& row : rows) {
+        std::vector<color_number> expanded;
+        expanded.reserve(columns.size());
+        for (const auto& [id,scale] : columns)
+            expanded.push_back(row[id]*scale);
+        row=std::move(expanded);
+    }
+    return rows;
+}
+} // namespace hepcat::validation_detail
 
 namespace hepcat {
 namespace {
@@ -110,7 +378,7 @@ color_decomposition decompose_color(Algebra& a, const std::vector<int>& reps, co
         std::stable_partition(tensors.begin(), tensors.end(), [&](Id x) {
             return has_ordered_ends(a, x, static_cast<int>(reps.size()));
         });
-    auto components = validation_detail::fundamental_color_projections(a, reps).project(tensors);
+    auto components = validation_detail::fundamental_color_projections(a, reps).independent_components(tensors);
     // Row-reduce exact tensor values. In reduced echelon form every pivot column
     // is a physical basis tensor, and its row gives its coefficient in every input tensor.
     chart_detail::Parameters numbers(a, 0);

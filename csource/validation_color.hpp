@@ -46,6 +46,10 @@ struct color_basis {
     static int metric(int adjoint) { return adjoint == 7 ? 12 : 4; }
 };
 
+using color_pairing = std::vector<unsigned>;
+using color_flows = std::map<color_pairing,color_number>;
+color_number color_overlap(const color_flows& left, const color_flows& right, unsigned adjoints);
+
 class color_network {
     enum class kind { delta, generator, structure, trace };
     struct tensor {
@@ -130,6 +134,7 @@ class color_network {
     }
 
   public:
+    std::optional<color_flows> flows(const std::vector<int>& reps) const;
     color_network(const Algebra& a, const std::vector<int>& reps, const std::vector<Id>& factors) {
         std::map<Id, int> slots;
         auto constrain = [&](int slot, int dim) {
@@ -329,6 +334,9 @@ class color_network {
     }
 };
 
+std::optional<std::vector<std::vector<color_number>>> independent_color_rows(
+    const std::vector<color_network>& networks, const std::vector<int>& reps);
+
 inline Id color_scalar(Algebra& a, const color_number& v) {
     if (v.imag() == 0)
         return a.exact(v.real());
@@ -377,9 +385,7 @@ class fundamental_color_projections {
             int dim = std::abs(signed_dim);
             if (dim != 1 && dim != 3 && dim != 8)
                 throw residue_unsupported("unsupported external SU(3) representation");
-            if (count > (1u << 21) / size_t(dim))
-                throw residue_unsupported("external color tensor exceeds the exhaustive projection budget");
-            count *= dim;
+            count = std::min(count * size_t(dim), size_t(1u << 21) + 1);
         }
         std::map<std::vector<Id>, size_t> index;
         std::vector<color_network> networks;
@@ -396,6 +402,25 @@ class fundamental_color_projections {
                 c->second = a.add({c->second, a.mul(std::move(term.coefficients))});
             }
         }
+        if (select_independent && count >= 4096) {
+            if (auto basis = independent_color_rows(networks, reps)) {
+                projected_colors out;
+                for (const auto& row : *basis) {
+                    auto& component = out.components.emplace_back();
+                    for (const auto& grouped : terms) {
+                        std::vector<Id> summands;
+                        for (auto [network, coefficient] : grouped)
+                            if (row[network] != color_number{})
+                                summands.push_back(a.mul({color_scalar(a, row[network]), coefficient}));
+                        component.push_back(a.add(std::move(summands)));
+                    }
+                }
+                if (out.components.empty()) out.components.emplace_back(roots.size(), a.integer(0));
+                return out;
+            }
+        }
+        if (count > (1u << 21))
+            throw residue_unsupported("external color tensor exceeds the exhaustive projection budget");
         // For a large adjoint tree, expand each tensor only once. Most
         // assignments vanish. Keep the external codes so full spin/color
         // exports and the linear residue tests use the same exact weights.
