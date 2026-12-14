@@ -238,19 +238,23 @@ struct spin_sum {
         if (auto result = contract_linear_product(expr)) return *result;
         return a.add(project_terms(expr, {}));
     }
-    word project_terms(Id expr, std::optional<Id> inverse_propagator) {
+    word project_terms(Id expr, std::optional<Id> inverse_propagator,
+                       vector_projection_cache* cache = nullptr) {
         std::vector<int> perm(spin);
         std::iota(perm.begin(), perm.end(), 0);
         word result;
         for (auto& monomial : expand(expr)) {
             std::vector<word> chains;
-            word factors;
+            word factors, open;
             int up = 0, lo = 0;
             for (auto id : monomial) {
                 const auto& n = a.node(id);
                 if (n.head == "SpinorChain" && depends(id)) {
                     if (n.args.size() < 2) throw std::invalid_argument("invalid spinor chain in model");
-                    chains.push_back(n.args);
+                    if (cache)
+                        open.push_back(id);
+                    else
+                        chains.push_back(n.args);
                     for (Id e : {n.args.front(), n.args.back()})
                         if (endpoint(e)) (a.node(e).args[1] == upper ? up : lo)++;
                 } else
@@ -260,8 +264,24 @@ struct spin_sum {
                 throw std::invalid_argument("internal massive spinor count " + std::to_string(up) + "/" +
                                             std::to_string(lo) + " disagrees with model twice-spin " +
                                             std::to_string(spin));
+            if (cache) {
+                // The chain IDs include both orientations, all insertions,
+                // and the endpoints of other, still open spin sums. Signs,
+                // color and spectator factors stay with this monomial.
+                if (auto it = cache->values.find(open); it != cache->values.end()) {
+                    ++cache->hits;
+                    factors.push_back(it->second);
+                    result.push_back(a.mul(std::move(factors)));
+                    continue;
+                }
+                for (Id id : open)
+                    chains.push_back(a.node(id).args);
+            }
             if (inverse_propagator && *inverse_propagator != a.integer(0)) {
                 if (auto projected = vector_projector(chains)) {
+                    // Bound the index independently of the number of trees.
+                    if (cache && cache->values.size() < 4096)
+                        cache->values.emplace(std::move(open), *projected);
                     factors.push_back(*projected);
                     result.push_back(a.mul(std::move(factors)));
                     continue;
@@ -335,6 +355,12 @@ std::vector<Id> sew_vector_terms(Algebra& a, Id expr, Id momentum, Id mass, Id i
     if (expr == a.integer(0)) return {};
     spin_sum engine{a, momentum, mass, 2, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};
     return engine.project_terms(expr, inverse_propagator);
+}
+std::vector<Id> vector_projection_cache::project(Id expr) {
+    if (mass == a.integer(0)) throw std::invalid_argument("a massive-vector current requires nonzero mass");
+    if (expr == a.integer(0)) return {};
+    spin_sum engine{a, momentum, mass, 2, a.atom("\"Upper\""), a.atom("\"Lower\""), a.atom("\"Angle\""), {}};
+    return engine.project_terms(expr, inverse_propagator, this);
 }
 Id sew_vector_current(Algebra& a, Id expr, Id momentum, Id mass, Id inverse_propagator) {
     return a.add(sew_vector_terms(a, expr, momentum, mass, inverse_propagator));

@@ -1605,7 +1605,11 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
             [&](const auto& leg){ return m.particle(leg).name == species; });
     };
     if (std::none_of(base.vertices.begin(),base.vertices.end(),is_node)) return {};
-    sewing work(a,m,p,base,false,true,p.size()!=4,true);
+    // Use the cyclic reference only for the pure four-adjoint contact
+    // calibration. When matter emits an adjoint pair, its exchange trees
+    // and the cubic gauge junction must use the same physical reference.
+    const bool physical = p.size() != 4 || !std::all_of(base.vertices.begin(),base.vertices.end(),is_node);
+    sewing work(a,m,p,base,false,true,physical,true);
     work.use_frame(frame);
     const auto paired = work.currents(true);
     // Check every spectator helicity sum independently at fixed helicities
@@ -1621,7 +1625,7 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
             groups[key].terms.push_back(t);
         }
         for (const auto& [key,group] : groups) {
-            sewing peer(a,m,p,group.terms.front(),false,true,p.size()!=4,true);
+            sewing peer(a,m,p,group.terms.front(),false,true,physical,true);
             if (!peer.matched_currents(group,paired,true)) return {};
         }
     }
@@ -1665,8 +1669,6 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
             }
         }
     }
-    // On four null legs a cyclic reference frame exposes the contact coefficient.
-    // Use the same physical references as all remaining trees at higher points.
     return work.gauge_tree(species,contact,paired);
 }
 

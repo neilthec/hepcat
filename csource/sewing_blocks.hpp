@@ -23,6 +23,8 @@ std::optional<matched_vertices> match_vector_blocks(const model& elementary, con
 // This step has no factorization model, target data, or validation inputs.
 struct sewing_reuse_report {
     std::size_t inputs{}, distinct_contractions{}, reused_contractions{}, grouped_summands{};
+    // Finer-grained savings within contractions. These do not change the tree count.
+    std::size_t collected_spin_terms{}, reused_projectors{};
 };
 amp_expression sew_matched_trees(const matched_vertices&, const std::vector<std::string>& particles,
                                  std::size_t& tree_count);

@@ -15,6 +15,16 @@ Id sew_vector_current(Algebra&, Id expression, Id momentum, Id mass, Id inverse_
 // the original product have been included.
 std::vector<Id> sew_vector_terms(Algebra&, Id expr, Id momentum, Id mass, Id inverse_propagator);
 
+// Reuse individual projections when two different open sums share only
+// part of their spinor products. A cache belongs to exactly one cut.
+struct vector_projection_cache {
+    Algebra& a;
+    Id momentum, mass, inverse_propagator;
+    std::map<std::vector<Id>, Id> values;
+    std::size_t hits{};
+    std::vector<Id> project(Id expression);
+};
+
 // Contract an internal null state, including little-group balanced rational
 // lower amplitudes. A reference continuation is needed only for remaining
 // ratios between internal spinor components.

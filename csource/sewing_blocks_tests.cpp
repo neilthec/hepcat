@@ -76,6 +76,45 @@ void vector_products() {
     if (batch.finish() != a.add(reference) || report.distinct_contractions != 1 ||
         report.reused_contractions != 1)
         throw std::runtime_error("Vector caching changed the separate weighted products");
+
+    // A signed pair of common left spinor products is collected BEFORE
+    // contraction with the right current. The other left product is absent
+    // from the second sum, so only one projector may be reused.
+    Id x = a.atom("x"), y = a.atom("y"), z = a.atom("z"), minus = a.integer(-1);
+    Id ab = a.mul({end(1, "\"Angle\"", true), end(1, "\"Square\"", true)});
+    Id cd = a.mul({end(2, "\"Angle\"", true), end(2, "\"Square\"", true)});
+    Id ef = a.mul({end(1, "\"Angle\"", true), end(2, "\"Square\"", true)});
+    Id right = a.mul({end(3, "\"Angle\"", false), end(3, "\"Square\"", false)});
+    Id right_sum = a.add({right, a.mul({end(4, "\"Angle\"", false), end(4, "\"Square\"", false)})});
+    Id one = a.add({a.mul({x, ab}), a.mul({minus, y, ab}), a.mul({z, cd})});
+    Id two = a.add({a.mul({y, ab}), a.mul({minus, z, ef})});
+    Id folded = a.add({a.mul({a.add({x, a.mul({minus, y})}), ab}), a.mul({z, cd})});
+    for (bool separate : {false, true}) {
+        sewing_reuse_report shared;
+        sewing_batch partial(a, shared, separate);
+        if (!partial.collect(a.mul({one, right}), {{2, q, m, den, 2}}) ||
+            !partial.collect(a.mul({two, right_sum}), {{2, q, m, den, 2}}))
+            throw std::runtime_error("Unexpected fallback on a vector sum");
+        const Id expected = a.add({sew_vector_current(a, a.mul({folded, right}), q, m, den),
+                                   sew_vector_current(a, a.mul({two, right_sum}), q, m, den)});
+        if (partial.finish() != expected || shared.collected_spin_terms != 1 ||
+            shared.reused_projectors != 1)
+            throw std::runtime_error("Failed to share a partial vector sum with different signed weights");
+
+        // A common right factor also allows collecting across different
+        // propagators on the left without changing either pole.
+        const Id other = a.parse("PropDen[Mom[Multiparticle[2,3]],m]");
+        sewing_reuse_report joined;
+        sewing_batch across(a, joined, separate);
+        std::vector<Id> plain;
+        for (Id term : {a.mul({a.pow(den, -1), ab, right}), a.mul({a.pow(other, -1), cd, right})}) {
+            if (!across.collect(term, {{2, q, m, den, 2}}))
+                throw std::runtime_error("Unexpected fallback on a shared vector side");
+            plain.push_back(sew_vector_current(a, term, q, m, den));
+        }
+        if (across.finish() != a.add(plain) || joined.grouped_summands != 1)
+            throw std::runtime_error("Combining vector subtrees lost an independent propagator");
+    }
 }
 
 sewing_reuse_report compare(const matched_vertices& blocks, const std::vector<std::string>& legs,
@@ -110,7 +149,8 @@ sewing_reuse_report compare(const matched_vertices& blocks, const std::vector<st
 
     std::cout << label << "  " << grouped_count << " trees, " << reuse.distinct_contractions
               << " distinct contractions, " << reuse.reused_contractions << " reused, "
-              << reuse.grouped_summands << " grouped summands\n";
+              << reuse.grouped_summands << " grouped summands, " << reuse.collected_spin_terms
+              << " collected spin terms, " << reuse.reused_projectors << " reused projectors\n";
     return reuse;
 }
 } // namespace
@@ -140,6 +180,26 @@ int main(int argc, char** argv) try {
     if (!blocks || blocks->adjoint_contacts.empty())
         throw std::runtime_error("Missing matched adjoint current");
     const model cuts(argv[1], 2, "SM", 5);
+    // The cubic adjoint junction interferes with both orderings on the
+    // open fermion line. A cyclic gauge choice for just the junction would
+    // spoil both the same-helicity and opposite-helicity amplitudes.
+    for (const auto* first : {"G.+", "G.-"})
+        for (const auto* second : {"G.+", "G.-"}) {
+            const std::vector<std::string> legs{"u", "U", first, second};
+            std::size_t count = 0;
+            const auto candidate = sew_matched_trees(*blocks, legs, count);
+            const auto expected = cuts.retrieve_amplitude(legs);
+            identity_check_options check;
+            check.seed = 961877;
+            check.samples = 64;
+            check.color_representations = {3, -3, 8, 8};
+            const auto result = expected.check_identity(candidate, check);
+            if (count != 3 || !cuts.nonphysical_denominators(legs, candidate).empty() ||
+                !result.passed() || result.compared != check.samples)
+                throw std::runtime_error("Inconsistent matter and adjoint currents for u,U," +
+                                         std::string(first) + "," + second + ". " + result.detail);
+        }
+
     // In an MHV color ladder the two minority helicities are the ends.
     // Their mutual bracket has already canceled. Check both phase conventions
     // against the lower amplitudes, including a nontrivial permutation.

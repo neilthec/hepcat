@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <unordered_set>
 
 namespace hepcat::generation {
 namespace {
@@ -33,13 +34,13 @@ struct pair_term {
     Id left, right, weight;
 };
 
-// Collect the coefficient of each open chain on one fermion line. Do this
-// before joining the two sides, so a repeated endpoint only crosses the
-// cut once. Products independent of this index stay unexpanded.
-Id collect_linear(Algebra& a, dependence& depends, Id root) {
-    if (a.node(root).head != "Plus")
-        return root;
-    std::map<Id, ids> coefficients;
+// Collect a sum by the exact product carrying the open spin. For a vector
+// this can be a pair of chains, a squared chain or an unexpanded product
+// with another open sum. For example, (x AB + y AB + z CD)(E+F) needs
+// only four projections once x and y have been combined. Only descend into
+// a nested sum when every other factor is independent of this spin.
+Id collect_open(Algebra& a, dependence& depends, Id root, sewing_reuse_report& report) {
+    std::map<ids, ids> coefficients;
     std::size_t terms = 0;
     auto visit = [&](auto& self, Id id, Id weight) -> bool {
         const auto& n = a.node(id);
@@ -49,31 +50,37 @@ Id collect_linear(Algebra& a, dependence& depends, Id root) {
                     return false;
             return true;
         }
+        ids active;
         if (n.head == "Times") {
             ids scalar{weight};
-            std::optional<Id> active;
-            for (auto f : n.args) {
-                if (!depends(f))
-                    scalar.push_back(f);
-                else if (!active)
-                    active = f;
-                else
-                    return false;
-            }
-            return active && self(self, *active, a.mul(std::move(scalar)));
-        }
-        if (n.head != "SpinorChain" || !depends(id) || ++terms > 1024)
+            for (Id f : n.args)
+                (depends(f) ? active : scalar).push_back(f);
+            if (active.empty())
+                return false;
+            weight = a.mul(std::move(scalar));
+            if (active.size() == 1 && a.node(active.front()).head == "Plus")
+                return self(self, active.front(), weight);
+        } else if (depends(id))
+            active.push_back(id);
+        else
             return false;
-        coefficients[id].push_back(weight);
+        if (++terms > 1024)
+            return false;
+        coefficients[std::move(active)].push_back(weight);
         return true;
     };
     if (!visit(visit, root, a.integer(1)) || terms == coefficients.size())
         return root;
     ids result;
-    for (auto& [chain, weights] : coefficients)
-        result.push_back(a.mul({chain, a.factorSum(a.add(std::move(weights)))}));
+    for (auto& [open, weights] : coefficients) {
+        Id coefficient = a.factorSum(a.add(std::move(weights)));
+        result.push_back(a.mul({a.mul(open), coefficient}));
+    }
     Id reduced = a.add(std::move(result));
-    return a.cost(reduced) < a.cost(root) ? reduced : root;
+    if (a.cost(reduced) >= a.cost(root))
+        return root;
+    report.collected_spin_terms += terms - coefficients.size();
+    return reduced;
 }
 
 // A*B + A*C = A*(B+C). Match the complete common side, including
@@ -127,7 +134,12 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
     std::map<std::pair<cuts, Id>, std::vector<pair_term>> groups;
     std::unordered_map<Id, Id> cache;
     std::unordered_map<Id, ids> projections;
-    std::unordered_map<Id, Id> linear;
+    std::unordered_map<Id, Id> collected;
+    vector_projection_cache partial{a, cut.momentum, cut.mass, cut.denominator, {}};
+    auto project = [&](Id active) {
+        return inputs.size() == 1 ? sew_vector_terms(a, active, cut.momentum, cut.mass, cut.denominator)
+                                  : partial.project(active);
+    };
     validation_detail::color_polynomial color(a);
     const Id zero = a.integer(0);
     auto close = [&](Id active, Id spectators, cuts remaining) {
@@ -137,7 +149,7 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
             auto [it, fresh] = projections.try_emplace(active);
             if (fresh) {
                 ++report.distinct_contractions;
-                it->second = sew_vector_terms(a, active, cut.momentum, cut.mass, cut.denominator);
+                it->second = project(active);
             } else
                 ++report.reused_contractions;
             ids weighted;
@@ -153,7 +165,7 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
         if (fresh) {
             ++report.distinct_contractions;
             it->second = cut.rank == 2
-                             ? sew_vector_current(a, active, cut.momentum, cut.mass, cut.denominator)
+                             ? a.add(project(active))
                              : sew_spin(a, active, cut.momentum, cut.mass, cut.rank);
         } else
             ++report.reused_contractions;
@@ -166,13 +178,14 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
         ids scalars;
         auto split = [&](Id factor) {
             const auto& n = a.node(factor);
-            // On the last cut every spin-independent, colorless coefficient
-            // can be absorbed in the open sum. On earlier cuts keep all
-            // possible spectator indices in the exact exterior match.
+            // Keep the exact spectator spin and color factors outside a
+            // vector projection. Scalar propagators from either subtree
+            // can accompany their own term in the shared current. Only
+            // on the final fermion cut can we absorb all colorless factors.
             const auto mask = depends(factor);
-            if (!mask && cut.rank == 1 &&
-                ((row.pending.empty() && !color.contains_color(factor)) ||
-                 (n.head == "Power" && a.node(n.args.front()).head == "PropDen")))
+            if (!mask && cut.rank <= 2 &&
+                ((n.head == "Power" && a.node(n.args.front()).head == "PropDen") ||
+                 (cut.rank == 1 && row.pending.empty() && !color.contains_color(factor))))
                 scalars.push_back(factor);
             else
                 pieces[mask].push_back(factor);
@@ -196,7 +209,20 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
             {a.mul(std::move(pieces[1])), a.mul(std::move(pieces[2])), a.mul(std::move(scalars))});
     }
     for (auto& [key, terms] : groups) {
-        if (cut.rank == 1 && terms.size() > 1) {
+        if (cut.rank <= 2 && terms.size() > 1) {
+            // The first pass puts each propagator weight on the varying
+            // side. Choose the most repeated vector current as the fixed
+            // side first, independent of which endpoint was raised.
+            if (cut.rank == 2) {
+                std::unordered_set<Id> left, right;
+                for (const auto& t : terms) {
+                    left.insert(t.left);
+                    right.insert(t.right);
+                }
+                if (right.size() < left.size())
+                    for (auto& t : terms)
+                        std::swap(t.left, t.right);
+            }
             collect_side(a, terms, report);
             collect_side(a, terms, report);
         }
@@ -205,10 +231,10 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
             auto split = [&](Id item) {
                 if (!depends(item))
                     outside.push_back(item);
-                else if (cut.rank == 1 && a.node(item).head == "Plus") {
-                    auto [it, fresh] = linear.try_emplace(item, item);
+                else if (cut.rank <= 2 && a.node(item).head == "Plus") {
+                    auto [it, fresh] = collected.try_emplace(item, item);
                     if (fresh)
-                        it->second = collect_linear(a, depends, item);
+                        it->second = collect_open(a, depends, item, report);
                     active.push_back(it->second);
                 } else
                     active.push_back(item);
@@ -224,6 +250,7 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
             close(a.mul(std::move(active)), a.mul(std::move(outside)), key.first);
         }
     }
+    report.reused_projectors += partial.hits;
 }
 
 Id sewing_batch::finish() {
