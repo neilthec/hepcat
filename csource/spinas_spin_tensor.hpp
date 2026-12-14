@@ -12,7 +12,16 @@
 #include <vector>
 
 namespace hepcat::spinas_detail {
+// Counts from the actual fused program. A tiled program repeats its inner
+// instructions, but stores the completed physical projections only once.
+struct tensor_work {
+    unsigned tiles = 1, coefficients = 0;
+    std::size_t words = 0, inputs = 0, instructions = 0;
+    double products = 0, additions = 0, copies = 0;
+};
+
 class spin_tensor_plan {
+    tensor_work work;
     using shape = std::vector<int>;
     using values = std::vector<std::string>;
     struct node {
@@ -106,6 +115,10 @@ class spin_tensor_plan {
     void multiply(const node& x, unsigned offset, bool add) {
         const auto& u = nodes[x.args[0]];
         const auto& v = nodes[x.args[1]];
+        ++work.instructions;
+        const double pairs = double(u.size) * v.size;
+        work.products += pairs;
+        if (add || pairs != x.size) work.additions += pairs;
         if (u.size == 1 || v.size == 1) {
             operations.insert(operations.end(), {add ? 5u : 1u, offset, x.size,
                               u.size == 1 ? u.offset : v.offset, u.size == 1 ? v.offset : u.offset});
@@ -134,6 +147,7 @@ class spin_tensor_plan {
     }
 
   public:
+    const tensor_work& counts() const { return work; }
     explicit spin_tensor_plan(unsigned max_coefficients = 262144) : workspace_limit(max_coefficients) {}
 
     static std::string weights(const shape& degree) {
@@ -309,6 +323,8 @@ class spin_tensor_plan {
 
     std::string emit_plan(const std::vector<unsigned>& roots, const shape& degree,
                           const std::string& metric, const std::string& checked_helicities, bool batch) {
+        work = {};
+        work.tiles = size(axes);
         const bool track = !checked_helicities.empty();
         if (track && roots.size() != 1)
             throw std::logic_error("Conditioned tensor evaluation requires a single colorless amplitude");
@@ -329,6 +345,7 @@ class spin_tensor_plan {
         for (auto& x : nodes)
             if (x.args.empty()) {
                 allocate(x);
+                work.inputs += x.size;
                 for (unsigned i = 0; i < x.size; ++i)
                     init << "    a[" << x.offset + i << "] = " << input(x, i) << ";\n";
             }
@@ -353,6 +370,9 @@ class spin_tensor_plan {
                 unsigned first = i;
                 while (i < x.args.size() && !fused[x.args[i]])
                     ++i;
+                ++work.instructions;
+                if (!first) work.copies += x.size;
+                work.additions += double(x.size) * (i - first - !first);
                 operations.insert(operations.end(), {first ? 4u : 0u, x.offset, x.size, i - first});
                 for (unsigned j = first; j < i; ++j) {
                     operations.push_back(nodes[x.args[j]].offset);
@@ -404,11 +424,14 @@ class spin_tensor_plan {
                          << "+base+scatter[" << inner_map << "+j]]=a[" << x.offset << "+j];\n";
                 x.offset = workspace;
                 workspace += size(degree);
+                work.copies += count;
                 x.size = size(degree);
             }
             end_tile << "    }\n";
             if (too_large()) return {};
         }
+        work.coefficients = workspace;
+        work.words = operations.size() + maps.size();
         if (!track) out << "    using Scalar = cdouble;\n";
         out << "    auto* a = spin_workspace<Scalar,true>(" << workspace << ");\n";
         if (axes.empty()) out << init.str();

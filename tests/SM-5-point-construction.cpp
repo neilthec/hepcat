@@ -437,6 +437,7 @@ family_result run_family(const family &rows,const settings &s,const model &sm,
     if (s.native_only) return outcome;
     spinas_export_options w;
     w.name=f.name; w.spinas_directory=s.spinas; w.runtime_directory=s.external.runtime_directory;
+    w.expected_spin_sums = s.external.expected_spin_sums();
     const auto proj=write_spinas_process(dir/"spinas",sm,components,w);
     if (!proj.complete_helicities || proj.helicities.size()!=f.labeled_helicities)
         throw std::runtime_error("Export is missing labeled helicities");

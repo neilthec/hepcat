@@ -70,6 +70,12 @@ substitutions or amplitude fitting. ", ButtonBox["ConstructAmplitude",
      ButtonBox["PrepareAmplitudes", BaseStyle -> "Link",
       ButtonData -> "paclet:HEPCAT/ref/PrepareAmplitudes"],
      " remain the tools for changing a symbolic amplitude."}], "Notes"],
+  Cell[TextData[{"When calling write_spinas_process directly in C++, set \
+expected_spin_sums to the expected number of spin sums per massless helicity \
+row (default 100,000). The optimized exporter weighs the cost of generating \
+and compiling extra code against the time saved over those calls. Use \
+max_spin_coefficients to limit temporary storage per thread. These settings \
+belong only to the native C++ interface."}], "Notes"],
   Cell[TextData[{"The optimized native layout prepares numerical data when it \
 is needed. After set_momenta, the summed evaluator builds the product tables \
 and shared factors used by its selected helicity representatives. An \

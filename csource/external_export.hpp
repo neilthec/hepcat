@@ -2,6 +2,7 @@
 
 #include "spinas_export.hpp"
 #include <functional>
+#include <limits>
 #include <optional>
 
 namespace hepcat {
@@ -38,6 +39,14 @@ struct external_options {
   // Partial overrides: BeamEnergy (per beam in GeV), pta/ptj/ptl (GeV),
   // etaa/etaj/etal and draa/draj/dral/drjj/drjl/drll.
   std::map<std::string, double> integration_cuts;
+
+  // Each MadGraph point exercises the fixed rows and the independent sum.
+  // CalcHEP exercises just the sum. Precision replays are data-dependent.
+  std::uint64_t expected_spin_sums() const {
+    const unsigned passes = 2u * run_madgraph + run_calchep;
+    const auto limit = std::numeric_limits<std::uint64_t>::max();
+    return passes && points > limit / passes ? limit : passes * std::uint64_t(points);
+  }
 };
 
 void write_external_project(const spinas_project &, const model &,

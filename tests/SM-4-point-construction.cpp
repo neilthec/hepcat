@@ -123,6 +123,7 @@ bool validate_family(const std::string &name, const std::vector<spinas_component
     write.spinas_directory = fs::absolute(config.spinas);
     write.runtime_directory = config.engines.runtime_directory;
     notebook_output::print_stage("Exporting the family to SPINAS");
+    write.expected_spin_sums = config.engines.expected_spin_sums();
     auto project = write_spinas_process(directory / "spinas", sm, generated, write);
     write_external_project(project, sm, config.engines);
     const auto external = validate_external_project(project, config.engines);

@@ -209,6 +209,7 @@ int main(int argc, char** argv) try {
     writer.runtime_directory = options.runtime_directory;
     const auto project = new_project(output);
     write_text(output / "project-path.txt", project.string() + "\n");
+    writer.expected_spin_sums = options.expected_spin_sums();
     const auto generated = write_spinas_process(project, sm, components, writer);
     if (!generated.complete_helicities || generated.helicities.size() != components.size())
         throw std::runtime_error("SPINAS export has incomplete helicity coverage");

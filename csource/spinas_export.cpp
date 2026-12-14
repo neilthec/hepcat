@@ -1,7 +1,6 @@
 #include "spinas_export.hpp"
-#include "spinas_spin_schedule.hpp"
+#include "spinas_spin_cost.hpp"
 #include "spinas_open_current.hpp"
-#include "spinas_spin_tensor.hpp"
 #include "reduce.hpp"
 #include "validation_numeric.hpp"
 #include "validation_color.hpp"
@@ -76,9 +75,8 @@ int physical_helicity(const model_particle& p, const std::string& input, bool be
                                     input);
     return !beam && p.spin2 % 2 ? -all_in : all_in;
 }
-// Stage calls and shared storage must pay for themselves in a spin sum.
-// Keep short straight-line components in the compiler register allocator.
-constexpr size_t spin_schedule_minimum = 32768;
+// Bound the separate search for repeated open spinor currents.
+constexpr size_t open_current_minimum = 32768;
 // Keep continuation lines short enough to follow a formula in an editor.
 std::string readable_formula(const std::string& prefix, const std::string& expression) {
     std::istringstream input(expression);
@@ -144,12 +142,16 @@ struct plan {
     strings spin_declarations, spin_sums;
     bool has_polynomial_tables = false;
     bool optimized;
+    std::uint64_t expected_sums;
+    unsigned spin_budget;
     bool colored = false;
     std::vector<ints> exchangeable;
     std::set<size_t> conditioned_components;
     plan(const model& model, const spinas_export_options& opt, const strings& names)
         : m(model), values(validation::model_parameters(m)),
-          optimized(opt.code_style == spinas_code_style::optimized) {
+          optimized(opt.code_style == spinas_code_style::optimized),
+          expected_sums(opt.expected_spin_sums),
+          spin_budget(static_cast<unsigned>(std::min<std::size_t>(opt.max_spin_coefficients, 262144))) {
         auto& p = project;
         p.name = opt.name;
         p.incoming = opt.incoming;
@@ -935,17 +937,20 @@ bool condition_sensitive(const Algebra& a, Id id) {
 // Each stage runs when its last required spin becomes known. Its shared
 // storage contains only values used by a later stage of this same helicity.
 bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
-                        const std::string& member, const ints& helicities, bool track) {
+                        const std::string& member, const ints& helicities, bool track,
+                        spinas_spin_plan& choice) {
     const auto& legs = p.binary_spin_legs;
-    if (p.colored || p.has_higher_spin || rhs.size() < spin_schedule_minimum ||
-        legs.size() < 3 || legs.size() > 12) return false;
+    if (p.colored || p.has_higher_spin || !p.spin_budget || !p.expected_sums ||
+        legs.size() < 3 || legs.size() > 12 || rhs.empty()) return false;
     rhs.push_back(value);
     const auto schedule = spinas_detail::schedule_spins(rhs, legs);
-    const auto full_work = (std::uint64_t(1) << legs.size()) * rhs.size();
-    if (schedule.assignments > full_work * 9 / 10) {
+    const auto trial = spinas_detail::staged_plan(schedule, rhs, track, choice.scalar_ns);
+    if (schedule.shared_count > p.spin_budget ||
+        spinas_detail::total_cost(trial, p.expected_sums) >= spinas_detail::total_cost(choice, p.expected_sums)) {
         rhs.pop_back();
         return false;
     }
+    choice = trial;
     p.project.has_fixed_helicity_spin_sum = true;
     const std::string type = track ? "Scalar" : "cdouble";
     const std::string prefix = track ? "template<class Scalar> " : "";
@@ -1373,9 +1378,11 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
 // caches as the polarized evaluator. A cached node is independent of its
 // position among the slots because each leg will be symmetrized.
 std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_color_basis& basis,
-                        const std::string& metric, const ints& helicities, bool track, bool batch) {
-    if (!p.optimized || (!p.has_higher_spin && !p.colored) ||
-        !p.color_tables.empty())
+                        const std::string& metric, const ints& helicities, bool track, bool batch,
+                        spinas_spin_plan& trial) {
+    if (!p.optimized || !p.spin_budget ||
+        !p.expected_sums || !p.color_tables.empty() ||
+        (!batch && trial.scalar_ns * p.expected_sums <= spinas_detail::tensor_compile_floor_ns))
         return {};
     ints rank(perm.size());
     unsigned total = 0;
@@ -1388,7 +1395,7 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
     }
     // A rank-16 product has at most 2^16 spinor-column pairs.
     // The planner bounds live coefficients and constant tables separately.
-    if (total < 4 || total > 16)
+    if (total < 2 || total > 16)
         return {};
     // This arena is shared by all helicities. Bound the expression being
     // compiled, not unrelated roots left in the same arena.
@@ -1405,7 +1412,7 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
             if (!fits(fits, id)) return {};
     }
     compiler gen{tree, p, perm, track, {}, {}};
-    spinas_detail::spin_tensor_plan tensors;
+    spinas_detail::spin_tensor_plan tensors(p.spin_budget);
     std::map<Id, bool> depends;
     auto spinning = [&](auto& self, Id id) -> bool {
         if (auto it = depends.find(id); it != depends.end())
@@ -1493,7 +1500,9 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
             return {};
     }
     auto body = tensors.emit(roots, rank, metric, track ? integer_list(helicities) : "", batch);
-    if (body.empty() || !track) return body;
+    if (body.empty()) return {};
+    trial = spinas_detail::tensor_plan(tensors.counts(), trial.scalar_ns, track, gen.expressions);
+    if (!track) return body;
     // Propagate the same forward-error estimate as the polarized evaluator,
     // including purely kinematic subexpressions which may themselves cancel.
     std::ostringstream prelude;
@@ -1634,11 +1643,18 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     }
     // Bose retries change only massless helicities. Every possible partner
     // must provide a conditioned tensor. Mixed families keep scalar retries.
-    const bool batch = p.optimized && p.has_higher_spin && !p.colored && !p.exchangeable.empty() &&
+    // Include spin-1/2 pairs in the joint retry. Higher-rank binary-only
+    // products have a separate staged sum with its own fallback.
+    const bool batch = p.optimized && (p.has_higher_spin || p.binary_spin_legs.size() == 2) &&
+        !p.colored && !p.exchangeable.empty() &&
         std::all_of(projected.begin(), projected.end(), [&](const auto& row) {
             const auto& amps = row.second.amplitudes;
             return amps.size() == 1 && condition_sensitive(tree, amps.front());
         });
+    ints ranks(n);
+    for (size_t i = 0; i < n; ++i)
+        if (p.legs[i].massive) ranks[i] = p.project.spin2[i];
+    const spinas_detail::spin_work work(ranks);
     std::vector<std::pair<size_t, std::string>> tensor_sums;
     std::map<Id, spinas_detail::current_catalog> open_sums;
     std::function<void(ints&)> append = [&](ints& target) {
@@ -1702,6 +1718,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             const auto branch = conditions.empty() ? std::string{} : "if (" + join(conditions, " && ") + ") ";
             if (basis.factored && !p.color_tables.empty()) {
                 emit_color_program(p, tree, perm, sign, basis.amplitudes, branch);
+                p.project.spin_plans.push_back({"color"});
                 p.project.helicities.push_back(target);
                 if (std::all_of(basis.amplitudes.begin(),basis.amplitudes.end(),
                                [&](auto id){return id == tree.integer(0);}))
@@ -1711,6 +1728,18 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             std::string metric = "std::norm(basis0)";
             strings contributions, members;
             bool zero = true;
+            auto& choice = p.project.spin_plans.emplace_back();
+            std::string tensor;
+            auto consider_tensor = [&](bool track) {
+                if (tensor_sums.size() != p.project.helicities.size()) return;
+                auto trial = choice;
+                auto body = tensor_body(p, tree, perm, basis, metric, target, track, batch, trial);
+                if (!body.empty() && (batch || spinas_detail::total_cost(trial, p.expected_sums) <
+                                               spinas_detail::total_cost(choice, p.expected_sums))) {
+                    choice = trial;
+                    tensor = std::move(body);
+                }
+            };
             for (size_t ci = 0; ci < basis.amplitudes.size(); ++ci) {
                 Id root = basis.amplitudes[ci];
                 const bool component_zero = root == tree.integer(0);
@@ -1722,10 +1751,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 // never enter the phase-space-point cache. Related helicities
                 // can use the same analytic current with different leg mappings.
                 if (p.optimized && !track && !p.colored && !p.has_higher_spin && p.binary_spin_legs.size() >= 3 &&
-                    tree.size() >= spin_schedule_minimum) {
+                    tree.size() >= open_current_minimum) {
                     auto [it, fresh] = open_sums.try_emplace(root);
                     if (fresh)
-                        it->second = spinas_detail::find_open_currents(tree, root, spin_schedule_minimum);
+                        it->second = spinas_detail::find_open_currents(tree, root, open_current_minimum);
                     if (!it->second.empty()) gen.currents = &it->second;
                 }
                 auto value = gen.emit(root, slots);
@@ -1746,7 +1775,13 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 if (track)
                     p.conditioned_components.insert(number);
                 const auto signed_value = (sign < 0 ? "-(" : "(") + value + ")";
-                if (p.optimized && emit_spin_schedule(p, gen.expressions, signed_value, member, target, track)) {
+                choice = spinas_detail::scalar_plan(choice.scalar_ns + work.scalar(gen.expressions, track));
+                // For one colorless component we can compare both reuse
+                // strategies before committing any staged function bodies.
+                // A program with open currents has a different point cache.
+                if (!p.colored && !gen.currents) consider_tensor(track);
+                if (p.optimized && emit_spin_schedule(p, gen.expressions, signed_value, member, target, track, choice)) {
+                    tensor.clear();
                     p.spin_sums.push_back("    result += " + member + "_sum();");
                 } else {
                     strings body{std::string(track ? "template<class Scalar> Scalar " : "cdouble ") +
@@ -1866,12 +1901,11 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 }
                 }
             }
-            if (tensor_sums.size() == p.project.helicities.size()) {
-                const bool track = p.conditioned_components.count(p.functions.size() - 1) != 0;
-                auto body = tensor_body(p, tree, perm, basis, metric, target, track, batch);
-                if (!body.empty() || !batch)
-                    tensor_sums.emplace_back(p.functions.size() - 1, std::move(body));
-            }
+            // Colored amplitudes need all component costs and the full
+            // interference metric before the tensor can be priced.
+            if (p.colored) consider_tensor(false);
+            if ((!tensor.empty() || !batch) && tensor_sums.size() == p.project.helicities.size())
+                tensor_sums.emplace_back(p.functions.size() - 1, std::move(tensor));
             p.project.helicities.push_back(target);
             if (zero)
                 p.project.exact_zero_helicities.push_back(target);
@@ -1881,24 +1915,39 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     };
     ints t;
     append(t);
+    // An ill-conditioned external spin projection may request another
+    // helicity. Compare the entire family, including every retry partner.
+    if (batch) {
+        double scalar = 0, tensors = 0;
+        for (const auto& row : p.project.spin_plans) {
+            scalar += row.scalar_ns * p.expected_sums;
+            tensors += spinas_detail::total_cost(row, p.expected_sums);
+        }
+        if (tensor_sums.size() != p.project.helicities.size() || tensors >= scalar) {
+            tensor_sums.clear();
+            for (auto& row : p.project.spin_plans) row = spinas_detail::scalar_plan(row.scalar_ns);
+        }
+    }
     // A difficult helicity need not disable reuse on the other rows.
     // A batch with Bose retries can change rows and still needs full coverage.
     if (tensor_sums.size() == p.project.helicities.size() &&
         std::any_of(tensor_sums.begin(), tensor_sums.end(), [](const auto& t) { return !t.second.empty(); })) {
         p.project.has_fixed_helicity_spin_sum = true;
-        p.spin_sums.clear();
         if (batch) {
+            p.spin_sums.clear();
             emit_conditioned_sums(p, tensor_sums);
             return;
         }
+        p.spin_sums.resize(tensor_sums.size());
         for (size_t i = 0; i < tensor_sums.size(); ++i) {
             const auto name = "tensor_spin_sum_" + std::to_string(i);
             const auto& [member, body] = tensor_sums[i];
             if (body.empty()) {
-                p.spin_sums.push_back(explicit_spin_loop(p, p.project.helicities[i]));
+                if (p.spin_sums[i].empty())
+                    p.spin_sums[i] = explicit_spin_loop(p, p.project.helicities[i]);
                 continue;
             }
-            p.spin_sums.push_back("    result += " + name + "();");
+            p.spin_sums[i] = "    result += " + name + "();";
             p.spin_declarations.push_back("    ldouble " + name + "() const;");
             p.functions[member] += "\nldouble " + p.project.name + "::" + name + "() const {\n" + body + "}\n";
         }

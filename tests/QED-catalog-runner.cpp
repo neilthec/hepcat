@@ -306,6 +306,7 @@ bool validate_export(const settings& run, const model& vertices, const family& p
         std::cout << "    SKIP CalcHEP polarization sum (only one photon-helicity assignment is available).\n";
     }
     notebook_output::print_stage("Writing the SPINAS process and external comparison programs");
+    write.expected_spin_sums = backends.expected_spin_sums();
     auto project = write_spinas_process(directory / "spinas", vertices, components, write);
     write_external_project(project, vertices, backends);
     const auto external = validate_external_project(project, backends);

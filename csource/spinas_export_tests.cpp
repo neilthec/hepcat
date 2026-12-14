@@ -1,7 +1,7 @@
 // Optional output path retains the representative eeAA project for external integrations.
 #include "spinas_export.hpp"
 #include "spinas_open_current.hpp"
-#include "spinas_spin_schedule.hpp"
+#include "spinas_spin_cost.hpp"
 #include "spinas_spin_tensor.hpp"
 #include "reduce.hpp"
 #include "validation_color.hpp"
@@ -155,6 +155,37 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
                             code.find("amp_squared(spins)", sum) == std::string::npos)))
             throw std::runtime_error("Incorrect mixed vector and fermion spin sum export");
     }
+    // The same amplitude should amortize the extra generated code only
+    // when enough spin sums are requested. Keep every polarized entry.
+    auto plan_for = [&](const char* name, std::uint64_t calls, std::size_t budget) {
+        auto opt = options;
+        opt.code_style = spinas_code_style::optimized;
+        opt.expected_spin_sums = calls;
+        opt.max_spin_coefficients = budget;
+        const auto project = write_spinas_process(directory / name, sm, family, opt);
+        if (project.spin_plans.size() != 1 || project.helicities.size() != 1 ||
+            project.spin_plans.front().workspace_coefficients > budget || project.normalization != 0.25)
+            throw std::runtime_error("Invalid spin cost accounting");
+        std::ifstream generated(directory / name / "process.cpp");
+        const std::string text{std::istreambuf_iterator<char>(generated), {}};
+        const auto& selected = project.spin_plans.front();
+        if ((text.find("tensor_spin_sum_") != std::string::npos) != (selected.method == "tensor") ||
+            text.find("::amp(const Spins&") == std::string::npos)
+            throw std::runtime_error("Reported plan and emitted code disagree");
+        return selected;
+    };
+    const auto hot = plan_for("hot", 1000000, 262144);
+    if (hot.method != "tensor" || !hot.workspace_coefficients || hot.generation_ns <= 0 ||
+        hot.compilation_ns <= 0 || hot.evaluation_ns >= hot.scalar_ns)
+        throw std::runtime_error("Missing tensor advantage for repeated sums");
+    const auto crossing = static_cast<std::uint64_t>(
+        (hot.generation_ns + hot.compilation_ns) / (hot.scalar_ns - hot.evaluation_ns));
+    if (plan_for("below", crossing, 262144).method != "scalar" ||
+        plan_for("above", crossing + 1, 262144).method != "tensor" ||
+        plan_for("no_spin_memory", 1000000, 0).method != "scalar" ||
+        plan_for("polarized_only", 0, 262144).method != "scalar")
+        throw std::runtime_error("Spin planner ignored the break-even point or memory cap");
+
     // Eight massive vectors have 16 spinor slots, but only 3^8 physical
     // projections. This schedule fits the same bounded tensor workspace.
     {
@@ -207,6 +238,13 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
     if (!full.complete_helicities || full.helicities.size() != 4 ||
         source.find("return proc.spin_projections_3()") == std::string::npos)
         throw std::runtime_error("Missing permuted projection row");
+    auto cold = options;
+    cold.expected_spin_sums = 1;
+    const auto once = write_spinas_process(directory / "single_call", sm, rows, cold);
+    if (once.helicities != full.helicities || once.spin_plans.size() != 4 ||
+        std::any_of(once.spin_plans.begin(), once.spin_plans.end(),
+                    [](const auto& p) { return p.method != "scalar" || p.workspace_coefficients; }))
+        throw std::runtime_error("A one-off spin sum paid for a partial Bose retry family");
     rows.back() = {minus, amp_expression(polynomial, masses)};
     const auto partial = directory / "mixed_guards";
     write_spinas_process(partial, sm, rows, options);
@@ -374,6 +412,9 @@ void check_spin_schedule() {
         "chains[0][indices[1][0] > 0]", "chains[1][indices[3][0] > 0]",
         "v0 + v1", "v2 * v1", "v3 + v2", "v4 * chains[2][indices[5][0] > 0]", "(v5)"};
     auto plan = spinas_detail::schedule_spins(rhs, {1,3,5});
+    spinas_detail::spin_work work({0, 1, 1, 2});
+    if (work.columns != 16 || work.projections != 12)
+        throw std::runtime_error("Confused symmetric vector projections with spinor assignments");
     if (plan.legs.back() != 5 || plan.stage[2] != 2 || plan.stage[4] != 2 ||
         plan.shared[4] < 0 || plan.assignments >= rhs.size()*8 ||
         spinas_detail::scheduled_rhs(rhs[5], plan, 3).find("shared[") != 0)

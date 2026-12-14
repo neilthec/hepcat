@@ -3,6 +3,7 @@
 #include "amp_expression.hpp"
 #include "model.hpp"
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 
@@ -25,6 +26,18 @@ struct spinas_export_options {
     spinas_code_style code_style = spinas_code_style::optimized;
     // Target bytes of helicity code per compiler unit in large projects. Zero keeps one unit.
     std::size_t compilation_unit_bytes = 512 * 1024;
+    // Calls per helicity row. Zero favors polarized use without disabling spin sums.
+    std::uint64_t expected_spin_sums = 100000;
+    // Optional spin workspace per schedule, in complex or conditioned coefficients.
+    std::size_t max_spin_coefficients = 262144;
+};
+
+// Relative cost estimates for one helicity, excluding common polarized code,
+// kinematic setup and color metric. These are planning weights, not measurements.
+struct spinas_spin_plan {
+    std::string method = "scalar";
+    std::size_t workspace_coefficients = 0;
+    double scalar_ns = 0, generation_ns = 0, compilation_ns = 0, evaluation_ns = 0;
 };
 
 // PDGs and external names are physical, after crossing. All per-leg arrays
@@ -44,6 +57,7 @@ struct spinas_project {
     double normalization = 1, symmetry_factor = 1;
     bool complete_helicities = true;
     bool has_fixed_helicity_spin_sum = false;
+    std::vector<spinas_spin_plan> spin_plans; // same order as helicities
 };
 
 spinas_project write_spinas_process(const std::filesystem::path& directory, const model& vertices,

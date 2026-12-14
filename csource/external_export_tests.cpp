@@ -40,6 +40,15 @@ int main(int argc, char **argv) {
     auto project =
         write_spinas_process(tmp, catalog, components, export_options);
     external_options o;
+    if (o.expected_spin_sums() != 3 * o.points)
+      throw std::runtime_error("Count fixed rows, the full MadGraph sum and the CalcHEP sum");
+    auto only = o;
+    only.run_calchep = false;
+    if (only.expected_spin_sums() != 2 * o.points)
+      throw std::runtime_error("Unexpected spin workload without CalcHEP");
+    only.run_madgraph = false;
+    if (only.expected_spin_sums() != 0)
+      throw std::runtime_error("Unexpected workload without external engines");
     o.runtime_directory = argv[2];
     o.seed = 927481;
     o.allowed_pdgs = {11, 22};

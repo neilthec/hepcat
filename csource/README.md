@@ -136,6 +136,41 @@ one formula per helicity, and straightforward spin loops. Chains with compound
 momentum insertions use explicit chiral matrices. Both styles use the same
 polarized and spin-summed API.
 
+Tell the optimized exporter how often you expect to sum the external
+spins. For a million phase-space points with one call to `amp2()` per point,
+use the following settings with your model `vertices` and helicity `family`.
+
+```cpp
+hepcat::spinas_export_options options;
+options.name = "scattering";
+options.expected_spin_sums = 1'000'000;
+auto project = hepcat::write_spinas_process(
+    "tests/results/scattering", vertices, family, options);
+```
+
+Each call to `spin_sum()` or `amp2()` counts once per massless helicity row.
+The default is 100,000 calls per row. Set `expected_spin_sums` to zero for
+polarized work. You can still call the spin sums. `max_spin_coefficients`
+limits auxiliary storage per schedule per thread to 262,144 complex or
+error-tracked coefficients by default. Lower it to save memory, or set it
+to zero to use no auxiliary spin coefficients.
+
+For each row in `project.helicities`, the corresponding entry in
+`project.spin_plans` reports the chosen `method` and `workspace_coefficients`.
+The methods are explicit loops (`scalar`), nested loops that share partial
+results (`staged`), all spin coefficients at once (`tensor`) or a subset
+at a time (`tiled`). The dedicated `color` program has no cost estimate.
+The exporter estimates the extra cost of generating and compiling code
+beyond the polarized evaluator, plus the cost of repeated spin sums.
+Compare `generation_ns + compilation_ns + expected_spin_sums * evaluation_ns`
+with `expected_spin_sums * scalar_ns` for explicit summation. These are
+heuristic estimates in nanoseconds. Both exclude common kinematic setup
+and color contractions.
+The C++ validation examples use `external_options::expected_spin_sums()`
+to count the planned fixed and summed comparisons.
+The choice leaves the symbolic amplitude and its internal spin contractions
+unchanged.
+
 For a polynomial in massive spinors, the optimized exporter can evaluate
 `spin_sum()` and `amp2()` by carrying only the spin labels that occur in
 each partial product. For instance, the two columns of a massive vector
@@ -158,8 +193,12 @@ Sewing collects terms with identical open spinor factors before contracting
 an internal line. For example, two terms proportional to the same pair
 of open chains can share one projection even when their propagators differ.
 The propagators, relative signs and color factors remain in the coefficients.
-This can reduce the cost of the numerical program even when the printed
-formula changes very little.
+When all four products are present with compatible weights, the two sides
+can be grouped as $(A^I+B^I)(C_I+D_I)$. If $A^I=x L^I$ and $B^I=y L^I$,
+the coefficient $x+y$ factors out and only $L^I C_I$ and $L^I D_I$ remain
+to contract. Four distinct pairs can still require all four contractions.
+Sewing eliminates the internal index before export. The spin schedules
+above concern the external states only.
 
 For each MadGraph helicity row, the massless helicities are held fixed
 while the massive spins are summed. When the exporter has a spin schedule,
@@ -171,7 +210,8 @@ once, just as it does for an explicit sum of `amp_squared(spins)`.
 For a matched binary128 replay, the generated library can likewise sum the
 massive spins after setting the momenta once. Older libraries still provide
 one spin state per call.
-For massive vectors with identical photons, inverse spinor products can
+For massive vectors or a massive fermion pair with identical photons,
+inverse spinor products can
 make individual projections sensitive to cancellation. In this case the
 optimized spin sum carries a roundoff estimate for each spin projection.
 If a projection is poorly conditioned, the code tries allowed exchanges
@@ -293,7 +333,12 @@ The generated process evaluates a signed momentum sum and each required chiral m
 
 Spin-independent scalar coefficients are shared among polarization assignments. With three or more massive spinning legs, the writer also caches contractions whose only spin dependence is one external spinor slot. Each such contraction has two values. The cache holds at most 4,096 of these contractions per process. Components that track numerical conditioning retain their arithmetic and error propagation. The QED benchmark's operand-table compiler uses sequential writes by default. Its optional compact layout reuses each arithmetic slot after its last read. The [rate replay](../tests/benchmarks/publication-qed/rate-study.md) measures the effect on complete rates and compares complex polarized amplitudes with the archived export.
 
-For large color-singlet expressions with at least three massive spin-half legs, the writer tracks which external spins each sum and product uses. It chooses the spin loop order from these dependencies. The exporter considers components with at least 32,768 arithmetic temporaries and enables the schedule when it saves at least 10 percent of the predicted assignments. A completed sum can then be read by every assignment of its spectator spins. With several compatible endpoints, the writer can also retain a weighted Weyl spinor as its two complex coordinates and contract it with each endpoint. Its cost estimate includes both coordinates and each final contraction. Components with cancellation monitoring use spin scheduling with the original arithmetic and the usual permutation retry. The polarized entry point evaluates the requested spin assignment directly.
+For color singlets with three to twelve massive spin-half legs and no higher
+massive spins, the exporter also considers staged spin loops. It orders
+the loops according to which external spins each sum and product uses.
+Once a partial result is available, every assignment of its spectator
+spins can use it. The exporter compares this cost with the explicit loop
+and any eligible tensor schedule. With several compatible endpoints, the writer can also retain a weighted Weyl spinor as its two complex coordinates and contract it with each endpoint. Its cost estimate includes both coordinates and each final contraction. Components with cancellation monitoring use spin scheduling with the original arithmetic and the usual permutation retry. The polarized entry point evaluates the requested spin assignment directly.
 
 For large SU(3) color sums the exporter uses generator completeness and
 counts closed fundamental color lines. It computes the exact inner products

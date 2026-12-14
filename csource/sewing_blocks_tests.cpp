@@ -44,6 +44,24 @@ void incomplete_product() {
     include(x, u, 1, a.atom("other"));
     if (batch.finish() != a.add(reference) || report.grouped_summands != 1)
         throw std::runtime_error("Changed a signed term, conflated masses or filled a missing permutation");
+
+    // Now all four pairings are present. One grouped product of open
+    // sums must still give all four closed spinor chains after sewing.
+    sewing_reuse_report full;
+    sewing_batch complete(a, full);
+    const auto m = a.atom("m"), den = a.call("PropDen", {a.call("Mom", {q}), m});
+    std::vector<Id> closed;
+    for (Id left : {x, y})
+        for (Id right : {u, v}) {
+            const auto pair = a.mul({left, right});
+            if (!complete.collect(pair, {{2, q, m, den, 1}}))
+                throw std::runtime_error("Did not collect a complete spin product");
+            closed.push_back(sew_spin(a, pair, q, m, 1));
+        }
+    const auto result = complete.finish();
+    if (result != a.add(closed) || full.grouped_summands != 3 || full.distinct_contractions != 1 ||
+        a.format(result).find("Upper") != std::string::npos || a.format(result).find("Lower") != std::string::npos)
+        throw std::runtime_error("Two-sided grouping changed a pairing or retained an internal spin");
 }
 
 void vector_products() {
