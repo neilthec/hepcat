@@ -128,6 +128,22 @@ class PublicationEvidenceTests(unittest.TestCase):
             self.assertEqual((Path(temporary) / 'current/catalog-expanded.tex').read_bytes(),
                              (Path(temporary) / 'paper/catalog-expanded.tex').read_bytes())
 
+    def test_literal_orbit_keeps_fermion_sign_and_common_prefactor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            models = Path(tmp)
+            (models / 'amps4.mdl').write_text('')
+            orbit = 'LegOrbit[-4.1;-;2;[135>*<26>/s12]'
+            (models / 'amps5.mdl').write_text('e|E|E|e|A.+|A.-|1|' + orbit + '\n')
+            subprocess.run([sys.executable, str(TOOLS / 'catalog-build.py'), '--models', tmp,
+                            '--output-directory', tmp], check=True, capture_output=True)
+            self.assertEqual(json.loads((models / 'catalog-expressions.json').read_text())[0]['expression'],
+                             orbit)
+            tex = (models / 'catalog-expanded.tex').read_text()
+            self.assertIn(r'2\,\frac{[\mathbf{1}35\rangle', tex)
+            self.assertIn(r'{}-{}&2\,\frac{[\mathbf{4}35\rangle', tex)
+            self.assertIn('s_{12}', tex)
+            self.assertIn('s_{24}', tex)
+
     def test_transcription_checker_rejects_disabled_assertions(self):
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
         result = subprocess.run([sys.executable, '-O', str(TOOLS / 'catalog-check.py')],

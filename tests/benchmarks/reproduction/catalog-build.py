@@ -22,6 +22,7 @@
 
 
 import argparse
+from itertools import permutations
 from pathlib import Path
 import ast,re,json,hashlib
 
@@ -49,7 +50,42 @@ for model, preference in [(4, "AllPhysical"), (5, "AllSpurious")]:
 (root/'catalog-expressions.json').write_text(json.dumps(entries,indent=2)+'\n')
 
 # A typography-only parser. Every symbolic token is retained, with no spinor identities.
+def expand_leg_orbit(txt):
+ """Spell out permutations of compact one-digit chains for the literal TeX catalog."""
+ groups, projections, common, kernel = txt[9:-1].split(';',3)
+ if projections != '-' or not txt.endswith(']') or ';' in kernel:
+  raise ValueError('The literal catalog needs a contracted LegOrbit without endpoint replacements')
+ # Only bracket labels and Mandelstam subscripts move. Couplings, powers,
+ # numerical factors and the common prefactor are outside the permutation.
+ labels = re.compile(r'([<\[])([1-9]{2,})([>\]])|\bs([1-9]{2,})\b')
+ remainder = labels.sub('x',kernel).replace('Sqrt[2]','x')
+ if re.search(r'[\[\]<>]|\bs\d',remainder):
+  raise ValueError('Unsupported spinor notation inside LegOrbit')
+ terms = [(1,{})]
+ for group in groups.split(','):
+  if not re.fullmatch(r'[+-][1-9](?:\.[1-9])+',group):
+   raise ValueError('Invalid permutation group in LegOrbit')
+  legs = sorted(group[1:].split('.'))
+  if len(set(legs))!=len(legs) or set(legs).intersection(terms[0][1]):
+   raise ValueError('Repeated LegOrbit label')
+  expanded = []
+  for perm in permutations(legs):
+   inversions = sum(x>y for i,x in enumerate(perm) for y in perm[i+1:])
+   parity = -1 if group[0]=='-' and inversions%2 else 1
+   for sign, mapping in terms:
+    expanded.append((sign*parity, {**mapping, **dict(zip(legs,perm))}))
+  terms = expanded
+ def relabel(match, mapping):
+  indices = ''.join(mapping.get(x,x) for x in (match[2] or match[4]))
+  if match[4]:return 's'+''.join(sorted(indices))
+  return match[1]+indices+match[3]
+ pieces = [('+' if sign==1 else '-')+'('+labels.sub(lambda m:relabel(m,mapping),kernel)+')'
+           for sign,mapping in terms]
+ return '('+common+')*('+''.join(pieces).lstrip('+')+')'
+
 def parse(txt, fermions=()):
+ if txt.startswith('LegOrbit['):
+  txt=expand_leg_orbit(txt)
  tokens={}
  def token(tex):
   key='token'+str(len(tokens));tokens[key]=tex;return key
@@ -135,7 +171,7 @@ def number(n):
  except:return None
 
 lines=[r'\section{Literal saved representatives}\label{app:saved-representatives}',
-'The following expressions preserve the saved model representatives. The blocks introduced below only divide long numerators across printed lines. No on-shell identity, numerical fit or change of amplitude is made by this transcription. The fully expanded machine-readable expressions accompany the manuscript in \\texttt{catalog-expressions.json}. A shorter current representation is given in the main manuscript amplitude catalog.']
+'The following expressions preserve the saved model representatives. The blocks introduced below only divide long numerators across printed lines. No on-shell identity, numerical fit or change of amplitude is made by this transcription. The original machine-readable expressions accompany the manuscript in \\texttt{catalog-expressions.json}. A shorter current representation is given in the main manuscript amplitude catalog.']
 # Include independent representatives, omit parity partners and compact4/5 seeds covered in manuscript.
 for row in entries:
  particles=row['particles']
