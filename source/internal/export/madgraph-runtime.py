@@ -1193,9 +1193,9 @@ int hepcat_spinas_masses(int (*set_masses)(const void*), const size_t* order,
         return set_masses(masses);
     } catch (...) { return 2; }
 }
-extern "C" __attribute__((visibility("default")))
-int hepcat_spinas_chart(Chart chart, const double* p, const int* spins, const size_t* order,
-                        const long double* params, size_t count, size_t legs, long double* value) {
+static int evaluate_chart(Chart chart, const double* p, const int* spins, const size_t* order,
+                          const long double* params, size_t count, size_t legs, long double* value,
+                          bool fixed) {
     try {
         if (legs != Process::leg_count || count != Process::parameter_count) return 1;
         hepcat_quad::real components[4*Process::leg_count];
@@ -1211,13 +1211,29 @@ int hepcat_spinas_chart(Chart chart, const double* p, const int* spins, const si
         if (spins) {
             Process::Spins h{};
             std::copy_n(spins, legs, h.begin());
-            *value = proc.amp_squared(h);
+#ifdef HEPCAT_FIXED_HELICITY_SPIN_SUM
+            if (fixed) *value = proc.fixed_helicity_spin_sum(h);
+            else
+#endif
+                *value = proc.amp_squared(h);
         } else {
             *value = proc.spin_sum();
         }
         return 0;
     } catch (...) { return 3; }
 }
+extern "C" __attribute__((visibility("default")))
+int hepcat_spinas_chart(Chart chart, const double* p, const int* spins, const size_t* order,
+                        const long double* params, size_t count, size_t legs, long double* value) {
+    return evaluate_chart(chart, p, spins, order, params, count, legs, value, false);
+}
+#ifdef HEPCAT_FIXED_HELICITY_SPIN_SUM
+extern "C" __attribute__((visibility("default")))
+int hepcat_spinas_chart_fixed(Chart chart, const double* p, const int* spins, const size_t* order,
+                        const long double* params, size_t count, size_t legs, long double* value) {
+    return evaluate_chart(chart, p, spins, order, params, count, legs, value, true);
+}
+#endif
 """)
     fc = Path(find_compiler(data.get("FortranCompiler")))
     driver = re.sub(r"gfortran(?=(-[0-9.]+)?$)", "g++", fc.name)

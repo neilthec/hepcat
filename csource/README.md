@@ -144,8 +144,11 @@ give three coefficients when multiplied. The middle one is
 after all terms in that spin state have interfered. The exporter also
 extracts repeated spinor factors from sums and keeps the full color metric.
 It makes no parity assumption. The polarized calls retain their individual
-spin assignments. Unsupported expressions, large workspaces and families
-requiring the conditioning checks keep the existing evaluation path.
+spin assignments. The compiler checks the expression reachable from each
+helicity separately. Instructions and spin-index maps share a single
+storage budget. The bound on temporary spin coefficients is independent
+of that budget. Unsupported expressions and oversized plans retain the
+explicit spin sum.
 For each MadGraph helicity row, the massless helicities are held fixed
 while the massive spins are summed. When the exporter has a spin schedule,
 the validator calls the generated `fixed_helicity_spin_sum(spins)` for that
@@ -153,12 +156,21 @@ row. It uses the physical massless helicities in the original leg order
 and ignores the massive spin entries. The result includes the color sum.
 The validator applies the initial averages and identical-particle factor
 once, just as it does for an explicit sum of `amp_squared(spins)`.
+For a matched binary128 replay, the generated library can likewise sum the
+massive spins after setting the momenta once. Older libraries still provide
+one spin state per call.
 For massive vectors with identical photons, inverse spinor products can
 make individual projections sensitive to cancellation. In this case the
 optimized spin sum carries a roundoff estimate for each spin projection.
-Only a poorly conditioned projection goes back through `amp_squared` to
-try equivalent permutations. That result already includes longitudinal
-normalization. Exports without a spin schedule still use explicit summation.
+If a projection is poorly conditioned, the code tries allowed exchanges
+of identical massless bosons. Each exchange permutes the momenta and the
+massless helicities together. The massive spin labels stay in the same
+order, so one evaluation supplies every projection that needs a retry.
+Each projection keeps its own best result and stops at the same error
+threshold as before. The longitudinal weights enter the sum once.
+If some helicity rows lack error estimates, the code retains individual
+retries through `amp_squared`. Exports without a spin schedule still
+use explicit summation.
 
 The native C++ MadEvent bridge also uses this sum for supported colorless
 tree processes. Keep `nhel = 0`. HEPCAT checks the generated helicity table

@@ -1260,9 +1260,9 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
 // caches as the polarized evaluator. A cached node is independent of its
 // position among the slots because each leg will be symmetrized.
 std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_color_basis& basis,
-                        const std::string& metric, const ints& helicities, bool track) {
+                        const std::string& metric, const ints& helicities, bool track, bool batch) {
     if (!p.optimized || (!p.has_higher_spin && !p.colored) ||
-        !p.color_tables.empty() || tree.size() > 100000)
+        !p.color_tables.empty())
         return {};
     ints rank(perm.size());
     unsigned total = 0;
@@ -1275,6 +1275,20 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
     }
     if (total < 4 || total > 12)
         return {};
+    // This arena is shared by all helicities. Bound the expression being
+    // compiled, not unrelated roots left in the same arena.
+    if (tree.size() > 100000) {
+        std::set<Id> seen;
+        auto fits = [&](auto& self, Id id) -> bool {
+            if (!seen.insert(id).second) return true;
+            if (seen.size() > 100000) return false;
+            for (auto child : tree.node(id).args)
+                if (!self(self, child)) return false;
+            return true;
+        };
+        for (auto id : basis.amplitudes)
+            if (!fits(fits, id)) return {};
+    }
     compiler gen{tree, p, perm, track, {}, {}};
     spinas_detail::spin_tensor_plan tensors;
     std::map<Id, bool> depends;
@@ -1363,7 +1377,7 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
         if (!supported || (!track && !gen.expressions.empty()))
             return {};
     }
-    auto body = tensors.emit(roots, rank, metric, track ? integer_list(helicities) : "");
+    auto body = tensors.emit(roots, rank, metric, track ? integer_list(helicities) : "", batch);
     if (body.empty() || !track) return body;
     // Propagate the same forward-error estimate as the polarized evaluator,
     // including purely kinematic subexpressions which may themselves cancel.
@@ -1372,6 +1386,39 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
     for (size_t i = 0; i < gen.expressions.size(); ++i)
         prelude << "    const Scalar v" << i << " = " << gen.expressions[i] << ";\n";
     return prelude.str() + body;
+}
+
+// A projection buffer lives until the next tensor call on this thread.
+// Dispatch by physical massless helicities, including permuted mixed rows.
+void emit_conditioned_sums(plan& p, const std::vector<std::pair<size_t, std::string>>& tensors) {
+    const auto& type = p.project.name;
+    const std::string pointer = "const hepcat_spinas::conditioned_complex* ";
+    ints rank(p.legs.size());
+    for (size_t i = 0; i < rank.size(); ++i)
+        if (p.legs[i].massive) rank[i] = p.project.spin2[i];
+    strings groups;
+    for (const auto& group : p.exchangeable)
+        groups.push_back(integer_list(group));
+    std::ostringstream dispatcher;
+    dispatcher << "\nldouble " << type << "::conditioned_sum(const Spins& fixed) const {\n"
+               << spinas_detail::spin_tensor_plan::weights(rank)
+               << "    static const auto orders = hepcat_spinas::bose_permutations<leg_count>({"
+               << join(groups, ", ") << "});\n"
+               << "    return hepcat_spinas::sum_projections(*this, momenta, fixed, weight, orders,\n"
+               << "        [](const " << type << "& proc, const Spins& h) {\n";
+    p.spin_declarations.push_back("    ldouble conditioned_sum(const Spins&) const;");
+    for (size_t i = 0; i < tensors.size(); ++i) {
+        const auto& [member, body] = tensors[i];
+        const auto h = "Spins" + integer_list(p.project.helicities[i]);
+        const auto name = "spin_projections_" + std::to_string(i);
+        p.spin_declarations.push_back("    " + pointer + name + "() const;");
+        p.functions[member] += "\n" + pointer + type + "::" + name + "() const {\n" + body + "}\n";
+        dispatcher << "            if (h == " << h << ") return proc." << name << "();\n";
+        p.spin_sums.push_back("    result += conditioned_sum(" + h + ");");
+    }
+    dispatcher << "            throw std::invalid_argument(\"Unavailable permuted helicity.\");\n"
+                  "        });\n}\n";
+    p.functions[tensors.front().first] += dispatcher.str();
 }
 
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
@@ -1455,6 +1502,13 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             for (const auto& coefficient : basis.coefficients) result.amplitudes.push_back(coefficient[i]);
         }
     }
+    // Bose retries change only massless helicities. Every possible partner
+    // must provide a conditioned tensor. Mixed families keep scalar retries.
+    const bool batch = p.optimized && p.has_higher_spin && !p.colored && !p.exchangeable.empty() &&
+        std::all_of(projected.begin(), projected.end(), [&](const auto& row) {
+            const auto& amps = row.second.amplitudes;
+            return amps.size() == 1 && condition_sensitive(tree, amps.front());
+        });
     std::vector<std::pair<size_t, std::string>> tensor_sums;
     std::map<Id, spinas_detail::current_catalog> open_sums;
     std::function<void(ints&)> append = [&](ints& target) {
@@ -1679,7 +1733,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             }
             if (tensor_sums.size() == p.project.helicities.size()) {
                 const bool track = p.conditioned_components.count(p.functions.size() - 1) != 0;
-                auto body = tensor_body(p, tree, perm, basis, metric, target, track);
+                auto body = tensor_body(p, tree, perm, basis, metric, target, track, batch);
                 if (!body.empty()) tensor_sums.emplace_back(p.functions.size() - 1, std::move(body));
             }
             p.project.helicities.push_back(target);
@@ -1695,6 +1749,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     if (!tensor_sums.empty() && tensor_sums.size() == p.project.helicities.size()) {
         p.project.has_fixed_helicity_spin_sum = true;
         p.spin_sums.clear();
+        if (batch) {
+            emit_conditioned_sums(p, tensor_sums);
+            return;
+        }
         for (size_t i = 0; i < tensor_sums.size(); ++i) {
             const auto name = "tensor_spin_sum_" + std::to_string(i);
             const auto& [member, body] = tensor_sums[i];

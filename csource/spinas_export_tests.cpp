@@ -108,6 +108,19 @@ void check_tensor_accumulation() {
         throw std::runtime_error("Expected fused tensor products in the original sum order");
 }
 
+// A long sum needs almost no scatter table. It can fit the same total
+// number of words even if it exceeds the old instruction-only cut.
+void check_tensor_budget() {
+    auto accepted = [](unsigned terms) {
+        spinas_detail::spin_tensor_plan plan;
+        const auto leaf = plan.leaf({1}, {"1", "2"});
+        const auto root = plan.combine(std::vector<unsigned>(terms, leaf), true);
+        return !plan.emit({root}, {1}, "std::norm(basis0)").empty();
+    };
+    if (!accepted(530000) || accepted(800000))
+        throw std::runtime_error("Spin tensor tables did not share a bounded budget");
+}
+
 // A synthetic e,E,W+,W- polynomial. The square of the repeated sum must use
 // both spin slots of each vector, as must the endpoints of <3|p1|3] and <4|p2|4].
 void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_export_options options) {
@@ -143,7 +156,7 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
             throw std::runtime_error("Incorrect mixed vector and fermion spin sum export");
     }
     // A photon reference denominator activates the Bose conditioning test.
-    // Keep the massive tensor sum and recover just a suspect projection.
+    // All massive projections share the retry at each Bose ordering.
     auto with_photons = legs;
     with_photons.insert(with_photons.end(), {"A.+", "A.+"});
     masses.insert(masses.end(), {"0", "0"});
@@ -157,12 +170,34 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
     std::ifstream generated(path / "process.cpp");
     const std::string code{std::istreambuf_iterator<char>(generated), {}};
     if (!project.has_fixed_helicity_spin_sum ||
-        code.find("relative_condition(basis0)") == std::string::npos ||
-        code.find("spins[0] = 2*int((s/1)%2)-1;") == std::string::npos ||
-        code.find("spins[3] = 2*int((s/12)%3)-2;") == std::string::npos ||
-        code.find("total += amp_squared(spins);") == std::string::npos ||
-        code.find("weight[s]*std::norm(basis0.value)") == std::string::npos)
-        throw std::runtime_error("Missing per-projection stability check in tensor sum");
+        code.find("hepcat_spinas::sum_projections") == std::string::npos ||
+        code.find("return proc.spin_projections_0()") == std::string::npos ||
+        code.find("total += amp_squared(spins);") != std::string::npos)
+        throw std::runtime_error("Missing shared projection retry in tensor sum");
+
+    // A trial can change the massless helicity row. Retain the scalar
+    // recovery when one possible target lacks a conditioned tensor.
+    auto mixed = with_photons, minus = with_photons;
+    mixed[5] = minus[4] = minus[5] = "A.-";
+    options.fixed_helicities.clear();
+    const auto all = directory / "guarded_family";
+    std::vector<spinas_component> rows;
+    for (const auto& legs : {with_photons, mixed, minus})
+        rows.push_back({legs, amp_expression(guarded, masses)});
+    const auto full = write_spinas_process(all, sm, rows, options);
+    std::ifstream input(all / "process.cpp");
+    const std::string source{std::istreambuf_iterator<char>(input), {}};
+    if (!full.complete_helicities || full.helicities.size() != 4 ||
+        source.find("return proc.spin_projections_3()") == std::string::npos)
+        throw std::runtime_error("Missing permuted projection row");
+    rows.back() = {minus, amp_expression(polynomial, masses)};
+    const auto partial = directory / "mixed_guards";
+    write_spinas_process(partial, sm, rows, options);
+    std::ifstream fallback(partial / "process.cpp");
+    const std::string text{std::istreambuf_iterator<char>(fallback), {}};
+    if (text.find("total += amp_squared(spins);") == std::string::npos ||
+        text.find("hepcat_spinas::sum_projections") != std::string::npos)
+        throw std::runtime_error("Missing scalar fallback for mixed guard coverage");
 }
 
 // A single mixed-helicity source supplies both photon orders. In the
@@ -332,6 +367,7 @@ int main(int argc, char** argv) {
         check_color_tensors();
         check_spin_schedule();
         check_tensor_accumulation();
+        check_tensor_budget();
         check_open_currents();
         model m(argv[1], 4);
         std::vector<spinas_component> family;

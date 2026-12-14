@@ -1,10 +1,20 @@
 // HEPCAT, Copyright (C) 2026 Neil Christensen. GPL-3.0-or-later.
 #pragma once
 #include "spinas-runtime.hpp"
+#include <algorithm>
 #include <limits>
 #include <vector>
 
 namespace hepcat_spinas {
+
+// Avoid a scaled hypot call for every tensor multiply in the normal
+// range. Preserve hypot's protection against overflow and underflow.
+inline ldouble magnitude(const cdouble& z) {
+    const auto r2 = std::norm(z);
+    if (r2 >= std::numeric_limits<ldouble>::min() && r2 <= std::numeric_limits<ldouble>::max())
+        return std::sqrt(r2);
+    return std::abs(z);
+}
 
 // First-order forward-error estimate, in units of machine epsilon. This
 // measures cancellation in the expression from its cached kinematic factors.
@@ -18,13 +28,13 @@ struct conditioned_complex {
 };
 inline conditioned_complex operator+(conditioned_complex a, conditioned_complex b) {
     const auto z = a.value + b.value;
-    return {z, a.error + b.error + std::abs(z)};
+    return {z, a.error + b.error + magnitude(z)};
 }
 inline conditioned_complex& operator+=(conditioned_complex& a, conditioned_complex b) { return a = a+b; }
 inline conditioned_complex operator-(conditioned_complex a) { return {-a.value, a.error}; }
 inline conditioned_complex operator*(conditioned_complex a, conditioned_complex b) {
     const auto z = a.value * b.value;
-    return {z, std::abs(a.value)*b.error + std::abs(b.value)*a.error + std::abs(z)};
+    return {z, magnitude(a.value)*b.error + magnitude(b.value)*a.error + magnitude(z)};
 }
 inline conditioned_complex operator/(conditioned_complex a, conditioned_complex b) {
     const auto z = a.value / b.value;
@@ -73,5 +83,46 @@ template<std::size_t N> std::vector<std::array<std::size_t,N>> bose_permutations
                 if (std::find(result.begin(),result.end(),p)==result.end()) result.push_back(p);
             }
     return result;
+}
+
+// The available Bose permutations exchange massless legs only. The massive
+// projection index and its longitudinal weight stay the same in every trial.
+template<class Process, std::size_t Count, class Orders, class Evaluate>
+ldouble sum_projections(const Process& process, const typename Process::Momenta& point,
+                        const typename Process::Spins& fixed, const ldouble (&weight)[Count],
+                        const Orders& orders, Evaluate evaluate) {
+    const auto threshold = 1/std::sqrt(std::numeric_limits<ldouble>::epsilon());
+    const auto* values = evaluate(process, fixed);
+    auto acceptable = [&](const auto& x) { return relative_condition(x) <= threshold; };
+    std::vector<conditioned_complex> best;
+    if (orders.size() > 1 && !std::all_of(values, values + Count, acceptable)) {
+        // The next call can reuse or grow the thread-local tensor workspace.
+        best.assign(values, values + Count);
+        auto other = process;
+        for (std::size_t k = 1; k < orders.size(); ++k) {
+            typename Process::Momenta permuted;
+            typename Process::Spins spins;
+            for (std::size_t i = 0; i < fixed.size(); ++i) {
+                permuted[i] = point[orders[k][i]];
+                spins[i] = fixed[orders[k][i]];
+            }
+            other.set_momenta(permuted);
+            const auto* trial = evaluate(other, spins);
+            bool done = true;
+            for (std::size_t i = 0; i < Count; ++i) {
+                const auto old = relative_condition(best[i]);
+                if (old <= threshold) continue;
+                const auto next = relative_condition(trial[i]);
+                if (next < old) best[i] = trial[i];
+                if (next > threshold) done = false;
+            }
+            if (done) break;
+        }
+        values = best.data();
+    }
+    ldouble total = 0;
+    for (std::size_t i = 0; i < Count; ++i)
+        total += weight[i]*std::norm(values[i].value);
+    return total;
 }
 } // namespace hepcat_spinas

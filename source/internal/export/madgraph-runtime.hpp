@@ -319,8 +319,10 @@ public:
     spinors_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!spinors_) throw std::runtime_error("Could not load the private SPINAS replay library.");
     spinor_value_ = reinterpret_cast<SpinorValue>(dlsym(spinors_, "hepcat_spinas_chart"));
+    spinor_fixed_ = reinterpret_cast<SpinorValue>(dlsym(spinors_, "hepcat_spinas_chart_fixed"));
     if (!spinor_value_) throw std::runtime_error("SPINAS chart replay is unavailable.");
   }
+  bool has_fixed_spin_sum() const { return spinor_fixed_ != nullptr; }
   bool has_spinors() const { return spinor_value_ != nullptr; }
   void synchronize_masses(const std::vector<std::size_t>& order,
                           const std::vector<long double>& params) const {
@@ -334,8 +336,9 @@ public:
   double spinor_value(const double* p, const int* spins, const std::vector<std::size_t>& order,
                       const std::vector<long double>& params) const {
     long double value = 0;
-    if (!has_spinors() || spinor_value_(chart_, p, spins, order.data(), params.data(),
-                                      params.size(), order.size(), &value))
+    const auto evaluate = spins && spinor_fixed_ ? spinor_fixed_ : spinor_value_;
+    if (!evaluate || evaluate(chart_, p, spins, order.data(), params.data(),
+                              params.size(), order.size(), &value))
       throw std::runtime_error("Binary128 SPINAS evaluation failed.");
     return static_cast<double>(value); // Same result boundary as the MadGraph bridge.
   }
@@ -373,6 +376,7 @@ private:
   void* spinors_ = nullptr;
   Chart chart_ = nullptr;
   SpinorValue spinor_value_ = nullptr;
+  SpinorValue spinor_fixed_ = nullptr;
 };
 #endif
 
@@ -704,12 +708,13 @@ MadGraphValidationReport validate_madgraph(
           for (std::size_t mu=0; mu<4; ++mu)
             p[4*slot+mu] = static_cast<double>(point[config.leg_order[slot]][mu]);
         // A zero in a massive helicity slot represents the entire spin basis.
-        // Use exactly the same enumeration as for the original fixed row.
+        // A current replay library can sum that basis at binary128 precision
+        // with one momentum setup. Older libraries take individual states.
         auto evaluate = [&](const int* state) {
           return reference.spinor_value(p.data(), state, config.leg_order, spinor_parameters);
         };
         ldouble squared;
-        if (spins) {
+        if (spins && !reference.has_fixed_spin_sum()) {
           typename Process::Spins states{};
           std::copy_n(spins, Process::leg_count, states.begin());
           squared = madgraph_detail::sum_massive_spins(
@@ -717,7 +722,7 @@ MadGraphValidationReport validate_madgraph(
                 return evaluate(state.data());
               });
         } else {
-          squared = evaluate(nullptr);
+          squared = evaluate(spins);
         }
         const ldouble value = config.normalization * squared;
         result.matched_points.push_back({row, options.point_offset + index + 1, original,

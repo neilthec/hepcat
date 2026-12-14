@@ -71,6 +71,17 @@ extern "C" int hepcat_spinas_chart(void (*)(const double*, void*), const double*
 }
 '''
 
+# This adapter accepts a whole massive spin sum. Make the polarized entry
+# fail so an accidental loop or a missing fixed-row dispatch cannot pass.
+MATCHED_FIXED = MATCHED_SPINS.replace("*answer = 1.25L;", "return 1;") + r'''
+extern "C" int hepcat_spinas_chart_fixed(void (*)(const double*, void*), const double* p,
+    const int* h, const std::size_t*, const long double*, std::size_t,
+    std::size_t, long double* answer) {
+  if (!h || h[0] || h[1] || h[2] != -2 || h[3] != 2 || p[11] <= 0) return 1;
+  *answer = 5;
+  return 0;
+}
+'''
 
 HELPER_SOURCE = r'''
 import argparse
@@ -90,6 +101,9 @@ config = json.loads(args.config.read_text())
 output = args.output
 output.mkdir(exist_ok=args.precision_replay or bool(args.spinas_include))
 mode = os.environ.get("HEPCAT_MG_RUNTIME_TEST_MODE", "pass")
+fast_chart = mode == "mixed_matched_fixed"
+if fast_chart:
+    mode = "mixed_matched"
 
 try:
     assert config["PhysicalPDGs"] == [11, -11, 22, 22]
@@ -119,7 +133,8 @@ try:
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
     if mode == "mixed_matched" and args.spinas_include:
         (output / "precision/spinas").mkdir()
-        shutil.copyfile(Path(__file__).parent / ("sparse_unresolved" + suffix),
+        adapter = "sparse_fixed" if fast_chart else "sparse_unresolved"
+        shutil.copyfile(Path(__file__).parent / (adapter + suffix),
                         output / "precision/spinas/spinors.so")
         (output / "spinas-result.json").write_text(json.dumps({"Status": "READY"}))
         sys.exit(0)
@@ -328,8 +343,9 @@ int main(int argc, char** argv) {
       process.probability_sum = 0.5L;
     }
   }
-  if (mode == "mixed_replay" || mode == "mixed_replay_failure" || mode == "mixed_matched") {
-    if (mode == "mixed_matched") config.spinas_include_directory = directory;
+  if (mode == "mixed_replay" || mode == "mixed_replay_failure" ||
+      mode == "mixed_matched" || mode == "mixed_matched_fixed") {
+    if (mode == "mixed_matched" || mode == "mixed_matched_fixed") config.spinas_include_directory = directory;
     config.check_polarization_sum = true;
     config.complete_polarization_sum = true;
     config.replay_binary128 = true;
@@ -393,7 +409,8 @@ class MadGraphRuntimeTests(unittest.TestCase):
         bad_point = "h[2] > 0 && h[3] < 0 && p[11] > 0"
         for name, value, init in (("sparse_native", f"({bad_point} ? 2 : 1)", 0),
                                   ("sparse_wide", f"({bad_point} ? 1 : NAN)", 0),
-                                  ("sparse_unresolved", f"({bad_point} ? 1.25 : NAN)", 0),("good", 1, 0), ("wrong", 2, 0),
+                                  ("sparse_unresolved", f"({bad_point} ? 1.25 : NAN)", 0),
+                                  ("sparse_fixed", 1, 0), ("good", 1, 0), ("wrong", 2, 0),
                                   ("polarized", "(h[2] > 0 ? 9 : 1)", 0),
                                   ("updated", 9, 0), ("bad_init", 1, 1), ("legacy", 1, 0)):
             source = cls.directory / (name + ".cpp")
@@ -404,7 +421,8 @@ class MadGraphRuntimeTests(unittest.TestCase):
                                        '{ *answer = ' + ("16" if name == "sparse_native" else "NAN" if name.startswith("sparse_") else
                                          "80" if name == "polarized" else
                                          '16 * ' + str(value)) + '; }')
-                              + (MATCHED_SPINS if name == "sparse_unresolved" else ""))
+                              + (MATCHED_SPINS if name == "sparse_unresolved" else
+                                 MATCHED_FIXED if name == "sparse_fixed" else ""))
             cls.compile([compiler, "-std=c++11"] + shared_flags +
                         [str(source), "-o", str(cls.directory / (name + cls.suffix))])
         (cls.directory / "helper.py").write_text(HELPER_SOURCE)
@@ -510,6 +528,10 @@ class MadGraphRuntimeTests(unittest.TestCase):
 
     def test_matched_replay_sums_massive_spins_and_retains_passing_rows(self):
         report = self.run_case("mixed_matched")
+        fast = self.run_case("mixed_matched_fixed")
+        self.assertTrue(fast["Passed"], fast["Message"])
+        self.assertEqual(report["MatchedBinary128"], fast["MatchedBinary128"])
+        self.assertEqual(report["Rows"], fast["Rows"])
         self.assertTrue(report["Passed"], report["Message"])
         old = report["ReferenceChartComparison"]["Rows"]
         self.assertEqual(len(old), 5)

@@ -31,7 +31,10 @@ class spin_tensor_plan {
     unsigned workspace = 0;
     // Bound scratch space and generated tables for a single helicity.
     bool too_large() const {
-        return workspace > 262144 || operations.size() > 524288 || maps.size() > 262144;
+        // Both constant tables store unsigned words. Unused scatter space
+        // can hold more instructions without increasing the memory budget.
+        constexpr unsigned table_words = 524288 + 262144;
+        return workspace > 262144 || operations.size() + maps.size() > table_words;
     }
     static unsigned size(const shape& degree) {
         unsigned n = 1;
@@ -105,6 +108,25 @@ class spin_tensor_plan {
     }
 
   public:
+    static std::string weights(const shape& degree) {
+        std::ostringstream out;
+        // Each longitudinal projection has two normalized slot assignments.
+        // A mixed slot occurs once per term, with a 1/sqrt(2) in the amplitude.
+        out << "    static constexpr ldouble weight[] = {";
+        for (unsigned j = 0; j < size(degree); ++j) {
+            unsigned k = j, divisor = 1;
+            for (int d : degree) {
+                if (d == 2 && k % 3 == 1)
+                    divisor *= 2;
+                k /= d + 1;
+            }
+            if (j % 12 == 0)
+                out << "\n        ";
+            out << "ldouble(1)/" << divisor << ",";
+        }
+        out << "\n    };\n";
+        return out.str();
+    }
     unsigned leaf(shape degree, values coefficients) {
         if (coefficients.size() != size(degree))
             throw std::logic_error("Bad spin tensor input size");
@@ -191,7 +213,7 @@ class spin_tensor_plan {
     // Number input slots first. Intermediate arrays are recycled only after
     // the last consuming instruction, including repeated operands and roots.
     std::string emit(const std::vector<unsigned>& roots, const shape& degree, const std::string& metric,
-                     const std::string& checked_helicities = {}) {
+                     const std::string& checked_helicities = {}, bool batch = false) {
         const bool track = !checked_helicities.empty();
         if (track && roots.size() != 1)
             throw std::logic_error("Conditioned tensor evaluation requires a single colorless amplitude");
@@ -300,21 +322,15 @@ class spin_tensor_plan {
     }
 )cpp";
         }
-        // Each longitudinal projection has two normalized slot assignments.
-        // A mixed slot occurs once per term, with a 1/sqrt(2) in the amplitude.
-        out << "    static constexpr ldouble weight[] = {";
-        for (unsigned j = 0; j < size(degree); ++j) {
-            unsigned k = j, divisor = 1;
-            for (int d : degree) {
-                if (d == 2 && k % 3 == 1)
-                    divisor *= 2;
-                k /= d + 1;
-            }
-            if (j % 12 == 0)
-                out << "\n        ";
-            out << "ldouble(1)/" << divisor << ",";
+        if (batch) {
+            const auto& root = nodes[roots.front()];
+            if (!track || root.degree != degree)
+                throw std::logic_error("Incomplete conditioned projections");
+            out << "    return a+" << root.offset << ";\n";
+            return out.str();
         }
-        out << "\n    };\n    ldouble total=0;\n    for(unsigned s=0;s<" << size(degree) << ";++s){\n";
+        out << weights(degree);
+        out << "    ldouble total=0;\n    for(unsigned s=0;s<" << size(degree) << ";++s){\n";
         for (unsigned i = 0; i < roots.size(); ++i) {
             const auto& root = nodes[roots[i]];
             if (root.degree != degree && root.size != 1)
