@@ -147,8 +147,20 @@ It makes no parity assumption. The polarized calls retain their individual
 spin assignments. The compiler checks the expression reachable from each
 helicity separately. Instructions and spin-index maps share a single
 storage budget. The bound on temporary spin coefficients is independent
-of that budget. Unsupported expressions and oversized plans retain the
-explicit spin sum.
+of that budget. When a full spin tensor would exceed the budget, the
+exporter can evaluate one or more external spin projections at a time.
+Both contributions to a longitudinal polarization enter the same
+coefficient before squaring. If no schedule fits, the explicit spin loop
+remains available. The other helicities can still use their schedules
+unless a common numerical stability check requires the whole family.
+
+Sewing collects terms with identical open spinor factors before contracting
+an internal line. For example, two terms proportional to the same pair
+of open chains can share one projection even when their propagators differ.
+The propagators, relative signs and color factors remain in the coefficients.
+This can reduce the cost of the numerical program even when the printed
+formula changes very little.
+
 For each MadGraph helicity row, the massless helicities are held fixed
 while the massive spins are summed. When the exporter has a spin schedule,
 the validator calls the generated `fixed_helicity_spin_sum(spins)` for that
@@ -259,7 +271,21 @@ tests/results/native-reduce-build/hepcat-qed --family eeAA --preference physical
   --spinas ../spinas --calchep ../CalcHEP/calchep_3.9.2 --madgraph ../MadGraph
 ```
 
-Use `--workers 2` to run the CalcHEP and MadGraph comparisons concurrently. They evaluate the same momenta and seed. With one backend selected, two workers split a 100,000-point comparison into two consecutive 50,000-point ranges. Each process prepares its own reference library. Each range contains at least 10,000 points to amortize setup. The reports retain the full point count and the largest discrepancy for each helicity and for the sum. A numerical discrepancy triggers the ordinary full-sample diagnostic and precision replay, with the original range reports kept in the build directory. Use `--workers 1` for serial timing. In the C++ API, set `external_options::workers`; zero selects up to two workers.
+Use `--workers 2` to run CalcHEP and MadGraph concurrently. With only MadGraph
+selected, two workers compare consecutive halves of the same seeded sample.
+The C++ entry point uses `external_options::workers`. Its default of zero
+uses up to two workers. Use one worker to time a serial run.
+
+The generated MadGraph validator accepts `--workers N` directly. It builds
+the reference once, gives each worker private Fortran and SPINAS state,
+and sets the momenta once per point for all fixed helicities and the sum.
+It uses at most 64 workers and can use fewer when the loader shares library
+images. The exhaustive MadGraph spin sum remains independent of the fixed
+rows. The merged report preserves the first failing point, counts and
+maximum errors in sample order. For complete families, the precision checks
+revisit the native discrepancies and carry forward the measured errors
+of the other points. CalcHEP still prepares separate processes for ranges
+of at least 10,000 points.
 
 Point `--calchep` to the CalcHEP installation and `--madgraph` to MadGraph. Use `--python` if MadGraph needs a particular interpreter. With `--construct-only`, the program runs the native checks including the signed Feynman comparison. Each invocation creates a new directory in `tests/results/spinas-output` with the amplitudes, scores and fresh validation reports. The examples can start with that directory absent.
 
@@ -268,6 +294,14 @@ The generated process evaluates a signed momentum sum and each required chiral m
 Spin-independent scalar coefficients are shared among polarization assignments. With three or more massive spinning legs, the writer also caches contractions whose only spin dependence is one external spinor slot. Each such contraction has two values. The cache holds at most 4,096 of these contractions per process. Components that track numerical conditioning retain their arithmetic and error propagation. The QED benchmark's operand-table compiler uses sequential writes by default. Its optional compact layout reuses each arithmetic slot after its last read. The [rate replay](../tests/benchmarks/publication-qed/rate-study.md) measures the effect on complete rates and compares complex polarized amplitudes with the archived export.
 
 For large color-singlet expressions with at least three massive spin-half legs, the writer tracks which external spins each sum and product uses. It chooses the spin loop order from these dependencies. The exporter considers components with at least 32,768 arithmetic temporaries and enables the schedule when it saves at least 10 percent of the predicted assignments. A completed sum can then be read by every assignment of its spectator spins. With several compatible endpoints, the writer can also retain a weighted Weyl spinor as its two complex coordinates and contract it with each endpoint. Its cost estimate includes both coordinates and each final contraction. Components with cancellation monitoring use spin scheduling with the original arithmetic and the usual permutation retry. The polarized entry point evaluates the requested spin assignment directly.
+
+For large SU(3) color sums the exporter uses generator completeness and
+counts closed fundamental color lines. It computes the exact inner products
+of the color tensors once. Contracting this matrix with the complex spinor
+coefficients includes interference between different tensors. For a requested
+fixed color the generated program evaluates the corresponding weights on
+demand. Smaller or unsupported color structures retain the explicit tables
+when they fit the assignment limit.
 
 The native writer supports color singlets, SU(3) triplets, antitriplets and adjoints. A colored process exposes the fixed-color amplitude as `amp(spins, colors)`, with each color numbered from zero. Its `amp_squared(spins)` contracts all color components coherently and `amp2()` also averages the incoming colors. Supply the helicity components and the zero-based incoming leg positions to `write_spinas_process`. Set the model and installation paths for each generator in `external_options`, call `write_external_project`, then `validate_external_project`. These C++ APIs are declared in [spinas_export.hpp](spinas_export.hpp) and [external_export.hpp](external_export.hpp). CalcHEP tests the polarization sum. For validation the build uses the standalone denominator helper from the selected CalcHEP sources. CalcHEP 3.9.2's optional micrOMEGAs helper indexes a 40-entry width array starting at one. A process with 40 or more distinct denominators can then acquire unintended widths. A binary-only installation that supplies this helper reports the affected process before evaluation. The native validator appends `-g0` to a private copy of the CalcHEP compiler flags for its temporary matrix library. This saves disk space when linking processes with thousands of squared diagrams and preserves the selected arithmetic and optimization settings. MadGraph tests each labeled massless helicity with massive spins summed, and checks the complete rate independently against the exported spin sum. For spurious-pole expressions with identical massless bosons, the generated squared-rate routine estimates cancellation and can choose a better-conditioned, Bose-equivalent ordering. The complex polarized amplitude keeps the original ordering and phase convention for use in spin correlations. Widths are disabled during comparisons. Both C++ notebook drivers default to 100,000 common phase-space points per family and engine. Use `--points N` to choose another sample size (minimum 10,000, or 100,000 in QED publication mode). At seven points the full families include all 32 ordered five-photon helicities, all eight ordered three-photon helicities with four fermions, and both single-photon helicities with six fermions. The exporter obtains permutations of identical photons from the constructed representatives. Selecting only the published five-positive-photon case runs a fixed-helicity MadGraph comparison.
 

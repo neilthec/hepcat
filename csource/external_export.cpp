@@ -918,7 +918,18 @@ external_report validate_external_project(const spinas_project &p,
     const auto budget = both ? (workers / 2 + (calc ? workers % 2 : 0)) : workers;
     const auto slices = std::min(budget, o.points / 10000);
     const auto driver = fs::absolute(p.directory / "validation-workers.py");
-    if (slices > 1 && fs::is_regular_file(driver))
+    // Older exports have only the separate-process driver. New MadGraph
+    // validators partition the point stream behind a single reference build.
+    bool parallel_mg = false;
+    if (!calc && budget > 1) {
+      std::ifstream main(p.directory / "madgraph-main.cpp");
+      std::string line;
+      while (std::getline(main, line) && !parallel_mg)
+        parallel_mg = line.find("\"--workers\"") != std::string::npos;
+    }
+    if (parallel_mg)
+      args.insert(args.end(), {"--workers", std::to_string(budget)});
+    else if (slices > 1 && fs::is_regular_file(driver))
       args.insert(args.begin(), {o.python_executable, driver.string(), backend, std::to_string(slices)});
     const auto policy = both && workers > 1 ? std::launch::async : std::launch::deferred;
     pending_comparisons.push_back({calc, name, report,

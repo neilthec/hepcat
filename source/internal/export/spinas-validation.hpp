@@ -357,6 +357,97 @@ Momenta<LegCount> make_random_validation_momenta(
 // 3. Compare squared amplitudes on identical momenta
 // ============================================================================
 
+namespace detail {
+
+// Common error handling and acceptance for both the scalar and point-major
+// validators. The index is relative to the requested range, even in a worker.
+template <std::size_t LegCount, class HEPCATEvaluator, class ReferenceEvaluator>
+void validation_compare_point(ValidationReport& report, std::size_t point_index,
+    const Momenta<LegCount>& point, std::string point_error,
+    HEPCATEvaluator&& evaluate_hepcat, ReferenceEvaluator&& evaluate_reference,
+    const ValidationOptions& options, std::vector<std::size_t>* mismatch_indices,
+    ValidationReport* accepted = nullptr) {
+  const ldouble unavailable_value = std::numeric_limits<ldouble>::quiet_NaN();
+  ldouble hepcat_squared = unavailable_value, reference_squared = unavailable_value;
+  if (point_error.empty()) {
+    ++report.generated_points;
+    // Step 2: evaluate each implementation at those exact same momenta.
+    // Still call the reference if HEPCAT fails, to preserve its diagnostic.
+    try {
+      hepcat_squared = evaluate_hepcat(point);
+      if (!std::isfinite(hepcat_squared) || hepcat_squared < 0) {
+        point_error = "HEPCAT returned a nonfinite or negative squared amplitude.";
+      }
+    } catch (const std::exception& failure) {
+      point_error = std::string("HEPCAT evaluator: ") + failure.what();
+    } catch (...) {
+      point_error = "HEPCAT evaluator raised an unknown exception.";
+    }
+    try {
+      reference_squared = evaluate_reference(point);
+      if (!std::isfinite(reference_squared) || reference_squared < 0) {
+        if (!point_error.empty()) {
+          point_error += " ";
+        }
+        point_error += "Reference returned a nonfinite or negative squared amplitude.";
+      }
+    } catch (const std::exception& failure) {
+      if (!point_error.empty()) {
+        point_error += " ";
+      }
+      point_error += std::string("Reference evaluator: ") + failure.what();
+    } catch (...) {
+      if (!point_error.empty()) {
+        point_error += " ";
+      }
+      point_error += "Reference evaluator raised an unknown exception.";
+    }
+  }
+  // Step 3: compare only finite, nonnegative results. A generation or
+  // evaluation error is counted once for this point and can never pass.
+  if (!point_error.empty()) {
+    ++report.evaluation_errors;
+    detail::validation_record_error(report, point_error);
+    detail::validation_record_failure(
+      report, options.point_offset + point_index + 1, point, point_error,
+      hepcat_squared, reference_squared, unavailable_value, unavailable_value);
+  } else {
+    ++report.compared_points;
+    const ldouble absolute_error = std::abs(hepcat_squared - reference_squared);
+    const ldouble comparison_scale = std::max(std::abs(hepcat_squared), std::abs(reference_squared));
+    const ldouble relative_error = comparison_scale == 0 ? 0 : absolute_error / comparison_scale;
+    report.maximum_absolute_error = std::max(report.maximum_absolute_error, absolute_error);
+    report.maximum_relative_error = std::max(report.maximum_relative_error, relative_error);
+    // Acceptance: |HEPCAT - reference| <= absolute tolerance
+    //              + relative tolerance * max(|HEPCAT|, |reference|).
+    if (absolute_error > options.absolute_tolerance + options.relative_tolerance * comparison_scale) {
+      ++report.mismatches;
+      if (mismatch_indices) mismatch_indices->push_back(point_index);
+      detail::validation_record_failure(
+        report, options.point_offset + point_index + 1, point,
+        "The squared amplitudes disagree beyond the supplied tolerances.",
+        hepcat_squared, reference_squared, absolute_error, relative_error);
+    } else if (accepted) {
+      // A selective precision replay carries forward only successes.
+      ++accepted->generated_points;
+      ++accepted->compared_points;
+      accepted->maximum_absolute_error = std::max(accepted->maximum_absolute_error, absolute_error);
+      accepted->maximum_relative_error = std::max(accepted->maximum_relative_error, relative_error);
+    }
+  }
+}
+
+inline void validation_finish(ValidationReport& report, const ValidationOptions& options) {
+  // Every requested point must have been generated, evaluated and accepted.
+  report.passed = report.generated_points == options.points && report.compared_points == options.points
+    && report.mismatches == 0 && report.evaluation_errors == 0;
+  report.status = report.passed ? "PASS" : (report.evaluation_errors ? "ERROR" : "FAIL");
+  report.message = report.passed ? "Every requested common phase-space point agrees."
+    : "The requested validation did not pass; inspect counts and the first failing point.";
+}
+
+} // namespace detail
+
 // Callbacks receive the same immutable physical-momentum array. A callback
 // returns |M|^2, already summed/averaged in the convention agreed by the caller.
 // This routine does not square again or add any normalization factors.
@@ -371,7 +462,6 @@ ValidationReport compare_squared_amplitudes(
   ValidationReport report;
   report.seed = options.seed;
   report.requested_points = options.points;
-  const ldouble unavailable_value = std::numeric_limits<ldouble>::quiet_NaN();
   // Reject invalid run settings before generating or evaluating any point.
   try {
     if (options.point_offset > std::numeric_limits<std::size_t>::max() - options.points)
@@ -400,77 +490,17 @@ ValidationReport compare_squared_amplitudes(
   }
   for (std::size_t point_index = 0; point_index < options.points; ++point_index) {
     Momenta<LegCount> point = {};
-    ldouble hepcat_squared = unavailable_value;
-    ldouble reference_squared = unavailable_value;
     std::string point_error;
     // Step 1: generate one common physical point. Never retry a failed point.
     try {
       point = make_random_validation_momenta(masses, incoming, engine, options);
-      ++report.generated_points;
     } catch (const std::exception& failure) {
       point_error = std::string("Random kinematics: ") + failure.what();
     } catch (...) {
       point_error = "Random kinematics raised an unknown exception.";
     }
-    if (point_error.empty()) {
-      // Step 2: evaluate each implementation at those exact same momenta.
-      // Still call the reference if HEPCAT fails, to preserve its diagnostic.
-      try {
-        hepcat_squared = evaluate_hepcat(point);
-        if (!std::isfinite(hepcat_squared) || hepcat_squared < 0) {
-          point_error = "HEPCAT returned a nonfinite or negative squared amplitude.";
-        }
-      } catch (const std::exception& failure) {
-        point_error = std::string("HEPCAT evaluator: ") + failure.what();
-      } catch (...) {
-        point_error = "HEPCAT evaluator raised an unknown exception.";
-      }
-      try {
-        reference_squared = evaluate_reference(point);
-        if (!std::isfinite(reference_squared) || reference_squared < 0) {
-          if (!point_error.empty()) {
-            point_error += " ";
-          }
-          point_error += "Reference returned a nonfinite or negative squared amplitude.";
-        }
-      } catch (const std::exception& failure) {
-        if (!point_error.empty()) {
-          point_error += " ";
-        }
-        point_error += std::string("Reference evaluator: ") + failure.what();
-      } catch (...) {
-        if (!point_error.empty()) {
-          point_error += " ";
-        }
-        point_error += "Reference evaluator raised an unknown exception.";
-      }
-    }
-    // Step 3: compare only finite, nonnegative results. A generation or
-    // evaluation error is counted once for this point and can never pass.
-    if (!point_error.empty()) {
-      ++report.evaluation_errors;
-      detail::validation_record_error(report, point_error);
-      detail::validation_record_failure(
-        report, options.point_offset + point_index + 1, point, point_error,
-        hepcat_squared, reference_squared, unavailable_value, unavailable_value);
-    } else {
-      ++report.compared_points;
-      const ldouble absolute_error = std::abs(hepcat_squared - reference_squared);
-      const ldouble comparison_scale = std::max(std::abs(hepcat_squared), std::abs(reference_squared));
-      const ldouble relative_error = comparison_scale == 0 ? 0 : absolute_error / comparison_scale;
-      report.maximum_absolute_error = std::max(report.maximum_absolute_error, absolute_error);
-      report.maximum_relative_error = std::max(report.maximum_relative_error, relative_error);
-      // Acceptance: |HEPCAT - reference| <= absolute tolerance
-      //              + relative tolerance * max(|HEPCAT|, |reference|).
-      if (absolute_error > options.absolute_tolerance + options.relative_tolerance * comparison_scale) {
-        ++report.mismatches;
-        if (mismatch_indices) mismatch_indices->push_back(point_index);
-        detail::validation_record_failure(
-          report, options.point_offset + point_index + 1, point,
-          "The squared amplitudes disagree beyond the supplied tolerances.",
-          hepcat_squared, reference_squared, absolute_error, relative_error);
-      }
-    }
+    detail::validation_compare_point(report, point_index, point, point_error,
+        evaluate_hepcat, evaluate_reference, options, mismatch_indices);
     // Step 4: report progress without changing which points are tested.
     if (progress_output && options.progress_every != 0 &&
         ((point_index + 1) % options.progress_every == 0 || point_index + 1 == options.points)) {
@@ -479,12 +509,7 @@ ValidationReport compare_squared_amplitudes(
         << report.evaluation_errors << " errors.\n";
     }
   }
-  // Every requested point must have been generated, evaluated and accepted.
-  report.passed = report.generated_points == options.points && report.compared_points == options.points
-    && report.mismatches == 0 && report.evaluation_errors == 0;
-  report.status = report.passed ? "PASS" : (report.evaluation_errors ? "ERROR" : "FAIL");
-  report.message = report.passed ? "Every requested common phase-space point agrees."
-    : "The requested validation did not pass; inspect counts and the first failing point.";
+  detail::validation_finish(report, options);
   return report;
 }
 

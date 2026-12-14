@@ -181,8 +181,10 @@ struct Process {
   const Parameters& get_parameters() const { return parameters; }
   const std::array<ldouble, 4>& masses() const { return external_masses; }
   static std::array<std::size_t, 2> incoming_legs() { return {{0, 1}}; }
-  void set_momenta(const hepcat_spinas::Momenta<4>&) {}
+  static std::atomic<unsigned>& setups() { static std::atomic<unsigned> n(0); return n; }
+  void set_momenta(const hepcat_spinas::Momenta<4>&) { ++setups(); }
   cdouble amp(const Spins& spins) {
+    if (phase_mode == 4 && spins[2] < 0) throw std::runtime_error("Invalid polarized result");
     if (phase_mode == 3) return spins[2] < 0 ? cdouble(3, 0) : cdouble(1, 0);
     if (phase_mode == 1) return cdouble(0, 1) * parameters[0];
     if (phase_mode == 2) {
@@ -272,6 +274,8 @@ int main(int argc, char** argv) {
   options.seed = 0;
   options.points = 7;
   options.progress_every = 0;
+  if (argc > 2) options.workers = std::stoull(argv[2]);
+  if (argc > 3) options.point_offset = std::stoull(argv[3]);
   MadGraphConfiguration config;
   config.madgraph_directory = "/fixture/no-MadGraph-required";
   config.model = "fixture";
@@ -334,7 +338,8 @@ int main(int argc, char** argv) {
   }
 
   Process process;
-  if (mode == "all_summed" || mode == "bad_summed" || mode == "selected_summed") {
+  if (mode == "all_summed" || mode == "bad_summed" || mode == "bad_row" || mode == "selected_summed") {
+    if (mode == "bad_row") process.phase_mode = 4;
     config.check_polarization_sum = true;
     config.complete_polarization_sum = mode != "selected_summed";
     if (mode == "bad_summed") process.probability_sum *= 1.5L;
@@ -383,6 +388,7 @@ int main(int argc, char** argv) {
     }
     report = validate_madgraph(process, config, options);
   }
+  if (mode == "all_summed" && options.workers && Process::setups() != options.points) return 7;
   write_madgraph_validation_report_json(report, std::cout);
 }
 '''
@@ -449,8 +455,8 @@ class MadGraphRuntimeTests(unittest.TestCase):
         if result.returncode:
             raise AssertionError("Could not compile runtime fixture:\n" + result.stdout)
 
-    def run_case(self, mode):
-        result = subprocess.run([str(self.executable), mode], cwd=self.directory,
+    def run_case(self, mode, workers=1, offset=0):
+        result = subprocess.run([str(self.executable), mode, str(workers), str(offset)], cwd=self.directory,
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -494,6 +500,26 @@ class MadGraphRuntimeTests(unittest.TestCase):
                 for row in report["Rows"]:
                     self.assertEqual(row["ComparedPoints"], 7)
                     self.assertEqual(row["MaximumAbsoluteError"], 0)
+
+    def test_parallel_ranges_match_the_serial_reports(self):
+        # Uneven slices and nonzero offsets exercise both levels of indexing.
+        # Include failed rows, a selected sum, and both precision replays.
+        for mode in ("all_summed", "fast_rows", "fast_subset", "bad_summed",
+                     "mixed_replay", "mixed_replay_failure", "mixed_matched_fixed"):
+            with self.subTest(mode=mode):
+                serial = self.run_case(mode, 1, 5)
+                self.assertEqual(self.run_case(mode, 3, 5), serial)
+                if mode == "bad_summed":
+                    self.assertEqual(serial["Rows"][-1]["FirstFailure"]["Point"], 6)
+        self.assertEqual(self.run_case("all_summed", 0)["Status"], "ERROR")
+
+    def test_a_bad_row_retains_the_independent_sum(self):
+        result = self.run_case("bad_row", 3)
+        self.assertFalse(result["Passed"])
+        self.assertEqual(result["Status"], "ERROR")
+        self.assertEqual(result["Rows"][0]["EvaluationErrors"], 7)
+        self.assertTrue(result["Rows"][-1]["Passed"])
+        self.assertEqual(result["Rows"][-1]["ComparedPoints"], 7)
 
     def test_each_massless_assignment_and_the_exhaustive_sum(self):
         report = self.run_case("all_summed")

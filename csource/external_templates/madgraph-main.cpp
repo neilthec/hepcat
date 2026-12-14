@@ -8,22 +8,34 @@ int main(int argc, char **argv) {
   try {
     if (validation_help_requested(argc, argv)) {
       print_validation_usage(std::cout);
+      std::cout << "--workers N (default 1)\n";
       return 0;
     }
     std::vector<char *> common{argv[0]};
     std::string file;
+    std::size_t workers = 1;
     for (int i = 1; i < argc; ++i) {
       if (std::string(argv[i]) == "--report") {
         if (++i == argc)
           throw std::invalid_argument("Expected --report output path.");
         file = argv[i];
+      } else if (std::string(argv[i]) == "--workers") {
+        if (++i == argc)
+          throw std::invalid_argument("Expected --workers N.");
+        const std::string value(argv[i]);
+        std::size_t used = 0;
+        const auto n = std::stoull(value, &used);
+        if (used != value.size() || value[0] == '-' || !n || n > std::numeric_limits<std::size_t>::max())
+          throw std::invalid_argument("Expected a positive worker count.");
+        workers = static_cast<std::size_t>(n);
       } else
         common.push_back(argv[i]);
     }
     ValidationOptions defaults;
     defaults.points = native_export::default_points;
-    const auto options = parse_validation_arguments(
+    MadGraphValidationOptions options = parse_validation_arguments(
         static_cast<int>(common.size()), common.data(), defaults);
+    options.workers = workers;
     if (options.points < 10000)
       throw std::invalid_argument("At least 10000 points are required.");
     native_export::Process proc;

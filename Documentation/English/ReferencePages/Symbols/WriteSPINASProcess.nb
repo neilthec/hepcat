@@ -376,7 +376,13 @@ unpolarized CalcHEP result."}], "Notes"],
      Cell[BoxData[RowBox[{"\"RunMadGraphValidation\"", " ", "->", " ",
          "True"}]], "InlineFormula"], " checks each requested \
 massless-helicity sector while summing massive spins in each library's \
-basis."}], "Notes"], Cell[TextData[{"Each reference generator must use the \
+basis."}], "Notes"], Cell[TextData[{"The validator sets the momenta once per \
+point and checks the requested helicities at that point. For a complete \
+family it also compares the polarization sum with an independent sum over \
+MadGraph states. The native C++ validator accepts ",
+     Cell[BoxData[RowBox[{"--", "workers", " ", "N"}]], "InlineFormula"], " \
+to divide the same seeded sample among workers after building the reference \
+once."}], "Notes"], Cell[TextData[{"Each reference generator must use the \
 intended theory. The particle filters default to ",
      Cell[BoxData[RowBox[{"All"}]], "InlineFormula"],
      Cell[BoxData[RowBox[{";", " ", "an", " ", "explicit", " "}]],

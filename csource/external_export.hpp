@@ -31,7 +31,7 @@ struct external_options {
   std::function<void(const std::string&)> progress;
   // Existing shorthand for the photon thresholds and beam energy.
   std::optional<photon_integration_cuts> photon_cuts;
-  // Total external validator processes. Zero automatically uses up to two.
+  // Total external validation workers across both backends. Zero automatically uses up to two.
   std::size_t workers = 0;
   // Share pointlike beam energies and MadEvent acceptance cuts with CalcHEP.
   bool matched_integration_cuts = true;

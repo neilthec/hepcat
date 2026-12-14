@@ -864,6 +864,9 @@ def build_reference(data, output):
         "output standalone process" + (" --jamp_optim=False" if jamp_split else ""), "quit", ""]))
     environment = dict(os.environ)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    # The Python hash order can change MadGraph's summation order between
+    # builds. Keep it reproducible independently of the phase-space seed.
+    environment.setdefault("PYTHONHASHSEED", "0")
     environment["PATH"] = str(Path(compiler).parent) + os.pathsep + environment.get("PATH", "")
     generation_command, generation_metadata = madgraph_generation_command(root, output, command_file, jamp_split)
     run_logged(generation_command, output,
@@ -942,6 +945,7 @@ end subroutine
             "Process": process_string, "PhysicalPDGs": pdgs, "Masses": actual_masses,
             "AllowedParticlePDGs": allowed, "ExcludedParticles": excluded, "DiagramCount": diagram_count,
             "MadGraphModel": data["MadGraphModel"],
+            "GenerationHashSeed": environment["PYTHONHASHSEED"],
             "MadGraphVersion": madgraph_version(root), "MadGraphModelPath": str(model_path),
             "MadGraphRestriction": str(restriction) if restriction else None, "FortranCompiler": compiler,
             "ParameterMatching": matches, "MassMatching": mass_matching,

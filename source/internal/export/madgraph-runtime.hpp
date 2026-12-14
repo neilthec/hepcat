@@ -39,6 +39,8 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <memory>
+#include <future>
 #include <thread>
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -55,6 +57,8 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 namespace hepcat_spinas {
 
 struct MadGraphValidationOptions : ValidationOptions {
+  // Parallelize native points in disjoint ranges with private model state.
+  std::size_t workers = 1;
   // Zero keeps the per-project preparation budget.
   unsigned preparation_timeout_seconds = 0;
   ldouble zero_absolute_tolerance = 1e-22L;
@@ -347,6 +351,7 @@ public:
     evaluate_(momenta.data(), helicities.data(), &answer);
     return answer;
   }
+  bool shares_code(const Reference& other) const { return evaluate_ == other.evaluate_; }
   bool has_sum() const { return evaluate_sum_ != nullptr; }
   double maximum_chart_change() const {
     typedef double (*ChartDelta)();
@@ -605,6 +610,37 @@ ldouble fixed_helicity_spin_sum(Process& process, const MadGraphConfiguration& c
       [&](const typename Process::Spins& state) { return squared_amplitude(process, state, 0); });
 }
 
+// Merge ranges in seed order so the first failure, its momenta, the distinct
+// diagnostics and both maxima agree with an unsplit comparison.
+inline void append_range(ValidationReport& into, const ValidationReport& from) {
+  into.generated_points += from.generated_points;
+  into.compared_points += from.compared_points;
+  into.evaluation_errors += from.evaluation_errors;
+  into.mismatches += from.mismatches;
+  into.maximum_absolute_error = std::max(into.maximum_absolute_error, from.maximum_absolute_error);
+  into.maximum_relative_error = std::max(into.maximum_relative_error, from.maximum_relative_error);
+  if (!into.has_first_failure && from.has_first_failure) {
+    into.first_failure = from.first_failure;
+    into.has_first_failure = true;
+  }
+  for (const auto& message : from.errors) detail::validation_record_error(into, message);
+}
+
+#if defined(__unix__) || defined(__APPLE__)
+// A second dlopen of the same file can alias mutable Fortran data. Load a
+// private copy instead, and check that the loader really did separate them.
+inline std::unique_ptr<Reference> private_reference(const std::string& library, std::size_t worker) {
+  const auto suffix = library.find_last_of('.');
+  const auto file = library.substr(0, suffix) + "-" + std::to_string(worker) + library.substr(suffix);
+  std::ifstream in(library, std::ios::binary);
+  std::ofstream out(file, std::ios::binary);
+  out << in.rdbuf();
+  out.close();
+  if (!out || in.bad()) throw std::runtime_error("Could not copy the private MadGraph library.");
+  return std::unique_ptr<Reference>(new Reference(file));
+}
+#endif
+
 } // namespace madgraph_detail
 
 template <class Process>
@@ -619,8 +655,8 @@ MadGraphValidationReport validate_madgraph(
     return result;
   }
 #if defined(__unix__) || defined(__APPLE__)
-  // Fortran model readers and COMMON blocks use process-global state. Keep
-  // validation serial even if independent C++ callers start at the same time.
+  // Serialize callers and all Fortran initialization. Within this validation
+  // each native worker gets a separate load image and private COMMON blocks.
   std::lock_guard<std::mutex> guard(madgraph_detail::reference_mutex());
   try {
     Process process(original_process);
@@ -630,7 +666,9 @@ MadGraphValidationReport validate_madgraph(
         || !std::isfinite(options.absolute_tolerance) || options.absolute_tolerance < 0
         || !std::isfinite(options.zero_absolute_tolerance) || options.zero_absolute_tolerance < 0)
       throw std::invalid_argument("Validation needs a positive point count and finite nonnegative tolerances.");
-    detail::validation_energy_range(process.masses(), Process::incoming_legs(), options);
+    if (!options.workers || options.point_offset > std::numeric_limits<std::size_t>::max() - options.points)
+      throw std::invalid_argument("Invalid MadGraph worker count or point range.");
+    const auto energy = detail::validation_energy_range(process.masses(), Process::incoming_legs(), options);
     if (progress) *progress << "Preparing independent MadGraph reference...\n" << std::flush;
     madgraph_detail::Workspace workspace;
     const std::string configuration = workspace.path() + "/configuration.json";
@@ -677,31 +715,75 @@ MadGraphValidationReport validate_madgraph(
     std::vector<std::vector<std::size_t>> chart_outliers(native_outliers.size());
     std::vector<long double> spinor_parameters;
     madgraph_detail::Reference native(library);
+    const auto fixed_rows = config.helicities.size();
+    const auto count = fixed_rows + (config.check_polarization_sum ? 1 : 0);
+    const bool selected_sum = config.check_polarization_sum && !config.complete_polarization_sum;
+    std::vector<ValidationOptions> thresholds(count, options);
+    std::vector<typename Process::Spins> spins(fixed_rows);
+    result.rows.resize(count);
+    bool all_zero = true;
+    for (std::size_t r = 0; r < count; ++r) {
+      auto& row = result.rows[r];
+      if (r < fixed_rows) {
+        row.helicities = config.helicities[r];
+        std::copy(row.helicities.begin(), row.helicities.end(), spins[r].begin());
+        row.expected_exact_zero = std::find(config.exact_zero_helicities.begin(),
+          config.exact_zero_helicities.end(), row.helicities) != config.exact_zero_helicities.end();
+        all_zero = all_zero && row.expected_exact_zero;
+      } else {
+        row.expected_exact_zero = all_zero;
+      }
+      if (row.expected_exact_zero) {
+        row.zero_absolute_tolerance = options.zero_absolute_tolerance;
+        thresholds[r].absolute_tolerance = row.zero_absolute_tolerance;
+        thresholds[r].relative_tolerance = 0;
+      }
+      row.report.seed = options.seed;
+      row.report.requested_points = options.points;
+      row.report.minimum_center_of_mass_energy = energy[0];
+      row.report.maximum_center_of_mass_energy = energy[1];
+    }
+
+    // Precompute the crossing and spin labels once. Keep the original nested
+    // spin summation order, even when the full table would be too large.
+    auto map_state = [&](const typename Process::Spins& state, std::vector<int>& labels) {
+      for (std::size_t slot = 0; slot < Process::leg_count; ++slot) {
+        const auto leg = config.leg_order[slot];
+        labels[slot] = madgraph_detail::madgraph_helicity(state[leg], config.spin2[leg],
+            slot < Process::incoming_legs().size(), masses[leg] == 0);
+      }
+    };
+    std::size_t capacity = (8u << 20) / (sizeof(std::vector<int>) + sizeof(int) * Process::leg_count);
+    for (std::size_t leg = 0; leg < Process::leg_count; ++leg)
+      if (masses[leg] != 0) capacity /= 1u + config.spin2[leg];
+    std::vector<std::vector<std::vector<int>>> tables(fixed_rows);
+    if (fixed_rows <= capacity) {
+      for (std::size_t r = 0; r < fixed_rows; ++r) {
+        auto state = spins[r];
+        madgraph_detail::sum_massive_spins(process, config, state, 0,
+            [&](const typename Process::Spins& s) {
+              tables[r].emplace_back(std::size_t(Process::leg_count));
+              map_state(s, tables[r].back());
+              return ldouble(0);
+            });
+      }
+    }
+
+    std::vector<ValidationReport> accepted(count);
     auto compare_reference = [&](madgraph_detail::Reference& reference, bool chart_replay, bool matched) {
-      auto previous_rows = std::move(result.rows);
-      result.rows.clear();
-      const bool collecting = selective && &reference == &native;
-      auto capture = [&](std::size_t row) -> std::vector<std::size_t>* {
-        if (collecting) return &native_outliers[row];
-        if (chart_replay && selective && !matched) return &chart_outliers[row];
-        return nullptr;
-      };
-      auto reference_at = [&](std::size_t row, std::size_t point) -> madgraph_detail::Reference& {
-        const auto& indices = native_outliers[row];
-        if (selective && !collecting && !std::binary_search(indices.begin(), indices.end(), point))
-          return native;
-        return reference;
-      };
+      if (config.check_polarization_sum && !selected_sum && !reference.has_sum())
+        throw std::runtime_error("Rebuild the MadGraph reference with its exhaustive spin-sum interface.");
+      const bool first = &reference == &native;
+      const bool sparse = selective && !first;
       // On the last pass, repeat only the rows still in disagreement. The
       // native generator reproduces all momenta, including any range offset.
       // Replace the spinor evaluation only at a recorded chart discrepancy.
-      auto spinor_at = [&](const Momenta<Process::leg_count>& point, const int* spins,
+      auto spinor_at = [&](std::size_t row, const Momenta<Process::leg_count>& point, const int* spins,
                            std::size_t index, ldouble original) -> ldouble {
         if (!matched || !std::isfinite(original) || original < 0) return original;
-        const std::size_t row = result.rows.size();
         const auto& indices = chart_outliers.at(row);
         if (!std::binary_search(indices.begin(), indices.end(), index)) return original;
-        if (&reference_at(row, index) != &reference)
+        if (!std::binary_search(native_outliers[row].begin(), native_outliers[row].end(), index))
           throw std::runtime_error("Chart replay lost the reference input.");
         std::array<double, 4 * Process::leg_count> p{};
         for (std::size_t slot=0; slot<Process::leg_count; ++slot)
@@ -729,124 +811,170 @@ MadGraphValidationReport validate_madgraph(
                                           value, std::numeric_limits<ldouble>::quiet_NaN()});
         return value;
       };
-      auto record_reference = [&](std::size_t index, ldouble value) {
+      auto record_reference = [&](std::size_t row, std::size_t index, ldouble value) {
         if (matched && !result.matched_points.empty()) {
           auto& saved = result.matched_points.back();
-          if (saved.row == result.rows.size() && saved.point == options.point_offset + index + 1)
+          if (saved.row == row && saved.point == options.point_offset + index + 1)
             saved.reference = value;
         }
         return value;
       };
-      // All rows use the same seed, energy range and masses. Keep one accumulated
-      // reference number per point, avoiding a second evaluation of every MG spin.
-      const bool selected_sum = config.check_polarization_sum && !config.complete_polarization_sum;
-      if (config.check_polarization_sum && config.complete_polarization_sum && !reference.has_sum())
-        throw std::runtime_error("Rebuild the MadGraph reference with its exhaustive spin-sum interface.");
-      std::vector<ldouble> reference_totals(selected_sum ? options.points : 0, 0);
-      for (const auto& helicities : config.helicities) {
-        std::size_t reference_index = 0;
-        MadGraphHelicityReport row;
-        row.helicities = helicities;
-        row.expected_exact_zero = std::find(config.exact_zero_helicities.begin(),
-          config.exact_zero_helicities.end(), helicities) != config.exact_zero_helicities.end();
-        if ((selective && !collecting && previous_rows.at(result.rows.size()).report.passed) ||
-            (chart_replay && !replay_nonzero && !row.expected_exact_zero)) {
-          result.rows.push_back(previous_rows.at(result.rows.size()));
-          continue;
-        }
-        ValidationOptions comparison = options;
-        if (row.expected_exact_zero) {
-          row.zero_absolute_tolerance = options.zero_absolute_tolerance;
-          comparison.absolute_tolerance = row.zero_absolute_tolerance;
-          comparison.relative_tolerance = 0;
-        }
-        if (progress) {
-          *progress << "Checking doubled helicities:";
-          for (int helicity : helicities) *progress << ' ' << helicity;
-          *progress << " (massive spins summed)\n";
-        }
-        typename Process::Spins base_spins = {};
-        std::copy(helicities.begin(), helicities.end(), base_spins.begin());
-        row.report = compare_squared_amplitudes<Process::leg_count>(
-          process.masses(), Process::incoming_legs(),
-          [&](const Momenta<Process::leg_count>& momenta) {
-            process.set_momenta(momenta);
-            const ldouble squared = madgraph_detail::fixed_helicity_spin_sum(
-              process, config, base_spins, 0);
-            if (row.expected_exact_zero && squared != 0)
-              throw std::runtime_error("An exported symbolic zero evaluated to a nonzero squared amplitude.");
-            return spinor_at(momenta, helicities.data(), reference_index, config.normalization * squared);
-          },
-          [&](const Momenta<Process::leg_count>& momenta) {
-            const auto index = reference_index++;
-            const auto& evaluator = reference_at(result.rows.size(), index);
-            std::vector<double> physical_momenta(4 * Process::leg_count);
-            for (std::size_t slot = 0; slot < Process::leg_count; ++slot)
-              for (std::size_t component = 0; component < 4; ++component)
-                physical_momenta[4 * slot + component] = static_cast<double>(momenta[config.leg_order[slot]][component]);
-            auto spins = base_spins;
-            const auto sector = config.normalization * madgraph_detail::sum_massive_spins(
-              process, config, spins, 0, [&](const typename Process::Spins& state) {
-                std::vector<int> reference_helicities(Process::leg_count);
-                for (std::size_t slot = 0; slot < Process::leg_count; ++slot) {
-                  const std::size_t leg = config.leg_order[slot];
-                  reference_helicities[slot] = madgraph_detail::madgraph_helicity(
-                    state[leg], config.spin2[leg], slot < Process::incoming_legs().size(),
-                    process.masses()[leg] == 0);
+
+      // Precision libraries and their chart correction statistics are serial.
+      // Selective replay regenerates the same stream but evaluates only the
+      // native mismatches, retaining all accepted counts and maxima.
+      std::vector<bool> skip(count);
+      for (std::size_t r = 0; r < count; ++r) {
+        auto& row = result.rows[r];
+        skip[r] = (sparse && row.report.passed) ||
+                  (chart_replay && !replay_nonzero && !row.expected_exact_zero);
+        if (skip[r]) continue;
+        ValidationReport clean;
+        clean.seed = options.seed;
+        clean.requested_points = options.points;
+        clean.minimum_center_of_mass_energy = energy[0];
+        clean.maximum_center_of_mass_energy = energy[1];
+        if (sparse) madgraph_detail::append_range(clean, accepted[r]);
+        row.report = clean;
+      }
+      std::vector<std::unique_ptr<madgraph_detail::Reference>> copies;
+      const auto requested = first ? std::min(std::min(options.workers, options.points), std::size_t(64)) : std::size_t(1);
+      for (std::size_t w = 1; w < requested; ++w) {
+        auto next = madgraph_detail::private_reference(library, w);
+        bool shared = next->shares_code(reference);
+        for (const auto& other : copies) shared = shared || next->shares_code(*other);
+        if (shared) break;
+        copies.push_back(std::move(next));
+      }
+      const auto workers = 1 + copies.size();
+      if (progress) *progress << "Checking " << fixed_rows << " helicity rows using "
+                              << workers << " phase-space range(s).\n" << std::flush;
+      struct Range {
+        std::vector<ValidationReport> reports, successes;
+        std::vector<std::vector<std::size_t>> mismatches;
+        explicit Range(std::size_t n) : reports(n), successes(n), mismatches(n) {}
+      };
+      auto run = [&](std::size_t w, std::size_t begin, std::size_t end, std::mt19937_64 engine) {
+        Range part(count);
+        auto& evaluator = w ? *copies[w - 1] : reference;
+        std::unique_ptr<Process> local;
+        if (w) local.reset(new Process(original_process));
+        if (local) madgraph_detail::prepare_zero_width_validation(*local, config.width_parameter_indices, 0);
+        Process& proc = w ? *local : process;
+        std::vector<double> physical(4 * Process::leg_count);
+        std::vector<int> labels(Process::leg_count);
+        std::vector<std::size_t> cursor(count);
+        for (std::size_t index = begin; index < end; ++index) {
+          Momenta<Process::leg_count> point{};
+          std::string point_error;
+          try {
+            point = make_random_validation_momenta(masses, Process::incoming_legs(), engine, options);
+          } catch (const std::exception& e) {
+            point_error = std::string("Random kinematics: ") + e.what();
+          } catch (...) {
+            point_error = "Random kinematics raised an unknown exception.";
+          }
+          bool ready = false;
+          ldouble total = 0;
+          for (std::size_t r = 0; r < count; ++r) {
+            if (skip[r]) continue;
+            if (sparse) {
+              const auto& indices = native_outliers[r];
+              if (cursor[r] == indices.size() || indices[cursor[r]] != index) continue;
+              ++cursor[r];
+            }
+            if (!ready) {
+              for (std::size_t slot = 0; slot < Process::leg_count; ++slot)
+                for (std::size_t mu = 0; mu < 4; ++mu)
+                  physical[4 * slot + mu] = static_cast<double>(point[config.leg_order[slot]][mu]);
+            }
+            const bool zero = result.rows[r].expected_exact_zero;
+            detail::validation_compare_point(part.reports[r], index, point, point_error,
+              [&](const Momenta<Process::leg_count>& p) {
+                if (!ready) {
+                  proc.set_momenta(p);
+                  ready = true;
                 }
-                return static_cast<ldouble>(evaluator.evaluate(physical_momenta, reference_helicities));
-              });
-            if (selected_sum) reference_totals.at(index) += sector;
-            return record_reference(index, sector);
-          }, comparison, progress, capture(result.rows.size()));
-        result.rows.push_back(row);
-      }
-      const bool all_zero = std::all_of(result.rows.begin(), result.rows.end(),
-          [](const MadGraphHelicityReport& row) { return row.expected_exact_zero; });
-      if (config.check_polarization_sum &&
-          ((selective && !collecting && previous_rows.back().report.passed) ||
-           (chart_replay && !replay_nonzero && !all_zero))) {
-        result.rows.push_back(previous_rows.back());
-      } else if (config.check_polarization_sum) {
-        MadGraphHelicityReport summed;
-        summed.expected_exact_zero = all_zero;
-        ValidationOptions sum_options = options;
-        if (summed.expected_exact_zero) {
-          summed.zero_absolute_tolerance = options.zero_absolute_tolerance;
-          sum_options.absolute_tolerance = options.zero_absolute_tolerance;
-          sum_options.relative_tolerance = 0;
+                if (r == fixed_rows) {
+                  const auto value = madgraph_detail::polarization_sum(proc, 0);
+                  if (zero && value != 0)
+                    throw std::runtime_error("An exported symbolic zero has a nonzero polarization sum.");
+                  return spinor_at(r, p, nullptr, index, value);
+                }
+                const auto squared = madgraph_detail::fixed_helicity_spin_sum(proc, config, spins[r], 0);
+                if (zero && squared != 0)
+                  throw std::runtime_error("An exported symbolic zero evaluated to a nonzero squared amplitude.");
+                return spinor_at(r, p, spins[r].data(), index, config.normalization * squared);
+              },
+              [&](const Momenta<Process::leg_count>&) {
+                if (r == fixed_rows) {
+                  // A complete family always tests the independent MG NHEL table.
+                  if (selected_sum) return total;
+                  return record_reference(r, index, config.normalization *
+                      static_cast<ldouble>(evaluator.evaluate_sum(physical)));
+                }
+                auto state = spins[r];
+                std::size_t entry = 0;
+                const auto sector = config.normalization * madgraph_detail::sum_massive_spins(
+                    proc, config, state, 0, [&](const typename Process::Spins& s) {
+                      if (tables[r].empty()) map_state(s, labels);
+                      return static_cast<ldouble>(evaluator.evaluate(physical,
+                          tables[r].empty() ? labels : tables[r][entry++]));
+                    });
+                if (selected_sum) total += sector;
+                return record_reference(r, index, sector);
+              }, thresholds[r], (selective && (first || (chart_replay && !matched)))
+                ? &part.mismatches[r] : nullptr, first && selective ? &part.successes[r] : nullptr);
+          }
+          if (progress && !w && options.progress_every &&
+              ((index + 1) % options.progress_every == 0 || index + 1 == end))
+            *progress << "First range: " << index + 1 << '/' << end << " points.\n" << std::flush;
         }
-        std::size_t index = 0;
-        if (std::any_of(result.rows.begin(), result.rows.end(), [&](const MadGraphHelicityReport& row) {
-              return row.report.compared_points != options.points;
-            })) {
-          summed.report = failed_validation(options, "A MadGraph helicity sum has missing input points.");
-        } else {
-          summed.report = compare_squared_amplitudes<Process::leg_count>(
-            process.masses(), Process::incoming_legs(),
-            [&](const Momenta<Process::leg_count>& point) {
-              process.set_momenta(point);
-              const auto value = madgraph_detail::polarization_sum(process, 0);
-              if (summed.expected_exact_zero && value != 0)
-                throw std::runtime_error("An exported symbolic zero has a nonzero polarization sum.");
-              return spinor_at(point, nullptr, index, value);
-            },
-            [&](const Momenta<Process::leg_count>& point) {
-              if (selected_sum) return reference_totals.at(index++);
-              // MadGraph supplies its own exhaustive NHEL table, independently
-              // of both the exported process and the list of validation rows.
-              std::vector<double> momenta(4 * Process::leg_count);
-              for (std::size_t slot=0; slot<Process::leg_count; ++slot)
-                for (std::size_t mu=0; mu<4; ++mu)
-                  momenta[4*slot+mu]=static_cast<double>(point[config.leg_order[slot]][mu]);
-              const auto current = index++;
-              return record_reference(current, config.normalization *
-                  static_cast<ldouble>(reference_at(result.rows.size(), current).evaluate_sum(momenta)));
-            },
-            sum_options, progress, capture(result.rows.size()));
+        return part;
+      };
+
+      // Hand each worker the serial RNG state at its boundary. Reproducing
+      // the prefix once handles variable-length draws without storing points.
+      std::mt19937_64 engine(options.seed);
+      auto advance = [&](std::size_t n) {
+        for (std::size_t i = 0; i < n; ++i) {
+          try { make_random_validation_momenta(masses, Process::incoming_legs(), engine, options); }
+          catch (...) { /* The worker owning this draw records the error. */ }
         }
-        result.rows.push_back(summed);
+      };
+      advance(options.point_offset);
+      std::vector<std::future<Range>> ranges;
+      for (std::size_t w = 0, begin = 0; w < workers; ++w) {
+        const auto n = options.points / workers + (w < options.points % workers);
+        const auto policy = workers == 1 ? std::launch::deferred : std::launch::async;
+        ranges.push_back(std::async(policy, run, w, begin, begin + n, engine));
+        if (w + 1 < workers) advance(n);
+        begin += n;
       }
+      for (auto& future : ranges) {
+        auto part = future.get();
+        for (std::size_t r = 0; r < count; ++r) {
+          if (skip[r]) continue;
+          madgraph_detail::append_range(result.rows[r].report, part.reports[r]);
+          if (first && selective) madgraph_detail::append_range(accepted[r], part.successes[r]);
+          auto& dest = first ? native_outliers[r] : chart_outliers[r];
+          dest.insert(dest.end(), part.mismatches[r].begin(), part.mismatches[r].end());
+        }
+      }
+      if (matched)
+        std::sort(result.matched_points.begin(), result.matched_points.end(),
+            [](const MatchedSpinorPoint& a, const MatchedSpinorPoint& b) {
+              return a.row != b.row ? a.row < b.row : a.point < b.point;
+            });
+      for (std::size_t r = 0; r < count; ++r)
+        if (!skip[r]) detail::validation_finish(result.rows[r].report, thresholds[r]);
+      // A selected sum depends on the success of the fixed rows. Keep an
+      // independent exhaustive result (including its own failures) intact.
+      if (selected_sum &&
+          std::any_of(result.rows.begin(), result.rows.begin() + fixed_rows, [&](const MadGraphHelicityReport& row) {
+            return row.report.compared_points != options.points;
+          }))
+        result.rows.back().report = failed_validation(options, "A MadGraph helicity sum has missing input points.");
       result.passed = !result.rows.empty();
       bool errors = false;
       for (const auto& row : result.rows) {
