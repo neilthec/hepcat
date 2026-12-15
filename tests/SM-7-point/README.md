@@ -41,6 +41,25 @@ run, append `--freeze-only`. After installing the six-point catalog, run
 denominator against the allowed factorization channels. This additional
 test checks pole locations. It does not measure residues.
 
+### Check factorization against model 2
+
+The residue test uses the complete lower amplitudes through six points.
+Run it on the **same archive** used for the independent comparisons.
+For the seven-Higgs example, run
+
+```sh
+"$work/build/hepcat-sm-seven-residues" models "$work/h7" "$work/cuts" 7121501 4
+```
+
+The default is to check every labeled helicity. To split a large family
+across jobs, append a single zero-based state index and give each job a
+fresh output directory. Check that the combined reports cover every
+state. Each state's `validation.txt` gives the number of samples on each
+physical pole and in the fixed-angle high-energy test. A zero-sample
+factorization inventory row means there was no exchange channel to
+sample. The 100,000 generic points here check numerical finiteness.
+The signed and MadGraph comparisons below test agreement independently.
+
 ## Independent checks
 
 The default run compares the signed amplitude with the built-in Feynman
