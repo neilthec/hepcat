@@ -33,7 +33,7 @@ gtcSave[]:=Module[{record,summary},
  summary=KeyDrop[record,{"NativeControls"}];
  summary["NativeControls"]=Map[KeyTake[#, {"SourceParticles","TargetParticles","FermionReferenceSign","Status","Seconds","Rows","FeynmanMatchingSigns","FeynmanCompletedSamples"}]&,gtcNative];
  Export[gtcOut<>"/summary.json",summary,"RawJSON"]];
-gtcElementary=ReadModel[gtcRoot<>"/models",1];gtcFull=ReadModel[gtcRoot<>"/models",2];
+gtcElementary=ReadModel[gtcRoot<>"/models",1];gtcFull=ReadModel[gtcRoot<>"/models",2,"MaximumMultiplicity"->5];
 gtcFeynman=ReadModel[gtcRoot<>"/tests/reference-models/calchep",1];
 gtcInventory=Import[gtcRoot<>"/tests/SM-5-point/inventory.json","RawJSON"];
 gtcMaps=gtcInventory["FlavorMaps"];

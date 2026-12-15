@@ -53,7 +53,7 @@ electronPosition=First[FirstPosition[model[[1,All,2]],"e"]];
 leftMassive=ReplacePart[model,{1,electronPosition,9}->"L"];rightMassive=ReplacePart[model,{1,electronPosition,9}->"R"];
 record["massive L metadata is rejected consistently at the endpoint and row guard",FailureQ[HEPCATCovariantCurrentSources`Private`fermionEndpointHand["e",leftMassive]]&&!HEPCATCovariantCurrentSources`Private`supportedFermionRowQ[leftMassive[[1,electronPosition]]]];
 record["massive R metadata is rejected consistently at the endpoint and row guard",FailureQ[HEPCATCovariantCurrentSources`Private`fermionEndpointHand["e",rightMassive]]&&!HEPCATCovariantCurrentSources`Private`supportedFermionRowQ[rightMassive[[1,electronPosition]]]];
-lower=ReadModel[FileNameJoin[{root,"models"}],2];quartic=SelectFirst[model[[2]],Sort[parts[#]]===Sort[{"h","h","Z","Z"}]&];
+lower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];quartic=SelectFirst[model[[2]],Sort[parts[#]]===Sort[{"h","h","Z","Z"}]&];
 definitionsBefore={DownValues[CreateDiagrams],DownValues[HEPCATCovariantCurrentSources`Private`usedRows],DownValues[HEPCATCovariantCurrentSources`Private`sourceCatalog]};
 probeUsed[used_List]:=Internal`InheritedBlock[{CreateDiagrams,HEPCATCovariantCurrentSources`Private`usedRows,HEPCATCovariantCurrentSources`Private`sourceCatalog},
  Unprotect[CreateDiagrams];DownValues[CreateDiagrams]={};DownValues[HEPCATCovariantCurrentSources`Private`usedRows]={};DownValues[HEPCATCovariantCurrentSources`Private`sourceCatalog]={};

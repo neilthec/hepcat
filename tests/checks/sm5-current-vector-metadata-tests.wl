@@ -10,7 +10,7 @@ Scan[Function[HEPCATMergedSourceControls`Private`name,ToExpression["Global`"<>HE
 HEPCATMergedSourceControls`Private`sentinels=AssociationThread[HEPCATMergedSourceControls`Private`sentinelNames,HEPCATMergedSourceControls`Private`fields["Global`"<>#]&/@HEPCATMergedSourceControls`Private`sentinelNames];
 Get[Global`$HEPCATpath<>"/HEPCAT.wl"];
 
-HEPCATMergedSourceControls`Private`model=ConstructiveDiagrams`ReadModel[HEPCATMergedSourceControls`Private`dataRoot<>"/models",1];HEPCATMergedSourceControls`Private`lower=ConstructiveDiagrams`ReadModel[HEPCATMergedSourceControls`Private`dataRoot<>"/models",2];HEPCATMergedSourceControls`Private`qed=ConstructiveDiagrams`ReadModel[HEPCATMergedSourceControls`Private`dataRoot<>"/models",3];
+HEPCATMergedSourceControls`Private`model=ConstructiveDiagrams`ReadModel[HEPCATMergedSourceControls`Private`dataRoot<>"/models",1];HEPCATMergedSourceControls`Private`lower=ConstructiveDiagrams`ReadModel[HEPCATMergedSourceControls`Private`dataRoot<>"/models",2,"MaximumMultiplicity"->5];HEPCATMergedSourceControls`Private`qed=ConstructiveDiagrams`ReadModel[HEPCATMergedSourceControls`Private`dataRoot<>"/models",3];
 HEPCATMergedSourceControls`Private`inventory=Import[HEPCATMergedSourceControls`Private`dataRoot<>"/tests/SM-5-point/inventory.json","RawJSON"];
 HEPCATMergedSourceControls`Private`scalarCases=Select[HEPCATMergedSourceControls`Private`inventory["Cases"],#["Sector"]==="FourFermionHiggs"&];
 HEPCATMergedSourceControls`Private`oldScalarProcess={"u","U","d","D","h"};

@@ -22,7 +22,7 @@ Get[FileNameJoin[{root,"source","HEPCAT.wl"}]];
 $ContextPath=Prepend[DeleteCases[$ContextPath,"SMFivePointRun`Private`"],"SMFivePointRun`Private`"];
 $HistoryLength=0;
 model=ReadModel[FileNameJoin[{root,"models"}],1];
-factorizationModel=ReadModel[FileNameJoin[{root,"models"}],2];
+factorizationModel=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 feynmanModel=ReadModel[FileNameJoin[{root,"tests","reference-models","calchep"}],1];
 writeRecord[file_,value_]:=Module[{temporary=file<>".tmp",stream,bytes},
  bytes=BinarySerialize[value,PerformanceGoal->"Size"];

@@ -23,7 +23,7 @@ bodyResult=Internal`InheritedBlock[{HEPCATMasslessVectorCalibration`Private`cali
 checks=0;failures={};SetAttributes[check,HoldRest];
 check[name_,test_]:=(checks++;If[!TrueQ[test],AppendTo[failures,name];Print["FAIL: ",name]]);
 cvModel=ReadModel[FileNameJoin[{root,"models"}],1];
-cvLower=ReadModel[FileNameJoin[{root,"models"}],2];
+cvLower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 cvFeynman=ReadModel[FileNameJoin[{root,"tests","reference-models","calchep"}],1];
 cvCase={"e","E","m","M","h"};
 cvRules[p_]:=Thread[(Mass/@Range[Length[p]])->ConstructiveDiagrams`Private`constructExternalMasses[p,cvModel]];

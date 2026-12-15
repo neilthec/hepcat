@@ -29,7 +29,7 @@ $HistoryLength = 0;
 checks = 0; failures = {};
 check[name_, value_] := (checks++; If[!TrueQ[value],AppendTo[failures,name];Print["FAIL: ",name]]);
 elementary = ReadModel[FileNameJoin[{root,"models"}],1];
-full = ReadModel[FileNameJoin[{root,"models"}],2];
+full = ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 provenance = Import[FileNameJoin[{root,"tests","checks","fixtures","sm-factorization-catalog.json"}],"RawJSON"];
 parts[row_] := DeleteCases[Drop[row,-2],""];
 cubics = Select[elementary[[2]],Length[parts[#]]===3&];

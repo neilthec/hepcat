@@ -4,7 +4,7 @@ ParentDirectory[NotebookDirectory[]];\nGet[FileNameJoin[{hepcatDirectory, \
 \"source\", \"HEPCAT.wl\"}]]", "Input", CellTags -> "sm5-setup-load"],
      Cell["sm = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], \
 1];\nsmFactorization = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], \
-2];\nsmFeynman = ReadModel[FileNameJoin[{hepcatDirectory, \"tests\", \
+2, \"MaximumMultiplicity\" -> 5];\nsmFeynman = ReadModel[FileNameJoin[{hepcatDirectory, \"tests\", \
 \"reference-models\", \"calchep\"}], 1];", "Input",
       CellTags -> "sm5-setup-models"], Cell["useStoredAmplitudes = False;",
       "Input", CellTags -> "sm5-setup-source"], Cell["Set useStoredAmplitudes \

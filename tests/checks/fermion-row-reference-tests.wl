@@ -11,7 +11,7 @@ SetAttributes[check,HoldRest];
 check[name_,body_]:=Module[{value},checks++;
  value=Quiet[Check[TimeConstrained[body,90,$TimedOut],$Failed]];
  If[!TrueQ[value],AppendTo[failures,name];Print["FAIL: ",name]]];
-model=ReadModel[FileNameJoin[{root,"models"}],2];
+model=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 feynman=ReadModel[FileNameJoin[{root,"tests","reference-models","calchep"}],1];
 process={"e","Ne","W+","h","h"};lowerProcess={"e","Ne","W+","h"};
 rowIndex=SelectFirst[Range[Length[model[[2]]]],

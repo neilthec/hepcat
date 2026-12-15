@@ -95,7 +95,7 @@ check["unsupported spin color mass and input classes fail without a candidate",
  FailureQ[qcCalibrate[qcSource,qcLower,{"V","V","V"},"phi"]]];
 check["the source and complete lower models remain unchanged",qcSource===qcSourceBefore&&qcLower===qcLowerBefore];
 (* Fresh ordinary SM lower amplitudes exercise both self-conjugate and charged vectors. *)
-qcSM=ReadModel[FileNameJoin[{root,"models"}],1];qcSMLower=ReadModel[FileNameJoin[{root,"models"}],2];
+qcSM=ReadModel[FileNameJoin[{root,"models"}],1];qcSMLower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 qcZZ=qcCalibrate[qcSM,qcSMLower,{"Z","Z"},"h"];
 qcWW=qcCalibrate[qcSM,qcSMLower,{"W+","W-"},"h"];
 qcE=ModelParameter[qcSM,"EE"];qcSW=ModelParameter[qcSM,"SW"];qcMW=ModelParameter[qcSM,"MW"];qcMZ=ModelParameter[qcSM,"MZ"];

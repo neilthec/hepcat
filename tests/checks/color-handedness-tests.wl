@@ -3,7 +3,7 @@ root=DirectoryName[DirectoryName[DirectoryName[$InputFileName]]];
 Get[FileNameJoin[{root,"source","HEPCAT.wl"}]];
 $HistoryLength=0;checks=0;failures={};SetAttributes[check,HoldRest];
 check[name_,value_]:=(checks++;If[!TrueQ[value],AppendTo[failures,name];Print["FAIL: ",name]]);
-model=ReadModel[FileNameJoin[{root,"models"}],1];lower=ReadModel[FileNameJoin[{root,"models"}],2];before={model,lower};
+model=ReadModel[FileNameJoin[{root,"models"}],1];lower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];before={model,lower};
 target={"G.+","G.+","G.-","G.-","G.-"};
 cert=ConstructiveDiagrams`Private`colorHandednessCertificate[target,model,lower];
 check["used cubics and every complete lower-four-point transform are exactly certified",AssociationQ[cert]&&cert["Status"]==="MODEL_CERTIFIED"&&

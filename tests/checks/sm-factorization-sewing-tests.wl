@@ -26,7 +26,7 @@ Begin["SMFactorizationSewingTests`Private`"];
 root=DirectoryName[DirectoryName[DirectoryName[$InputFileName]]];
 Get[FileNameJoin[{root,"source","HEPCAT.wl"}]];
 $HistoryLength=0;
-model=ReadModel[FileNameJoin[{root,"models"}],2];
+model=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 feynman=ReadModel[FileNameJoin[{root,"tests","reference-models","calchep"}],1];
 processes={{"e","E","A.+","A.+","A.-"},
  {"u","U","A.+","A.+","A.-"},

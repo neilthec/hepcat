@@ -4,7 +4,7 @@ Get[FileNameJoin[{root,"source","HEPCAT.wl"}]];
 checks=0;failures={};SetAttributes[check,HoldRest];
 check[name_,test_]:=(checks++;If[!TrueQ[test],AppendTo[failures,name];Print["FAIL: ",name]]);
 ciModel=ReadModel[FileNameJoin[{root,"models"}],1];
-ciLower=ReadModel[FileNameJoin[{root,"models"}],2];
+ciLower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 ciIndependent=ReadModel[FileNameJoin[{root,"tests","reference-models","calchep"}],1];
 ciCases={{{"e","E","m","M","h"},4},{{"e","E","e","E","h"},3},{{"e","E","Z","h","h"},3}};
 ciSelection=Environment["HEPCAT_COVARIANT_INTEGRATION_CASE"];

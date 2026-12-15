@@ -20,7 +20,7 @@ check["the full-report request is explained in ordinary output",StringContainsQ[
 fLong=Failure["Test",<|"MessageTemplate"->"Timeout","Report"-><|"Failure"->Failure["stage",<|"Stage"->"checking", "Diagnostics"->ConstantArray[StringRepeat["x",2000],10]|>]|>|>];
 fShort=ConstructiveDiagrams`Private`constructFailureSummary[fLong];
 check["a repeated oversized diagnostic has a bounded honest preview",Length[fShort[[2,"Diagnostics"]]]===1&&StringLength[First[fShort[[2,"Diagnostics"]]]]===400];
-fModel=ReadModel[FileNameJoin[{root,"models"}],1];fLower=ReadModel[FileNameJoin[{root,"models"}],2];
+fModel=ReadModel[FileNameJoin[{root,"models"}],1];fLower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
 fOld=DownValues[ConstructiveDiagrams`Private`colorConstructAmplitude];
 fCall[output_]:=Internal`InheritedBlock[{ConstructiveDiagrams`Private`colorConstructAmplitude},
  Clear[ConstructiveDiagrams`Private`colorConstructAmplitude];

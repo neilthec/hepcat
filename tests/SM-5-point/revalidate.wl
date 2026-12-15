@@ -61,7 +61,7 @@ previousContext = source["ContextSHA256"];
 configurationHash = sha[configurationPath];
 inventoryHash = sha[inventoryPath];
 model = ReadModel[FileNameJoin[{root, "models"}], 1];
-factorizationModel = ReadModel[FileNameJoin[{root, "models"}], 2];
+factorizationModel = ReadModel[FileNameJoin[{root, "models"}], 2,"MaximumMultiplicity"->5];
 feynmanModel = ReadModel[FileNameJoin[{root, "tests", "reference-models", "calchep"}], 1];
 
 writeRecord[file_String, value_] := Module[{temporary = file <> ".tmp", stream, bytes},

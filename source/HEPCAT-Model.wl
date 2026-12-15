@@ -39,14 +39,21 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 
 
 (* ::Input::Initialization:: *)
-ReadModel::usage = "ReadModel[directory, number] reads a constructive ampsN.mdl model as the original four-element list, or a CalcHEP lgrngN.mdl model as FeynmanModel[particles, vertices, variables, functions]. Raw Feynman vertices are not complete amplitudes for factorization sewing.";
-ReadModel[dir_,num_]:=Module[{particleList,amplitudeList,variableList,functionList},
+ReadModel::usage = "ReadModel[directory, number] reads a constructive ampsN.mdl model as a four-element list, or a CalcHEP lgrngN.mdl model as FeynmanModel[particles, vertices, variables, functions]. ReadModel[directory, number, \"MaximumMultiplicity\" -> n] reads constructive amplitudes through n external particles. Raw Feynman vertices are not complete amplitudes for factorization sewing.";
+Options[ReadModel] = {"MaximumMultiplicity" -> Infinity};
+ReadModel[dir_,num_,opts:OptionsPattern[]]:=Module[{particleList,amplitudeList,variableList,functionList,maximum},
+If[Complement[First /@ Flatten[{opts}], First /@ Options[ReadModel]] =!= {},
+  Return[Failure["InvalidReadModelOption",<|"MessageTemplate"->"ReadModel accepts only the option \"MaximumMultiplicity\"."|>]]];
+maximum=OptionValue["MaximumMultiplicity"];
+If[maximum =!= Infinity && !(IntegerQ[maximum] && maximum >= 3),
+  Return[Failure["InvalidMaximumMultiplicity",<|"Value"->maximum,
+    "MessageTemplate"->"MaximumMultiplicity must be Infinity or an integer of at least 3."|>]]];
 If[FileExistsQ[FileNameJoin[{dir,"lgrng"<>ToString[num]<>".mdl"}]]&&
   !FileExistsQ[FileNameJoin[{dir,"amps"<>ToString[num]<>".mdl"}]],
   Return[ConstructiveDiagrams`Private`readFeynmanModel[dir,num]]];
 particleList=ReadParticles[dir<>"/prtcls"<>ToString[num]<>".mdl"];
 If[FailureQ[particleList],Return[particleList]];
-amplitudeList=ReadAmplitudes[dir<>"/amps"<>ToString[num]<>".mdl",particleList];
+amplitudeList=ReadAmplitudes[dir<>"/amps"<>ToString[num]<>".mdl",particleList,maximum];
 If[FailureQ[amplitudeList],Return[amplitudeList]];
 variableList=ReadVariables[dir<>"/vars"<>ToString[num]<>".mdl"];
 If[FailureQ[variableList],Return[variableList]];
@@ -169,7 +176,7 @@ res
 (* ::Input::Initialization:: *)
 (* Parse one row at a time. Model parameters in every part belong to the
    primary file, even when the part number is a valid model number itself. *)
-ReadAmplitudes[file_, particleList_] := Module[
+ReadAmplitudes[file_, particleList_, maximum_:Infinity] := Module[
   {scope, parts = <||>, tag = Unique["modelAmplitudes"], readTable, fail,
    partFile, total, result, count, rows},
   scope = ConstructiveDiagrams`Private`modelParameterScope[file];
@@ -199,6 +206,8 @@ ReadAmplitudes[file_, particleList_] := Module[
           Count[Drop[line, -2], Except[""]] =!= expected),
         fail[path, "An amplitude has the wrong multiplicity for this part."]];
       If[Length[line] < 5 || line[[3]] === "P3", Return[Null]];
+      If[expected === None && maximum =!= Infinity &&
+          Count[Drop[line, -2], Except[""]] > maximum, Return[Null]];
       parsed = ConstructiveDiagrams`Private`parseModelExpression[line[[-2]], scope];
       If[FailureQ[parsed], Throw[parsed, tag]];
       line[[-2]] = parsed;
@@ -215,6 +224,7 @@ ReadAmplitudes[file_, particleList_] := Module[
     result = Reap[
       readTable[file];
       Do[
+        If[m > maximum, Continue[]];
         {count, rows} = parts[m];
         total = 0;
         Do[

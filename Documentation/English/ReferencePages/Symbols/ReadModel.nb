@@ -56,23 +56,32 @@ together. For example, the header ",
      Cell[BoxData[RowBox[{"amps2", ".6", ".2", ".", "mdl"}]],
       "InlineFormula"], Cell[BoxData[RowBox[{" ", "and", " "}]],
       "InlineFormula"], Cell[BoxData[RowBox[{"amps2", ".6", ".3", ".",
-         "mdl"}]], "InlineFormula"], " in the same directory. Load model 2 as \
-usual. A missing part or an incorrect total returns a failure so that missing \
-data cannot be mistaken for a zero amplitude."}], "Notes"],
-  Cell[TextData[{"The amplitude column uses angle and square brackets. For \
-example, [13]<24> is the product of two brackets. In <1,(2+3),4], the \
-insertion is the sum of momenta 2 and 3. The particle table identifies the \
-ordinary massive and massless spinors. A marked endpoint such as p3 in <p3,1> \
-is a polarization spinor that still needs its photon reference choice."}],
-   "Notes"], Cell[TextData[{"The bundled QED factorization catalogs contain \
-amplitudes through nine external legs. Choose model 4 for AllPhysical or \
-model 5 for AllSpurious. Some large rows are stored as signed sums over \
-external particle labels. ", ButtonBox["RetreiveAmplitude",
+         "mdl"}]], "InlineFormula"], " in the same directory. A missing part \
+or an incorrect total for a requested multiplicity returns a failure."}],
+   "Notes"], Cell[TextData[{"For six-point factorization, the largest \
+amplitude on either side of a pole has five external particles. Use ",
+     Cell[BoxData[RowBox[{"ReadModel", "[", "modelDirectory", ",", " ", "2",
+         ",", " ", "\"MaximumMultiplicity\"", " ", "->", " ", "5", "]"}]],
+      "InlineFormula"], " to load just the three-, four- and five-point \
+amplitudes. HEPCAT skips higher rows in the main table and leaves the \
+six-point files unopened. ", ButtonBox["RetreiveAmplitude",
       BaseStyle -> "Link", ButtonData ->
-       "paclet:HEPCAT/ref/RetreiveAmplitude"], " evaluates the permutations, \
-fixes each photon reference in the requested expression and returns ordinary \
-spinor products. The same expansion is used when the row participates in \
-factorization."}], "Notes"],
+       "paclet:HEPCAT/ref/RetreiveAmplitude"], " returns zero for an omitted \
+row, so reload the model without the limit before looking up a six-point \
+amplitude."}], "Notes"], Cell[TextData[{"The amplitude column uses angle and \
+square brackets. For example, [13]<24> is the product of two brackets. In \
+<1,(2+3),4], the insertion is the sum of momenta 2 and 3. The particle table \
+identifies the ordinary massive and massless spinors. A marked endpoint such \
+as p3 in <p3,1> is a polarization spinor that still needs its photon \
+reference choice."}], "Notes"],
+  Cell[TextData[{"The bundled QED factorization catalogs contain amplitudes \
+through nine external legs. Choose model 4 for AllPhysical or model 5 for \
+AllSpurious. Some large rows are stored as signed sums over external particle \
+labels. ", ButtonBox["RetreiveAmplitude", BaseStyle -> "Link",
+      ButtonData -> "paclet:HEPCAT/ref/RetreiveAmplitude"], " evaluates the \
+permutations, fixes each photon reference in the requested expression and \
+returns ordinary spinor products. The same expansion is used when the row \
+participates in factorization."}], "Notes"],
   Cell[TextData[{"Particle names in a process are strings from that model, \
 including their case and helicity suffixes. In the bundled QED model, ",
      Cell[BoxData[RowBox[{"\"e\""}]], "InlineFormula"],
@@ -144,7 +153,20 @@ factorization."}], "Notes"],
     {"Missing files, malformed expressions and unterminated tables return ",
      Cell[BoxData[RowBox[{"Failure"}]], "InlineFormula"], ". Inspect that \
 result before continuing; a failed read is not an empty or zero model."}],
-   "Notes"], Cell["Examples", "PrimaryExamplesSection"],
+   "Notes"], Cell["Options", "NotesSection"],
+  Cell[BoxData[GridBox[{{Cell["Option", "TableHeader"],
+       Cell["Default", "TableHeader"], Cell["Meaning", "TableHeader"]},
+      {Cell[TextData[{Cell[BoxData[RowBox[{"\"MaximumMultiplicity\""}]],
+           "InlineFormula"]}], "TableText"],
+       Cell[TextData[{Cell[BoxData[RowBox[{"Infinity"}]], "InlineFormula"]}],
+        "TableText"], Cell[TextData[{"Largest number of external particles to \
+include in a constructive amplitude table. Use an integer of at least 3 or \
+Infinity for all amplitudes. CalcHEP Feynman models always load the complete \
+vertex table."}], "TableText"]}}, GridBoxAlignment ->
+      {"Columns" -> {Left, Left, Left}}, GridBoxItemSize ->
+      {"Columns" -> {Scaled[0.23], Scaled[0.19], Scaled[0.58]}},
+     GridBoxDividers -> {"Rows" -> {False, True, {False}, False}}]],
+   "3ColumnTableMod"], Cell["Examples", "PrimaryExamplesSection"],
   Cell[CellGroupData[{Cell["Load HEPCAT if needed", "ExampleSubsection"],
      Cell["Skip this setup if HEPCAT is already loaded. These examples assume \
 the checkout is in ~/code/hepcat; change the paths if yours is elsewhere. \

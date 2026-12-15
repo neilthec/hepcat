@@ -762,7 +762,7 @@ sm5NotebookSetup = sm5NotebookGroup[{
   sm5NotebookInput["hepcatDirectory = ExpandFileName[\"~/code/hepcat\"];\n" <>
     "Get[FileNameJoin[{hepcatDirectory, \"source\", \"HEPCAT.wl\"}]]", "sm5-setup-load"],
   sm5NotebookInput["sm = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], 1];\n" <>
-    "smFactorization = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], 2];\n" <>
+    "smFactorization = ReadModel[FileNameJoin[{hepcatDirectory, \"models\"}], 2, \"MaximumMultiplicity\" -> 5];\n" <>
     "smFeynman = ReadModel[FileNameJoin[{hepcatDirectory, \"tests\", \"reference-models\", \"calchep\"}], 1];",
     "sm5-setup-models"],
   sm5NotebookText["Model 1 supplies elementary SM interactions for the diagrams. Model 2 " <>

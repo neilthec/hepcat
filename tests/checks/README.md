@@ -70,9 +70,11 @@ advertised as independent numerical runs of every flavor assignment.
 Model 2 also supplies 1,418 complete five-point amplitudes. Four vanishing
 five-gluon helicity multisets use the zero lookup. The same regression checks
 the five-point inventory and compares the signed expressions, in their stored
-leg order, with a digest made from all 1,422 independently validated native
-formulas. The source archive had SHA-256
-`6f2aadc65212a857b400b25fcf55366b4af6bd2f7fcff95469a0ddf341183421`.
+leg order, with a digest of the compact physical catalog. A comparison of
+two validated catalogs selected 1,307 replacements, each checked at 64
+signed samples. See the [comparison procedure](../SM-6-point/README.md#comparing-physical-expressions-before-updating-the-catalog).
+Use `ReadModel[modelDirectory, 2, "MaximumMultiplicity" -> 5]` to run
+these checks without opening the larger six-point parts.
 The C++ generation test sews the 15 cubic-by-five and 10 four-by-four cuts
 of the six-Higgs process and checks that every product is nonzero.
 

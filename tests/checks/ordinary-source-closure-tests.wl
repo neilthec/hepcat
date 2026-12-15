@@ -47,7 +47,7 @@ check["the actual memory-guard sentinel supplies no correction direction",memory
 check["the memory-bound ledger matches the guard actually invoked",memoryCaptured===memoryResult["Reports"][[1,"MemoryConstraintBytes"]]];
 check["source expressions and caller-owned records are never modified",Hash[records,"SHA256"]===recordsHash];
 (* This is an ordinary identity fixture, never a production process branch. *)
-model=ReadModel[root<>"/models",2];
+model=ReadModel[root<>"/models",2,"MaximumMultiplicity"->5];
 fixture=(Get[root<>"/tests/checks/fixtures/ordinary-source-closure.wl"])[model];
 check["the real fixture binds parameters to the supplied model",AssociationQ[fixture] && AllTrue[DeleteDuplicates[Cases[fixture,_ModelParameter,Infinity]],
  MemberQ[First/@ModelParameterRules[model],#]&]];

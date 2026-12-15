@@ -73,7 +73,7 @@ sm5ntCheck["Setup and sector overview precede process cells",
 sm5ntCheck["elementary and complete lower-point SM model roles are separate",
   !FreeQ[sm5ntParsed, HoldPattern[Set[sm, ReadModel[FileNameJoin[{hepcatDirectory, "models"}], 1]]]] &&
   !FreeQ[sm5ntParsed, HoldPattern[Set[smFactorization,
-    ReadModel[FileNameJoin[{hepcatDirectory, "models"}], 2]]]] &&
+    ReadModel[FileNameJoin[{hepcatDirectory, "models"}], 2, "MaximumMultiplicity" -> 5]]]] &&
   !FreeQ[sm5ntParsed, HoldPattern[Set[smFeynman,
     ReadModel[FileNameJoin[{hepcatDirectory, "tests", "reference-models", "calchep"}], 1]]]]];
 sm5ntCheck["each calculation directly requests the independent Feynman model",
