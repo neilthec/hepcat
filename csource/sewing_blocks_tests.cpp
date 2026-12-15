@@ -107,6 +107,27 @@ void vector_products() {
     Id one = a.add({a.mul({x, ab}), a.mul({minus, y, ab}), a.mul({z, cd})});
     Id two = a.add({a.mul({y, ab}), a.mul({minus, z, ef})});
     Id folded = a.add({a.mul({a.add({x, a.mul({minus, y})}), ab}), a.mul({z, cd})});
+    // A prior projection can leave a sum containing BOTH ends of the
+    // next cut. Keep the distinct signed weights and the incomplete set
+    // of pairs. Only the repeated products should enter the projector.
+    const Id other_right = a.mul({end(4, "\"Angle\"", false), end(4, "\"Square\"", false)});
+    std::vector<Id> repeated, projected;
+    for (auto product : {a.mul({ab, right}), a.mul({ab, other_right}), a.mul({cd, right})}) {
+        std::vector<Id> weights;
+        for (int i = 0; i < 48; ++i) {
+            const Id weight = a.mul({a.integer(i % 2 ? -1 : 1),
+                a.atom("w" + std::to_string(product) + "x" + std::to_string(i))});
+            weights.push_back(weight);
+            repeated.push_back(a.mul({weight, product}));
+        }
+        projected.push_back(a.mul({a.add(weights), sew_vector_current(a, product, q, m, den)}));
+    }
+    sewing_reuse_report combined;
+    sewing_batch current(a, combined, true);
+    if (!current.collect(a.add(repeated), {{2, q, m, den, 2}}) ||
+        current.finish() != a.add(projected) || combined.collected_spin_terms != 141)
+        throw std::runtime_error("The common two-sided spin products were not collected exactly");
+
     for (bool separate : {false, true}) {
         sewing_reuse_report shared;
         sewing_batch partial(a, shared, separate);

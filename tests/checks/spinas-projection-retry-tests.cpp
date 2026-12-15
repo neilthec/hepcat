@@ -61,6 +61,23 @@ void check_projections() {
     const auto first = sum_projections(process, point, fixed, weight, orders, stable);
     require(calls == 1 && first == 13.5, "Stable projections retried or misweighted");
 
+    // A badly conditioned projection can have negligible absolute error
+    // in the requested sum. Preserve the term but avoid a retry.
+    calls = 0;
+    auto negligible = [&](const Process&, const Process::Spins&) {
+        ++calls;
+        workspace[0] = {cdouble(1, 0), 1};
+        workspace[1] = {cdouble(1e-4, 0), limit};
+        workspace[2] = conditioned_complex{};
+        return workspace.data();
+    };
+    const auto small = sum_projections(process, point, fixed, weight, orders, negligible);
+    require(calls == 1 && std::abs(small - (ldouble(1)+ldouble(5e-9))) < 2*Limits::epsilon(),
+            "Lost a small projection or repeated an already accurate sum");
+    hepcat_spinas::projection_sum cancelled;
+    cancelled.add({cdouble{}, 10}, 1);
+    require(!cancelled.reliable(), "Zero with unresolved error passed the sum check");
+
     // Each call overwrites shared storage. The second retry also reallocates
     // it. Only the previously unresolved projections may change.
     calls = 0;

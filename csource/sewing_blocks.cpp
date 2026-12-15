@@ -338,6 +338,20 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
     const bool bosonic = std::none_of(p.begin(), p.end(), [&](const auto& leg) {
         return m.particle(leg).spin2 % 2 != 0;
     });
+    // Gathering both ends of a later cut reduces projector work, but can
+    // also tie together spin axes that the numerical evaluator can handle
+    // separately. Keep the original order for small external spin sums.
+    // This is an estimate of the work over the complete helicity family.
+    constexpr std::size_t wide_sum = 96;
+    std::size_t states = 1;
+    for (const auto& leg : p) {
+        const auto& part = m.particle(leg);
+        if (!part.spin2) continue;
+        if (part.mass == "0" && part.spin2 == 1 && (part.auxiliary == "L" || part.auxiliary == "R"))
+            continue;
+        states *= part.mass == "0" ? 2 : part.spin2 + 1;
+        if (states >= wide_sum) break;
+    }
     auto emit = [&](Algebra& arena, Id value) {
         if (value == arena.integer(0))
             return;
@@ -349,7 +363,7 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
         set_masses(shared, m, p);
         std::optional<sewing_batch> batch;
         if (reuse)
-            batch.emplace(shared, *reuse, bosonic);
+            batch.emplace(shared, *reuse, bosonic, states >= wide_sum);
         for (auto i = first; i < std::min(plans.size(), first + limit); ++i) {
             const auto& tree = plans[i];
             if (tree.terms.empty())

@@ -30,6 +30,24 @@ std::string generate(unsigned budget) {
     return p.emit(roots, shape(8, 2), "std::norm(basis0 - 2. * basis1)");
 }
 
+// Two helicity rows share both the vector spin slots and a color coefficient.
+// Their color amplitudes must interfere within each row, never across rows.
+std::string shared_rows() {
+    hepcat::spinas_detail::spin_tensor_plan p(256, true);
+    const auto x = p.leaf({1}, {"a0[0]", "a1[0]"});
+    const auto y = p.leaf({1}, {"a0[1]", "a1[1]"});
+    const auto common = p.combine({x,y}, true);
+    auto first = p.combine({common,x}, false);
+    const auto second = p.combine({common,y}, false);
+    const auto copy = p.leaf({1}, {"a0[0]", "a1[0]"});
+    if (copy != x || p.combine({copy,y}, true) != common ||
+        p.combine({copy,common}, false) != first)
+        throw std::runtime_error("Missed shared spinor subexpression");
+    p.row(2, 2);
+    p.row(2, 1);
+    return p.emit({first,second,second,first}, {2}, "std::norm(basis0 - 2. * basis1)");
+}
+
 int main() {
     const auto full = generate(262144), tiled = generate(26000);
     if (full.empty() || full.find("block<") != std::string::npos ||
@@ -49,7 +67,8 @@ template<class T, bool> T* spin_workspace(unsigned n) {
 }
 cdouble a0[128], a1[128];
 double full() {
-)cpp" << full << "}\ndouble tiled() {\n" << tiled << R"cpp(
+)cpp" << full << "}\ndouble tiled() {\n" << tiled
+        << "}\ndouble shared() {\n" << shared_rows() << R"cpp(
 }
 int main() {
     for (int i = 0; i < 128; ++i) {
@@ -77,6 +96,19 @@ int main() {
         expected += std::norm(projections[i]) / multiplicity[i];
     for (auto value : {full(), tiled()})
         if (!(std::abs(value-expected) <= 1.e-11 * expected)) return 1;
+    cdouble first[3]{}, second[3]{};
+    for (int i = 0; i < 2; ++i) {
+        const auto common = i ? a1[0]+a1[1] : a0[0]+a0[1];
+        for (int j = 0; j < 2; ++j) {
+            first[i+j] += common * (j ? a1[0] : a0[0]);
+            second[i+j] += common * (j ? a1[1] : a0[1]);
+        }
+    }
+    double sum = 0;
+    for (int i = 0; i < 3; ++i)
+        sum += (2.*std::norm(first[i]-2.*second[i]) +
+                std::norm(second[i]-2.*first[i])) / (i == 1 ? 2. : 1.);
+    if (!(std::abs(shared()-sum) <= 1.e-12 * sum)) return 2;
 }
 )cpp";
 }

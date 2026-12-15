@@ -271,6 +271,8 @@ void check_fixed_helicity_spin_sum(const fs::path& directory, const model& sm, s
         if (project.complete_helicities == restricted || project.helicities.size() != (restricted ? 2u : 4u) ||
             !project.exact_zero_helicities.empty())
             throw std::runtime_error("Incomplete photon helicity fixture");
+        if (project.integration_multiplicities != std::vector<size_t>(project.helicities.size(), 1))
+            throw std::runtime_error("Incoming photon helicities must remain independent in the integral");
         std::ifstream generated(path / "process.cpp");
         const std::string code{std::istreambuf_iterator<char>(generated), {}};
         const auto start = code.find("::fixed_helicity_spin_sum(");
@@ -452,6 +454,8 @@ int main(int argc, char** argv) {
             project.normalization != 0.125 || project.symmetry_factor != 0.5 ||
             project.pdgs != std::vector<int>{11, -11, 22, 22} || project.mass_parameter_pdgs.at("Me") != 11)
             throw std::runtime_error("incorrect eeAA process metadata");
+        if (project.integration_multiplicities != std::vector<size_t>{1,2,0,1})
+            throw std::runtime_error("The final photon pair must have three integrated helicity classes");
         // Exercise the normal large-family build layout on a small physical process.
         auto split_options = opts;
         split_options.compilation_unit_bytes = 1;

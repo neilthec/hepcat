@@ -21,7 +21,7 @@ struct spin_cut {
 class sewing_batch {
     Algebra& a;
     sewing_reuse_report& report;
-    bool separate_projections;
+    bool separate_projections, collect_both_ends;
     using cuts = std::vector<spin_cut>;
     struct product {
         Id expression;
@@ -33,8 +33,8 @@ class sewing_batch {
     void eliminate(const spin_cut&, std::vector<product>);
 
   public:
-    sewing_batch(Algebra& arena, sewing_reuse_report& r, bool separate = false)
-        : a(arena), report(r), separate_projections(separate) {}
+    sewing_batch(Algebra& arena, sewing_reuse_report& r, bool separate = false, bool wide = true)
+        : a(arena), report(r), separate_projections(separate), collect_both_ends(wide) {}
     bool collect(Id, cuts);
     Id finish();
 };

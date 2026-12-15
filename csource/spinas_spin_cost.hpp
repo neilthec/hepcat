@@ -91,4 +91,18 @@ inline spinas_spin_plan tensor_plan(const tensor_work& w, double scalar_ns,
     return {w.tiles > 1 ? "tiled" : "tensor", w.coefficients, scalar_ns, generation, compilation, eval};
 }
 
+// A combined program supplements the fixed-spin entry points, so charge
+// its full build cost. Leave a margin for less favorable cache locality.
+inline bool prefer_joint(const spinas_spin_plan& joint, double separate_ns,
+                         std::uint64_t calls) {
+    return calls && separate_ns > 0 && total_cost(joint, calls) < 0.92 * calls * separate_ns;
+}
+
+inline bool prefer_color_workspace(size_t instructions, size_t inputs,
+                                   size_t budget, std::uint64_t calls) {
+    // Convert signed leaf/intermediate lookups to one set of direct
+    // offsets when the scratch fits and we can amortize the index rewrite.
+    return calls >= 8 && instructions >= 8 && inputs + instructions <= budget;
+}
+
 } // namespace hepcat::spinas_detail

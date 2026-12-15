@@ -178,16 +178,49 @@ give three coefficients when multiplied. The middle one is
 `a_minus*b_plus + a_plus*b_minus`. It contributes half its squared norm
 after all terms in that spin state have interfered. The exporter also
 extracts repeated spinor factors from sums and keeps the full color metric.
-It makes no parity assumption. The polarized calls retain their individual
-spin assignments. The compiler checks the expression reachable from each
-helicity separately. Instructions and spin-index maps share a single
-storage budget. The bound on temporary spin coefficients is independent
-of that budget. When a full spin tensor would exceed the budget, the
+The compiler first builds a schedule for each helicity. A second cost
+comparison considers sharing products across helicities. Each row still
+contributes its own squared norm. For a large color basis, the exporter
+can address inputs and temporary values in a single reusable workspace.
+The polarized calls retain their individual spin assignments. Instructions
+and spin-index maps share a single storage budget. The bound on temporary
+spin coefficients is independent of that budget. When a full spin tensor would exceed the budget, the
 exporter can evaluate one or more external spin projections at a time.
 Both contributions to a longitudinal polarization enter the same
 coefficient before squaring. If no schedule fits, the explicit spin loop
 remains available. The other helicities can still use their schedules
 unless a common numerical stability check requires the whole family.
+
+Two opposite helicities can share a squared result **at the same point**
+if the exporter verifies conjugation of their spinor expressions up to
+one common sign, including crossing and the color basis. It only uses
+this shortcut for real parameters and real propagators. A nonzero width
+or a complex coupling restores separate evaluations. The entries in
+`project.conjugate_partners` identify the partner row, or the row itself
+if unpaired. `project.shared_spin_operations` counts operations removed
+when a combined schedule wins. An empty partner table means no pairing
+was attempted.
+
+#### Integrating over identical final particles
+
+Use `amp2()` for pointwise comparisons, event weights and ordinary integration.
+Only for an integral over the full labeled phase space with cuts and
+weights invariant under exchange of identical outgoing particles, you
+can instead call `integration_amp2()`. For example, the two assignments
+`+-` and `-+` of identical outgoing photons have the same integral after
+interchanging their momenta. One representative can enter twice. Every
+representative contains the full coherent amplitude, including exchange
+terms. The two assignments can have different values at a given point.
+Keep the full sum if the integration region orders the particles or
+assigns a special role to one of them.
+
+The exporter compares the work for representative rows with the best
+pointwise schedule. `project.integration_multiplicities` lists the
+candidate counts before conjugation. It is empty when grouping is
+disabled. The normalized call already includes the same incoming averages
+and final symmetry factor as `amp2()`. The corresponding unnormalized
+call is `integration_spin_sum()`. Neither the validation drivers nor the
+MadEvent bridge assume a symmetric observable.
 
 Sewing collects terms with identical open spinor factors before contracting
 an internal line. For example, two terms proportional to the same pair
@@ -197,8 +230,12 @@ When all four products are present with compatible weights, the two sides
 can be grouped as $(A^I+B^I)(C_I+D_I)$. If $A^I=x L^I$ and $B^I=y L^I$,
 the coefficient $x+y$ factors out and only $L^I C_I$ and $L^I D_I$ remain
 to contract. Four distinct pairs can still require all four contractions.
-Sewing eliminates the internal index before export. The spin schedules
-above concern the external states only.
+For a large sum containing both ends of a vector contraction, sewing can
+also group repeated pairs before applying the projector. The planner
+leaves smaller spin sums in their original order so that independent
+external spin factors can still be reused. Sewing eliminates the internal
+index before export. The spin schedules above concern the external states
+only.
 
 For each MadGraph helicity row, the massless helicities are held fixed
 while the massive spins are summed. When the exporter has a spin schedule,
@@ -214,8 +251,10 @@ For massive vectors or a massive fermion pair with identical photons,
 inverse spinor products can
 make individual projections sensitive to cancellation. In this case the
 optimized spin sum carries a roundoff estimate for each spin projection.
-If a projection is poorly conditioned, the code tries allowed exchanges
-of identical massless bosons. Each exchange permutes the momenta and the
+For a spin sum the code first estimates the error in the requested sum
+of squared norms. A very small projection can have a large relative
+error with negligible effect on that sum. If the aggregate estimate is
+inconclusive, the code tries allowed exchanges of identical massless bosons. Each exchange permutes the momenta and the
 massless helicities together. The massive spin labels stay in the same
 order, so one evaluation supplies every projection that needs a retry.
 Each projection keeps its own best result and stops at the same error

@@ -1,5 +1,6 @@
 #include "spinas_export.hpp"
 #include "spinas_spin_cost.hpp"
+#include "spinas_helicity_pairs.hpp"
 #include "spinas_open_current.hpp"
 #include "reduce.hpp"
 #include "validation_numeric.hpp"
@@ -144,8 +145,12 @@ struct plan {
     bool optimized;
     std::uint64_t expected_sums;
     unsigned spin_budget;
-    bool colored = false;
-    std::vector<ints> exchangeable;
+    bool colored = false, real_metric = false, color_workspace = false;
+    std::string joint_body;
+    double joint_ns = 0;
+    std::vector<size_t> paired_weights, integration_paired;
+    bool use_projections = false;
+    std::vector<ints> exchangeable, final_groups;
     std::set<size_t> conditioned_components;
     plan(const model& model, const spinas_export_options& opt, const strings& names)
         : m(model), values(validation::model_parameters(m)),
@@ -258,22 +263,26 @@ struct plan {
             throw std::out_of_range("fixed helicity outside the process");
         p.normalization *= p.symmetry_factor;
         for (size_t i = 0; i < n; ++i) {
-            if (legs[i].massive || p.spin2[i] % 2)
+            if (legs[i].massive)
                 continue;
             auto equivalent = [&](const ints& group) {
                 auto j = static_cast<size_t>(group.front());
-                return p.pdgs[i] == p.pdgs[j] && incoming(p, i) == incoming(p, j) &&
+                return p.physical_particles[i] == p.physical_particles[j] && p.pdgs[i] == p.pdgs[j] && incoming(p, i) == incoming(p, j) &&
                        legs[i].helicities == legs[j].helicities;
             };
-            auto it = std::find_if(exchangeable.begin(), exchangeable.end(), equivalent);
-            if (it == exchangeable.end())
-                exchangeable.push_back({static_cast<int>(i)});
-            else
-                it->push_back(static_cast<int>(i));
+            auto add = [&](std::vector<ints>& groups) {
+                auto it = std::find_if(groups.begin(), groups.end(), equivalent);
+                if (it == groups.end()) groups.push_back({static_cast<int>(i)});
+                else it->push_back(static_cast<int>(i));
+            };
+            if (p.spin2[i] % 2 == 0) add(exchangeable);
+            // The identical-fermion sign cancels in a squared, color-summed
+            // integrand. This does not make fermions Bose retry partners.
+            if (!incoming(p, i) && legs[i].helicities.size() > 1) add(final_groups);
         }
-        exchangeable.erase(std::remove_if(exchangeable.begin(), exchangeable.end(),
-                                          [](const auto& group) { return group.size() < 2; }),
-                           exchangeable.end());
+        for (auto* groups : {&exchangeable, &final_groups})
+            groups->erase(std::remove_if(groups->begin(), groups->end(),
+                                        [](const auto& g) { return g.size() < 2; }), groups->end());
     }
     std::string particle(size_t i) const {
         return optimized ? "particles[" + std::to_string(i) + "]" : "p" + std::to_string(i + 1);
@@ -1242,7 +1251,7 @@ std::string explicit_color_table(Algebra& a, const validation_detail::projected_
     return out.str();
 }
 
-std::string shared_color_code(Algebra& a, const ints& reps, const std::vector<Id>& tensors) {
+std::string shared_color_code(Algebra& a, const ints& reps, const std::vector<Id>& tensors, bool& real_metric) {
     using number = validation_detail::color_number;
     const auto n=tensors.size();
     color_gram gram(n, std::vector<number>(n));
@@ -1253,6 +1262,9 @@ std::string shared_color_code(Algebra& a, const ints& reps, const std::vector<Id
         validation_detail::fundamental_color_projections projection(a,reps);
         out << explicit_color_table(a,projection.components(tensors),gram);
     }
+    real_metric = true;
+    for (const auto& row : gram)
+        for (const auto& w : row) real_metric &= (w.imag() == 0);
     out << "static inline ldouble summed_color(const std::array<cdouble," << n << ">& b) {\n"
         << "    ldouble result = 0;\n";
     for (size_t i = 0; i < n; ++i) {
@@ -1337,9 +1349,29 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
                 << "    indices[" << j << "][0] = spins[" << j << "];\n";
     for (size_t j = 0; j < gen.expressions.size(); ++j)
         out << "    const cdouble v" << j << " = " << gen.expressions[j] << ";\n";
-    out << "    const cdouble leaves[] = {\n        " << join(leaves,",\n        ") << "};\n"
+    const bool direct = spinas_detail::prefer_color_workspace(operations, leaves.size(),
+                                                              p.spin_budget, p.expected_sums);
+    if (direct) {
+        // Use a contiguous scratch array. Each operand now needs a single
+        // indexed load without decoding separate leaf and result offsets.
+        p.color_workspace = true;
+        out << "    auto* slots = color_workspace(" << (leaves.size() + operations) << ");\n";
+        for (size_t i = 0; i < leaves.size(); ++i)
+            out << "    slots[" << i << "] = " << leaves[i] << ";\n";
+        for (size_t pc = 0; pc < program.size();) {
+            int n = std::abs(program[pc++]);
+            for (int j = 0; j < n; ++j) {
+                auto& ref = program[pc++];
+                ref = ref < 0 ? -1-ref : ref + int(leaves.size());
+            }
+        }
+        out << "    const auto value=[&](int i){ return slots[i<0 ? -1-i : i+"
+            << leaves.size() << "]; };\n";
+    } else {
+        out << "    const cdouble leaves[] = {\n        " << join(leaves,",\n        ") << "};\n"
         << "    std::vector<cdouble> results(" << operations << ");\n"
            "    const auto value = [&](int i){return i < 0 ? leaves[-1-i] : results[i];};\n";
+    }
     if (operations) {
         out << "    static constexpr int program[] = {";
         for (size_t i = 0; i < program.size(); ++i) {
@@ -1347,8 +1379,15 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
             out << program[i] << ',';
         }
         out << "\n    };\n"
-               "    const int* op = program;\n"
-               "    for (auto& result : results) {\n"
+               "    const int* op = program;\n";
+        if (direct)
+            out << "    for(auto dst=slots+" << leaves.size() << ";dst!=slots+"
+                << leaves.size()+operations << ";++dst){\n"
+                   "        const int count=*op++;\n        auto z=slots[*op++];\n"
+                   "        if (count>0) { for (int j=1;j<count;++j) z+=slots[*op++]; }\n"
+                   "        else { for (int j=1;j< -count;++j) z*=slots[*op++]; }\n"
+                   "        *dst=z;\n    }\n";
+        else out << "    for (auto& result : results) {\n"
                "        const int count = *op++;\n"
                "        result = value(*op++);\n"
                "        if (count > 0) {\n"
@@ -1374,12 +1413,46 @@ void emit_color_program(plan& p, Algebra& tree, const ints& perm, int sign,
 }
 
 
+// Map the local scalar temporaries of each helicity into one dependency
+// graph. A coefficient includes every spinor endpoint, momentum, parameter
+// and error estimate it depends on. Identical text is shared only after
+// local references have been translated to the common numbering.
+struct joint_program {
+    spinas_detail::spin_tensor_plan tensors;
+    std::map<std::string, size_t> index;
+    strings prelude;
+    std::vector<unsigned> roots;
+    std::vector<size_t> translation;
+    explicit joint_program(unsigned budget) : tensors(budget, true) {}
+    std::string translate(const std::string& rhs) const {
+        std::string result;
+        size_t position = 0;
+        spinas_detail::spin_operands(rhs, [&](bool temp, unsigned i, size_t begin, size_t end) {
+            if (!temp) throw std::logic_error("Spin dependence in tensor coefficient");
+            result.append(rhs, position, begin-position);
+            result += "v" + std::to_string(translation.at(i));
+            position = end;
+        });
+        return result.append(rhs, position);
+    }
+    std::string map(const std::string& value, const strings& local) {
+        while (translation.size() < local.size()) {
+            auto rhs = translate(local[translation.size()]);
+            auto [it, inserted] = index.emplace(rhs, prelude.size());
+            if (inserted) prelude.push_back(std::move(rhs));
+            translation.push_back(it->second);
+        }
+        return translate(value);
+    }
+};
+
 // Build the entire massive spin sum from the same scalar and spinor-chain
 // caches as the polarized evaluator. A cached node is independent of its
 // position among the slots because each leg will be symmetrized.
 std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_color_basis& basis,
                         const std::string& metric, const ints& helicities, bool track, bool batch,
-                        spinas_spin_plan& trial) {
+                        spinas_spin_plan& trial, joint_program* joint = nullptr,
+                        size_t* node_count = nullptr) {
     if (!p.optimized || !p.spin_budget ||
         !p.expected_sums || !p.color_tables.empty() ||
         (!batch && trial.scalar_ns * p.expected_sums <= spinas_detail::tensor_compile_floor_ns))
@@ -1412,7 +1485,9 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
             if (!fits(fits, id)) return {};
     }
     compiler gen{tree, p, perm, track, {}, {}};
-    spinas_detail::spin_tensor_plan tensors(p.spin_budget);
+    spinas_detail::spin_tensor_plan local(p.spin_budget);
+    auto& tensors = joint ? joint->tensors : local;
+    if (joint) joint->translation.clear();
     std::map<Id, bool> depends;
     auto spinning = [&](auto& self, Id id) -> bool {
         if (auto it = depends.find(id); it != depends.end())
@@ -1473,6 +1548,7 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
         gen.dependency = compiler::independent;
         if (h != "SpinorChain") {
             auto value = gen.emit(id, degree);
+            if (joint) value = joint->map(value, gen.expressions);
             return memo[id] = tensors.leaf(std::move(degree), {std::move(value)});
         }
         // SPINAS stores each chain in the order 2*left+right. A massless
@@ -1498,6 +1574,11 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
         roots.push_back(compile(compile, root));
         if (!supported || (!track && !gen.expressions.empty()))
             return {};
+    }
+    if (node_count) *node_count = tensors.node_count() + gen.expressions.size();
+    if (joint) {
+        joint->roots.insert(joint->roots.end(), roots.begin(), roots.end());
+        return {};
     }
     auto body = tensors.emit(roots, rank, metric, track ? integer_list(helicities) : "", batch);
     if (body.empty()) return {};
@@ -1559,6 +1640,90 @@ std::string explicit_spin_loop(const plan& p, const ints& target) {
     }
     loop << indent << "result += amp_squared(spins);\n    }";
     return loop.str();
+}
+
+struct tensor_source {
+    const export_color_basis* basis;
+    std::string metric;
+    size_t nodes;
+};
+
+// The symmetric integration interface is explicit. The pointwise evaluator
+// never identifies configurations just because outgoing momenta can be swapped.
+std::vector<size_t> representative_weights(const plan& p, bool integrate, bool conjugate) {
+    const auto& rows = p.project.helicities;
+    std::vector<size_t> weights(rows.size());
+    std::map<ints, size_t> first;
+    auto key = [&](ints h) {
+        if (integrate) {
+            for (const auto& group : p.final_groups) {
+                ints values;
+                for (auto i : group) values.push_back(h[i]);
+                std::sort(values.begin(), values.end());
+                for (size_t i=0; i<group.size(); ++i) h[group[i]] = values[i];
+            }
+        }
+        return h;
+    };
+    for (size_t i=0; i<rows.size(); ++i) {
+        auto k = key(rows[i]);
+        if (conjugate)
+            k = std::min(k, key(rows[p.project.conjugate_partners[i]]));
+        auto [pos, fresh] = first.emplace(std::move(k), i);
+        ++weights[pos->second];
+    }
+    return weights;
+}
+
+void choose_joint_sum(plan& p, Algebra& tree, const ints& ranks,
+                      const std::vector<spinas_detail::helicity_terms>& terms,
+                      const std::vector<tensor_source>& sources, bool batch) {
+    const auto& rows = p.project.helicities;
+    if (!p.optimized || !p.expected_sums || !p.spin_budget || rows.size()<2) return;
+    auto& partners = p.project.conjugate_partners;
+    partners = spinas_detail::conjugate_partners(tree, rows, terms, ranks, p.project.incoming);
+    p.paired_weights = representative_weights(p, false, true);
+    p.project.integration_multiplicities = representative_weights(p, true, false);
+    p.integration_paired = representative_weights(p, true, true);
+    if (sources.size()!=rows.size() || (!batch && !p.conditioned_components.empty())) return;
+    size_t count = 0, nodes = 0;
+    double separate = 0;
+    for (size_t i=0; i<rows.size(); ++i) {
+        if (!p.paired_weights[i]) continue;
+        const auto& plan = p.project.spin_plans[i];
+        if (plan.method!="tensor" || sources[i].metric != sources.front().metric ||
+            sources[i].basis->amplitudes.size()!=sources.front().basis->amplitudes.size()) return;
+        nodes += sources[i].nodes;
+        separate += plan.evaluation_ns;
+        ++count;
+    }
+    if (count<2 || nodes>160000 ||
+        separate*p.expected_sums < spinas_detail::tensor_compile_floor_ns) return;
+    joint_program joint(p.spin_budget);
+    const auto& metric = sources.front().metric;
+    for (size_t i=0; i<rows.size(); ++i) {
+        if (!p.paired_weights[i]) continue;
+        auto trial = p.project.spin_plans[i];
+        const auto& basis = *sources[i].basis;
+        const auto earlier = joint.roots.size();
+        tensor_body(p, tree, terms[i].permutation, basis, metric, rows[i], batch, batch, trial, &joint);
+        if (joint.roots.size() != earlier + basis.amplitudes.size()) return;
+        joint.tensors.row(basis.amplitudes.size(), p.paired_weights[i]);
+    }
+    const auto merged = joint.tensors.node_count()+joint.prelude.size();
+    if (merged >= nodes) return;
+    auto body = joint.tensors.emit(joint.roots, ranks, metric, batch ? "tracked" : "");
+    if (body.empty()) return;
+    const auto cost = spinas_detail::tensor_plan(joint.tensors.counts(), 0, batch, joint.prelude);
+    if (!spinas_detail::prefer_joint(cost, separate, p.expected_sums)) return;
+    std::ostringstream out;
+    if (batch) out << "    using Scalar = hepcat_spinas::conditioned_complex;\n";
+    for (size_t i=0; i<joint.prelude.size(); ++i)
+        out << "    const Scalar v" << i << " = " << joint.prelude[i] << ";\n";
+    p.joint_body = out.str()+body;
+    p.joint_ns = cost.evaluation_ns;
+    p.project.shared_spin_operations = nodes-merged;
+    p.spin_declarations.push_back("    ldouble joint_spin_sum() const;");
 }
 
 void compile_family(plan& p, const std::vector<spinas_component>& family) {
@@ -1629,7 +1794,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
         auto basis = decompose_color(tree, dimensions, normalized);
         if (!basis.tensors.empty()) {
             auto& tables = !p.has_higher_spin && assignments > 32768 ? p.color_tables : p.tensor_color_tables;
-            tables = shared_color_code(tree, dimensions, basis.tensors);
+            tables = shared_color_code(tree, dimensions, basis.tensors, p.real_metric);
         }
         for (size_t i = 0; i < roots.size(); ++i) {
             auto& result = projected.at(roots[i]);
@@ -1657,6 +1822,8 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     const spinas_detail::spin_work work(ranks);
     std::vector<std::pair<size_t, std::string>> tensor_sums;
     std::map<Id, spinas_detail::current_catalog> open_sums;
+    std::vector<spinas_detail::helicity_terms> terms;
+    std::vector<tensor_source> tensor_sources;
     std::function<void(ints&)> append = [&](ints& target) {
         if (target.size() < n) {
             for (int h : p.legs[target.size()].helicities) {
@@ -1711,6 +1878,12 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                             sign = -sign;
             const auto& basis = projected.at(source.expr);
             const auto& colors = basis.profiles;
+            // Only the same real, shared color metric permits a coefficient
+            // conjugation proof. A color permutation is not that proof.
+            bool certify = !p.colored || (p.real_metric && basis.factored);
+            for (size_t i=0; i<n; ++i)
+                if (dimensions[i]>1 && perm[i]!=int(i)) certify=false;
+            terms.push_back({certify ? basis.amplitudes : std::vector<Id>{}, perm});
             strings conditions;
             for (size_t i = 0; i < n; ++i)
                 if (!p.legs[i].massive && p.project.spin2[i])
@@ -1730,10 +1903,11 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             bool zero = true;
             auto& choice = p.project.spin_plans.emplace_back();
             std::string tensor;
+            size_t node_count = 0;
             auto consider_tensor = [&](bool track) {
                 if (tensor_sums.size() != p.project.helicities.size()) return;
                 auto trial = choice;
-                auto body = tensor_body(p, tree, perm, basis, metric, target, track, batch, trial);
+                auto body = tensor_body(p, tree, perm, basis, metric, target, track, batch, trial, nullptr, &node_count);
                 if (!body.empty() && (batch || spinas_detail::total_cost(trial, p.expected_sums) <
                                                spinas_detail::total_cost(choice, p.expected_sums))) {
                     choice = trial;
@@ -1904,6 +2078,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             // Colored amplitudes need all component costs and the full
             // interference metric before the tensor can be priced.
             if (p.colored) consider_tensor(false);
+            tensor_sources.push_back({&basis, metric, node_count});
             if ((!tensor.empty() || !batch) && tensor_sums.size() == p.project.helicities.size())
                 tensor_sums.emplace_back(p.functions.size() - 1, std::move(tensor));
             p.project.helicities.push_back(target);
@@ -1928,6 +2103,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
             for (auto& row : p.project.spin_plans) row = spinas_detail::scalar_plan(row.scalar_ns);
         }
     }
+    choose_joint_sum(p, tree, ranks, terms, tensor_sources, batch && !tensor_sums.empty());
     // A difficult helicity need not disable reuse on the other rows.
     // A batch with Bose retries can change rows and still needs full coverage.
     if (tensor_sums.size() == p.project.helicities.size() &&
@@ -1935,6 +2111,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
         p.project.has_fixed_helicity_spin_sum = true;
         if (batch) {
             p.spin_sums.clear();
+            p.use_projections = true;
             emit_conditioned_sums(p, tensor_sums);
             return;
         }
@@ -1987,6 +2164,10 @@ std::string header(const plan& p) {
                       : "    cdouble amp(const Spins& spins) const;\n")
         << "    ldouble amp_squared(const Spins& spins) const;\n "
            "   ldouble spin_sum() const;\n";
+    out << "    // Only for a symmetric observable integrated on full labeled phase space.\n"
+        << "    ldouble integration_spin_sum() const;\n"
+        << "    ldouble integration_amp2() const { return integration_spin_sum() * "
+        << literal(p.project.normalization) << "; }\n";
     if (p.project.has_fixed_helicity_spin_sum)
         out << "    // Unaveraged spin and color sum at fixed massless helicities.\n"
                "    ldouble fixed_helicity_spin_sum(Spins fixed) const;\n";
@@ -2023,6 +2204,19 @@ std::string header(const plan& p) {
         out << "    template<class Scalar, bool Summing> static Scalar* spin_workspace(std::size_t);\n"
             << "    static constexpr bool checks_conditioning = "
             << (p.conditioned_components.empty() ? "false" : "true") << ";\n";
+    if (std::find(p.paired_weights.begin(), p.paired_weights.end(), 0) != p.paired_weights.end()) {
+        out << "    bool can_conjugate() const {\n"
+               "        for (const auto& x : parameters) if (x.imag()!=0) return false;\n"
+               "        for (const auto& x : derived) if (x.imag()!=0) return false;\n";
+        if (std::any_of(p.point_lines.begin(), p.point_lines.end(), [](const auto& l) {
+                return l.find("widths_enabled") != std::string::npos;
+            })) out << "        if (widths_enabled) return false;\n";
+        out << "        return true;\n    }\n";
+    }
+    if (p.color_workspace)
+        out << "    static cdouble* color_workspace(std::size_t n) {\n"
+               "        static thread_local std::vector<cdouble> work;\n"
+               "        if (work.size()<n) work.resize(n);\n        return work.data();\n    }\n";
     for (const auto& decl : p.spin_declarations) out << decl << "\n";
     for (size_t i = 0; i < p.functions.size(); ++i) {
         if (auto c = p.color_functions.find(i); c != p.color_functions.end())
@@ -2053,6 +2247,107 @@ std::vector<size_t> component_units(const strings& functions, size_t target_byte
         bytes += body.size();
     }
     return units;
+}
+
+// Every branch here uses the full amplitude, including all diagrams and
+// color interference. Multiplicities apply to the squared result only.
+bool reduced_rows(const std::vector<size_t>& weights) {
+    return std::find(weights.begin(), weights.end(), 0) != weights.end();
+}
+
+void emit_weighted_rows(std::ostream& out, const plan& p, const std::vector<size_t>& weights) {
+    out << "    {\n        ldouble sum = 0;\n";
+    for (size_t i=0; i<weights.size(); ++i) {
+        if (!weights[i]) continue;
+        out << "        {\n            ldouble result=0;\n";
+        if (p.project.has_fixed_helicity_spin_sum)
+            out << p.spin_sums.at(i) << "\n";
+        else out << explicit_spin_loop(p,p.project.helicities[i]) << "\n";
+        out << "            sum += " << weights[i] << "*result;\n        }\n";
+    }
+    out << "        return sum;\n    }\n";
+}
+
+void emit_projection_sum(std::ostream& out, const plan& p, const std::vector<size_t>& weights) {
+    ints rank(p.legs.size());
+    for (size_t i=0;i<rank.size();++i)
+        if (p.legs[i].massive) rank[i]=p.project.spin2[i];
+    out << spinas_detail::spin_tensor_plan::weights(rank)
+        << "    hepcat_spinas::projection_sum combined;\n"
+           "    auto add_row=[&](const auto* a, unsigned count) {\n"
+           "        for (std::size_t j=0;j<sizeof(weight)/sizeof(*weight);++j)\n"
+           "            combined.add(a[j],weight[j]*count);\n    };\n";
+    for (size_t i=0;i<weights.size();++i)
+        if (weights[i]) out << "    add_row(spin_projections_" << i << "(),"
+                                     << weights[i] << ");\n";
+    out << "    if (combined.reliable()) return combined.value;\n";
+}
+
+// A smaller number of representatives need not beat a program that
+// shares intermediate spinor products across all of its helicity rows.
+bool prefer_representatives(const plan& p, const std::vector<size_t>& weights, bool paired) {
+    if (!reduced_rows(weights)) return false;
+    if (p.project.spin_plans.size() != weights.size()) return true;
+    double separate = 0, grouped = 0;
+    for (size_t i = 0; i < weights.size(); ++i) {
+        const auto& row = p.project.spin_plans[i];
+        const auto work = row.evaluation_ns > 0 ? row.evaluation_ns : row.scalar_ns;
+        if (weights[i]) grouped += work;
+        if (!paired || p.paired_weights[i]) separate += work;
+    }
+    // A complex parameter can disable both pairing and the joint program
+    // built from paired rows. It cannot disable final-state interchange.
+    if (p.joint_ns > 0 && (paired || !reduced_rows(p.paired_weights)))
+        return grouped < 0.92 * p.joint_ns;
+    return separate == 0 || grouped < 0.92 * separate;
+}
+
+void emit_integral_rows(std::ostream& out, const plan& p, const std::vector<size_t>& weights) {
+    if (p.use_projections) {
+        out << "    {\n";
+        emit_projection_sum(out, p, weights);
+        out << "    }\n";
+    }
+    emit_weighted_rows(out, p, weights);
+}
+
+void emit_family_sums(std::ostream& out, const plan& p) {
+    const auto& name = p.project.name;
+    const bool pair = reduced_rows(p.paired_weights);
+    if (!p.joint_body.empty()) out << "ldouble " << name << "::joint_spin_sum() const {\n"
+                                   << p.joint_body << "}\n\n";
+    out << "ldouble " << name << "::integration_spin_sum() const {\n";
+    const auto& weights = p.project.integration_multiplicities;
+    const bool fold = prefer_representatives(p, weights, false);
+    const bool fold_pair = pair && prefer_representatives(p, p.integration_paired, true);
+    if (fold || fold_pair) {
+        out << "    if (!ready) throw std::logic_error(\"Call set_momenta before integration.\");\n"
+               "    Spins spins{};\n";
+        if (pair && (weights != p.integration_paired || fold_pair != fold)) {
+            out << "    if (can_conjugate()) {\n";
+            if (fold_pair) emit_integral_rows(out, p, p.integration_paired);
+            else out << "        return spin_sum();\n";
+            out << "    }\n";
+        }
+        if (fold) emit_integral_rows(out, p, weights);
+        else out << "    return spin_sum();\n";
+    } else out << "    return spin_sum();\n";
+    out << "}\n\nldouble " << name << "::spin_sum() const {\n"
+           "    if (!ready) throw std::logic_error(\"Call set_momenta before spin_sum.\");\n"
+           "    ldouble result=0;\n    Spins spins{};\n";
+    if (pair) out << "    if (can_conjugate()) {\n";
+    if (!p.joint_body.empty()) {
+        out << "    const auto combined=joint_spin_sum();\n"
+               "    if (combined >= 0 && std::isfinite(combined)) return combined;\n";
+    } else if (p.use_projections && p.paired_weights.size()>1) {
+        // A negligible row may remain badly conditioned after all its
+        // permutations. Decide once for the complete unpolarized request.
+        emit_projection_sum(out, p, p.paired_weights);
+    }
+    if (pair) {
+        emit_weighted_rows(out, p, p.paired_weights);
+        out << "    }\n";
+    }
 }
 
 std::string source(const plan& p, const std::vector<size_t>& units) {
@@ -2274,10 +2569,8 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
             << "            if (condition <= threshold) break;\n"
             << "        }\n    }\n    return std::norm(best.value);\n";
     }
-    out << "}\n\nldouble " << name
-        << "::spin_sum() const {\n    if (!ready) throw std::logic_error(\"Call set_momenta before "
-           "spin_sum.\");\n"
-        << "    ldouble result=0;\n    Spins spins{};\n";
+    out << "}\n\n";
+    emit_family_sums(out,p);
     if (p.project.has_fixed_helicity_spin_sum) {
         // Both schedules and their explicit fallback blocks are emitted in
         // physical helicity order. Reuse the same row without evaluating the

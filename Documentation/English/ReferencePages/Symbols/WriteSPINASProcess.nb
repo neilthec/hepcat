@@ -76,6 +76,16 @@ row (default 100,000). The optimized exporter weighs the cost of generating \
 and compiling extra code against the time saved over those calls. Use \
 max_spin_coefficients to limit temporary storage per thread. These settings \
 belong only to the native C++ interface."}], "Notes"],
+  Cell[TextData[{"The optimized C++ exporter can share products between \
+massless helicities. It can count conjugate rows together when the amplitudes \
+satisfy the spinor conjugation test and the parameters and propagators are \
+real. Polarized evaluations remain available."}], "Notes"],
+  Cell[TextData[{"Use amp2() at a phase-space point. In a C++ integral over \
+the full labeled phase space, integration_amp2() may save work by counting \
+equivalent final helicities together. Use it only if all cuts and weights are \
+symmetric under exchange of identical outgoing particles. The two methods \
+have the same normalization and can differ point by point. The corresponding \
+unnormalized integral uses integration_spin_sum()."}], "Notes"],
   Cell[TextData[{"The optimized native layout prepares numerical data when it \
 is needed. After set_momenta, the summed evaluator builds the product tables \
 and shared factors used by its selected helicity representatives. An \

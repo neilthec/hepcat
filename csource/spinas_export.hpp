@@ -58,6 +58,10 @@ struct spinas_project {
     bool complete_helicities = true;
     bool has_fixed_helicity_spin_sum = false;
     std::vector<spinas_spin_plan> spin_plans; // same order as helicities
+    // Full spin sums may reuse certified conjugate rows for real inputs.
+    std::vector<std::size_t> conjugate_partners;
+    std::vector<std::size_t> integration_multiplicities;
+    std::size_t shared_spin_operations = 0;
 };
 
 spinas_project write_spinas_process(const std::filesystem::path& directory, const model& vertices,

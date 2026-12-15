@@ -85,6 +85,25 @@ template<std::size_t N> std::vector<std::array<std::size_t,N>> bose_permutations
     return result;
 }
 
+// Estimate error on the requested incoherent sum, after all interference
+// within each spin state. Error is carried in units of machine epsilon.
+// This is a forward estimate, not a certificate for the kinematic inputs.
+struct projection_sum {
+    ldouble value = 0, error = 0;
+    void add(const conditioned_complex& a, ldouble weight) {
+        const auto e = a.error * std::numeric_limits<ldouble>::epsilon();
+        const auto v = std::norm(a.value);
+        value += weight * v;
+        error += weight * (2 * magnitude(a.value) + e) * e;
+    }
+    bool reliable() const {
+        const auto eps = std::numeric_limits<ldouble>::epsilon();
+        return std::isfinite(value) && std::isfinite(error) &&
+               value >= std::numeric_limits<ldouble>::min() &&
+               error <= std::sqrt(eps) * value;
+    }
+};
+
 // The available Bose permutations exchange massless legs only. The massive
 // projection index and its longitudinal weight stay the same in every trial.
 template<class Process, std::size_t Count, class Orders, class Evaluate>
@@ -96,6 +115,11 @@ ldouble sum_projections(const Process& process, const typename Process::Momenta&
     auto acceptable = [&](const auto& x) { return relative_condition(x) <= threshold; };
     std::vector<conditioned_complex> best;
     if (orders.size() > 1 && !std::all_of(values, values + Count, acceptable)) {
+        // A very small amplitude can have a large relative error with
+        // negligible effect on the sum. Never apply this to polarized calls.
+        projection_sum sum;
+        for (std::size_t i = 0; i < Count; ++i) sum.add(values[i], weight[i]);
+        if (sum.reliable()) return sum.value;
         // The next call can reuse or grow the thread-local tensor workspace.
         best.assign(values, values + Count);
         auto other = process;

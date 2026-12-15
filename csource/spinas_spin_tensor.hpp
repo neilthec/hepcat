@@ -22,6 +22,15 @@ struct tensor_work {
 
 class spin_tensor_plan {
     tensor_work work;
+    // Intern only in a joint program. A fixed-helicity program already has
+    // an expression memo and should not pay for another table.
+    bool joint;
+    std::map<std::pair<std::vector<int>, std::vector<std::string>>, unsigned> inputs;
+    std::map<std::vector<unsigned>, unsigned> sums;
+    // Each row has its own coherent color basis. Squaring precedes the
+    // external helicity sum, including when two rows have the same root.
+    std::vector<std::pair<unsigned, unsigned>> rows; // basis size, multiplicity
+
     using shape = std::vector<int>;
     using values = std::vector<std::string>;
     struct node {
@@ -148,7 +157,10 @@ class spin_tensor_plan {
 
   public:
     const tensor_work& counts() const { return work; }
-    explicit spin_tensor_plan(unsigned max_coefficients = 262144) : workspace_limit(max_coefficients) {}
+    explicit spin_tensor_plan(unsigned max_coefficients = 262144, bool share = false)
+        : joint(share), workspace_limit(max_coefficients) {}
+    void row(unsigned colors, unsigned weight) { rows.emplace_back(colors, weight); }
+    std::size_t node_count() const { return nodes.size(); }
 
     static std::string weights(const shape& degree) {
         std::ostringstream out;
@@ -172,6 +184,10 @@ class spin_tensor_plan {
     unsigned leaf(shape degree, values coefficients) {
         if (coefficients.size() != size(degree))
             throw std::logic_error("Bad spin tensor input size");
+        if (joint) {
+            auto [it, added] = inputs.try_emplace({degree, coefficients}, nodes.size());
+            if (!added) return it->second;
+        }
         return append({std::move(degree), 1, {}, false, std::move(coefficients)});
     }
     unsigned combine(std::vector<unsigned> args, bool sum) {
@@ -184,6 +200,10 @@ class spin_tensor_plan {
             for (auto id : args)
                 if (nodes[id].degree != degree)
                     throw std::logic_error("Spin tensor degree mismatch");
+            if (joint) {
+                auto [it, added] = sums.try_emplace(args, nodes.size());
+                if (!added) return it->second;
+            }
             return append({std::move(degree), 1, std::move(args), true, {}});
         }
         // Accumulate coefficients and small factors before widening the tensor.
@@ -326,7 +346,7 @@ class spin_tensor_plan {
         work = {};
         work.tiles = size(axes);
         const bool track = !checked_helicities.empty();
-        if (track && roots.size() != 1)
+        if (track && !joint && roots.size() != 1)
             throw std::logic_error("Conditioned tensor evaluation requires a single colorless amplitude");
         for (auto id : roots)
             ++nodes[id].uses;
@@ -501,6 +521,30 @@ class spin_tensor_plan {
 )cpp";
         }
         out << end_tile.str();
+        if (joint) {
+            out << weights(degree);
+            if (track) out << "    hepcat_spinas::projection_sum sum;\n";
+            else out << "    ldouble total = 0;\n";
+            size_t pos = 0;
+            for (auto [colors, multiplicity] : rows) {
+                if (track && colors != 1) return {};
+                out << "    for(unsigned s=0;s<" << size(degree) << ";++s){\n";
+                for (unsigned i = 0; i < colors; ++i) {
+                    const auto& root = nodes[roots.at(pos++)];
+                    if (root.degree != degree && root.size != 1) return {};
+                    out << "        const auto basis" << i << "=a[" << root.offset
+                        << (root.size == 1 ? "" : "+s") << "];\n";
+                }
+                if (track) out << "        sum.add(basis0, weight[s]*" << multiplicity << ");\n";
+                else out << "        total+=weight[s]*" << multiplicity << "*(" << metric << ");\n";
+                out << "    }\n";
+            }
+            if (pos != roots.size()) throw std::logic_error("Incomplete joint spin program");
+            // No retry can overwrite workspace before the entire sum is read.
+            if (track) out << "    return sum.reliable() ? sum.value : ldouble(-1);\n";
+            else out << "    return total;\n";
+            return out.str();
+        }
         if (batch) {
             const auto& root = nodes[roots.front()];
             if (!track || root.degree != degree)

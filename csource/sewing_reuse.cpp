@@ -145,6 +145,20 @@ void sewing_batch::eliminate(const spin_cut& cut, std::vector<product> inputs) {
     auto close = [&](Id active, Id spectators, cuts remaining) {
         if (active == zero)
             return;
+        // A previous vector projection may have carried the two ends
+        // of this cut, plus spectators, into the same sum. Collect by
+        // the complete open product before distributing either end.
+        // Keep short sums intact so the tensor exporter can still
+        // exploit independent external spin slots in their coefficients.
+        if (collect_both_ends && cut.rank == 2 && a.cost(active) >= 4096 && a.node(active).head == "Plus" &&
+            a.node(active).args.size() >= 8 && a.node(active).args.size() <= 1024) {
+            auto [it, fresh] = collected.try_emplace(active, active);
+            if (fresh)
+                it->second = collect_open(a, depends, active, report);
+            active = it->second;
+            if (active == zero)
+                return;
+        }
         if (cut.rank == 2 && separate_projections) {
             auto [it, fresh] = projections.try_emplace(active);
             if (fresh) {
