@@ -25,6 +25,7 @@ class spin_tensor_plan {
     // Intern only in a joint program. A fixed-helicity program already has
     // an expression memo and should not pay for another table.
     bool joint;
+    bool bound_norms;
     std::map<std::pair<std::vector<int>, std::vector<std::string>>, unsigned> inputs;
     std::map<std::vector<unsigned>, unsigned> sums;
     // Each row has its own coherent color basis. Squaring precedes the
@@ -157,8 +158,9 @@ class spin_tensor_plan {
 
   public:
     const tensor_work& counts() const { return work; }
-    explicit spin_tensor_plan(unsigned max_coefficients = 262144, bool share = false)
-        : joint(share), workspace_limit(max_coefficients) {}
+    explicit spin_tensor_plan(unsigned max_coefficients = 262144, bool share = false,
+                              bool bound = false)
+        : joint(share), bound_norms(bound), workspace_limit(max_coefficients) {}
     void row(unsigned colors, unsigned weight) { rows.emplace_back(colors, weight); }
     std::size_t node_count() const { return nodes.size(); }
 
@@ -459,13 +461,22 @@ class spin_tensor_plan {
         table(out, "scatter", maps);
         if (!axes.empty()) out << begin_tile.str() << init.str();
         if (!operations.empty()) {
-            if (track)
+            if (bound_norms && track)
+                out << "    const auto product=hepcat_spinas::projection_product;\n"
+                       "    const auto add_to=hepcat_spinas::projection_add;\n";
+            else if (track)
                 out << "    const auto product=[](Scalar x, Scalar y) { return x*y; };\n";
             else
                 out << R"cpp(    const auto product=[](const cdouble& x, const cdouble& y) {
         return cdouble{x.real()*y.real()-x.imag()*y.imag(),x.real()*y.imag()+x.imag()*y.real()};
     };
 )cpp";
+            // Keep the original accumulation instructions outside the
+            // bounded tensor path, including small and untracked sums.
+            auto accumulate = [&](std::string dst, std::string value) {
+                return bound_norms && track ? "add_to(" + dst + "," + value + ");"
+                                            : dst + "+=" + value + ";";
+            };
             out << R"cpp(    const unsigned* pc=ops;
     while (pc != ops + sizeof(ops)/sizeof(*ops)) {
         const unsigned op=*pc++;
@@ -478,7 +489,7 @@ class spin_tensor_plan {
             if (!add) std::copy_n(a+*pc++,n,dst);
             for (unsigned k=add?0:1;k<count;++k) {
                 const auto* v=a+*pc++;
-                for(unsigned i=0;i<n;++i) dst[i]+=v[i];
+                for(unsigned i=0;i<n;++i) )cpp" << accumulate("dst[i]", "v[i]") << R"cpp(
             }
         } else {
             const auto* x=a+*pc++;
@@ -486,7 +497,7 @@ class spin_tensor_plan {
             if (kind==1) {
                 const auto scalar=*x;
                 if (add) {
-                    for(unsigned i=0;i<n;++i) dst[i]+=product(scalar,y[i]);
+                    for(unsigned i=0;i<n;++i) )cpp" << accumulate("dst[i]", "product(scalar,y[i])") << R"cpp(
                 } else {
                     for(unsigned i=0;i<n;++i) dst[i]=product(scalar,y[i]);
                 }
@@ -503,7 +514,7 @@ class spin_tensor_plan {
                     for(unsigned i=0;i<nx;++i)
                         for(unsigned j=0;j<ny;++j) {
                             const unsigned k=ix[i]+iy[j]-base;
-                            if (k<n) dst[k]+=product(x[i],y[j]);
+                            if (k<n) )cpp" << accumulate("dst[k]", "product(x[i],y[j])") << R"cpp(
                         }
                 } else
 )cpp";
@@ -513,7 +524,7 @@ class spin_tensor_plan {
                 } else {
                     if (!add) std::fill_n(dst,n,Scalar{});
                     for(unsigned i=0;i<nx;++i)
-                        for(unsigned j=0;j<ny;++j) dst[ix[i]+iy[j]]+=product(x[i],y[j]);
+                        for(unsigned j=0;j<ny;++j) )cpp" << accumulate("dst[ix[i]+iy[j]]", "product(x[i],y[j])") << R"cpp(
                 }
             }
         }

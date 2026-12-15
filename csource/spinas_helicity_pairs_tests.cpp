@@ -39,6 +39,17 @@ void check_structural_proof() {
     pair({a.mul({c,lhs})},{a.mul({c,rhs})},false);
     const auto q = a.parse(R"(ModelParameter["x","m","Real"])");
     pair({a.mul({q,lhs})},{a.mul({q,rhs})},true);
+    // Opposite helicities can factor the same terms differently. Check
+    // common signs as well as a near miss which would corrupt interference.
+    const auto z = a.parse(R"(ModelParameter["x","z","Real"])");
+    const auto factored = a.mul({a.add({q,z}), lhs});
+    const auto expanded = a.add({a.mul({q,rhs}), a.mul({z,rhs})});
+    pair({factored,lhs}, {expanded,rhs}, true);
+    pair({factored,lhs}, {a.mul({a.integer(-1),expanded}),rhs}, false);
+    pair({factored}, {a.add({expanded,rhs})}, false);
+    std::size_t limit=1;
+    if (helicity_proof::paired(a,{{factored},identity},{{expanded},identity},ranks,{0,1},limit))
+        throw std::runtime_error("Unfinished distributive proof accepted");
 
     // Remapping the legs is part of the certificate. A common coefficient
     // must not hide an inequivalent change in a momentum insertion.

@@ -201,6 +201,19 @@ if unpaired. `project.shared_spin_operations` counts operations removed
 when a combined schedule wins. An empty partner table means no pairing
 was attempted.
 
+When the two expressions differ in how they are factored, the exporter
+cancels matching terms and expands one sum in each remaining product.
+It repeats this comparison within a shared work limit. Only an exact zero
+in the difference (or the sum for an overall minus sign) permits reuse.
+Reaching the limit leaves both helicities in the calculation. This check
+uses only the supplied spinor expressions. Both polarized evaluators
+remain available.
+
+For large tables of spinor products with a massless vector and higher
+massive spins, the optimized evaluator reads each distinct SPINAS spinor
+and momentum matrix once per point. Chains with the same initial sequence
+share intermediate products within the workspace limit.
+
 #### Integrating over identical final particles
 
 Use `amp2()` for pointwise comparisons, event weights and ordinary integration.
@@ -251,6 +264,10 @@ For massive vectors or a massive fermion pair with identical photons,
 inverse spinor products can
 make individual projections sensitive to cancellation. In this case the
 optimized spin sum carries a roundoff estimate for each spin projection.
+Large individual spin tensors can bound a complex magnitude by the sum
+of the absolute values of its real and imaginary parts in this estimate.
+The final cancellation test still uses the ordinary magnitude and the
+same tolerance.
 For a spin sum the code first estimates the error in the requested sum
 of squared norms. A very small projection can have a large relative
 error with negligible effect on that sum. If the aggregate estimate is

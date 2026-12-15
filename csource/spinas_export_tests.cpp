@@ -121,6 +121,61 @@ void check_tensor_budget() {
         throw std::runtime_error("Spin tensor tables did not share a bounded budget");
 }
 
+// Exercise all four endpoint shapes, both crossing signs and shared matrix
+// prefixes. Each of 4^4 words begins at the same two massive spin columns.
+void check_chain_stream(const fs::path& directory, const model& sm, spinas_export_options options) {
+    const std::vector<std::string> legs{"A.-", "A.+", "W+", "W-"};
+    const std::vector<std::string> masses{"0", "0", sm.particle("W+").mass, sm.particle("W-").mass};
+    const std::string x = R"(Spinor["Spin","Angle",3])", y = R"(Spinor["Spin","Lower","Square",4])";
+    const std::string a = R"(Spinor["Helicity","Angle",1])", b = R"(Spinor["Helicity","Square",2])";
+    std::string expr = "Times[SpinorChain[" + b + "," + y + "],SpinorChain[" + x + ",Mom[1]," +
+                       y + "],SpinorChain[" + a + ",Mom[3]," + b + "],Plus[";
+    for (int i = 0; i < 256; ++i) {
+        if (i) expr += ",";
+        expr += "SpinorChain[" + x;
+        for (int k = 0; k < 4; ++k)
+            expr += ",Mom[" + std::to_string(1 + ((i >> (2*k)) & 3)) + "]";
+        expr += "," + a + "]";
+    }
+    const std::vector<spinas_component> family{{legs, amp_expression(expr + "]]", masses)}};
+    options.name = "chain_stream";
+    options.fixed_helicities = {{0,-2},{1,2}};
+    auto emit = [&](const fs::path& path) {
+        write_spinas_process(path, sm, family, options);
+        std::ifstream file(path / "process.cpp");
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const auto code = emit(directory);
+    const auto steps = code.find("steps[] = {"), dots = code.find("dots[] = {");
+    if (steps == std::string::npos || dots == std::string::npos ||
+        code.find("rsquare(-1, false)") == std::string::npos || code.find("langle(1, true)") == std::string::npos)
+        throw std::runtime_error("Missing chain program or wrong massive spinor orientation");
+    // The short mixed chain reuses the first prefix. The massless chain adds one.
+    auto rows = [&](size_t start) {
+        return code.substr(start, code.find("};", start)-start);
+    };
+    const auto prefixes = rows(steps);
+    if (std::count(prefixes.begin(), prefixes.end(), '{') != 1 + 2*(4 + 16 + 64 + 256) + 1)
+        throw std::runtime_error("Failed to share spinor-chain prefixes");
+    std::map<unsigned,unsigned> masks;
+    std::istringstream lines(rows(dots));
+    std::string line;
+    while (std::getline(lines,line)) {
+        unsigned dst, left, right, negative;
+        char sep;
+        if (std::istringstream(line) >> sep >> dst >> sep >> left >> sep >> right >> sep >> negative)
+            masks[dst/4] |= (1u << (dst%4)) | (negative << 4);
+    }
+    std::map<unsigned,unsigned> counts;
+    for (auto [chain, mask] : masks) ++counts[mask];
+    // Spin slots 2*left+right, with the crossing sign stored in bit four.
+    if (counts != std::map<unsigned,unsigned>{{1,1}, {3,1}, {16+5,256}, {16+15,1}})
+        throw std::runtime_error("Lost a spin column or crossing sign in the chain table");
+    options.max_spin_coefficients = 32;
+    if (emit(directory / "bounded").find("dots[] = {") != std::string::npos)
+        throw std::runtime_error("Chain table exceeded the spin workspace budget");
+}
+
 // A synthetic e,E,W+,W- polynomial. The square of the repeated sum must use
 // both spin slots of each vector, as must the endpoints of <3|p1|3] and <4|p2|4].
 void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_export_options options) {
@@ -203,6 +258,7 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
             code.find("s<6561;") == std::string::npos)
             throw std::runtime_error("Wide vector spin sum lost a physical projection");
     }
+    check_chain_stream(directory / "chain-stream", sm, options);
     // A photon reference denominator activates the Bose conditioning test.
     // All massive projections share the retry at each Bose ordering.
     auto with_photons = legs;

@@ -121,6 +121,86 @@ struct plan {
         }
     };
     point_cache sums, insertions, massless_bras, massive_bras, partials;
+    struct chain_word {
+        std::string left, right;
+        strings matrices;
+        bool lm, rm, minus;
+    };
+    bool consider_chain_stream = false;
+    std::vector<chain_word> chain_words;
+    // In a large chain table the same SPINAS vector or matrix may be read
+    // thousands of times. Keep its two or four complex entries once. Prefixes
+    // retain the original multiplication order, including signed insertions.
+    std::string chain_stream() const {
+        if (chain_words.size() < 96 || chain_words.size() != chains.size()) return {};
+        std::map<std::string, size_t> ends, matrices;
+        std::map<std::pair<size_t, size_t>, size_t> prefixes;
+        size_t count = 0;
+        auto endpoint = [&](std::string call, bool massive, int spin) {
+            if (massive) call.replace(call.find('(') + 1, 2, spin ? "1" : "-1");
+            auto [it, fresh] = ends.emplace(call, count);
+            if (fresh) ++count;
+            return it->second;
+        };
+        std::ostringstream steps, dots;
+        for (size_t i = 0; i < chain_words.size(); ++i) {
+            const auto& c = chain_words[i];
+            for (int ls = 0; ls <= c.lm; ++ls) {
+                auto bra = endpoint(c.left, c.lm, ls);
+                for (const auto& m : c.matrices) {
+                    auto matrix = matrices.emplace(m, matrices.size()).first->second;
+                    auto [it, fresh] = prefixes.try_emplace({bra,matrix}, count);
+                    if (fresh)
+                        steps << "            {" << count++ << "," << bra << "," << matrix << "},\n";
+                    bra = it->second;
+                }
+                for (int rs = 0; rs <= c.rm; ++rs) {
+                    auto ket = endpoint(c.right, c.rm, rs);
+                    dots << "            {" << 4*i + 2*ls + rs << "," << bra << "," << ket
+                         << "," << c.minus << "},\n";
+                }
+            }
+        }
+        if (2*count + 4*matrices.size() > spin_budget) return {};
+        std::ostringstream out;
+        out << "    {\n        // Cached SPINAS endpoints, matrix prefixes and final spinor products.\n"
+               "        using Pair = std::array<cdouble,2>;\n"
+               "        static thread_local Pair v[" << count << "];\n"
+               "        const auto pair=[](const spinas::cvector& x){return Pair{x.get(0),x.get(1)};};\n";
+        for (const auto& [call, slot] : ends)
+            out << "        v[" << slot << "]=pair(" << call << ");\n";
+        out << R"cpp(        const auto mul=[](const cdouble& x, const cdouble& y) {
+            return cdouble{x.real()*y.real()-x.imag()*y.imag(),x.real()*y.imag()+x.imag()*y.real()};
+        };
+)cpp";
+        if (!prefixes.empty()) {
+            out << "        using Matrix = std::array<cdouble,4>;\n"
+                   "        static thread_local Matrix m[" << matrices.size() << "];\n"
+                   "        const auto matrix=[](const spinas::cmatrix& a){\n"
+                   "            return Matrix{a.get(0,0),a.get(0,1),a.get(1,0),a.get(1,1)};};\n";
+            for (const auto& [word, slot] : matrices)
+                out << "        m[" << slot << "]=matrix(" << word << ");\n";
+            out << "        static constexpr struct {unsigned dst,src,mat;} steps[] = {\n"
+                << steps.str() << R"cpp(        };
+        for (const auto& op : steps) {
+            const auto& x=v[op.src];
+            const auto& a=m[op.mat];
+            v[op.dst]={mul(x[0],a[0])+mul(x[1],a[2]),mul(x[0],a[1])+mul(x[1],a[3])};
+        }
+)cpp";
+        }
+        out << "        static constexpr struct {unsigned dst,bra,ket,neg;} dots[] = {\n"
+            << dots.str() << R"cpp(        };
+        for (const auto& op : dots) {
+            const auto& x=v[op.bra];
+            const auto& y=v[op.ket];
+            auto z=mul(x[0],y[0])+mul(x[1],y[1]);
+            chains[op.dst/4][op.dst%4]=op.neg ? -z : z;
+        }
+    }
+)cpp";
+        return out.str();
+    }
     int spinning_massive_legs = 0;
     ints binary_spin_legs;
     bool has_higher_spin = false;
@@ -265,6 +345,8 @@ struct plan {
         for (size_t i = 0; i < n; ++i) {
             if (legs[i].massive)
                 continue;
+            if (optimized && has_higher_spin && p.spin2[i] == 2 && spin_budget)
+                consider_chain_stream = true;
             auto equivalent = [&](const ints& group) {
                 auto j = static_cast<size_t>(group.front());
                 return p.physical_particles[i] == p.physical_particles[j] && p.pdgs[i] == p.pdgs[j] && incoming(p, i) == incoming(p, j) &&
@@ -696,8 +778,11 @@ struct compiler {
         if (!p.optimized)
             if (auto native = native_readable_chain(n, l, r, minus, slots)) return *native;
         auto bra = ep(l, true);
+        strings matrices;
         for (size_t j = 1; j + 1 < n.args.size(); ++j) {
-            auto product = bra + " * " + insertion(n.args[j], l.angle != (j % 2 != 0));
+            auto matrix = insertion(n.args[j], l.angle != (j % 2 != 0));
+            auto product = bra + " * " + matrix;
+            if (p.consider_chain_stream) matrices.push_back(std::move(matrix));
             if (p.optimized)
                 bra = p.legs[l.leg].massive ? p.massive_bras.insert("massive_bras", product, true)
                                             : p.massless_bras.insert("massless_bras", product);
@@ -719,6 +804,8 @@ struct compiler {
         auto left = index(l), right = index(r);
         if (new_chain) {
             bool lm = p.legs[l.leg].massive, rm = p.legs[r.leg].massive;
+            if (p.consider_chain_stream)
+                p.chain_words.push_back({ep(l,true), ep(r,false), std::move(matrices), lm, rm, minus});
             auto statement = name + "[" + std::string(lm ? "2 * (ls > 0)" : "0") + " + " +
                              (rm ? "(rs > 0)" : "0") + "] = " + s + ";";
             std::string indent = "    ";
@@ -1485,7 +1572,11 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
             if (!fits(fits, id)) return {};
     }
     compiler gen{tree, p, perm, track, {}, {}};
-    spinas_detail::spin_tensor_plan local(p.spin_budget);
+    // A conservative component bound pays for large conditioned sums of
+    // spin-one projections. Small sums retain the original norm estimate.
+    const bool bound = track && batch && !joint && p.has_higher_spin &&
+                       !basis.amplitudes.empty() && tree.cost(basis.amplitudes.front()) >= 16384;
+    spinas_detail::spin_tensor_plan local(p.spin_budget, false, bound);
     auto& tensors = joint ? joint->tensors : local;
     if (joint) joint->translation.clear();
     std::map<Id, bool> depends;
@@ -1565,7 +1656,8 @@ std::string tensor_body(plan& p, Algebra& tree, const ints& perm, const export_c
                 if (!entry.empty())
                     entry += " + ";
                 const auto value = table + "[" + std::to_string(2 * i + j) + "]";
-                entry += track ? "Scalar(" + value + ")" : value;
+                entry += bound ? "hepcat_spinas::projection_input(" + value + ")" :
+                         track ? "Scalar(" + value + ")" : value;
             }
         return memo[id] = tensors.leaf(std::move(degree), std::move(entries));
     };
@@ -2452,17 +2544,21 @@ static void accumulate_products(Scalar& total, bool& first, const Scalar* operan
     };
     declare(p.sums, "hepcat_spinas::FourMomentum", "sums");
     declare(p.insertions, "spinas::cmatrix", "insertions");
-    declare(p.massive_bras, "std::array<spinas::cvector, 2>", "massive_bras");
-    declare(p.massless_bras, "spinas::cvector", "massless_bras");
+    auto stream = p.chain_stream();
+    if (stream.empty()) {
+        declare(p.massive_bras, "std::array<spinas::cvector, 2>", "massive_bras");
+        declare(p.massless_bras, "spinas::cvector", "massless_bras");
+    }
     if (!p.readable_momentum_lines.empty())
         out << "\n    // Propagator and compound insertion momenta.\n" << join(p.readable_momentum_lines, "\n") << '\n';
     if (!p.readable_matrix_lines.empty())
         out << "\n    // Chiral matrices for compound or long momentum chains.\n"
             << join(p.readable_matrix_lines, "\n") << '\n';
-    out << join(p.sums.statements, "\n") << "\n" << join(p.insertions.statements, "\n") << "\n"
-        << join(p.massive_bras.statements, "\n") << "\n" << join(p.massless_bras.statements, "\n") << "\n"
-        << join(p.point_lines, "\n") << "\n"
-        << join(p.chain_lines, "\n") << "\n" << join(p.coefficient_lines, "\n") << "\n"
+    out << join(p.sums.statements, "\n") << "\n" << join(p.insertions.statements, "\n") << "\n";
+    if (stream.empty())
+        out << join(p.massive_bras.statements, "\n") << "\n" << join(p.massless_bras.statements, "\n") << "\n";
+    out << join(p.point_lines, "\n") << "\n"
+        << (stream.empty() ? join(p.chain_lines, "\n") : stream) << "\n" << join(p.coefficient_lines, "\n") << "\n"
         << join(p.partials.statements, "\n") << "\n    ready = true;\n}\n\n"
         << end;
     for (size_t i = 0; i < p.functions.size(); ++i) {

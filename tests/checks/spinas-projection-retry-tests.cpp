@@ -30,6 +30,28 @@ void check_magnitudes() {
     require(std::isnan(magnitude(cdouble(0, Limits::quiet_NaN()))), "NaN was lost");
 }
 
+void check_projection_bounds() {
+    // The large tensor can request more checks, but must not hide cancellation.
+    using namespace hepcat_spinas;
+    const cdouble samples[] = {{}, {3,-4}, {-2,7}, {1,0}, {0,-1}, {1e-18,2e-18}};
+    for (const auto x : samples) {
+        const auto a = projection_input(x);
+        require(a.value == x && a.error >= std::abs(x), "Input bound underestimated");
+        for (const auto y : samples) {
+            const auto b = projection_input(y);
+            const auto direct = conditioned_complex(x) * conditioned_complex(y);
+            auto fast = projection_product(a,b);
+            require(std::abs(direct.value-fast.value) <= 4*Limits::epsilon()*std::abs(direct.value)
+                    && fast.error >= direct.error*(1-4*Limits::epsilon()), "Bad product bound");
+            projection_add(fast, -fast);
+            projection_sum total;
+            total.add(fast, 1);
+            require(fast.value == cdouble{} && (direct.error==0 || !total.reliable()),
+                    "Cancellation escaped projection retry");
+        }
+    }
+}
+
 // Three interchangeable massless legs and one massive vector. The distinct
 // momentum tags expose a reversed permutation even for equal helicities.
 struct Process {
@@ -121,6 +143,7 @@ void check_projections() {
 
 int main() try {
     check_magnitudes();
+    check_projection_bounds();
     check_projections();
     return 0;
 } catch (const std::exception& error) {

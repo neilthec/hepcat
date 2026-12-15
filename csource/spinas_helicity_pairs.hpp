@@ -208,8 +208,52 @@ struct normalizer {
     }
 };
 
+// Different choices of common factors can hide conjugation. Cancel equal
+// terms first and distribute one sum per surviving product per pass. The
+// scratch algebra collects exact rationals. Chains, denominators and powers
+// remain opaque. Never change the expression used to evaluate a helicity.
+inline bool cancels(Algebra& a, Id x, Id y, bool opposite, std::size_t& budget) {
+    const auto minus = a.integer(-1);
+    Id residual = a.add({x, opposite ? y : a.mul({minus,y})});
+    for (unsigned pass = 0; pass < 16; ++pass) {
+        if (residual == a.integer(0)) return true;
+        bool changed = false;
+        std::vector<Id> next;
+        auto distribute = [&](Id term) {
+            if (!budget) throw unsupported{};
+            --budget;
+            std::vector<Id> factors;
+            if (a.node(term).head == "Times") factors = a.node(term).args;
+            else factors.push_back(term);
+            auto slot = std::find_if(factors.begin(), factors.end(),
+                                     [&](Id v) { return a.node(v).head == "sum"; });
+            if (slot == factors.end()) {
+                next.push_back(term);
+                return;
+            }
+            const auto& terms = a.node(*slot).args;
+            if (terms.size() > budget || factors.size() > 64) throw unsupported{};
+            budget -= terms.size();
+            changed = true;
+            for (auto arg : terms) {
+                const auto& child = a.node(arg);
+                *slot = child.head == "negative" ? a.mul({minus,child.args.front()}) : arg;
+                next.push_back(a.mul(factors));
+            }
+        };
+        const auto& n = a.node(residual);
+        if (n.head == "Plus") {
+            for (auto term : n.args) distribute(term);
+        } else distribute(residual);
+        if (!changed) return false;
+        residual = a.add(std::move(next));
+    }
+    return residual == a.integer(0);
+}
+
 inline bool paired(const Algebra& tree, const helicity_terms& left, const helicity_terms& right,
-                   const std::vector<int>& ranks, const std::array<std::size_t,2>& incoming) {
+                   const std::vector<int>& ranks, const std::array<std::size_t,2>& incoming,
+                   std::size_t& budget) {
     if (left.coefficients.empty() || left.coefficients.size()!=right.coefficients.size()) return false;
     Algebra arena;
     normalizer l{tree,arena,left.permutation,ranks,incoming,true,{}};
@@ -218,12 +262,18 @@ inline bool paired(const Algebra& tree, const helicity_terms& left, const helici
     try {
         for (std::size_t i=0; i<left.coefficients.size(); ++i) {
             const auto x = l.visit(left.coefficients[i]), y = r.visit(right.coefficients[i]);
-            if (x.body!=y.body) return false;
-            if (x.body==arena.integer(0)) continue;
-            // A single overall sign is allowed. Independent signs would
-            // change color interference.
-            if (minus && *minus!=(x.minus!=y.minus)) return false;
-            minus = x.minus!=y.minus;
+            if (x.body==y.body && x.body==arena.integer(0)) continue;
+            // A single sign must work for every interfering color coefficient.
+            bool sign = x.minus != y.minus;
+            if (x.body != y.body) {
+                if (!budget) return false;
+                const bool opposite = minus && *minus != sign;
+                if (cancels(arena, x.body, y.body, opposite, budget)) sign ^= opposite;
+                else if (!minus && cancels(arena, x.body, y.body, true, budget)) sign = !sign;
+                else return false;
+            }
+            if (minus && *minus!=sign) return false;
+            minus = sign;
         }
     } catch (const unsupported&) { return false; }
     return minus.has_value();
@@ -248,13 +298,16 @@ inline std::vector<std::size_t> conjugate_partners(
                         [n](int v){return v<0 || static_cast<std::size_t>(v)>=n;})) continue;
         rows.emplace(helicities[i],i);
     }
+    // Share the work limit across the export, even for many helicities.
+    // A failed or exhausted proof leaves both rows in the sum.
+    std::size_t budget = 32768;
     for (const auto& [h,i] : rows) {
         auto flipped = h;
         for (auto& spin : flipped) spin = -spin;
         const auto it = rows.find(flipped);
         if (it==rows.end() || it->second<=i) continue;
         const auto j = it->second;
-        if (helicity_proof::paired(tree,terms[i],terms[j],massive_ranks,incoming)) {
+        if (helicity_proof::paired(tree,terms[i],terms[j],massive_ranks,incoming,budget)) {
             result[i]=j;
             result[j]=i;
         }

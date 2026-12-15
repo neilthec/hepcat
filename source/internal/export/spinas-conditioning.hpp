@@ -26,6 +26,27 @@ struct conditioned_complex {
     conditioned_complex(cdouble z) : value(z), error(std::abs(z)) {}
     conditioned_complex(cdouble z, ldouble e) : value(z), error(e) {}
 };
+// The vectorized spin sums need an upper estimate, not the exact norm
+// after each arithmetic operation. |Re z| + |Im z| bounds |z| from above.
+// Apply it only inside a large tensor. Keep the ordinary norm in the
+// final error test, in divisions, and in the polarized evaluator.
+inline ldouble projection_bound(const cdouble& z) {
+    return std::abs(z.real()) + std::abs(z.imag());
+}
+inline conditioned_complex projection_input(const cdouble& z) {
+    return {z, projection_bound(z)};
+}
+inline void projection_add(conditioned_complex& a, const conditioned_complex& b) {
+    a.value += b.value;
+    a.error += b.error + projection_bound(a.value);
+}
+inline conditioned_complex projection_product(const conditioned_complex& a,
+                                              const conditioned_complex& b) {
+    const auto& x = a.value;
+    const auto& y = b.value;
+    const cdouble z{x.real()*y.real()-x.imag()*y.imag(), x.real()*y.imag()+x.imag()*y.real()};
+    return {z, projection_bound(x)*b.error + projection_bound(y)*a.error + projection_bound(z)};
+}
 inline conditioned_complex operator+(conditioned_complex a, conditioned_complex b) {
     const auto z = a.value + b.value;
     return {z, a.error + b.error + magnitude(z)};
