@@ -465,3 +465,40 @@ python3 tests/SM-6-point/compare-transverse.py . "$work/frozen" "$HEPCAT_MADGRAP
 The frozen directory contains the individual squared amplitudes in `fixed.tsv`, positive-energy momenta in `points.tsv`, and the CalcHEP sum in `ch.tsv`. `external-report.json` reports the MadGraph coverage. `spin-sums.csv.gz` gives the normalized constructive sum used with CalcHEP. `external-residuals.tsv` retains the native results when the relative discrepancy exceeds the tolerance. MadGraph can replay its independent generated matrix at 113 bits. Remaining discrepancies are reevaluated with HEPCAT at 160 bits and MadGraph at the same conserved phase point with matched electroweak input precision. The original matrix elements, residuals and seeds remain available.
 
 For a parallel run, `transverse-shard.py` validates a contiguous seed range and retains the compressed spin sums, input hashes and reports. Its `--help` lists the required paths. On Linux, prepare a reusable CalcHEP matrix with the last command above. Inside the new reference directory run `tar -czf sources.tgz sources`, `sha256sum native.so parameters.csv cache.tsv sources.tgz > sha256`, and `echo COMPLETE > READY`. Compare each frozen shard with `python3 tests/SM-6-point/compare-transverse-ch.py . "$HEPCAT_CALCHEP_DIR" "$work/reference" SHARD_DIRECTORY`. It records the raw CalcHEP results for discrepancies and recompiles the same symbolic program with GNU binary128 for precision replay.
+
+### Comparing physical expressions before updating the catalog
+
+Keep the validated graphs in place until the new catalog passes retrieval.
+Use the native targets `hepcat-sm-compact-model` and `hepcat-sm-compact-six`
+to compare available expressions. Both check the external order and masses
+and reject any candidate with a nonphysical denominator. Rank by the
+HEPCAT complexity score and break ties by leaf count. For the four- and
+five-point comparison, use leaf count alone if either expression exceeds
+the scoring budget. A proposed change must agree at 64 signed spin and
+color samples with model-consistent parameter values. This comparison
+checks a change of representation. It does not replace the original
+100,000-point independent validations.
+
+For the five-point comparison, use the model directories from commits
+`943e6e0` and `e6e2dbe`, in that order. The selector checks both input
+hashes, all 1,775 nonzero four- and five-point representatives, and the
+comparison results before writing a new file.
+
+```sh
+"$build/hepcat-sm-compact-model" "$base/models" "$earlier/models" > "$work/forms.tsv"
+python3 tests/SM-6-point/select-compact.py "$base/models/amps2.mdl" \
+    "$earlier/models/amps2.mdl" "$work/compact.mdl" "$work/forms.tsv"
+```
+
+The four-point table is unchanged. Of the 1,418 five-point representatives,
+1,300 have a lower score, three are smaller at equal score and four were
+selected by leaf count alone. The other 111 retained the physical form.
+
+For six points, pass a models directory, a tab-separated file with columns
+`case`, `legs`, `graph`, `path_to_plain` and a fresh output directory to
+`hepcat-sm-compact-six`. Use comma-separated ordered legs, the frozen
+graph and the file containing the candidate's native `str()`. Record the
+signed and external reports for the original graph and retain the separate
+comparison output. Only rows marked `SELECTED` produce candidate archives.
+For repeated photon or gluon species, keep one physical representative per
+multiset and check retrieval against every labeled state.

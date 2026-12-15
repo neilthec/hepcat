@@ -14,6 +14,12 @@ add_executable(hepcat-sm-physical-model physical-model.cpp)
 target_link_libraries(hepcat-sm-physical-model PRIVATE hepcat_reduce)
 target_include_directories(hepcat-sm-physical-model SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
 
+foreach(tool IN ITEMS compact-model compact-six)
+    add_executable(hepcat-sm-${tool} EXCLUDE_FROM_ALL ${tool}.cpp)
+    target_link_libraries(hepcat-sm-${tool} PRIVATE hepcat_reduce)
+    target_include_directories(hepcat-sm-${tool} SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+endforeach()
+
 add_executable(hepcat-sm-six-validate validate-family.cpp)
 target_link_libraries(hepcat-sm-six-validate PRIVATE hepcat_reduce)
 target_include_directories(hepcat-sm-six-validate SYSTEM PRIVATE ${GMP_INCLUDE_DIR})

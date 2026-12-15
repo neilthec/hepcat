@@ -75,16 +75,15 @@ check["every nonzero five-point helicity and flavor multiset is present once",
  Sort[Sort/@(parts/@fives)]===Sort[Complement[Sort/@fiveParticles,Sort/@fiveZeros]]];
 check["all four vanishing five-gluon helicity cases retrieve zero",
  AllTrue[fiveZeros,RetreiveAmplitude[#,full]===0&]];
-(* Each signed product below was checked against the independent Mathematica
-   export of its validated sewing graph. For 168 differences in form,
-   Together verified that the difference vanished exactly. Keep each
-   formula paired with its ordered particles and normalize only the scope. *)
+(* Compare each five-point product with its ordered particle list.
+   Of 1418 physical rows, 1307 use the smaller previously validated form
+   after 64 signed comparisons per change. Normalize only the model scope. *)
 modelScope=ConstructiveDiagrams`Private`modelParameterScope[FileNameJoin[{root,"models"}],2];
 fiveDigests=Function[r,{parts[r],Hash[(r[[-2]] r[[-1]]) /.
    ModelParameter[name_,modelScope,type_] :> ModelParameter[name,"SM",type],"SHA256"]}]/@fives;
-check["five-point catalog matches the signed physical-only sewing formulas",
+check["five-point catalog matches the signed compact physical-only formulas",
  Hash[SortBy[fiveDigests,First],"SHA256","HexString"]===
- "322e33e137825e5d577b930ed240653a87fd804c6b7f864546a41e7006a149c0"];
+ "c1be45934fe0c66056d8b99da3f09ed1742d61a20788840db1b52ab7c53c0c95"];
 (* Certify each generation transformation on the complete elementary model,
    including all equality/distinct-flavor patterns. Widths are disabled in
    these bare-tree validations, so no width substitution is claimed here. *)
@@ -113,7 +112,13 @@ sourceRecords=Table[
  id->If[Length[outputs]===1,
   ReleaseHold[Replace[First[outputs],HoldComplete[boxes_]:>ToExpression[boxes,StandardForm,HoldComplete]]],$Failed],
  {g,groups}];
-sources=Association[sourceRecords];
+(* The saved notebook records the model directory from the machine on
+   which it ran. Rebind that single scope before applying the flavor maps.
+   The parameter names, types and complete signed expressions are unchanged. *)
+savedScopes=DeleteDuplicates[Cases[sourceRecords,ModelParameter[_,s_,_]:>s,Infinity]];
+check["notebook results use one common model scope",Length[savedScopes]===1];
+sources=With[{saved=First[savedScopes]},
+ Association[sourceRecords] /. ModelParameter[name_,saved,type_] :> ModelParameter[name,modelScope,type]];
 check["the live worked notebook contains all 138 saved construction results",
  Length[sourceRecords]===138 && FreeQ[sources,$Failed|$Aborted|_Failure]];
 Do[
