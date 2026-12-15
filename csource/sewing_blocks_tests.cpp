@@ -4,6 +4,7 @@
 #include "adjoint_mhv.hpp"
 #include "high_energy_chart.hpp"
 #include "validation_color.hpp"
+#include "validation_inventory.hpp"
 #include "sewing_reuse.hpp"
 #include "generation_spin.hpp"
 
@@ -266,6 +267,31 @@ int main(int argc, char** argv) try {
         sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "G.-", "G.-", "G.-"}) ||
         sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "G.+", "G.-", "A.-"}))
         throw std::runtime_error("Applied MHV reduction outside the certified gauge sector");
+
+    // The two Higgs bosons can emerge from one scalar self-interaction.
+    // It must not disable cancellation of the all-like three-gluon pole.
+    // Use the complete four- and five-point catalog for all 3|4 cuts.
+    // The 2|5 cuts need only the locations from the elementary sewing trees.
+    for (const std::string gluon : {"G.+", "G.-"}) {
+        const std::vector<std::string> legs{gluon,gluon,"d","D",gluon,"h","h"};
+        auto allowed = validation_detail::model_channel_shells(cuts,legs);
+        for (const auto& cut : validation_detail::sewing_channel_shells(blocks->vertices,legs))
+            if (cut.legs.size() == 2) allowed.push_back(cut);
+        std::size_t count = 0;
+        const auto grouped = sew_matched_trees(*blocks,legs,count);
+        Algebra a;
+        std::vector<Id> masses;
+        for (const auto& leg : legs) masses.push_back(a.parse(cuts.particle(leg).mass));
+        a.setKinematics(masses,{});
+        const auto root = validation_detail::import_expression(a,grouped);
+        if (!count || root == a.integer(0) || !validation_detail::nonphysical_factors(a,root,allowed).empty())
+            throw std::runtime_error("Scalar spectator disrupted the common adjoint frame for " + gluon);
+        const auto reference = sew_matched_trees_explicit(*blocks,legs,count);
+        const auto pairs = validation_detail::fundamental_color_projections(a,{8,8,3,-3,8,1,1})
+            .independent_components({root,validation_detail::import_expression(a,reference)});
+        if (pairs.empty() || !equal_at_external_point(a,pairs,961876,{}))
+            throw std::runtime_error("Changed signed scalar spectator amplitude for " + gluon);
+    }
 
     // Homogeneous branches, a contact spanning the split and a mixture
     // of direct emissions and gluon currents on a massive fermion line.

@@ -67,10 +67,16 @@ struct adjoint_frame {
                         else ++conjugate;
                     }
                 }
-                // A color singlet must attach directly to the fermion
-                // line. A separate vector subtree can carry its own open
-                // contact, evaluated in the ordinary polarization frame.
                 if (adjoints == 3) continue;
+                // A local interaction among neutral scalars commutes with
+                // the entire adjoint current. Its subtree can be attached
+                // to the fermion line without choosing a polarization.
+                // Keep separate vector contacts in their ordinary frame.
+                if (matter && std::all_of(row.legs.begin(), row.legs.end(), [&](const auto& leg) {
+                        const auto& part = m.particle(leg);
+                        return part.color == 1 && part.spin2 == 0;
+                    }) && leg_independent_scalar(m.algebra(), row.factor) &&
+                    leg_independent_scalar(m.algebra(), row.expression)) continue;
                 if (!matter || fundamental != 1 || conjugate != 1) return {};
                 if (adjoints && m.particle(row.legs.back()).name != species) return {};
             }
