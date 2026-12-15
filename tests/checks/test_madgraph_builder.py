@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import os
 import sys
 import subprocess
 import tempfile
@@ -37,6 +38,42 @@ _HELPER = Path(__file__).resolve().parents[2] / "source" / "internal" / "export"
 _SPEC = importlib.util.spec_from_file_location("hepcat_madgraph_builder", _HELPER)
 builder = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(builder)
+
+
+class ReplayBuildTests(unittest.TestCase):
+    def compile_process(self, ids):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "process.cpp").write_text("".join(
+                f"#if !defined(HEPCAT_PROCESS_UNIT) || HEPCAT_PROCESS_UNIT == {n}\n#endif\n"
+                for n in ids))
+            with patch.dict(os.environ, {"CMAKE_BUILD_PARALLEL_LEVEL": "2"}), \
+                    patch.object(builder, "run_logged") as run:
+                builder.compile_spinas_replay("g++", root, ["cmatrix"], root / "chart.cpp",
+                                              root / "spinors.so", root / "build.log", 123)
+            self.assertFalse(list(root.glob("objects-*")))
+            self.assertTrue(all(c.args[-1] == 123 for c in run.call_args_list))
+            return [list(map(str, c.args[0])) for c in run.call_args_list]
+
+    def test_split_export_compiles_each_unit_once_and_links_in_order(self):
+        *compiles, link = self.compile_process([0, 1, 2, 0])
+        self.assertEqual(len(compiles), 3)
+        self.assertEqual(sorted(x for c in compiles for x in c if x.startswith("-D")),
+                         [f"-DHEPCAT_PROCESS_UNIT={i}" for i in range(3)])
+        self.assertEqual([Path(x).name for x in link if x.endswith(".o")],
+                         [f"process_unit_{i}.o" for i in range(3)])
+        self.assertEqual([Path(x).name for x in link if x.endswith(".cpp")],
+                         ["cmatrix.cpp", "chart.cpp"])
+        self.assertIn("-lquadmath", link)
+
+    def test_unsplit_export_still_compiles_directly(self):
+        link, = self.compile_process([])
+        self.assertEqual([Path(x).name for x in link if x.endswith(".cpp")],
+                         ["cmatrix.cpp", "process.cpp", "chart.cpp"])
+
+    def test_missing_unit_is_an_error(self):
+        with self.assertRaisesRegex(builder.ValidationSetupError, "numbering"):
+            self.compile_process([0, 2])
 
 
 class BuilderTests(unittest.TestCase):

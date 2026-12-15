@@ -33,6 +33,12 @@ scattering the first two particles enter and the other five are crossed.
 Write A and G without helicities. The driver expands both helicities of
 each external photon and gluon, with the first vector occupying bit zero.
 
+On a compute node with enough memory, set `CMAKE_BUILD_PARALLEL_LEVEL`
+before starting the driver to compile independent parts of large exports
+in parallel. The binary128 SPINAS replay uses the same partition and up
+to eight compiler workers. Leave this variable unset on a small machine
+to compile the replay serially. The numerical worker count is separate.
+
 HEPCAT sews the 71 cubic amplitudes and the nine selected four-point inputs.
 It writes each expression before opening any validation model. The driver
 never adds these expressions to an amplitude table. For a quick construction

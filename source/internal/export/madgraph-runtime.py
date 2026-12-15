@@ -1165,6 +1165,43 @@ def build_precision_replay(data, output):
             "MassiveCOMChartLibrary": str(chart) if chart and not massless else None,
             "ChartMasses": data["Masses"]}
 
+def compile_spinas_replay(compiler, target, units, source, library, log, deadline):
+    """Use the same translation units as the native export, including the common code in unit 0."""
+    import concurrent.futures
+    import tempfile
+
+    process = target / "process.cpp"
+    guard = re.compile(rb"#if !defined\(HEPCAT_PROCESS_UNIT\) \|\| HEPCAT_PROCESS_UNIT == ([0-9]+)")
+    with process.open("rb") as stream:
+        ids = sorted({int(match[1]) for line in stream if (match := guard.fullmatch(line.strip()))})
+    flags = [compiler, "-std=gnu++23", "-fPIC", "-fvisibility=hidden", "-I", target,
+             "-include", "spinas-quad.hpp"]
+    support = [target / (unit + ".cpp") for unit in units]
+
+    def link(objects):
+        run_logged([*flags, "-shared", *support, *objects, source, "-o", library, "-lquadmath"],
+                   target, log, deadline)
+
+    if not ids:
+        link([process])
+        return
+    if ids != list(range(len(ids))):
+        raise ValidationSetupError("Incomplete SPINAS process unit numbering.")
+    # Preserve the existing time budget for the entire build. Stay serial
+    # unless the caller explicitly allocated parallel compilation workers.
+    level = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "")
+    workers = max(1, min(len(ids), 8, int(level) if level.isdecimal() else 1))
+    with tempfile.TemporaryDirectory(dir=target, prefix="objects-") as tmp:
+        def compile_unit(i):
+            obj = Path(tmp) / f"process_unit_{i}.o"
+            run_logged([*flags, f"-DHEPCAT_PROCESS_UNIT={i}", "-c", process, "-o", obj],
+                       target, log, deadline)
+            return obj
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            objects = list(pool.map(compile_unit, ids))
+        link(objects)
+
+
 def build_spinas_replay(data, output, include):
     """Compile the unmodified exported algebra with binary128 spinor arithmetic."""
     from calchep_chart import prepare_spinas, digest
@@ -1248,10 +1285,7 @@ int hepcat_spinas_chart_fixed(Chart chart, const double* p, const int* spins, co
         raise ValidationSetupError("GCC with libquadmath is required for SPINAS precision replay.")
     library = target / "spinors.so"
     deadline = time.monotonic() + float(data.get("TimeConstraint", 600))
-    run_logged([compiler, "-std=gnu++23", "-shared", "-fPIC", "-fvisibility=hidden", "-I", target,
-                "-include", "spinas-quad.hpp", *[target/(unit+".cpp") for unit in units],
-                target/"process.cpp", source, "-o", library, "-lquadmath"],
-               target, output/"precision/build.log", deadline)
+    compile_spinas_replay(compiler, target, units, source, library, output/"precision/build.log", deadline)
     return {"Status": "READY", "MantissaBits": 113, "Compiler": compiler,
             "InputSourcesSHA256": hashes, "AdapterSHA256": digest(target/"spinas-quad.hpp"),
             "DriverSHA256": digest(source), "LibrarySHA256": digest(library)}
