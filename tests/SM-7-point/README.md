@@ -1,0 +1,80 @@
+# A seven-point SM sample
+
+The sample contains 100 different external particle multisets in all 15
+sectors of the SM tree inventory. Keeping all labeled photon and gluon
+helicities gives 370 expressions, including possible exact zeros. The
+selection covers three generations, charged and neutral currents, massive
+vectors, identical fermions, gluon self-interactions and mixed radiation.
+The sample deliberately includes the seven-gluon process. Its 128 labeled
+helicities make up a large fraction of the work. Do not extrapolate a total
+cost for the seven-point SM from this sample.
+
+## Construct one family
+
+Run from the repository root. Use the same C++17, GMP, SPINAS and MadGraph
+installations as for [six points](../SM-6-point/README.md). Set
+`HEPCAT_SPINAS_DIR` and `HEPCAT_MADGRAPH_DIR` if those checkouts are not
+siblings of HEPCAT. Use a fresh output directory for each run.
+
+```sh
+work=tests/results/sm-seven
+cmake -S tests/SM-7-point -B "$work/build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$work/build" --parallel 4
+python3 tests/SM-7-point/sample.py --output "$work/sample.tsv" --inventory "$work/states.tsv"
+python3 tests/SM-6-point/sewing_seeds.py --models models --output "$work/seeds"
+"$work/build/hepcat-sm-seven-point" . "$work/seeds" "$work/h7" 100000 7121501 4 h h h h h h h
+python3 tests/SM-7-point/verify.py --signed "$work/h7" --mg "$work/h7" \
+    --legs h h h h h h h --points 100000 --seed 7121501
+```
+
+For any other row, use the seven particles from the `legs` column and the
+seed 7121500 plus the row index. All momenta are incoming. For numerical
+scattering the first two particles enter and the other five are crossed.
+Write A and G without helicities. The driver expands both helicities of
+each external photon and gluon, with the first vector occupying bit zero.
+
+HEPCAT sews the 71 cubic amplitudes and the nine selected four-point inputs.
+It writes each expression before opening any validation model. The driver
+never adds these expressions to an amplitude table. For a quick construction
+run, append `--freeze-only`. After installing the six-point catalog, run
+`"$work/build/hepcat-sm-seven-poles" models "$work/h7"` to check each
+denominator against the allowed factorization channels. This additional
+test checks pole locations. It does not measure residues.
+
+## Independent checks
+
+The default run compares the signed amplitude with the built-in Feynman
+reference and exports the frozen expressions to SPINAS for a separate
+MadGraph check at matching masses and zero widths. The latter checks every
+photon and gluon helicity configuration and their sum, summing the massive
+spin states and colors in each configuration. There is no CalcHEP executable
+requirement at seven points.
+
+For parallel jobs, use `--signed-only` and `--mg-only` with separate output
+directories. The former also accepts `--state N`. Give all signed directories
+to `verify.py --signed` and the MadGraph directory to `--mg`. The verifier
+matches the archived expressions by helicity and SHA-256, checks species,
+crossing, widths, point counts and numerical residuals, and rejects missing
+or repeated states. Keep the reports and expressions after verification.
+The generated `project` directory can then be removed.
+
+For seven gluons the symbolic reference can require tens of GB per
+helicity. The separate `hepcat-sm-seven-gluon` validator contracts the
+reference model's gluon and contact rules numerically using the same
+external momenta and colors. First compare it with the ordinary evaluator
+for all four- and five-gluon helicities. Then use only frozen graphs as
+inputs. The optional last argument selects a single helicity.
+
+```sh
+"$work/build/hepcat-sm-seven-gluon" . --cross-check 128 7121510
+"$work/build/hepcat-sm-seven-point" . "$work/seeds" "$work/g7" 100000 7121510 4 \
+    G G G G G G G --mg-only
+"$work/build/hepcat-sm-seven-gluon" . "$work/g7/expressions" 100000 7121510 > "$work/g7/signed.tsv"
+python3 tests/SM-7-point/verify.py --signed "$work/g7" --mg "$work/g7" \
+    --legs G G G G G G G --points 100000 --seed 7121510
+```
+
+The gluon validator preserves raw roundoff residuals and replays outliers
+at higher precision. For an exact zero, cancellation in the independent
+reference is checked against its numerical roundoff bound. A color draw
+with no supported exchange is still included.
