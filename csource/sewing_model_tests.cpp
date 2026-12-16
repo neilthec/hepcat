@@ -1,5 +1,6 @@
 // Exercise the public file writer, constructor selection and partial cut audit.
 #include "hepcat.hpp"
+#include "validation_inventory.hpp"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -178,6 +179,21 @@ int main(int argc, char** argv) try {
     const auto& checks = partial.last_construction().validation;
     require(passed_poles(checks)==10 && checks.skipped_residues.size()==15,
             "expected ten four-by-four audits and fifteen missing five-point inputs");
+    // Check an archived result before constructing anything on this object.
+    // A partial screen cannot report a full validation or interpret absent
+    // five-point inputs as zero.
+    amplitude frozen(h6, inputs);
+    auto screen = validation_detail::residue_screen::run(frozen, partial.final_amplitude(), settings.validation);
+    require(passed_poles(screen)==10 && screen.skipped_residues==checks.skipped_residues &&
+            !screen.passed_available() && screen.numerical.empty() && !screen.requested &&
+            std::none_of(screen.checks.begin(), screen.checks.end(), [](const auto& row) {
+                return row.kind=="HighEnergy" || row.status!=check_outcome::pass;
+            }), "residue-only check changed coverage or claimed more work");
+    screen = validation_detail::residue_screen::run(frozen, amp_expression("0", frozen.external_masses()),
+                                                    settings.validation);
+    require(screen.skipped_residues.size()==15 && std::any_of(screen.checks.begin(), screen.checks.end(),
+            [](const auto& row) { return row.kind=="Physical" && row.status==check_outcome::fail; }),
+            "frozen screen ignored a mismatch on a known channel");
     const auto wrong = partial.validate(amp_expression("0", partial.external_masses()), settings.validation);
     require(!wrong.passed_available() && wrong.skipped_residues.size()==15 &&
             std::any_of(wrong.checks.begin(), wrong.checks.end(), [](const auto& row) {

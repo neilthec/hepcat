@@ -35,8 +35,17 @@ namespace fs = std::filesystem;
 using Legs = std::vector<std::string>;
 using Clock = std::chrono::steady_clock;
 
-constexpr auto usage = "sm7 ROOT SEEDS NEW_OUTPUT POINTS SEED WORKERS P1 ... P7 "
-                       "[--freeze-only|--signed-only|--export-only|--mg-only] [--state N]";
+// The eight-point sample uses the identical driver with a different arity.
+// Neither executable reads complete lower amplitudes during sewing.
+#ifdef HEPCAT_SM_EIGHT_POINT
+constexpr int leg_count = 8;
+#else
+constexpr int leg_count = 7;
+#endif
+const auto process_name = "sm" + std::to_string(leg_count);
+const auto usage = process_name + " ROOT SEEDS NEW_OUTPUT POINTS SEED WORKERS P1 ... P"
+                 + std::to_string(leg_count)
+                 + " [--freeze-only|--signed-only|--export-only|--mg-only] [--state N]";
 
 std::size_t number(std::string_view text) {
     std::size_t n = 0;
@@ -55,12 +64,13 @@ struct Run {
 };
 
 Run arguments(int argc, char** argv) {
-    if (argc < 14) throw std::invalid_argument(usage);
+    constexpr int first_option = 7 + leg_count;
+    if (argc < first_option) throw std::invalid_argument(usage);
     Run r{fs::canonical(argv[1]), fs::canonical(argv[2]), fs::absolute(argv[3]),
-          number(argv[4]), number(argv[5]), number(argv[6]), Legs(argv+7, argv+14), {}};
+          number(argv[4]), number(argv[5]), number(argv[6]), Legs(argv+7, argv+first_option), {}};
     if (!r.points || !r.workers) throw std::invalid_argument(usage);
     bool mode = false;
-    for (int i = 14; i < argc; ++i) {
+    for (int i = first_option; i < argc; ++i) {
         const std::string_view flag = argv[i];
         if (flag == "--state" && !r.state && i+1 < argc) {
             r.state = number(argv[++i]);
@@ -251,7 +261,7 @@ bool external(const Run& r, const std::vector<State>& family) {
     if (const auto* value = std::getenv("HEPCAT_CMAKE")) options.cmake_executable = value;
     options.progress = [](const std::string& stage) { std::cout << stage << std::endl; };
     spinas_export_options writer_options;
-    writer_options.name = "sm7";
+    writer_options.name = process_name;
     writer_options.expected_spin_sums = options.expected_spin_sums();
     writer_options.spinas_directory = location("HEPCAT_SPINAS_DIR", r.root.parent_path() / "spinas");
     writer_options.runtime_directory = options.runtime_directory;

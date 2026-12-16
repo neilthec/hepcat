@@ -15,6 +15,7 @@
 
 namespace hepcat {
 namespace generation { struct plan; }
+namespace validation_detail { struct residue_screen; }
 struct sewing_model;
 
 struct factorization_options {
@@ -227,9 +228,11 @@ private:
     const amp_expression& complete_energy_components(const amp_expression&, const high_energy_options&);
     bool try_wide_channel_sum(const factorization_options&);
     bool complete_color_rows(const factorization_options*, const high_energy_options*, const amp_expression* seed);
+    friend struct validation_detail::residue_screen;
+    enum class validation_scope { full, feynman, residues };
     validation_report validate_impl(amp_expression candidate, const amp_expression* original,
                                     const validation_options&, const amp_expression* reference = nullptr,
-                                    bool full_validation = true);
+                                    validation_scope scope = validation_scope::full);
     amplitude& generate_rows(bool diagrams, bool products, bool feynman, std::size_t workers,
                              bool search = true, bool resolve_emission = false,
                              const std::vector<generation::plan>* channel_plans = nullptr);

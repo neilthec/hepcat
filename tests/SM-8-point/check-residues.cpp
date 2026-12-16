@@ -1,0 +1,172 @@
+// Check the denominators and available residues of frozen eight-point amplitudes.
+// hepcat-sm-eight-residues MODELS FROZEN_DATA NEW_OUTPUT SEED WORKERS [STATE]
+//                        [--samples-per-cut N] [--poles-only]
+// Supply the SM models directory containing the complete six-point parts.
+// No seven-point table is loaded, even if a newer model contains one.
+#include "hepcat.hpp"
+#include "validation_inventory.hpp"
+#include "../SM-6-point/expression-archive.hpp"
+#include "../construction-progress.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
+
+namespace {
+using namespace hepcat;
+namespace fs = std::filesystem;
+
+unsigned number(std::string_view token) {
+    unsigned n = 0;
+    const auto end = token.data() + token.size();
+    const auto result = std::from_chars(token.data(), end, n);
+    if (result.ec != std::errc{} || result.ptr != end) throw std::invalid_argument("Expected an unsigned integer");
+    return n;
+}
+
+std::string label(const numerator_shell& cut) {
+    std::ostringstream out;
+    out << "PropDen[Mom[Multiparticle[";
+    for (std::size_t i = 0; i < cut.legs.size(); ++i) out << (i ? "," : "") << cut.legs[i];
+    out << "]]," << cut.mass << "]";
+    return out.str();
+}
+
+std::string field(std::string text) {
+    for (auto& c : text) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    return text;
+}
+
+// Canonical channel labels count a split and its complement only once.
+// At eight points a split of two external legs from six requires a three-
+// and a seven-point amplitude. A 3|5 or 4|4 split needs at most six points.
+bool check(const fs::path& dir, unsigned state, const model& lower, Algebra& a,
+           const sm_catalog::saved_expression& graph, const validation_options& options, bool poles_only) {
+    std::vector<Id> masses;
+    for (std::size_t i = 0; i < graph.particles.size(); ++i) {
+        const auto mass = a.parse(lower.particle(graph.particles[i]).mass);
+        if (mass != a.parse(graph.masses[i])) throw std::invalid_argument("Inconsistent external masses");
+        masses.push_back(mass);
+    }
+    a.setKinematics(std::move(masses), {});
+    const auto sewing = lower.matched_sewing_inputs();
+    const auto allowed = validation_detail::sewing_channel_shells(sewing->blocks.vertices, graph.particles);
+    const auto bad = validation_detail::nonphysical_factors(a, graph.root, allowed);
+    std::set<std::string> unavailable;
+    for (const auto& cut : allowed) if (cut.legs.size() == 2) unavailable.insert(label(cut));
+
+    fs::create_directory(dir);
+    std::ofstream rows(dir / "residues.tsv");
+    rows.exceptions(std::ios::badbit | std::ios::failbit);
+    rows << "kind\tlabel\tstatus\tsamples\tdetail\n"
+         << "PoleLocations\tDenominators\t" << (bad.empty() ? "PASS" : "FAIL") << "\t0\t"
+         << (bad.empty() ? "All denominators are physical" : field(a.format(bad.front()))) << std::endl;
+    bool ok = bad.empty();
+    std::size_t checked = 0, skipped = 0;
+    if (!poles_only) {
+        amplitude test(graph.particles, lower);
+        const amp_expression candidate(a, graph.root, graph.masses);
+        const auto report = validation_detail::residue_screen::run(test, candidate, options);
+        std::set<std::string> seen;
+        bool reference_free = false;
+        for (const auto& r : report.checks) {
+            rows << r.kind << '\t' << field(r.label) << '\t' << notebook_output::status(r.status)
+                 << '\t' << r.samples << '\t' << field(r.detail) << '\n';
+            ok &= r.status == check_outcome::pass;
+            if (r.kind == "Reference") reference_free = true;
+            if (r.kind == "Physical" && r.samples) {
+                ++checked;
+                ok &= !unavailable.count(r.label) && seen.insert(r.label).second;
+            }
+        }
+        for (const auto& note : report.skipped_residues) {
+            const auto sep = note.find(" needs ");
+            if (sep == std::string::npos) throw std::runtime_error("Missing lower amplitude label");
+            const auto pole = note.substr(0, sep);
+            rows << "Physical\t" << pole << "\tSKIPPED\t0\t" << field(note.substr(sep + 1)) << '\n';
+            ++skipped;
+            // A missing four-, five- or six-point target requires investigation.
+            ok &= unavailable.erase(pole) == 1;
+        }
+        ok &= reference_free && unavailable.empty() && (checked || skipped == allowed.size());
+    }
+    rows.close();
+    const auto status = !ok ? "REVIEW" : poles_only ? "LOCATIONS_PASS" : "AVAILABLE_PASS";
+    std::ofstream audit(dir / "audit.tsv");
+    audit.exceptions(std::ios::badbit | std::ios::failbit);
+    audit << "state\tseed\tsamples_per_cut\tmode\tallowed_poles\tnonphysical\tchecked\tskipped\tstatus\n"
+          << state << '\t' << *options.seed << '\t' << (poles_only ? 0 : options.samples_per_cut)
+          << '\t' << (poles_only ? "locations" : "residues") << '\t' << allowed.size()
+          << '\t' << bad.size() << '\t' << checked << '\t' << skipped << '\t' << status << '\n';
+    audit.close();
+    std::cout << "State " << state << ' ' << status << ", " << bad.size() << " nonphysical factors, "
+              << checked << " residues sampled, " << skipped << " skipped" << std::endl;
+    return ok;
+}
+} // namespace
+
+int main(int argc, char** argv) try {
+    if (argc < 6) throw std::invalid_argument("Expected MODELS FROZEN_DATA NEW_OUTPUT SEED WORKERS [STATE]");
+    const fs::path input = fs::path(argv[2]) / "expressions", output = argv[3];
+    validation_options options;
+    options.seed = number(argv[4]);
+    options.workers = number(argv[5]);
+    bool poles_only = false;
+    std::optional<unsigned> selected;
+    for (int i = 6; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--poles-only") poles_only = true;
+        else if (arg == "--samples-per-cut" && i + 1 < argc) options.samples_per_cut = number(argv[++i]);
+        else if (!selected) selected = number(arg);
+        else throw std::invalid_argument("Unexpected option");
+    }
+    if (!options.workers || options.samples_per_cut < 4)
+        throw std::invalid_argument("Use positive workers and at least four samples per cut");
+    std::set<unsigned> states;
+    if (selected) states.insert(*selected);
+    else for (const auto& entry : fs::directory_iterator(input))
+        if (entry.path().extension() == ".expr") states.insert(number(entry.path().stem().string()));
+    if (states.empty() || !fs::create_directories(output))
+        throw std::invalid_argument("Use a nonempty input and a fresh output directory");
+
+    const model lower(argv[1], 2, "SM", poles_only ? 4 : 6);
+    if (!poles_only && std::none_of(lower.vertices().begin(), lower.vertices().end(),
+                                   [](const auto& row) { return row.legs.size() == 6; }))
+        throw std::invalid_argument("Missing six-point model parts");
+    std::vector<std::string> family;
+    bool ok = true;
+    for (auto state : states) {
+        const auto file = input / (std::to_string(state) + ".expr");
+        Algebra a;
+        std::ifstream stream(file);
+        const auto graph = sm_catalog::read_expression(stream, a);
+        if (graph.particles.size() != 8) throw std::invalid_argument("Wrong archive multiplicity");
+        auto names = graph.particles;
+        unsigned count = 1, mask = 0;
+        for (auto& name : names) {
+            const auto& p = lower.particle(name);
+            if (p.spin2 != 2 || p.mass != "0") continue;
+            const auto suffix = name.substr(name.size() - 2);
+            if (suffix == ".-") mask |= count;
+            else if (suffix != ".+") throw std::invalid_argument("Unlabeled massless vector");
+            name.resize(name.size() - 2);
+            count *= 2;
+        }
+        if (family.empty()) family = names;
+        if (names != family || mask != state || (!selected && states.size() != count))
+            throw std::invalid_argument("Missing or mismatched helicity states");
+        std::cout << "Checking " << file.string() << std::endl;
+        ok &= check(output / std::to_string(state), state, lower, a, graph, options, poles_only);
+    }
+    return ok ? 0 : 1;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 2;
+}

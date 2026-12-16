@@ -185,10 +185,13 @@ template<class T> std::string labels(const std::vector<T>& side) {
 
 std::vector<generation::plan> available_channels(
         const generation::matched_vertices& blocks, const model& lower, const legs& particles,
-        std::vector<numerator_shell>& skipped, std::vector<std::string>& notes) {
+        std::vector<numerator_shell>& skipped, std::vector<std::string>& notes,
+        bool require_catalog_arity) {
     std::map<legs, bool> stored;
+    std::size_t largest = 0;
     for (const auto& row : lower.vertices()) {
         if (row.legs.size() >= particles.size()) continue;
+        largest = std::max(largest, row.legs.size());
         auto key = row.legs;
         std::sort(key.begin(), key.end());
         stored[key] = !row.pending_constructive_derivation;
@@ -203,8 +206,11 @@ std::vector<generation::plan> available_channels(
                     .push_back(particles[i]);
             std::sort(left.begin(), left.end());
             std::sort(right.begin(), right.end());
-            if ((!stored.count(left) && implicit_zero(blocks, left)) ||
-                (!stored.count(right) && implicit_zero(blocks, right))) continue;
+            // A catalog-only screen must identify higher multiplicities it
+            // never loaded, even when a helicity selection rule is known.
+            if ((!require_catalog_arity || std::max(left.size(), right.size()) <= largest) &&
+                ((!stored.count(left) && implicit_zero(blocks, left)) ||
+                 (!stored.count(right) && implicit_zero(blocks, right)))) continue;
             for (const auto* side : {&left, &right}) {
                 const auto it = stored.find(*side);
                 if (it == stored.end() || !it->second) missing.insert(*side);
@@ -268,12 +274,19 @@ validation_report amplitude::validate(const amp_expression& candidate, const val
 
 numerical_check amplitude::screen_feynman(const amp_expression& candidate, const validation_options& options) {
     if (!feynman_model_) throw std::invalid_argument("A signed screen requires a Feynman model");
-    auto report = validate_impl(candidate, nullptr, options, nullptr, false);
+    auto report = validate_impl(candidate, nullptr, options, nullptr, validation_scope::feynman);
     for (auto& row : report.numerical)
         if (row.kind == "Feynman") return std::move(row);
     numerical_check unresolved{"Feynman"};
     unresolved.detail = report.numerical.empty() ? "No comparison completed" : report.numerical.back().detail;
     return unresolved;
+}
+
+validation_report validation_detail::residue_screen::run(
+        amplitude& process, const amp_expression& candidate, const validation_options& options) {
+    if (!process.sewing_model_)
+        throw std::invalid_argument("The residue screen needs a sewing model to identify missing channels");
+    return process.validate_impl(candidate, nullptr, options, nullptr, amplitude::validation_scope::residues);
 }
 
 validation_report amplitude::validate_against(const amp_expression& reference, const validation_options& options) {
@@ -285,9 +298,10 @@ validation_report amplitude::validate_against(const amp_expression& reference, c
 
 validation_report amplitude::validate_impl(amp_expression candidate, const amp_expression* original,
                                            const validation_options& options, const amp_expression* reference,
-                                           bool full_validation) {
+                                           validation_scope scope) {
+    const bool residues_only = scope == validation_scope::residues;
     if (!options.points) throw std::invalid_argument("At least one numerical sample is required");
-    if (full_validation && options.points < 10000)
+    if (scope == validation_scope::full && options.points < 10000)
         throw std::invalid_argument("validation requires at least 10000 phase-space points");
     if (!std::isfinite(options.relative_tolerance) || !std::isfinite(options.absolute_tolerance) ||
         options.relative_tolerance < 0 || options.absolute_tolerance < 0)
@@ -311,7 +325,7 @@ validation_report amplitude::validate_impl(amp_expression candidate, const amp_e
         static_cast<std::uint64_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count()));
     validation_report report;
     report.seed = seed;
-    report.requested = options.points;
+    report.requested = residues_only ? 0 : options.points;
     const auto bound = options.energy_bound.value_or(4 - static_cast<int>(masses.size()));
     std::vector<int> colors;
     if (vertices_model_) {
@@ -322,7 +336,7 @@ validation_report amplitude::validate_impl(amp_expression candidate, const amp_e
             colors.push_back(p.color == 3 && mapped == p.antiname ? -3 : p.color);
         }
     }
-    if (full_validation) {
+    if (scope != validation_scope::feynman) {
         high_energy_options exact;
         exact.parameter_points = options.exact_parameter_points;
         try {
@@ -330,12 +344,12 @@ validation_report amplitude::validate_impl(amp_expression candidate, const amp_e
             // when the lower-point products have yet to be generated.
             std::optional<amplitude> staged;
             std::vector<numerator_shell> skipped;
-            if (direct_sewn_) {
+            if (direct_sewn_ || residues_only) {
                 if (!sewing_model_) throw std::logic_error("Missing sewing inputs for residue validation");
                 staged = *this;
                 staged->channels_model_ = sewing_validation_model(*sewing_model_, channels_model_ ? &*channels_model_ : nullptr);
                 const auto plans = available_channels(sewing_model_->blocks, *staged->channels_model_, particles_,
-                                                      skipped, report.skipped_residues);
+                                                      skipped, report.skipped_residues, residues_only);
                 staged->channels_generated_ = false;
                 staged->products_.clear();
                 staged->generate_rows(false, true, false, options.workers, true, false, &plans);
@@ -348,12 +362,13 @@ validation_report amplitude::validate_impl(amp_expression candidate, const amp_e
                 inventory.bind_model_parameters(tree, root, exact, true);
             report.checks = validation_detail::sewing_builtin_checks(
                 inventory, candidate, bound, exact.parameter_points, options.samples_per_cut,
-                options.energy_directions, seed, colors, options.workers, skipped);
+                options.energy_directions, seed, colors, options.workers, skipped, residues_only);
         } catch (const std::exception& e) {
             report.checks.push_back(
                 {"BuiltIn", "External-kinematics checks", check_outcome::unresolved, 0, e.what()});
         }
     }
+    if (residues_only) return report;
 
     try {
         std::vector<probe> probes;

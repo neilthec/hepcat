@@ -20,10 +20,12 @@ physical = runpy.run_path(str(SIX / "physical-external.py"))
 four_point = runpy.run_path(str(SIX / "sewing_seeds.py"))["FOUR_POINT_INPUTS"]
 
 
-def members(legs):
+def members(legs, *, leg_count=7):
     """The driver numbers the first vector with the low bit. Join by signs."""
-    if len(legs) != 7:
-        raise ValueError("Expected seven all-incoming particle names")
+    if leg_count not in (7, 8) or len(legs) != leg_count:
+        raise ValueError(f"Expected {leg_count} all-incoming particle names")
+    if any(name.endswith((".+", ".-")) for name in legs):
+        raise ValueError("Give the whole family with unlabeled photons and gluons")
     vectors = [i for i, name in enumerate(legs) if name in ("A", "G")]
     result = {}
     for index in range(1 << len(vectors)):
@@ -53,9 +55,9 @@ def graph(path, legs, size):
     """Hash the archive in blocks since large graphs can exceed laptop RAM."""
     digest = hashlib.sha256()
     with path.open("rb") as source:
-        header = [source.readline() for _ in range(9)]
+        header = [source.readline() for _ in range(2 + len(legs))]
         count, nodes = map(int, header[1].split())
-        if (header[0] != b"HEPCAT-EXPRESSION-GRAPH 1\n" or count != 7 or nodes < 1
+        if (header[0] != b"HEPCAT-EXPRESSION-GRAPH 1\n" or count != len(legs) or nodes < 1
                 or any(not line.startswith(f'"{leg}" "'.encode()) for line, leg in zip(header[2:], legs))):
             raise ValueError(f"Unexpected graph or external particles in {path}")
         digest.update(b"".join(header))
@@ -104,24 +106,25 @@ def signed_check(row, points, seed, zero):
     return replays, errors[1], errors[3]
 
 
-def madgraph_check(mg, family, points, seed):
+def madgraph_check(mg, family, points, seed, *, graphs=None):
     exits = (mg / "engine-exits.tsv").read_text().splitlines()
     if exits != ["configuration\tcalchep\tmadgraph", "0\tSKIPPED\t0"]:
         raise ValueError("Incomplete MadGraph run")
-    count = physical["verify"]["verify_madgraph"](mg, points, seed, 7)
-    pdgs, spins, massless, states = physical["external_states"](ROOT / "models/prtcls1.mdl", family, 7)
+    n = len(next(iter(family.values())))
+    count = physical["verify"]["verify_madgraph"](mg, points, seed, n)
+    pdgs, spins, massless, states = physical["external_states"](ROOT / "models/prtcls1.mdl", family, n)
     config = json.loads((mg / "madevent-config.json").read_bytes())
     report = json.loads((mg / "madgraph-comparison.json").read_bytes())
     reference = json.loads(report["ReferenceBuildJSON"])
     if (count != len(states) or len(config["HelicityConfigurations"]) != count
             or set(map(tuple, config["HelicityConfigurations"])) != states
-            or config["Spin2"] != spins or config["LegOrder"] != list(range(1, 8))
+            or config["Spin2"] != spins or config["LegOrder"] != list(range(1, n + 1))
             or [m == 0 for m in config["Masses"]] != massless
             or type(config["FixedHelicitySpinSum"]) is not bool):
         raise ValueError("Different SPINAS spin states or external legs")
-    if (reference["Status"] != "READY" or reference["ExternalCount"] != 7
+    if (reference["Status"] != "READY" or reference["ExternalCount"] != n
             or reference["ExcludedParticles"] or reference["MadGraphRestriction"]
-            or len(reference["Masses"]) != 7
+            or len(reference["Masses"]) != n
             or any(not math.isfinite(a) or a < 0 or not math.isclose(a, b, rel_tol=2e-10)
                    for a, b in zip(config["Masses"], reference["Masses"]))):
         raise ValueError("MadGraph restrictions or external masses differ")
@@ -137,6 +140,14 @@ def madgraph_check(mg, family, points, seed):
     relative, absolute = [], []
     for row in report["Rows"]:
         if row["ExpectedExactZero"] is True:
+            # An absolute bound is meaningful only for the corresponding
+            # zero amplitude. A zero sum requires every helicity to vanish.
+            if graphs is not None:
+                signs = "".join("+" if h > 0 else "-" for h, s, m in
+                                zip(row["Helicities"], spins, massless) if s == 2 and m)
+                labels = family if row["Kind"] == "PolarizationSum" else [signs or "none"]
+                if not all(graphs[h][1] for h in labels):
+                    raise ValueError("MadGraph zero exemption lacks a zero frozen graph")
             if not row["MaximumAbsoluteError"] <= row["ZeroAbsoluteTolerance"] <= 1e-22:
                 raise ValueError("Exact-zero MadGraph residual exceeds tolerance")
             absolute.append(row["MaximumAbsoluteError"])
@@ -153,12 +164,12 @@ def madgraph_check(mg, family, points, seed):
 
 
 def verify(signed: list[Path], mg: Path, legs: list[str], points: int, seed: int,
-           *, signed_points=None, signed_seed=None):
+           *, signed_points=None, signed_seed=None, leg_count=7):
     signed_points = points if signed_points is None else signed_points
     signed_seed = seed if signed_seed is None else signed_seed
     if points < 10000 or signed_points < 1 or min(seed, signed_seed) < 0:
-        raise ValueError("Invalid seven-point sample count or seed")
-    family = members(legs)
+        raise ValueError(f"Invalid {leg_count}-point sample count or seed")
+    family = members(legs, leg_count=leg_count)
     indices = {h: i for i, h in enumerate(family)}
     inputs = json.loads((mg / "sewing-inputs.json").read_bytes())
     rows = inputs["inputs"]
@@ -174,7 +185,7 @@ def verify(signed: list[Path], mg: Path, legs: list[str], points: int, seed: int
         # The numerical gluon validator operates directly on the MG export's
         # frozen graphs. It never changes the original export's status file.
         shared = path == mg and (mg / "status").read_text().strip() == "MG_PASS"
-        if shared and list(legs) != ["G"] * 7:
+        if shared and list(legs) != ["G"] * leg_count:
             raise ValueError("Expected a separate signed run for this family")
         frozen = graphs if path == mg else construction(path, family, indices, inputs, {"SIGNED_PASS", "PASS"})
         rows = table(path / "signed.tsv", indices)
@@ -189,7 +200,7 @@ def verify(signed: list[Path], mg: Path, legs: list[str], points: int, seed: int
             checked[h] = signed_check(row, signed_points, signed_seed, graphs[h][1])
     if checked.keys() != family.keys():
         raise ValueError(f"Missing signed states {sorted(family.keys() - checked.keys())}")
-    external = madgraph_check(mg, family, points, seed)
+    external = madgraph_check(mg, family, points, seed, graphs=graphs)
     return dict(status="PASS", legs=legs, states=len(family), points=points, seed=seed,
                 signed_points=signed_points, signed_seed=signed_seed,
                 signed_comparisons=len(family) * signed_points,

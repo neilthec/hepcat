@@ -316,7 +316,7 @@ std::vector<builtin_check> validation_detail::sewing_builtin_checks(
         const amplitude& process, const amp_expression& expression, int bound,
         const validation_parameter_points& parameter_points, std::size_t samples_per_cut,
         std::size_t energy_directions, std::size_t offset, const std::vector<int>& color_representations,
-        std::size_t workers, const std::vector<numerator_shell>& unavailable) {
+        std::size_t workers, const std::vector<numerator_shell>& unavailable, bool residues_only) {
     if (samples_per_cut < 4 || energy_directions == 0)
         throw std::invalid_argument(
             "validation requires all four cut branches and at least one energy direction");
@@ -403,6 +403,7 @@ std::vector<builtin_check> validation_detail::sewing_builtin_checks(
                 });
             });
         }
+        if (residues_only) return rows;
         std::set<Id> finals;
         for (const auto& version : versions)
             finals.insert(version.front());
@@ -414,8 +415,11 @@ std::vector<builtin_check> validation_detail::sewing_builtin_checks(
             return energy_check(a, id, bound, points, energy_directions, offset + 2, workers);
         }));
     } catch (const std::exception& error) {
-        for (const auto& kind : {"Physical", "Spurious", "HighEnergy"})
-            rows.push_back({kind, "External-kinematics checks", unresolved, 0, error.what()});
+        if (residues_only)
+            rows.push_back({"Physical", "Residue screen", unresolved, 0, error.what()});
+        else
+            for (const auto& kind : {"Physical", "Spurious", "HighEnergy"})
+                rows.push_back({kind, "External-kinematics checks", unresolved, 0, error.what()});
     }
     return rows;
 }
