@@ -60,6 +60,29 @@ void contraction_tests() {
             "the summed momentum of a fermion current");
     rejects([&] { convert("Times[" + current + ",Plus[LorentzMomentum[Mom[3],i],LorentzMomentum[Mom[4],j]]]"); },
             "merged momenta with different Lorentz indices");
+    // Nine currents with gamma (1 - gamma5) would produce 4^9 terms.
+    // Each current must reduce to twice its left-handed component first.
+    std::vector<Id> projected;
+    const auto bar = a.parse("FermionBar[1,m,\"Dirac\"]"), ket = a.parse("FermionKet[2,m,\"Dirac\"]");
+    for (int i = 0; i < 9; ++i) {
+        auto mu = a.atom("mu" + std::to_string(i)), gamma = a.call("DiracGamma", {mu});
+        auto vector = a.call("DiracChain", {bar, a.call("DiracWord", {gamma}), ket});
+        auto axial = a.call("DiracChain", {bar, a.call("DiracWord", {gamma, a.atom("DiracGamma5")}), ket});
+        projected.push_back(a.add({vector, a.mul({a.integer(-1), axial})}));
+        projected.push_back(a.call("LorentzMomentum", {a.parse("Mom[3]"), mu}));
+    }
+    const auto left_chain = a.parse("SpinorChain[Spinor[\"Spin\",\"Square\",1],Mom[3],Spinor[\"Spin\",\"Angle\",2]]");
+    require(feynman_to_spinors(a, a.mul(projected)) == a.pow(a.mul({a.integer(2), left_chain}), 9),
+            "project chiral currents before multiplying them");
+    // Internal color indices must stay exposed even when couplings combine.
+    auto v = a.parse("DiracChain[FermionBar[1,m,\"L\"],DiracWord[DiracGamma[i]],FermionKet[2,m,\"L\"]]");
+    auto ax = a.parse("DiracChain[FermionBar[1,m,\"L\"],DiracWord[DiracGamma[i],DiracGamma5],FermionKet[2,m,\"L\"]]");
+    auto color = a.parse("ColorDelta[ColorIndex[1],k]"), partner = a.parse("ColorDelta[k,ColorIndex[2]]");
+    auto colored = a.add({a.mul({a.atom("gv"), color, v}), a.mul({a.atom("ga"), color, ax})});
+    auto contracted = a.mul({partner, colored, a.parse("LorentzMomentum[Mom[3],i]")});
+    require(feynman_to_spinors(a, contracted) ==
+                a.mul({color, partner, a.parse("Plus[gv,Times[-1,ga]]"), left_chain}),
+            "keep open color factors outside the collected coupling");
     // Seventeen independent symmetric polarizations would multiply out to
     // 2^17 choices merely because the diagram also has a fermion chain.
     const std::string left =

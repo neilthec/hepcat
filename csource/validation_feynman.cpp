@@ -4,6 +4,7 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 
 namespace hepcat {
 namespace {
@@ -18,6 +19,9 @@ struct matrix {
     matrix_kind kind;
     Id arg = 0;
     int block = 0; // 0 is sigma, 1 is barsigma
+    bool operator<(const matrix& rhs) const {
+        return std::tie(kind, arg, block) < std::tie(rhs.kind, rhs.arg, rhs.block);
+    }
 };
 using word = std::vector<matrix>;
 const matrix eps{matrix_kind::epsilon};
@@ -50,10 +54,16 @@ word transpose(const word& w, int& sign) {
 struct boundary {
     Id spinor;
     int block;
+    bool operator<(const boundary& rhs) const {
+        return std::tie(spinor, block) < std::tie(rhs.spinor, rhs.block);
+    }
 };
 struct chain {
     std::optional<boundary> left, right;
     word matrices;
+    bool operator<(const chain& rhs) const {
+        return std::tie(left, right, matrices) < std::tie(rhs.left, rhs.right, rhs.matrices);
+    }
 };
 enum class tensor_kind { metric, momentum, polarization };
 struct tensor {
@@ -259,6 +269,31 @@ class conversion {
         Id p = a.call("Mom", {a.call("Multiparticle", std::move(legs))});
         return tensor{tensor_kind::momentum, p, index};
     }
+    // Gamma5 is already a sign in dirac(). Collect equal Weyl words on a
+    // single line before taking products of independent lines. In particular,
+    // the forbidden chirality of a projector cancels exactly at this stage.
+    void collect_currents(terms& sum) {
+        if (sum.size() < 2 || !std::all_of(sum.begin(), sum.end(), [](const term& t) {
+                return t.chains.size() == 1 && t.tensors.empty();
+            }))
+            return;
+        std::map<std::pair<chain, Id>, std::vector<Id>> groups;
+        for (auto& t : sum) {
+            // Keep color and other indexed factors outside any coefficient
+            // sum so their open indices can contract with the rest of the tree.
+            std::vector<Id> indexed, coefficients;
+            for (Id f : t.scalars)
+                (leg_independent_scalar(a, f) ? coefficients : indexed).push_back(f);
+            auto key = std::make_pair(std::move(t.chains.front()), a.mul(std::move(indexed)));
+            groups[std::move(key)].push_back(a.mul(std::move(coefficients)));
+        }
+        sum.clear();
+        for (auto& [key, coefficients] : groups) {
+            Id coefficient = a.add(std::move(coefficients));
+            if (coefficient != zero)
+                sum.push_back({{key.second, coefficient}, {key.first}, {}});
+        }
+    }
     terms expansion(Id id, bool keep_vectors) {
         if (!contains_tensor(id))
             return {{{id}, {}, {}}};
@@ -288,6 +323,7 @@ class conversion {
                     expansion_limit();
                 out.insert(out.end(), std::make_move_iterator(t.begin()), std::make_move_iterator(t.end()));
             }
+            collect_currents(out);
             return out;
         }
         if (h == "Times") {
