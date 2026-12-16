@@ -95,6 +95,7 @@ def signed_check(row, points, seed, zero):
     if (row["status"] != "PASS" or row["failure_seed"] or int(row["failures"])
             or int(row["seed"]) != seed or int(row["requested"]) != points
             or int(row["compared"]) != points or not 0 <= replays <= int(row["nonzero"]) <= points
+            or (not zero and int(row["nonzero"]) == 0)
             or not all(math.isfinite(v) and v >= 0 for v in errors)
             or bool(replays) != bool(row["outlier_seed"])
             or (replays and not row["outlier_seed"].isdigit())

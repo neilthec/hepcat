@@ -60,6 +60,7 @@ python3 tests/SM-8-point/verify.py --signed "$work/run" --mg "$work/run" \
     --seed 8121649 --points 100000 --legs "$@"
 "$work/build/hepcat-sm-eight-residues" models "$work/run" "$work/cuts" 8121649 4 \
     --samples-per-cut 4
+python3 tests/SM-8-point/check_cuts.py --cuts "$work/cuts" --seed 8121649 --legs "$@"
 ```
 
 The driver expands all photon and gluon helicities. For separate jobs use
@@ -88,7 +89,16 @@ by zero. A missing lower input on another cut requires investigation.
 `AVAILABLE_PASS` means the sampled available residues agree and no
 unphysical denominator or explicit reference spinor was found. This
 focused check does not test the high-energy limit. Numerical agreement
-is evidence at the sampled points, not a proof for all kinematics.
+provides evidence at the sampled points.
+
+For some helicities an allowed channel has a vanishing lower amplitude.
+For example, in the three-gluon sample with three positive helicities the
+four-gluon factor vanishes for either intermediate helicity. HEPCAT then
+tests whether the pole cancels. The raw validation uses the label
+`Spurious` for this test. The audit counts a successful, sampled cancellation
+in `zero_targets` and in the corresponding four-by-six or five-by-five
+total. It checks the individual labels against `allowed.tsv` and rejects
+omissions, duplicates and skips without an appropriate seven-point input.
 
 The family selection writes `parents.tsv` with both external leg numbers,
 the crossed species, the seven-particle multiset and its tree connectivity.

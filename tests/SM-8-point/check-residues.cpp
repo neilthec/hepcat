@@ -59,31 +59,43 @@ bool check(const fs::path& dir, unsigned state, const model& lower, Algebra& a,
     const auto sewing = lower.matched_sewing_inputs();
     const auto allowed = validation_detail::sewing_channel_shells(sewing->blocks.vertices, graph.particles);
     const auto bad = validation_detail::nonphysical_factors(a, graph.root, allowed);
-    std::set<std::string> unavailable;
-    for (const auto& cut : allowed) if (cut.legs.size() == 2) unavailable.insert(label(cut));
+    std::set<std::string> available, unavailable;
+    for (const auto& cut : allowed)
+        (cut.legs.size() == 2 ? unavailable : available).insert(label(cut));
 
     fs::create_directory(dir);
+    // Keep a denominator inventory independent of the sampled comparison
+    // rows, so split runs can also be audited after they finish.
+    std::ofstream inventory(dir / "allowed.tsv");
+    inventory.exceptions(std::ios::badbit | std::ios::failbit);
+    inventory << "label\tneeds_seven\n";
+    for (const auto& cut : allowed)
+        inventory << field(label(cut)) << '\t' << (cut.legs.size() == 2) << '\n';
+    inventory.close();
     std::ofstream rows(dir / "residues.tsv");
     rows.exceptions(std::ios::badbit | std::ios::failbit);
     rows << "kind\tlabel\tstatus\tsamples\tdetail\n"
          << "PoleLocations\tDenominators\t" << (bad.empty() ? "PASS" : "FAIL") << "\t0\t"
          << (bad.empty() ? "All denominators are physical" : field(a.format(bad.front()))) << std::endl;
     bool ok = bad.empty();
-    std::size_t checked = 0, skipped = 0;
+    std::size_t checked = 0, skipped = 0, vanishing = 0;
     if (!poles_only) {
         amplitude test(graph.particles, lower);
         const amp_expression candidate(a, graph.root, graph.masses);
         const auto report = validation_detail::residue_screen::run(test, candidate, options);
-        std::set<std::string> seen;
         bool reference_free = false;
         for (const auto& r : report.checks) {
             rows << r.kind << '\t' << field(r.label) << '\t' << notebook_output::status(r.status)
                  << '\t' << r.samples << '\t' << field(r.detail) << '\n';
             ok &= r.status == check_outcome::pass;
             if (r.kind == "Reference") reference_free = true;
-            if (r.kind == "Physical" && r.samples) {
-                ++checked;
-                ok &= !unavailable.count(r.label) && seen.insert(r.label).second;
+            // A topology can have an identically zero lower amplitude for
+            // these helicities. A remaining denominator must then have zero
+            // residue. Require the same unique allowed pole in either case.
+            if ((r.kind == "Physical" || r.kind == "Spurious") && r.samples) {
+                if (r.kind == "Physical") ++checked;
+                else ++vanishing;
+                ok &= available.erase(r.label) == 1;
             }
         }
         for (const auto& note : report.skipped_residues) {
@@ -95,19 +107,22 @@ bool check(const fs::path& dir, unsigned state, const model& lower, Algebra& a,
             // A missing four-, five- or six-point target requires investigation.
             ok &= unavailable.erase(pole) == 1;
         }
-        ok &= reference_free && unavailable.empty() && (checked || skipped == allowed.size());
+        ok &= reference_free && unavailable.empty() && available.empty() &&
+              checked + vanishing + skipped == allowed.size();
     }
     rows.close();
     const auto status = !ok ? "REVIEW" : poles_only ? "LOCATIONS_PASS" : "AVAILABLE_PASS";
     std::ofstream audit(dir / "audit.tsv");
     audit.exceptions(std::ios::badbit | std::ios::failbit);
-    audit << "state\tseed\tsamples_per_cut\tmode\tallowed_poles\tnonphysical\tchecked\tskipped\tstatus\n"
+    audit << "state\tseed\tsamples_per_cut\tmode\tallowed_poles\tnonphysical\tchecked\tvanishing\tskipped\tstatus\n"
           << state << '\t' << *options.seed << '\t' << (poles_only ? 0 : options.samples_per_cut)
           << '\t' << (poles_only ? "locations" : "residues") << '\t' << allowed.size()
-          << '\t' << bad.size() << '\t' << checked << '\t' << skipped << '\t' << status << '\n';
+          << '\t' << bad.size() << '\t' << checked << '\t' << vanishing
+          << '\t' << skipped << '\t' << status << '\n';
     audit.close();
     std::cout << "State " << state << ' ' << status << ", " << bad.size() << " nonphysical factors, "
-              << checked << " residues sampled, " << skipped << " skipped" << std::endl;
+              << checked << " product checks, " << vanishing << " zero-residue checks, "
+              << skipped << " skipped" << std::endl;
     return ok;
 }
 } // namespace

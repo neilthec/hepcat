@@ -74,6 +74,16 @@ class Receipts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing signed"):
             self.check()
 
+    def test_nonzero_graph_requires_a_nonzero_probe(self):
+        path = self.signed[0] / "signed.tsv"
+        data = path.read_text().splitlines()
+        row = data[1].split("\t")
+        row[5] = "0"
+        data[1] = "\t".join(row)
+        path.write_text("\n".join(data) + "\n")
+        with self.assertRaisesRegex(ValueError, "Invalid signed comparison"):
+            self.check()
+
     def test_eighth_leg(self):
         path = self.signed[0] / "expressions/0.expr"
         lines = path.read_text().splitlines(keepends=True)
