@@ -38,14 +38,20 @@ The local `papers/` directory holds development references. It is excluded by
 Git. Experimental models 5 and 6 are retained in
 `tests/checks/fixtures/models/` for development and regression tests.
 
-For five- and six-point SM construction, use model 1 for diagrams and model 2
-for factorization. Model 2 contains 71 cubic rows, 357 complete nonzero
-four-point amplitudes and 1,418 complete nonzero five-point amplitudes.
-Six-point cuts can sew either a cubic and a five-point amplitude or two
-four-point amplitudes. The complete four-point amplitudes include the elementary
-quartic contributions. A missing amplitude returns zero.
-The coverage and validation provenance is described in the
-[SM catalog checks](tests/checks/README.md#sm-factorization-catalog).
+SM model 1 supplies the elementary interactions. Model 2 contains 71 cubic
+rows and the complete nonzero amplitudes through six points. There are 357
+four-point, 1,418 five-point and 5,235 six-point representatives. Keep
+`amps2.mdl` and its five `amps2.6.*.mdl` parts together. Loading model 2
+reads the parts automatically. For a five-point calculation in Mathematica,
+`ReadModel[modelDirectory, 2, "MaximumMultiplicity" -> 5]` avoids loading
+the larger six-point expressions.
+
+The complete four-point amplitudes include the elementary quartic terms.
+Sewing uses the cubic amplitudes and nine flagged four-point inputs. The
+other rows allow independent residue checks. A missing amplitude returns
+zero. See the [SM catalog checks](tests/checks/README.md#sm-factorization-catalog)
+and the [100-family seven-point sample](tests/SM-7-point/README.md).
+The sample stays outside the model.
 
 ## Try a QED amplitude
 

@@ -502,3 +502,17 @@ signed and external reports for the original graph and retain the separate
 comparison output. Only rows marked `SELECTED` produce candidate archives.
 For repeated photon or gluon species, keep one physical representative per
 multiset and check retrieval against every labeled state.
+
+The six-point catalog starts from 6,168 frozen sewing results. The signed
+Feynman checks used 100,000 points per assignment. The MadGraph checks used
+100,000 points per family for each exported helicity and the polarization
+sum. CalcHEP is optional at this multiplicity.
+
+Comparing available physical forms improved 848 representatives. Of these,
+847 have a lower complexity score and one has fewer leaves at equal score.
+Each replacement was checked against its original signed expression at
+64 additional points. The 100,000-point tests apply to the original
+expressions. The model writer also reads the five parts back together and
+retrieves all 6,168 labeled assignments. In this run, 5,296 matched
+directly after canonicalization and 872 required signed comparisons at
+eight points after relabeling.

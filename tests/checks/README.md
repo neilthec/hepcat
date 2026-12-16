@@ -78,6 +78,15 @@ these checks without opening the larger six-point parts.
 The C++ generation test sews the 15 cubic-by-five and 10 four-by-four cuts
 of the six-Higgs process and checks that every product is nonzero.
 
+Run `python3 tests/checks/test_sm_six_catalog.py` from the repository root
+to compare the six-point parts with the elementary tree inventory and the
+digests of the checked files. This reads one row at a time. The 2,992
+families give 6,168 labeled assignments and 5,239 distinct particle and
+helicity multisets. Four vanishing six-gluon multisets (zero, one, five
+or six minus helicities) use the zero lookup. The remaining 5,235 are
+stored once each. The [six-point procedure](../SM-6-point/README.md#comparing-physical-expressions-before-updating-the-catalog)
+distinguishes independent comparisons from checks of a change of form.
+
 Use the existing native Feynman comparisons and numerical export cells to
 repeat the independent validations. The colored model-export tests check
 external-index relabeling, private contraction sums and cut-index sewing,
