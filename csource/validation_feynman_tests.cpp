@@ -102,6 +102,32 @@ void contraction_tests() {
     }
     require(feynman_to_spinors(a, a.mul(mixed)) == a.mul(expected),
             "independent vectors in a diagram with a fermion current");
+    // A chain of 17 two-term vector projectors has 2^17 distributed
+    // terms. Each acts on the same vector, with eigenvalue 1 - p.p.
+    std::vector<Id> path;
+    auto index = [&](int j) { return a.atom("line" + std::to_string(j)); };
+    auto field = [&](int j) { return a.call("LorentzMomentum", {a.parse("Mom[1]"), index(j)}); };
+    path.push_back(field(0));
+    for (int j = 0; j < 17; ++j)
+        path.push_back(a.add({a.call("LorentzMetric", {index(j + j%2), index(j + 1 - j%2)}),
+                              a.mul({a.integer(-1), field(j), field(j + 1)})}));
+    path.push_back(field(17));
+    auto pp = a.parse("MomProd[1,1]");
+    auto expected_path = a.mul({pp, a.pow(a.add({a.integer(1), a.mul({a.integer(-1), pp})}), 17)});
+    require(feynman_to_spinors(a, a.mul(path)) == expected_path, "factored vector tree");
+    // End the same path at a branching vertex. Compare against directly
+    // distributing that one vertex, including both massive spin indices.
+    auto metric = [&](int i, int j) { return a.call("LorentzMetric", {index(i), index(j)}); };
+    auto e1 = a.call("PolarizationVector", {a.integer(2), index(18), a.atom("m"), a.atom("Automatic")});
+    auto e2 = a.call("PolarizationVector", {a.integer(3), index(19), a.atom("m"), a.atom("Automatic")});
+    auto vertex = a.add({a.mul({metric(17, 18), field(19)}),
+                         a.mul({metric(17, 19), field(18)}), a.mul({metric(18, 19), field(17)})});
+    auto direct = feynman_to_spinors(a, a.mul({e1, e2, vertex, field(17)}));
+    path.pop_back();
+    path.insert(path.end(), {vertex, e1, e2});
+    require(feynman_to_spinors(a, a.mul(path)) ==
+                a.mul({direct, a.pow(a.add({a.integer(1), a.mul({a.integer(-1), pp})}), 17)}),
+            "preserve polarization contractions at a branching vertex");
     // The bound still applies when two momentum sums must be distributed
     // to form scalar products, even though they each have only one index.
     std::vector<Id> large_sum;

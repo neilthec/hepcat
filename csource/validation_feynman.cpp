@@ -69,6 +69,9 @@ enum class tensor_kind { metric, momentum, polarization };
 struct tensor {
     tensor_kind kind;
     Id first, second;
+    bool operator<(const tensor& rhs) const {
+        return std::tie(kind, first, second) < std::tie(rhs.kind, rhs.first, rhs.second);
+    }
 };
 struct term {
     std::vector<Id> scalars;
@@ -486,6 +489,103 @@ class conversion {
             out.push_back(contract(std::move(t)));
         return scalar_products.emplace(key, a.add(std::move(out))).first->second;
     }
+    // A scalar/vector tree needs no global distribution of its tensor sums.
+    // Contract an external vector into an adjacent vertex or propagator,
+    // then add coefficients of identical remaining tensors. This computes
+    // the same independent reference, keeping repeated subexpressions shared.
+    // Leave general contractions and powers to the ordinary converter.
+    std::optional<Id> vector_tree(const Node& n) {
+        if (local(n) != "Times" || n.args.size() < 8) return {};
+        struct factor {
+            std::vector<Id> indices;
+            terms values;
+        };
+        std::vector<factor> factors;
+        std::vector<Id> scalars;
+        std::map<Id, unsigned> uses;
+        // Small diagrams are cheaper to distribute directly.
+        constexpr size_t min_combinations = 256;
+        size_t combinations = 1;
+        for (Id child : n.args) {
+            if (!contains_tensor(child)) {
+                scalars.push_back(child);
+                continue;
+            }
+            auto values = expansion(child, true);
+            if (values.empty()) return {};
+            std::vector<Id> indices;
+            for (const auto& t : values) {
+                if (!t.chains.empty() || t.tensors.empty()) return {};
+                for (Id s : t.scalars)
+                    if (!leg_independent_scalar(a, s)) return {};
+                std::vector<Id> ports;
+                for (auto f : t.tensors) {
+                    if (f.kind == tensor_kind::metric) ports.push_back(f.first);
+                    ports.push_back(f.second);
+                }
+                std::sort(ports.begin(), ports.end());
+                if (std::adjacent_find(ports.begin(), ports.end()) != ports.end()) return {};
+                if (indices.empty()) indices = ports;
+                if (ports != indices) return {};
+            }
+            if (combinations < min_combinations) combinations *= values.size();
+            for (Id i : indices) ++uses[i];
+            factors.push_back({std::move(indices), std::move(values)});
+        }
+        if (combinations < min_combinations) return {};
+        for (auto [i, count] : uses)
+            if (count != 2) return {};
+        for (;;) {
+            auto leaf = std::find_if(factors.begin(), factors.end(),
+                                     [](const factor& f) { return f.indices.size() == 1; });
+            if (leaf == factors.end()) break;
+            Id i = leaf->indices.front();
+            auto parent = std::find_if(factors.begin(), factors.end(), [&](const factor& f) {
+                return &f != &*leaf && std::binary_search(f.indices.begin(), f.indices.end(), i);
+            });
+            if (parent == factors.end()) return {};
+            checked_product(leaf->values.size(), parent->values.size());
+            if (leaf->values.size() == 1) {
+                auto& common = leaf->values.front().scalars;
+                scalars.insert(scalars.end(), common.begin(), common.end());
+                common.clear();
+            }
+            std::map<std::vector<tensor>, std::vector<Id>> sums;
+            for (const term& l : leaf->values)
+                for (const term& p : parent->values) {
+                    tensor field = l.tensors.front();
+                    auto fields = p.tensors;
+                    auto target = std::find_if(fields.begin(), fields.end(), [i](tensor f) {
+                        return f.second == i || (f.kind == tensor_kind::metric && f.first == i);
+                    });
+                    if (target == fields.end()) return {};
+                    auto coefficients = p.scalars;
+                    coefficients.insert(coefficients.end(), l.scalars.begin(), l.scalars.end());
+                    if (target->kind == tensor_kind::metric) {
+                        field.second = target->first == i ? target->second : target->first;
+                        *target = field;
+                    } else {
+                        coefficients.push_back(vector_dot(field, *target));
+                        fields.erase(target);
+                    }
+                    std::sort(fields.begin(), fields.end());
+                    sums[std::move(fields)].push_back(a.mul(std::move(coefficients)));
+                }
+            parent->indices.erase(std::lower_bound(parent->indices.begin(), parent->indices.end(), i));
+            parent->values.clear();
+            for (auto& [fields, coefficients] : sums) {
+                Id value = a.add(std::move(coefficients));
+                if (fields.empty()) scalars.push_back(value);
+                else if (value != zero) parent->values.push_back({{value}, {}, fields});
+            }
+            if (!parent->indices.empty() && parent->values.empty()) return {};
+            leaf->indices.clear();
+            leaf->values.clear();
+        }
+        for (const auto& f : factors)
+            if (!f.indices.empty()) return {}; // a loop
+        return a.mul(std::move(scalars));
+    }
     Id contract(term t) {
         std::map<Id, size_t> counts;
         for (auto tensor : t.tensors) {
@@ -599,6 +699,7 @@ class conversion {
     Id run(Id expression) {
         if (!contains_tensor(expression))
             return expression;
+        if (auto value = vector_tree(a.node(expression))) return *value;
         std::vector<Id> converted;
         for (auto& t : expansion(expression, true))
             converted.push_back(contract(std::move(t)));
