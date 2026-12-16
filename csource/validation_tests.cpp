@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     try {
         if (argc != 3)
             throw std::runtime_error("expected constructive and CalcHEP model directories");
-        model v(argv[1], 3), f(argv[1], 4), q(argv[2], 2);
+        model v(argv[1], 3), f(argv[1], 4, {}, 4), q(argv[2], 2);
         validation_options opts;
         opts.seed = 41711;
         opts.workers = 3;
@@ -60,6 +60,26 @@ int main(int argc, char** argv) {
         require(numerical(positive, "Feynman").max_absolute_error ==
                     numerical(again, "Feynman").max_absolute_error,
                 "parallel evaluation changed the validation sample");
+        auto same_energy = [](const validation_report& x, const validation_report& y,
+                              check_outcome expected) {
+            auto energy = [](const validation_report& report) -> const builtin_check& {
+                for (const auto& check : report.checks)
+                    if (check.kind == "HighEnergy") return check;
+                throw std::runtime_error("missing high-energy test");
+            };
+            const auto& a = energy(x);
+            const auto& b = energy(y);
+            require(a.status == expected && a.status == b.status && a.samples == b.samples &&
+                        a.samples > 0 && a.label == b.label && a.detail == b.detail,
+                    "parallel energy charts changed the result or first witness");
+        };
+        same_energy(positive, again, check_outcome::pass);
+        auto strict = opts;
+        strict.energy_bound = -8;
+        auto parallel_failure = electrons.validate(strict);
+        strict.workers = 1;
+        same_energy(parallel_failure, electrons.validate(strict), check_outcome::fail);
+
         try {
             auto small = opts;
             small.points = 9999;
@@ -73,7 +93,7 @@ int main(int argc, char** argv) {
         require(photons.diagrams().size() == 2 && photons.factorization_products().size() == 2 &&
                     photons.feynman_diagrams().size() == 2 && photons.feynman_diagrams()[0].shells.empty(),
                 "three-role generation or Feynman internal-shell error");
-        model sm(argv[1], 1), sf(argv[1], 2), calc(argv[2], 1);
+        model sm(argv[1], 1), sf(argv[1], 2, {}, 4), calc(argv[2], 1);
         amplitude higgs({"h", "h", "h", "h"}, sm, sf, calc);
         higgs.generate(4).complete_high_energy();
         auto scalar = higgs.validate(opts);

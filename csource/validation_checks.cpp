@@ -6,6 +6,7 @@
 #include "native_fit.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <limits>
 #include <set>
 
@@ -182,25 +183,44 @@ builtin_check spurious(Algebra& a, const cut_inventory& inventory, const std::ve
 }
 
 builtin_check energy_check(const Algebra& a, Id final, int bound, const std::vector<point>& points,
-                           std::size_t energy_directions, std::size_t offset) {
+                           std::size_t energy_directions, std::size_t offset, std::size_t workers) {
     builtin_check energy{"HighEnergy", "Fixed-angle E^" + std::to_string(bound), pass, 0, {}};
     bool all_spins = true;
     try {
-        for (const auto& params : points) {
-            for (std::size_t j = 0; j < energy_directions; ++j) {
-                auto state = at_chart(offset, energy.samples, [&](auto chart) {
-                    return high_energy_validate_chart(a, final, bound, chart, params);
-                });
+        // Every direction owns its Laurent series and coherent spin grid.
+        // Keep the original chart ordinals, including on singular retries.
+        // Consume completed charts in order so the first failure, exception
+        // and sample count are identical to a serial validation.
+        if (!energy_directions || points.size() > std::numeric_limits<std::size_t>::max() / energy_directions)
+            throw std::invalid_argument("Invalid high-energy sample count");
+        const auto count = points.size() * energy_directions;
+        const auto width = std::max<std::size_t>(1, workers);
+        while (energy.samples < count && energy.status == pass) {
+            const auto start = energy.samples;
+            const auto n = std::min(count - start, width);
+            std::vector<energy_chart_validation> results(n);
+            std::vector<std::exception_ptr> errors(n);
+            fit_detail::parallel_indices(n, n, [&](std::size_t i) {
+                const auto ordinal = start + i;
+                const auto& params = points[ordinal / energy_directions];
+                try {
+                    results[i] = at_chart(offset, ordinal, [&](auto chart) {
+                        return high_energy_validate_chart(a, final, bound, chart, params);
+                    });
+                } catch (...) {
+                    errors[i] = std::current_exception();
+                }
+            });
+            for (std::size_t i = 0; i < n; ++i) {
+                if (errors[i]) std::rethrow_exception(errors[i]);
                 ++energy.samples;
-                all_spins &= state.exhaustive_spin;
-                if (!state.passes) {
+                all_spins &= results[i].exhaustive_spin;
+                if (!results[i].passes) {
                     energy.status = fail;
                     energy.detail = "A nonzero Laurent coefficient exceeds the requested power";
                     break;
                 }
             }
-            if (energy.status == fail)
-                break;
         }
         if (energy.status == pass)
             energy.detail = all_spins ? "Bound holds on each chart for every coherent spin coefficient"
@@ -391,7 +411,7 @@ std::vector<builtin_check> validation_detail::sewing_builtin_checks(
             return spurious(a, inventory, points, offset + 1, clear);
         }));
         rows.push_back(components(finals, [&](Id id) {
-            return energy_check(a, id, bound, points, energy_directions, offset + 2);
+            return energy_check(a, id, bound, points, energy_directions, offset + 2, workers);
         }));
     } catch (const std::exception& error) {
         for (const auto& kind : {"Physical", "Spurious", "HighEnergy"})
