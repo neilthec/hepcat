@@ -386,7 +386,7 @@ int main(int argc, char** argv) {
       }
       process.parameters[0] = cdouble(3, 0);
     }
-    report = validate_madgraph(process, config, options);
+    report = validate_madgraph(process, config, options, &std::cerr);
   }
   if (mode == "all_summed" && options.workers && Process::setups() != options.points) return 7;
   write_madgraph_validation_report_json(report, std::cout);
@@ -460,7 +460,15 @@ class MadGraphRuntimeTests(unittest.TestCase):
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
+        report = json.loads(result.stdout)
+        if mode in ("mixed_matched", "mixed_matched_fixed") and workers > 1:
+            # Check that the four passes actually split the work. Sparse
+            # replays need at most one worker per original outlier.
+            ranges = [int(line.split(" using ")[1].split()[0])
+                      for line in result.stderr.splitlines() if "phase-space range(s)" in line]
+            n = min(workers, len(report["MatchedBinary128"]))
+            self.assertEqual(ranges, [workers, n, n, n])
+        return report
 
     def test_raw_native_sum_has_no_averages_or_symmetry_factor(self):
         report = self.run_case("sum_api")
@@ -505,10 +513,12 @@ class MadGraphRuntimeTests(unittest.TestCase):
         # Uneven slices and nonzero offsets exercise both levels of indexing.
         # Include failed rows, a selected sum, and both precision replays.
         for mode in ("all_summed", "fast_rows", "fast_subset", "bad_summed",
-                     "mixed_replay", "mixed_replay_failure", "mixed_matched_fixed"):
+                     "mixed_replay", "mixed_replay_failure", "mixed_matched", "mixed_matched_fixed"):
             with self.subTest(mode=mode):
                 serial = self.run_case(mode, 1, 5)
                 self.assertEqual(self.run_case(mode, 3, 5), serial)
+                if mode.startswith("mixed_matched"):
+                    self.assertEqual(self.run_case(mode, 7, 5), serial)
                 if mode == "bad_summed":
                     self.assertEqual(serial["Rows"][-1]["FirstFailure"]["Point"], 6)
         self.assertEqual(self.run_case("all_summed", 0)["Status"], "ERROR")

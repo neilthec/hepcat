@@ -293,7 +293,8 @@ public:
   typedef int (*Initialize)();
   typedef void (*Evaluate)(const double*, const int*, double*);
   typedef void (*EvaluateSum)(const double*, double*);
-  explicit Reference(const std::string& path) : handle_(nullptr), evaluate_(nullptr), evaluate_sum_(nullptr) {
+  const std::string& library_path() const { return library_path_; }
+  explicit Reference(const std::string& path) : library_path_(path), handle_(nullptr), evaluate_(nullptr), evaluate_sum_(nullptr) {
     handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle_) {
       const char* error = dlerror();
@@ -370,6 +371,7 @@ public:
   Reference(const Reference&) = delete;
   Reference& operator=(const Reference&) = delete;
 private:
+  std::string library_path_;
   void* handle_;
   Evaluate evaluate_;
   EvaluateSum evaluate_sum_;
@@ -775,52 +777,6 @@ MadGraphValidationReport validate_madgraph(
         throw std::runtime_error("Rebuild the MadGraph reference with its exhaustive spin-sum interface.");
       const bool first = &reference == &native;
       const bool sparse = selective && !first;
-      // On the last pass, repeat only the rows still in disagreement. The
-      // native generator reproduces all momenta, including any range offset.
-      // Replace the spinor evaluation only at a recorded chart discrepancy.
-      auto spinor_at = [&](std::size_t row, const Momenta<Process::leg_count>& point, const int* spins,
-                           std::size_t index, ldouble original) -> ldouble {
-        if (!matched || !std::isfinite(original) || original < 0) return original;
-        const auto& indices = chart_outliers.at(row);
-        if (!std::binary_search(indices.begin(), indices.end(), index)) return original;
-        if (!std::binary_search(native_outliers[row].begin(), native_outliers[row].end(), index))
-          throw std::runtime_error("Chart replay lost the reference input.");
-        std::array<double, 4 * Process::leg_count> p{};
-        for (std::size_t slot=0; slot<Process::leg_count; ++slot)
-          for (std::size_t mu=0; mu<4; ++mu)
-            p[4*slot+mu] = static_cast<double>(point[config.leg_order[slot]][mu]);
-        // A zero in a massive helicity slot represents the entire spin basis.
-        // A current replay library can sum that basis at binary128 precision
-        // with one momentum setup. Older libraries take individual states.
-        auto evaluate = [&](const int* state) {
-          return reference.spinor_value(p.data(), state, config.leg_order, spinor_parameters);
-        };
-        ldouble squared;
-        if (spins && !reference.has_fixed_spin_sum()) {
-          typename Process::Spins states{};
-          std::copy_n(spins, Process::leg_count, states.begin());
-          squared = madgraph_detail::sum_massive_spins(
-              process, config, states, 0, [&](const typename Process::Spins& state) {
-                return evaluate(state.data());
-              });
-        } else {
-          squared = evaluate(spins);
-        }
-        const ldouble value = config.normalization * squared;
-        result.matched_points.push_back({row, options.point_offset + index + 1, original,
-                                          value, std::numeric_limits<ldouble>::quiet_NaN()});
-        return value;
-      };
-      auto record_reference = [&](std::size_t row, std::size_t index, ldouble value) {
-        if (matched && !result.matched_points.empty()) {
-          auto& saved = result.matched_points.back();
-          if (saved.row == row && saved.point == options.point_offset + index + 1)
-            saved.reference = value;
-        }
-        return value;
-      };
-
-      // Precision libraries and their chart correction statistics are serial.
       // Selective replay regenerates the same stream but evaluates only the
       // native mismatches, retaining all accepted counts and maxima.
       std::vector<bool> skip(count);
@@ -838,12 +794,25 @@ MadGraphValidationReport validate_madgraph(
         row.report = clean;
       }
       std::vector<std::unique_ptr<madgraph_detail::Reference>> copies;
-      const auto requested = first ? std::min(std::min(options.workers, options.points), std::size_t(64)) : std::size_t(1);
+      // Each range needs a private copy of the current Fortran library,
+      // including its chart state. The SPINAS bridge creates a new process
+      // per call and takes the range's chart as an explicit argument.
+      auto requested = std::min(std::min(options.workers, options.points), std::size_t(64));
+      if (sparse) {
+        std::size_t remaining = 0;
+        for (std::size_t r = 0; r < count && remaining < requested; ++r)
+          if (!skip[r]) remaining += native_outliers[r].size();
+        requested = std::min(requested, remaining);
+      }
       for (std::size_t w = 1; w < requested; ++w) {
-        auto next = madgraph_detail::private_reference(library, w);
+        auto next = madgraph_detail::private_reference(reference.library_path(), matched ? 64 + w : w);
         bool shared = next->shares_code(reference);
         for (const auto& other : copies) shared = shared || next->shares_code(*other);
         if (shared) break;
+        if (chart_replay && reference.has_spinors()) {
+          next->load_spinors(output + "/precision/spinas/spinors.so");
+          if (!massless) next->synchronize_masses(config.leg_order, spinor_parameters);
+        }
         copies.push_back(std::move(next));
       }
       const auto workers = 1 + copies.size();
@@ -852,6 +821,7 @@ MadGraphValidationReport validate_madgraph(
       struct Range {
         std::vector<ValidationReport> reports, successes;
         std::vector<std::vector<std::size_t>> mismatches;
+        std::vector<MatchedSpinorPoint> matched_points;
         explicit Range(std::size_t n) : reports(n), successes(n), mismatches(n) {}
       };
       auto run = [&](std::size_t w, std::size_t begin, std::size_t end, std::mt19937_64 engine) {
@@ -864,6 +834,57 @@ MadGraphValidationReport validate_madgraph(
         std::vector<double> physical(4 * Process::leg_count);
         std::vector<int> labels(Process::leg_count);
         std::vector<std::size_t> cursor(count);
+        if (sparse && begin) {
+          for (std::size_t r = 0; r < count; ++r) {
+            const auto& indices = native_outliers[r];
+            cursor[r] = std::lower_bound(indices.begin(), indices.end(), begin) - indices.begin();
+          }
+        }
+        // On the last pass, repeat only the rows still in disagreement. The
+        // native generator reproduces all momenta, including any range offset.
+        // Replace the spinor evaluation only at a recorded chart discrepancy.
+        auto spinor_at = [&](std::size_t row, const Momenta<Process::leg_count>& point, const int* spins,
+                             std::size_t index, ldouble original) -> ldouble {
+          if (!matched || !std::isfinite(original) || original < 0) return original;
+          const auto& indices = chart_outliers.at(row);
+          if (!std::binary_search(indices.begin(), indices.end(), index)) return original;
+          if (!std::binary_search(native_outliers[row].begin(), native_outliers[row].end(), index))
+            throw std::runtime_error("Chart replay lost the reference input.");
+          std::array<double, 4 * Process::leg_count> p{};
+          for (std::size_t slot=0; slot<Process::leg_count; ++slot)
+            for (std::size_t mu=0; mu<4; ++mu)
+              p[4*slot+mu] = static_cast<double>(point[config.leg_order[slot]][mu]);
+          // A zero in a massive helicity slot represents the entire spin basis.
+          // A current replay library can sum that basis at binary128 precision
+          // with one momentum setup. Older libraries take individual states.
+          auto evaluate = [&](const int* state) {
+            return evaluator.spinor_value(p.data(), state, config.leg_order, spinor_parameters);
+          };
+          ldouble squared;
+          if (spins && !evaluator.has_fixed_spin_sum()) {
+            typename Process::Spins states{};
+            std::copy_n(spins, Process::leg_count, states.begin());
+            squared = madgraph_detail::sum_massive_spins(
+                proc, config, states, 0, [&](const typename Process::Spins& state) {
+                  return evaluate(state.data());
+                });
+          } else {
+            squared = evaluate(spins);
+          }
+          const ldouble value = config.normalization * squared;
+          part.matched_points.push_back({row, options.point_offset + index + 1, original,
+                                            value, std::numeric_limits<ldouble>::quiet_NaN()});
+          return value;
+        };
+        auto record_reference = [&](std::size_t row, std::size_t index, ldouble value) {
+          if (matched && !part.matched_points.empty()) {
+            auto& saved = part.matched_points.back();
+            if (saved.row == row && saved.point == options.point_offset + index + 1)
+              saved.reference = value;
+          }
+          return value;
+        };
+
         for (std::size_t index = begin; index < end; ++index) {
           Momenta<Process::leg_count> point{};
           std::string point_error;
@@ -953,10 +974,12 @@ MadGraphValidationReport validate_madgraph(
       }
       for (auto& future : ranges) {
         auto part = future.get();
+        result.matched_points.insert(result.matched_points.end(), part.matched_points.begin(), part.matched_points.end());
         for (std::size_t r = 0; r < count; ++r) {
           if (skip[r]) continue;
           madgraph_detail::append_range(result.rows[r].report, part.reports[r]);
           if (first && selective) madgraph_detail::append_range(accepted[r], part.successes[r]);
+          if (matched) continue; // Other ranges still read the immutable chart outliers.
           auto& dest = first ? native_outliers[r] : chart_outliers[r];
           dest.insert(dest.end(), part.mismatches[r].begin(), part.mismatches[r].end());
         }
@@ -982,7 +1005,11 @@ MadGraphValidationReport validate_madgraph(
         errors = errors || row.report.status == "ERROR";
       }
       result.status = result.passed ? "PASS" : (errors ? "ERROR" : "FAIL");
-      if (chart_replay) result.maximum_chart_change = reference.maximum_chart_change();
+      if (chart_replay) {
+        result.maximum_chart_change = std::max(result.maximum_chart_change, reference.maximum_chart_change());
+        for (const auto& copy : copies)
+          result.maximum_chart_change = std::max(result.maximum_chart_change, copy->maximum_chart_change());
+      }
       result.message = result.passed ? (config.check_polarization_sum ?
         "Every requested helicity and the polarization sum agree." :
         "Every requested massless-helicity comparison agrees.")

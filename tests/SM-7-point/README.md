@@ -83,6 +83,12 @@ crossing, widths, point counts and numerical residuals, and rejects missing
 or repeated states. Keep the reports and expressions after verification.
 The generated `project` directory can then be removed.
 
+The worker count also applies to higher-precision MadGraph comparisons.
+Each worker uses a separate copy of the reference library and the same
+portion of the seeded sample on every full pass. A selective replay can use
+fewer workers when only a few points need checking. The report keeps the
+original differences and identifies each point rechecked at higher precision.
+
 For seven gluons the symbolic reference can require tens of GB per
 helicity. The separate `hepcat-sm-seven-gluon` validator contracts the
 reference model's gluon and contact rules numerically using the same
