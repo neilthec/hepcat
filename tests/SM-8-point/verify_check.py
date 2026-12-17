@@ -1,4 +1,5 @@
 """Synthetic receipt checks. These tests do not calculate amplitudes."""
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -83,6 +84,40 @@ class Receipts(unittest.TestCase):
         path.write_text("\n".join(data) + "\n")
         with self.assertRaisesRegex(ValueError, "Invalid signed comparison"):
             self.check()
+
+    def test_disjoint_madgraph_runs(self):
+        self.check()
+        report = self.mg / "madgraph-comparison.json"
+        data = json.loads(report.read_bytes())
+        report.unlink()
+        for row in data["Rows"]:
+            for key in ("Points", "RequestedPoints", "GeneratedPoints", "ComparedPoints"):
+                row[key] = 50000
+        for offset in (50000, 0):
+            d = self.mg / "ranges" / str(offset)
+            d.mkdir(parents=True)
+            for name in ("madevent-config.json", "madgraph-comparison.log"):
+                (d / name).write_bytes((self.mg / name).read_bytes())
+            (d / "madgraph-comparison.json").write_text(json.dumps(data))
+            (d / "range.tsv").write_text(f"offset\tpoints\tseed\tsource\n{offset}\t50000\t42\t1\n")
+            (d / "command").write_text(f"validator --points 50000 --point-offset {offset} --seed 42 "
+                                       "--workers 2 --report madgraph-comparison.json")
+            (d / "drivers.sha").write_text("a" * 64 + "  validator\n")
+            (d / "graphs.sha256").write_text("".join(
+                hashlib.sha256(g.read_bytes()).hexdigest() + "  expressions/" + g.name + "\n"
+                for g in (self.mg / "expressions").glob("*.expr")))
+            (d / "run-exit.tsv").write_text("madgraph\n0\n")
+        def verify():
+            return audit["verify"](self.signed, self.mg, self.legs, 100000, 42)
+        result = verify()
+        self.assertEqual((result["ranges"], result["madgraph_comparisons"]), (2, 500000))
+        (d / "range.tsv").write_text("offset\tpoints\tseed\tsource\n1\t50000\t42\t1\n")
+        with self.assertRaisesRegex(ValueError, "command"):
+            verify()
+        command = d / "command"
+        command.write_text(command.read_text().replace("offset 0", "offset 1"))
+        with self.assertRaisesRegex(ValueError, "Missing or overlapping"):
+            verify()
 
     def test_eighth_leg(self):
         path = self.signed[0] / "expressions/0.expr"

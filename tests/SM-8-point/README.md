@@ -74,6 +74,14 @@ helicity assignment and the full polarization sum, with matching parameters,
 diagonal quark mixing and zero widths. Precision replays preserve the
 original differences. CalcHEP is not required as a separate numerical engine.
 
+For a slow MadGraph comparison, the same generated validator can run
+separate ranges of one seeded sample. For example, use `--points 10000`
+with `--point-offset` set to 0, 10000, ..., 90000. The verifier accepts
+the ten individual reports under `ranges/` if their launch records,
+executable hashes, frozen expressions, configurations, seed and offsets
+agree. It checks each report and requires complete coverage without overlap.
+See [the range test](verify_check.py) for the directory layout and receipts.
+
 ## Interpreting the residue check
 
 The residue driver reads the frozen expressions and limits model 2 to six

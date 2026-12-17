@@ -12,6 +12,7 @@ import json
 import math
 from pathlib import Path
 import runpy
+import shlex
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -108,11 +109,59 @@ def signed_check(row, points, seed, zero):
 
 
 def madgraph_check(mg, family, points, seed, *, graphs=None):
+    n = len(next(iter(family.values())))
+    if (mg / "ranges").is_dir():
+        return _madgraph_ranges(mg, family, points, seed, graphs, n)
     exits = (mg / "engine-exits.tsv").read_text().splitlines()
     if exits != ["configuration\tcalchep\tmadgraph", "0\tSKIPPED\t0"]:
         raise ValueError("Incomplete MadGraph run")
-    n = len(next(iter(family.values())))
     count = physical["verify"]["verify_madgraph"](mg, points, seed, n)
+    return _madgraph_report(mg, family, points, graphs, n, count)
+
+
+def _madgraph_ranges(mg, family, points, seed, graphs, n):
+    """Check each invocation against its offset, frozen graphs and executable."""
+    if graphs is None or (mg / "madgraph-comparison.json").exists():
+        raise ValueError("Need frozen graphs and unambiguous range reports")
+    hashes = {f"expressions/{i}.expr": graphs[h][0] for i, h in enumerate(family)}
+    launch = set()
+    config = (mg / "madevent-config.json").read_bytes()
+    ranges = []
+    for d in (mg / "ranges").iterdir():
+        with (d / "range.tsv").open() as stream:
+            row, = csv.DictReader(stream, delimiter="\t")
+        offset, size = int(row["offset"]), int(row["points"])
+        command = shlex.split((d / "command").read_text())
+        if (int(row["seed"]) != seed or size < 10000 or
+                command[1:7] != ["--points", str(size), "--point-offset", str(offset), "--seed", str(seed)]
+                or len(command) != 11 or command[7] != "--workers" or int(command[8]) <= 0
+                or command[9] != "--report" or Path(command[10]).name != "madgraph-comparison.json"
+                or (d / "run-exit.tsv").read_text().splitlines() != ["madgraph", "0"]):
+            raise ValueError("Invalid MadGraph range command or exit status")
+        files = [line.split(maxsplit=1) for line in (d / "graphs.sha256").read_text().splitlines()]
+        if (len(files) != len(hashes) or {name: sha for sha, name in files} != hashes
+                or (d / "madevent-config.json").read_bytes() != config):
+            raise ValueError("Different graphs or configuration in a MadGraph range")
+        drivers = (d / "drivers.sha").read_text().splitlines()
+        if not drivers or drivers[-1].split(maxsplit=1)[1] != command[0]:
+            raise ValueError("Missing MadGraph range executable")
+        launch.add((row["source"], tuple(drivers)))
+        ranges.append((d, offset, size))
+    if len(launch) != 1:
+        raise ValueError("Expected one build for all MadGraph ranges")
+    ranges.sort(key=lambda entry: entry[1])
+    count = physical["verify"]["verify_madgraph_ranges"](ranges, points, seed, n)
+    checks = [_madgraph_report(d, family, size, graphs, n, count) for d, _, size in ranges]
+    result = dict(checks[0], ranges=len(ranges))
+    for key in ("madgraph_max_relative", "madgraph_max_zero_absolute"):
+        result[key] = max((r[key] for r in checks if r[key] is not None), default=None)
+    for key in ("madgraph_comparisons", "matched_points"):
+        result[key] = sum(r[key] for r in checks)
+    result["precision_replay"] = any(r["precision_replay"] for r in checks)
+    return result
+
+
+def _madgraph_report(mg, family, points, graphs, n, count):
     pdgs, spins, massless, states = physical["external_states"](ROOT / "models/prtcls1.mdl", family, n)
     config = json.loads((mg / "madevent-config.json").read_bytes())
     report = json.loads((mg / "madgraph-comparison.json").read_bytes())
