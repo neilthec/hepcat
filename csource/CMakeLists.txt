@@ -14,7 +14,7 @@ add_library(hepcat_reduce
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
-    collect.cpp permutation_sum.cpp presentation.cpp algebra.cpp amp_expression.cpp plain_text.cpp mathematica.cpp
+    collect.cpp conserved_currents.cpp permutation_sum.cpp presentation.cpp algebra.cpp amp_expression.cpp plain_text.cpp mathematica.cpp
     identities.cpp identity_check.cpp kinematics.cpp spinor.cpp vector_basis.cpp vector_compact.cpp)
 target_sources(hepcat_reduce PRIVATE transverse_expression.cpp)
 target_compile_features(hepcat_reduce PUBLIC cxx_std_17)
@@ -77,6 +77,10 @@ if(BUILD_TESTING)
     target_include_directories(test_generation_plan SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_generation_plan PRIVATE hepcat_reduce)
     set(HEPCAT_TEST_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../models" CACHE PATH "HEPCAT model files for native tests")
+    add_executable(test_conserved_currents conserved_currents_tests.cpp)
+    target_include_directories(test_conserved_currents SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_conserved_currents PRIVATE hepcat_reduce)
+    add_test(NAME conserved_currents COMMAND test_conserved_currents "${HEPCAT_TEST_MODELS}")
     add_executable(test_permutation_sum permutation_sum_tests.cpp)
     target_include_directories(test_permutation_sum SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_permutation_sum PRIVATE hepcat_reduce)

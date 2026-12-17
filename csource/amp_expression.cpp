@@ -1,4 +1,5 @@
 #include "amp_expression.hpp"
+#include "conserved_currents.hpp"
 #include "hepcat.h"
 #include "identities_detail.hpp"
 #include "mathematica.hpp"
@@ -120,10 +121,50 @@ amp_expression& amp_expression::reduce(generation_references preference) {
     return *this;
 }
 
+namespace {
+// The ordinary reduction remains the incumbent. Start this trial on the
+// original words, before their compound momenta have been expanded.
+Id try_currents(Algebra& arena, const std::vector<Id>& masses, Id original, Id incumbent) {
+    constexpr std::size_t max_polish_leaves = 1u << 18;
+    const auto size = arena.size();
+    Algebra trial(&arena);
+    trial.setKinematics(masses, {});
+    try {
+        const Id joined = contract_conserved_currents(trial, original);
+        if (joined == original) return incumbent;
+        Id best = incumbent;
+        auto score = reported_expression_complexity(trial, incumbent);
+        auto consider = [&](Id candidate) {
+            if (trial.cost(candidate) > trial.cost(incumbent)) return;
+            const auto weight = reported_expression_complexity(trial, candidate);
+            if (weight < score || (best != incumbent && weight == score &&
+                                   trial.cost(candidate) < trial.cost(best))) {
+                best = candidate;
+                score = weight;
+            }
+        };
+        consider(joined);
+        if (trial.cost(joined) <= max_polish_leaves) {
+            const Id simple = reduceInto(trial, joined, masses, {});
+            Id candidate = collect_scalar_factors(trial, simple, 3);
+            candidate = collect_simple_fractions(trial, candidate);
+            consider(collect_parameter_monomials(trial, candidate));
+        }
+        if (best != incumbent) return retain_borrowed(arena, trial, best, size);
+    } catch (const std::length_error&) {
+        // Keep the ordinary answer if a trial exceeds the expansion budget.
+    } catch (const std::overflow_error&) {
+        // The optional comparison can exceed the numeric scoring range.
+    }
+    return incumbent;
+}
+} // namespace
+
 amp_expression& amp_expression::reduce_with_factor_passes(unsigned passes) {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
     if (!reduced_) {
         materialize_storage();
+        const Id original = root_;
         root_=reduce_and_retain(*arena_,root_,kinematics_->masses,kinematics_->shells,remainder_);
         if (kinematics_->shells.empty())
             root_=collect_scalar_factors(*arena_,root_,passes);
@@ -133,6 +174,7 @@ amp_expression& amp_expression::reduce_with_factor_passes(unsigned passes) {
             Id candidate=collect_simple_fractions(trial, root_);
             candidate=collect_parameter_monomials(trial,candidate);
             root_ = retain_borrowed(*arena_, trial, candidate, original_size);
+            root_ = try_currents(*arena_, kinematics_->masses, original, root_);
         }
         reduced_=true;
     }

@@ -1,6 +1,7 @@
 // Compare exact sparse normal forms in a small number of external-momentum
 // bases. A basis choice is shared by every occurrence of an oriented chain.
 #include "reduce.hpp"
+#include "conserved_currents.hpp"
 #include "vector_basis.hpp"
 
 #include <algorithm>
@@ -794,6 +795,14 @@ Id bestGroup(Algebra& a, Id group) {
 }
 
 } // namespace
+
+std::optional<Id> expand_current_products(Algebra& a, Id root) {
+    try {
+        return Expansion(a, -1).run(root);
+    } catch (const TooLarge&) {
+        return std::nullopt;
+    }
+}
 
 Id collectCandidate(Algebra& a, Id input) {
     if (a.masses().size()>12) return input;

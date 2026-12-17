@@ -29,6 +29,28 @@ When a calculation has already built its result in an `Algebra` arena, use
 `amp_expression(arena, root, external_masses)`. It copies the reachable nodes
 while retaining shared subexpressions, so a large sum need not be expanded into text.
 
+When the expression has only external on-shell conditions, `expr.reduce()`
+also looks for adjacent momenta in a spinor chain that can cancel a
+propagator. For example, let $i$ be massless and $K=Q-p_i-p_b$. Then
+
+$$
+\frac{\langle i|K Q|j\rangle}{Q^2}
+ = \langle i j\rangle - \frac{\langle i|p_b Q|j\rangle}{Q^2}.
+$$
+
+The first term can cancel a contribution from another attachment order.
+The second still has a pole. The reducer keeps both until it has combined
+the terms. This uses the external spinor equation and momentum conservation,
+with the same signs when the complementary momentum is used for the pole.
+The pass requires a matching massless propagator without a width in the
+same product. It never sets an internal momentum on shell.
+
+The search works on the original spinor chains within fixed expansion
+limits. It keeps the ordinary reduction unless the alternative lowers the
+complexity score without increasing the leaf count. For a sewn process,
+copy the final expression and call `reduce()` on the copy to try this
+extra simplification. This keeps the original available for signed checks.
+
 A catalog calculation can supply `construct_options::symmetry_candidates` with
 spinor expressions obtained by transforming an already constructed process.
 The constructor generates the target's own lower-point products and checks
