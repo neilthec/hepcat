@@ -477,6 +477,20 @@ void check_spin_schedule() {
         plan.shared[4] < 0 || plan.assignments >= rhs.size()*8 ||
         spinas_detail::scheduled_rhs(rhs[5], plan, 3).find("shared[") != 0)
         throw std::runtime_error("Failed to preserve a multi-spin current across the spectator loop");
+
+    // v2 and v3 cross the block boundary within stage 2. v4 already
+    // crosses to stage 3. A tight budget must leave the plan intact.
+    const auto original = plan;
+    if (spinas_detail::split_spin_stages(plan, rhs, plan.shared_count, 3) ||
+        plan.shared != original.shared || plan.shared_count != original.shared_count)
+        throw std::runtime_error("A rejected split changed the spin workspace");
+    if (spinas_detail::split_spin_stages(plan, rhs, plan.shared_count + 2, 3) != 3 ||
+        plan.shared_count != original.shared_count + 2 || plan.shared[2] == plan.shared[3] ||
+        plan.shared[2] < 0 || plan.shared[3] < 0 || plan.shared[4] != original.shared[4] ||
+        spinas_detail::scheduled_rhs(rhs[4], plan, 2, 3) !=
+            "shared[" + std::to_string(plan.shared[3]) + "] + shared[" + std::to_string(plan.shared[2]) + "]" ||
+        spinas_detail::scheduled_rhs(rhs[3], plan, 2).find("v1") != 0)
+        throw std::runtime_error("Split stage lost a dependency or changed operand order");
 }
 } // namespace
 int main(int argc, char** argv) {

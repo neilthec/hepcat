@@ -1039,7 +1039,7 @@ bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
     if (p.colored || p.has_higher_spin || !p.spin_budget || !p.expected_sums ||
         legs.size() < 3 || legs.size() > 12 || rhs.empty()) return false;
     rhs.push_back(value);
-    const auto schedule = spinas_detail::schedule_spins(rhs, legs);
+    auto schedule = spinas_detail::schedule_spins(rhs, legs);
     const auto trial = spinas_detail::staged_plan(schedule, rhs, track, choice.scalar_ns);
     if (schedule.shared_count > p.spin_budget ||
         spinas_detail::total_cost(trial, p.expected_sums) >= spinas_detail::total_cost(choice, p.expected_sums)) {
@@ -1047,6 +1047,8 @@ bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
         return false;
     }
     choice = trial;
+    const int width = spinas_detail::split_spin_stages(schedule, rhs, p.spin_budget);
+    choice.workspace_coefficients = schedule.shared_count;
     p.project.has_fixed_helicity_spin_sum = true;
     const std::string type = track ? "Scalar" : "cdouble";
     const std::string prefix = track ? "template<class Scalar> " : "";
@@ -1055,7 +1057,8 @@ bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
     std::vector<strings> stages(legs.size() + 1);
     for (size_t i = 0; i < rhs.size(); ++i) {
         auto stage = schedule.stage[i];
-        auto expr = spinas_detail::scheduled_rhs(rhs[i], schedule, stage);
+        const int first = width ? schedule.local[i] / width * width : 0;
+        auto expr = spinas_detail::scheduled_rhs(rhs[i], schedule, stage, first);
         if (i + 1 == rhs.size()) {
             stages[stage].push_back("    return " + expr + ";");
         } else {
@@ -1088,17 +1091,26 @@ bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
             if (track) sum << indent << "spins[" << leg << "] = spin" << leg << ";\n";
         }
         if (stages[i].empty()) continue;
-        const auto stage = member + "_stage_" + std::to_string(i);
-        const auto args = "(const Indices& indices, " + type + "* shared) const";
-        p.spin_declarations.push_back("    " + signature + stage + args + ";");
-        const bool final = i == legs.size();
-        if (!final) stages[i].push_back("    return ldouble(0);");
-        functions.push_back(signature + name + "::" + stage + args + " {\n" + join(stages[i], "\n") + "\n}");
-        auto call = [&](const std::string& scalar) {
-            return stage + (track ? "<" + scalar + ">" : "") + "(indices, shared)";
-        };
-        polarized << "    " << (final ? "return " : "") << call(type) << ";\n";
-        sum << indent << (final ? "const auto amplitude = " : "") << call(sum_type) << ";\n";
+        const auto& lines = stages[i];
+        const size_t step = width ? size_t(width) : lines.size();
+        for (size_t first = 0; first < lines.size(); first += step) {
+            const auto end = std::min(lines.size(), first + step);
+            const auto stage = member + "_stage_" + std::to_string(i) +
+                               (first ? "_part_" + std::to_string(first / step) : "");
+            const auto args = "(const Indices& indices, " + type + "* shared) const";
+            p.spin_declarations.push_back("    " + signature + stage + args + ";");
+            const bool final = i == legs.size() && end == lines.size();
+            std::ostringstream body;
+            body << signature << name << "::" << stage << args << " {\n";
+            for (size_t j = first; j < end; ++j) body << lines[j] << '\n';
+            if (!final) body << "    return ldouble(0);\n";
+            functions.push_back(body.str() + "}");
+            auto call = [&](const std::string& scalar) {
+                return stage + (track ? "<" + scalar + ">" : "") + "(indices, shared)";
+            };
+            polarized << "    " << (final ? "return " : "") << call(type) << ";\n";
+            sum << indent << (final ? "const auto amplitude = " : "") << call(sum_type) << ";\n";
+        }
     }
     if (track) {
         sum << indent << "if (hepcat_spinas::relative_condition(amplitude) > "

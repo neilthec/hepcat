@@ -89,14 +89,43 @@ inline spin_schedule schedule_spins(const std::vector<std::string>& rhs, const s
     return plan;
 }
 
-inline std::string scheduled_rhs(const std::string& expr, const spin_schedule& plan, int stage) {
+// A single spin loop can produce a function with over 100,000 locals.
+// Split at assignment boundaries. Only a value read by a later block needs
+// to survive the call. Keep the original schedule if that exceeds the budget.
+inline int split_spin_stages(spin_schedule& plan, const std::vector<std::string>& rhs,
+                             size_t budget, int width = 1024) {
+    if (width <= 0 || plan.local.empty() ||
+        *std::max_element(plan.local.begin(), plan.local.end()) < width)
+        return 0;
+    std::vector<bool> live(rhs.size());
+    size_t count = plan.shared_count;
+    for (size_t j = 0; j < rhs.size(); ++j) {
+        const int begin = plan.local[j] / width * width;
+        if (!begin) continue;
+        spin_operands(rhs[j], [&](bool temp, unsigned i, size_t, size_t) {
+            if (temp && plan.stage[i] == plan.stage[j] && plan.local[i] < begin &&
+                plan.shared[i] < 0 && !live[i]) {
+                live[i] = true;
+                ++count;
+            }
+        });
+        if (count > budget) return 0;
+    }
+    for (size_t i = 0; i < rhs.size(); ++i)
+        if (live[i]) plan.shared[i] = int(plan.shared_count++);
+    return width;
+}
+
+inline std::string scheduled_rhs(const std::string& expr, const spin_schedule& plan, int stage,
+                                 int begin_local = 0) {
     std::string result;
     size_t start = 0;
     spin_operands(expr, [&](bool temp, unsigned i, size_t begin, size_t end) {
         if (!temp) return;
         result.append(expr, start, begin-start);
-        result += plan.stage[i] == stage ? "v" + std::to_string(plan.local[i])
-                                         : "shared[" + std::to_string(plan.shared[i]) + "]";
+        result += plan.stage[i] == stage && plan.local[i] >= begin_local
+                      ? "v" + std::to_string(plan.local[i])
+                      : "shared[" + std::to_string(plan.shared[i]) + "]";
         start = end;
     });
     return result.append(expr, start);
