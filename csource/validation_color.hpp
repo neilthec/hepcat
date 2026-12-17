@@ -391,16 +391,21 @@ class fundamental_color_projections {
         std::vector<color_network> networks;
         std::vector<std::map<size_t, Id>> terms;
         for (Id root : roots) {
-            auto& grouped = terms.emplace_back();
+            // Rebuilding each growing sum for every occurrence of the same
+            // color tensor retains all intermediate prefixes in the arena.
+            // Accumulate the coefficients once per network and per root.
+            std::map<size_t, std::vector<Id>> coefficients;
             for (auto& term : pieces.split(root)) {
                 if (root == a.integer(0)) continue;
                 std::sort(term.tensors.begin(), term.tensors.end());
                 auto [it, added] = index.emplace(term.tensors, networks.size());
                 if (added)
                     networks.emplace_back(a, reps, term.tensors);
-                auto [c, unused] = grouped.emplace(it->second, a.integer(0));
-                c->second = a.add({c->second, a.mul(std::move(term.coefficients))});
+                coefficients[it->second].push_back(a.mul(std::move(term.coefficients)));
             }
+            auto& grouped = terms.emplace_back();
+            for (auto& [network, summands] : coefficients)
+                grouped.emplace(network, a.add(std::move(summands)));
         }
         if (select_independent && count >= 4096) {
             if (auto basis = independent_color_rows(networks, reps)) {

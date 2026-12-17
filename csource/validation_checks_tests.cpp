@@ -125,6 +125,24 @@ int main() {
         if (color_overlap(pair,pair,0)!=color_number(2))
             throw std::runtime_error("Internal SU(3) generator contraction lost singlet subtraction");
     }
+    // Many terms on one quark line should form a single sum, without
+    // interning every partial sum of its coefficients.
+    {
+        Algebra test;
+        auto delta = test.parse("ColorDelta[ColorIndex[1],ColorIndex[2]]");
+        std::vector<Id> contributions, values;
+        for (int i = 0; i < 512; ++i) {
+            values.push_back(test.atom("k" + std::to_string(i)));
+            contributions.push_back(test.mul({delta, values.back()}));
+        }
+        const auto sum = test.add(values);
+        const auto root = test.add(contributions);
+        const auto before = test.size();
+        const auto rows = validation_detail::fundamental_color_projections(test, {3,-3})
+            .independent_components({root, test.mul({delta, sum})});
+        if (rows.size() != 1 || rows[0][0] != sum || rows[0][1] != sum || test.size() > before + 32)
+            throw std::runtime_error("Repeated color tensor must collect in a single pass");
+    }
     // Eight adjoints exceed the old 2^21 assignment limit. The chain has
     // norm squared dim(adj) C_A^6 and its first swap is exactly its negative.
     {
