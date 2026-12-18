@@ -78,29 +78,51 @@ void check_gauge_subtrees(const std::filesystem::path& root, const model& elemen
         if (generation::sew_matched_trees(blocks, p, trees).str() != "0")
             throw std::runtime_error("Expected exact zero for a single unlike gauge helicity");
     }
+    const model reference(root / "tests/reference-models/calchep", 1, "Feynman");
+    validation_options options;
+    options.seed = 961835;
+    options.points = 64;
+    options.workers = 1;
+    const auto check = [&](const legs& p, bool explicit_trees = false) {
+        const auto candidate = explicit_trees ? generation::sew_matched_trees_explicit(blocks, p, trees)
+                                              : generation::sew_matched_trees(blocks, p, trees);
+        amplitude audit(p, elementary);
+        audit.set_feynman_model(reference);
+        const auto row = audit.screen_feynman(candidate, options);
+        if (row.status != check_outcome::pass || row.compared != options.points ||
+            !row.nonzero || row.failures)
+            throw std::runtime_error("Independent subtree signed check failed for " +
+                                     std::accumulate(p.begin(),p.end(),std::string{}) +
+                                     (explicit_trees ? " (explicit) " : " (batched) ") +
+                                     std::to_string(row.failures) + "/" + std::to_string(row.compared) +
+                                     " mismatches. " + row.detail);
+    };
     // Include separated gluon subtrees, an independent vector exchange,
     // two simultaneous contacts, and two contacts sharing a photon.
-    const model reference(root / "tests/reference-models/calchep", 1, "Feynman");
     for (const auto& p : std::vector<legs>{
             {"c","C","G.+","G.+","G.-","G.-"},
             {"e","E","G.+","G.-","b","B"},
             {"t","B","Z","G.+","G.-","W-"},
             {"A.-","A.+","A.+","A.-","W+","W-"},
             {"d","D","A.+","A.-","W+","W-"},
-            {"Z","Z","W+","W+","W-","W-"}}) {
-        const auto candidate = generation::sew_matched_trees(blocks, p, trees);
-        amplitude audit(p, elementary);
-        audit.set_feynman_model(reference);
-        validation_options options;
-        options.seed = 961835;
-        options.points = 64;
-        options.workers = 1;
-        const auto row = audit.screen_feynman(candidate, options);
-        if (row.status != check_outcome::pass || row.compared != options.points ||
-            !row.nonzero || row.failures)
-            throw std::runtime_error("Independent subtree signed check failed for " +
-                                     std::accumulate(p.begin(),p.end(),std::string{}) + " " + row.detail);
-    }
+            {"Z","Z","W+","W+","W-","W-"}})
+        check(p);
+
+    // A three-gluon current on the quark line must leave the disjoint
+    // WWZA or WWAA contact available. Like-helicity photons provide a
+    // control since their continuation already includes the local term.
+    options.seed = 20261218;
+    options.points = 32;
+    const legs mixed{"u","D","W-","Z","A.+","G.+","G.+"};
+    check(mixed);
+    check(mixed, true);
+    check({"u","D","W-","A.+","A.-","G.+","G.-"});
+    check({"u","D","W-","A.+","A.+","G.+","G.-"});
+
+    // Both neutral legs of WWZA are internal. The photon connects to
+    // the quark line and the Z to the neutrino pair.
+    options.seed = 20261219;
+    check({"u","U","G.+","G.-","W+","W-","ne","Ne"});
 }
 
 int validate(const std::filesystem::path& root, const model& elementary,

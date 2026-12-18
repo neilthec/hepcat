@@ -812,7 +812,12 @@ class sewing {
     // currents. Remove *only* the bridge and span the three pairings of
     // the four dyads. The parent residues determine their coefficients.
     struct dyad { Id angle, square; int sign; std::optional<Id> momentum{}, weight{}; };
-    using contact_weights = std::map<std::size_t, std::array<mpq_class, 3>>;
+    // The adjoint sum has consumed these vertices and null helicities.
+    // Its matter spin slots are still open, and no denominators are included.
+    struct adjoint_product {
+        Id numerator;
+        std::set<std::size_t> vertices, joined_null;
+    };
     struct contact_tensor {
         std::set<std::size_t> vertices, joined_null;
         ids pairings;
@@ -993,8 +998,14 @@ class sewing {
     // insertion in this tree has been chosen. Contract the common internal
     // line only once. This includes trees with two quartics at six points.
     std::optional<Id> contract_contacts(const std::vector<contact_tensor>& contacts,
-                                        ids factors, const std::vector<std::size_t>& paired) {
+                                        ids factors, const std::vector<std::size_t>& paired,
+                                        const adjoint_product* adjoint = nullptr) {
         std::set<std::size_t> used, removed, joined;
+        if (adjoint) {
+            used = adjoint->vertices;
+            joined = adjoint->joined_null;
+            factors.push_back(adjoint->numerator);
+        }
         bool references = false;
         factors.push_back(a.integer(tree.sign));
         for (const auto& tensor : contacts) {
@@ -1043,7 +1054,8 @@ class sewing {
         }
         return results;
     }
-    Id weighted_contacts(const contact_weights& selected, const std::vector<std::size_t>& paired) {
+    Id weighted_contacts(const contact_weights& selected, const std::vector<std::size_t>& paired,
+                         const adjoint_product* adjoint = nullptr) {
         contact_weights chosen;
         std::set<std::size_t> endpoints;
         ids terms;
@@ -1062,11 +1074,17 @@ class sewing {
                 factors.push_back(a.add(std::move(pairings)));
                 components.push_back(std::move(*t));
             }
-            auto term = contract_contacts(components, std::move(factors), paired);
+            auto term = contract_contacts(components, std::move(factors), paired, adjoint);
             if (!term) throw std::invalid_argument("Unresolved current attached to matched contact");
             const int sign = (edges.size()-chosen.size())%2 ? -1 : 1;
             terms.push_back(a.mul({a.integer(sign), *term}));
         };
+        // Ordinary sewing already emitted the unmodified tree. Here the
+        // mixed tree is built entirely from the open adjoint product.
+        if (adjoint) {
+            endpoints = adjoint->vertices;
+            emit();
+        }
         // Enumerate nonempty matchings, counting each pair of compatible
         // local corrections once. Overlapping bridges share a cubic vertex.
         auto match = [&](auto& self, auto first) -> void {
@@ -1141,7 +1159,7 @@ class sewing {
         mpq_class normalization;
     };
     std::optional<Id> gauge_tree(const std::string& species, const mpq_class& contact,
-                                 const std::vector<std::size_t>& paired) {
+                                 const std::vector<std::size_t>& paired, const contact_weights& selected) {
         std::map<std::size_t,port_set> nodes;
         std::vector<bool> used(tree.vertices.size());
         shared_frame = true;
@@ -1194,6 +1212,9 @@ class sewing {
             const auto& edge = tree.edges[i];
             if (used[edge.a] || used[edge.b] || contracted[edge.a] || contracted[edge.b]) return {};
             contracted[edge.a] = contracted[edge.b] = true;
+            // A local insertion may absorb this exchange. Defer it until
+            // the matching is known, including the empty matching.
+            if (!selected.empty()) continue;
             const auto left = vector_ports(edge.a,i), right = vector_ports(edge.b,i);
             factors.push_back(left || right ? massive_vector_current(i,left,right) : fermion_current(i));
         }
@@ -1403,10 +1424,22 @@ class sewing {
         if(covered.size()!=nodes.size())return {};
         for(std::size_t v=0;v<tree.vertices.size();++v) {
             if (contracted[v]) continue;
-            if(!used[v]) {factors.push_back(vertex_value(v));continue;}
+            if (!used[v]) {
+                if (selected.empty()) factors.push_back(vertex_value(v));
+                continue;
+            }
             std::unordered_map<Id,Id> cache;
             factors.push_back(kinematic(v,mdl.vertices()[tree.vertices[v].row].factor,cache));
             factors.push_back(vertex_color(a,mdl,tree,v,process));
+        }
+        if (!selected.empty()) {
+            adjoint_product product{a.mul(std::move(factors)), {}, {}};
+            for (std::size_t v = 0; v < used.size(); ++v)
+                if (used[v]) product.vertices.insert(v);
+            for (const auto& [vertex, node] : nodes)
+                for (int slot : node.port)
+                    if (slot < 0) product.joined_null.insert(-slot-1);
+            return weighted_contacts(selected, paired, &product);
         }
         for (std::size_t i=0; i<edges.size(); ++i) {
             const auto& edge = tree.edges[i];
@@ -1586,7 +1619,7 @@ std::vector<Id> vector_contact_basis(Algebra& a, const model& m, const std::vect
 }
 
 Id matched_vector_contacts(Algebra& a, const model& m, const std::vector<std::string>& p, const plan& row,
-                           const std::map<std::size_t, std::array<mpq_class,3>>& selected) {
+                           const contact_weights& selected) {
     sewing work(a, m, p, row.terms.front(), false, true, true, true);
     const auto paired = work.currents(true);
     if (paired.empty() ? row.terms.size() != 1 : !work.matched_currents(row, paired, true))
@@ -1596,8 +1629,10 @@ Id matched_vector_contacts(Algebra& a, const model& m, const std::vector<std::st
 
 std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector<std::string>& p,
                                   const plan& row, const std::string& species, const mpq_class& contact,
-                                  const adjoint_frame* frame) {
-    if (row.terms.empty()) return {};
+                                  const adjoint_frame* frame, const contact_weights& selected) {
+    // The common frame owns some denominators. Mixed vector contacts
+    // require the ordinary frame throughout the amplitude.
+    if (row.terms.empty() || (frame && !selected.empty())) return {};
     const auto& base = row.terms.front();
     const auto is_node = [&](const vertex& v) {
         const auto& legs = m.vertices()[v.row].legs;
@@ -1669,7 +1704,7 @@ std::optional<Id> sew_adjoint_tree(Algebra& a, const model& m, const std::vector
             }
         }
     }
-    return work.gauge_tree(species,contact,paired);
+    return work.gauge_tree(species, contact, paired, selected);
 }
 
 std::optional<Id> sew_vector_junction(Algebra& a,const model& m,const std::vector<std::string>& process,const plan& row) {

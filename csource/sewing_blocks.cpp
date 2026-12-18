@@ -222,12 +222,11 @@ std::optional<amp_expression> match_block(const model& m, const model& lower, co
 // with a massless leg needs its external polarization or the attached
 // current. Determine the contact in the original cubic slot order and
 // contract it once per bridge, even when both helicities are represented.
-Id attach_open_contact(Algebra& a, const matched_vertices& blocks, const legs& p, const plan& tree, Id base) {
-    if (blocks.open_contacts.empty()) return base;
+contact_weights select_open_contacts(const matched_vertices& blocks, const plan& tree) {
+    contact_weights selected;
+    if (blocks.open_contacts.empty()) return selected;
     const auto& m = blocks.vertices;
     const auto& t = tree.terms.front();
-    using weights = std::array<mpq_class,3>;
-    std::map<std::size_t,weights> selected;
     for (std::size_t j = 0; j < t.edges.size(); ++j) {
         const auto& edge = t.edges[j];
         const auto& carrier = m.particle(edge.particle_a);
@@ -251,8 +250,7 @@ Id attach_open_contact(Algebra& a, const matched_vertices& blocks, const legs& p
                 throw std::invalid_argument("Incompatible open helicity continuations");
         }
     }
-    if (selected.empty()) return base;
-    return a.add({base, matched_vector_contacts(a, m, p, tree, selected)});
+    return selected;
 }
 } // namespace
 
@@ -370,11 +368,12 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
                 continue;
             Algebra scratch(&m.algebra());
             set_masses(scratch, m, p);
+            auto contacts = select_open_contacts(blocks, tree);
             std::optional<Id> junction;
             // An adjoint helicity sum can carry different signed orientations
             // of the same color tensor. Sew its physical current before splitting.
             for (const auto& [species, contact] : blocks.adjoint_contacts) {
-                junction = sew_adjoint_tree(scratch, m, p, tree, species, contact, frame);
+                junction = sew_adjoint_tree(scratch, m, p, tree, species, contact, frame, contacts);
                 if (junction)
                     break;
             }
@@ -411,7 +410,11 @@ static amp_expression sew_trees(const matched_vertices& blocks, const legs& p, s
                                  : share ? sew_into_batch(shared, m, p, separated, *batch, frame)
                                          : sew(scratch, m, p, separated, false, true, true, true, true, false, frame);
                 auto& arena = share ? shared : scratch;
-                emit(arena, attach_open_contact(arena, blocks, p, separated, value));
+                // A color split can separate the helicity assignments used
+                // for matching. In that case select on the individual term.
+                if (group.size() > 1) contacts = select_open_contacts(blocks, separated);
+                emit(arena, contacts.empty() ? value :
+                    arena.add({value, matched_vector_contacts(arena, m, p, separated, contacts)}));
             }
         }
         if (batch)
