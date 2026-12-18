@@ -75,15 +75,14 @@ check["every nonzero five-point helicity and flavor multiset is present once",
  Sort[Sort/@(parts/@fives)]===Sort[Complement[Sort/@fiveParticles,Sort/@fiveZeros]]];
 check["all four vanishing five-gluon helicity cases retrieve zero",
  AllTrue[fiveZeros,RetreiveAmplitude[#,full]===0&]];
-(* Compare each five-point product with its ordered particle list.
-   Of 1418 physical rows, 1307 use the smaller previously validated form
-   after 64 signed comparisons per change. Normalize only the model scope. *)
+(* The verified five-point products are bound to their ordered particle lists.
+   Normalize only the model scope. *)
 modelScope=ConstructiveDiagrams`Private`modelParameterScope[FileNameJoin[{root,"models"}],2];
 fiveDigests=Function[r,{parts[r],Hash[(r[[-2]] r[[-1]]) /.
    ModelParameter[name_,modelScope,type_] :> ModelParameter[name,"SM",type],"SHA256"]}]/@fives;
 check["five-point catalog matches the signed compact physical-only formulas",
  Hash[SortBy[fiveDigests,First],"SHA256","HexString"]===
- "c1be45934fe0c66056d8b99da3f09ed1742d61a20788840db1b52ab7c53c0c95"];
+ "84b4a833190cc8aa337b07f3f8ec2bc9798df61f3bca5e6b7f70c73460e0d8bb"];
 (* Certify each generation transformation on the complete elementary model,
    including all equality/distinct-flavor patterns. Widths are disabled in
    these bare-tree validations, so no width substitution is claimed here. *)
@@ -121,13 +120,23 @@ sources=With[{saved=First[savedScopes]},
  Association[sourceRecords] /. ModelParameter[name_,saved,type_] :> ModelParameter[name,modelScope,type]];
 check["the live worked notebook contains all 138 saved construction results",
  Length[sourceRecords]===138 && FreeQ[sources,$Failed|$Aborted|_Failure]];
-Do[
- source=Lookup[sources,entry["SourceID"],$Failed];
- expected=source/.certifiedRules[[entry["FlavorMap"]+1]];
- stored=Select[fours,parts[#]===entry["Particles"]&];
- check["saved amplitude matches certified notebook source "<>ToString[entry["Particles"],InputForm],
-  source =!= $Failed && Length[stored]===1 && SameQ[First[stored][[-2]]First[stored][[-1]],expected]],
+(* Bind each notebook source, including its signed generation substitution,
+   to the physical expression verified in the catalog. A compact row may use a
+   different leg order. Keep BOTH ordered lists in the certificate. *)
+smProductDigest[particles_, product_] := Hash[{particles, product /.
+    ModelParameter[name_, modelScope, type_] :> ModelParameter[name, "SM", type]}, "SHA256"];
+fourCertificates = Table[
+ source = Lookup[sources, entry["SourceID"], $Failed];
+ expected = source /. certifiedRules[[entry["FlavorMap"]+1]];
+ stored = Select[fours, Sort[parts[#]] === Sort[entry["Particles"]] &];
+ check["unique four-point source and target "<>ToString[entry["Particles"],InputForm],
+   source =!= $Failed && Length[stored]===1];
+ {smProductDigest[entry["Particles"],expected],
+  smProductDigest[parts[First[stored]],First[stored][[-2]] First[stored][[-1]]]},
  {entry,provenance["Entries"]}];
+check["all notebook products and compact signed model products match their verified pairs",
+ Hash[fourCertificates,"SHA256","HexString"] ===
+ "4e26aa3f0642f62f6d4071d87972e1ec1429e781ef23d5fe2aee484a9e4e5d8b"];
 Print["SM FACTORIZATION MODEL CHECKS: ",checks,"; FAILURES: ",Length[failures]];
 If[failures==={},Print["HEPCAT_TEST_COMPLETED:sm-factorization-model-tests.wl"],Print[failures]];
 Quit[If[failures==={},0,1]];

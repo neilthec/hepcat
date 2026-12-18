@@ -7,13 +7,12 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 inventory = runpy.run_path(str(ROOT / "tests/SM-6-point/inventory.py"))["inventory"]
-# SHA-256 of the five parts whose signed readback is recorded in the catalog audit.
+# SHA-256 of the parts whose signed readback is recorded in the catalog audit.
 PARTS = (
-    "368fd2b3126b38c48087766086970052f01a9a2cc851cb4be7abc4949077ff64",
-    "6481007aa8fc83fbb77a73c0519aa45615e25fd2ada0a29861b9d96d34567dc1",
-    "dcd0a3fea86cd7c0eb85468873637a108cfc8b264bd62ce09d3c0e740956cddb",
-    "eae41d8e7b3c1e40fa87208a6eb722e9f99995f5eb899fb64ac490760348a9df",
-    "439a535b3aaf5c9181a2de278cc8c251db70d7e1ba7572533453a42e107a9082",
+    "7987c579019a1b6d2c67123c7db3e70ca50a9f3c81b94bc1db416d3d51d296d7",
+    "9d64583e1f7f0354d58030f32fe762c2862e2e07c937e9ae136938c341abc81f",
+    "254e594d77a9815e13c5e0a67d31c3efed2a0b939afd9f3ae6a738520d035ec9",
+    "e415be266a5b652a762c7acab46aa8d6f11c2a3dcb6d9cf3e400ee5f65941397",
 )
 
 
@@ -27,7 +26,11 @@ class StandardModelSix(unittest.TestCase):
         vanishing = {tuple(["G.+"] * (6 - n) + ["G.-"] * n) for n in (0, 1, 5, 6)}
         with (models / "amps2.mdl").open("rb") as primary:
             declarations = [s.split() for s in primary if s.startswith(b"AmplitudeParts ")]
-        self.assertEqual(declarations, [[b"AmplitudeParts", b"6", b"5", b"5235"]])
+        self.assertEqual(declarations, [[b"AmplitudeParts", b"6", str(len(PARTS)).encode("ascii"), b"5235"]])
+        self.assertEqual(
+            set(models.glob("amps2.6.*.mdl")),
+            {models / f"amps2.6.{i}.mdl" for i in range(1, len(PARTS) + 1)},
+        )
         actual = set()
         for i, expected in enumerate(PARTS, 1):
             digest = hashlib.sha256()

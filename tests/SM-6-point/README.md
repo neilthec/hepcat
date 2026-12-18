@@ -490,7 +490,7 @@ python3 tests/SM-6-point/select-compact.py "$base/models/amps2.mdl" \
     "$earlier/models/amps2.mdl" "$work/compact.mdl" "$work/forms.tsv"
 ```
 
-The four-point table is unchanged. Of the 1,418 five-point representatives,
+In that comparison the four-point table was unchanged. Of the 1,418 five-point representatives,
 1,300 have a lower score, three are smaller at equal score and four were
 selected by leaf count alone. The other 111 retained the physical form.
 
@@ -508,11 +508,51 @@ Feynman checks used 100,000 points per assignment. The MadGraph checks used
 100,000 points per family for each exported helicity and the polarization
 sum. CalcHEP is optional at this multiplicity.
 
-Comparing available physical forms improved 848 representatives. Of these,
+The first comparison of physical forms improved 848 representatives. Of these,
 847 have a lower complexity score and one has fewer leaves at equal score.
 Each replacement was checked against its original signed expression at
 64 additional points. The 100,000-point tests apply to the original
-expressions. The model writer also reads the five parts back together and
-retrieves all 6,168 labeled assignments. In this run, 5,296 matched
+expressions. The model writer also read the original five parts together and
+retrieved all 6,168 labeled assignments. In that run, 5,296 matched
 directly after canonicalization and 872 required signed comparisons at
 eight points after relabeling.
+
+### Compact SM catalog after the conserved-current reduction
+
+The next comparison started from the catalog at `a9c9fe0`. It considered
+the existing physical expressions, reductions of the saved sewing results,
+and independently simplified spinor formulas. For identical photons and
+gluons the comparison included other labelings of the same helicity multiset.
+Keep the lower complexity score, then the lower leaf count on a tie. Keep
+the existing expression if neither improves. For four very large vector
+expressions the complexity expansion exceeded the limit, so only the leaf
+count was used.
+
+| Points | Entries | Lower score | Fewer leaves at equal score | Leaves only | Unchanged |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 357 | 69 | 191 | 0 | 97 |
+| 5 | 1,418 | 572 | 389 | 0 | 457 |
+| 6 | 5,235 | 4,647 | 563 | 4 | 21 |
+
+The nine sewing flags and the 71 cubic rows are unchanged. The native
+reader reproduced all 7,010 selected expressions after canonicalization,
+with no nonphysical denominators. The six-point table now takes four parts.
+The two higher-multiplicity samples are outside this model.
+
+For signed checks of different SM expressions use the parameter bindings
+from `high_energy_parameter_points` as in `compact-model.cpp`. In particular,
+varying the two weak boson masses and the weak mixing angle independently
+can invalidate an otherwise correct identity. Readback against the previous
+four- and five-point representatives and all 1,586 original five-point
+helicity assignments gave 566 exact matches and 2,795 signed matches at
+64 points each with the model relations imposed. The Wolfram catalog test
+binds the original signed notebook products and their flavor maps to the
+new ordered products. It no longer assumes that two equivalent expressions
+must have the same syntax or even the same order of legs.
+
+At six points the original 6,168 labeled assignments gave 14 direct matches
+and 6,154 signed matches at eight points each. For new reductions we also
+compared the candidate with its own input at 64 points before export.
+Independently simplified candidates were checked at 128 points.
+The large independent comparisons above still refer to the original
+constructions. The shorter expressions have separate identity checks.
