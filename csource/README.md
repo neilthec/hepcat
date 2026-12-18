@@ -58,13 +58,15 @@ the signed residues, high-energy bound, locality and reference independence.
 A nonzero lower-point residue fixes any overall rational normalization, including the crossing sign. The other checks use independent samples. If every image fails, ordinary construction
 continues. An attached Feynman model is consulted during final validation.
 
-## Calculate the QED two-point functions at one loop
+## Calculate one-loop amplitudes in massive QED
 
-The optional target `hepcat_qed_loop` provides two ways to calculate the
-electron self-energy and photon vacuum polarization with two-component
-spinors. See the [QED one-loop example and conventions](../Documentation/Source/QED-one-loop.md)
-for the build, spinor sewing, dispersive calculation, dimensional schemes
-and Pauli-Villars comparison.
+The optional target `hepcat_qed_loop` uses two-component spinors to join
+tree currents around one cycle. Include [qed_loop_amplitude.hpp](qed_loop_amplitude.hpp)
+for `hepcat::qed_loop::one_loop`, or [qed_loop.hpp](qed_loop.hpp) for the
+two-point coefficients and independent dispersive check. See the
+[worked example and conventions](../Documentation/Source/QED-one-loop.md)
+for external states, renormalization, numerical contours, resource limits
+and tests.
 
 ## Read, publish or reuse an expression
 
