@@ -7,12 +7,14 @@
 #include "pole_fit.hpp"
 #include "sewing_blocks.hpp"
 #include "validation_color.hpp"
+#include "validation_inventory.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 
 namespace {
@@ -133,17 +135,18 @@ int validate(const std::filesystem::path& root, const model& elementary,
     const auto candidate = generation::sew_matched_trees(blocks, process, trees);
     std::cout << "Direct sewing took " << std::chrono::duration<double>(clock::now()-start).count()
               << " s for " << trees << " trees and " << candidate.leaf_count() << " leaves.\n";
-    // The SM table stops at five points. Only for this seven-point test,
-    // generate the two missing six-point subamplitudes for the cut audit.
-    // Their residues are a consistency test. The signed Feynman comparison
-    // below is the independent test of the fully assembled expression.
-    model lower(root / "models", 2, "SM");
-    if (process.size() > 6) {
-        if (process != legs{"W+","W-","h","h","h","h","h"})
-            throw std::invalid_argument("This test needs a complete lower-amplitude validation model");
-        for (const auto& sub : std::vector<legs>{{"h","h","h","h","h","h"},{"W+","W-","h","h","h","h"}})
-            lower = add_local_remainder(lower, sub, generation::sew_matched_trees(blocks, sub, trees));
-    }
+    // Read the independent lower-amplitude table only after sewing. The
+    // complete SM catalog currently extends through six external legs.
+    if (process.size() > 7)
+        throw std::invalid_argument("Full residue validation needs a complete lower-point catalog");
+    const model lower(root / "models", 2, "SM", process.size()-1);
+    if (std::none_of(lower.vertices().begin(), lower.vertices().end(), [&](const auto& v) {
+            return v.legs.size() == process.size()-1;
+        }))
+        throw std::runtime_error("Missing lower-point SM model parts");
+    std::set<std::pair<std::vector<int>,std::string>> expected;
+    for (const auto& cut : validation_detail::model_channel_shells(lower, process))
+        expected.emplace(cut.legs, cut.mass);
     amplitude audit(process, elementary, lower);
     audit.set_feynman_model(model(root / "tests/reference-models/calchep", 1, "Feynman"));
     validation_options options;
@@ -153,7 +156,7 @@ int validate(const std::filesystem::path& root, const model& elementary,
     const auto result = audit.validate(candidate, options);
     std::size_t poles = 0;
     for (const auto& row : result.checks) {
-        poles += row.kind == "Physical" && row.status == check_outcome::pass;
+        poles += row.kind == "Physical" && row.status == check_outcome::pass && row.samples;
         if (row.status != check_outcome::pass) std::cout << row.label << "  " << row.detail << '\n';
     }
     std::cout << poles << " physical residues passed.\n";
@@ -164,7 +167,8 @@ int validate(const std::filesystem::path& root, const model& elementary,
         if (row.kind == "Feynman" && row.compared == options.points && row.status == check_outcome::pass)
             signed_pass = true;
     }
-    if (process.size() == 7 && poles != 56) throw std::runtime_error("incomplete seven-point cut inventory");
+    // A candidate can also have extra poles with a required zero residue.
+    if (poles < expected.size()) throw std::runtime_error("Incomplete physical residue checks");
     return !(signed_pass && result.passed());
 }
 } // namespace
