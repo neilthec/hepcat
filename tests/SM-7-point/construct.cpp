@@ -6,6 +6,7 @@
 // Use all-incoming names without helicity labels. The first two legs are incoming
 // in the exported process. By default, run both signed and MadGraph comparisons.
 // --signed-only permits small screens and --state N for a single helicity.
+// --explicit-trees disables grouped sewing and the closed pure-gluon MHV formula.
 // --freeze-only writes the exact sewn results without running a comparison.
 // --mg-only and --export-only always use every massless-vector helicity.
 // External projects require at least 10,000 points. For example:
@@ -45,7 +46,7 @@ constexpr int leg_count = 7;
 const auto process_name = "sm" + std::to_string(leg_count);
 const auto usage = process_name + " ROOT SEEDS NEW_OUTPUT POINTS SEED WORKERS P1 ... P"
                  + std::to_string(leg_count)
-                 + " [--freeze-only|--signed-only|--export-only|--mg-only] [--state N]";
+                 + " [--freeze-only|--signed-only|--export-only|--mg-only] [--state N] [--explicit-trees]";
 
 std::size_t number(std::string_view text) {
     std::size_t n = 0;
@@ -61,6 +62,7 @@ struct Run {
     Legs legs;
     std::optional<std::size_t> state;
     bool signed_check = true, export_project = true, run_mg = true;
+    bool explicit_trees = false;
 };
 
 Run arguments(int argc, char** argv) {
@@ -72,6 +74,10 @@ Run arguments(int argc, char** argv) {
     bool mode = false;
     for (int i = first_option; i < argc; ++i) {
         const std::string_view flag = argv[i];
+        if (flag == "--explicit-trees" && !r.explicit_trees) {
+            r.explicit_trees = true;
+            continue;
+        }
         if (flag == "--state" && !r.state && i+1 < argc) {
             r.state = number(argv[++i]);
             continue;
@@ -177,7 +183,9 @@ void sew(const Run& r, const model& cubics, const std::vector<State>& family) {
         std::size_t count = 0;
         generation::sewing_reuse_report reuse;
         const auto start = Clock::now();
-        const auto amp = generation::sew_matched_trees(*blocks, s.legs, count, &reuse);
+        const auto amp = r.explicit_trees
+            ? generation::sew_matched_trees_explicit(*blocks, s.legs, count)
+            : generation::sew_matched_trees(*blocks, s.legs, count, &reuse);
         const auto elapsed = std::chrono::duration<double>(Clock::now()-start).count();
         Algebra tree;
         const auto root = validation_detail::import_expression(tree, amp);
@@ -321,6 +329,10 @@ int main(int argc, char** argv) try {
     if (!fs::create_directories(r.output)) throw std::runtime_error("Please supply a new output directory");
     try {
         status(r, "SEWING");
+        if (r.explicit_trees) {
+            std::cout << "Sewing each tree separately without the pure-gluon MHV shortcut.\n";
+            writer(r.output / "explicit-trees") << "sew_matched_trees_explicit\n";
+        }
         const model cubics(r.seeds, 1, "SM");
         const auto family = states(r, cubics);
         sew(r, cubics, family);

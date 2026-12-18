@@ -134,3 +134,24 @@ The gluon validator preserves raw roundoff residuals and replays outliers
 at higher precision. For an exact zero, cancellation in the independent
 reference is checked against its numerical roundoff bound. A color draw
 with no supported exchange is still included.
+
+### Test the individual sewings in the compact gluon cases
+
+For two or five negative helicities among seven gluons, the standard
+driver can use the Parke-Taylor formula. Test these 42 assignments again
+with `--explicit-trees` to disable the formula and the grouping of trees.
+For example, state 3 gives `--+++++`. This is a separate comparison, with
+a different expression archive.
+
+```sh
+j=3
+out="$work/direct-$j"
+"$work/build/hepcat-sm-seven-point" . "$work/seeds" "$out" 100000 7121510 1 \
+    G G G G G G G --freeze-only --explicit-trees --state "$j"
+"$work/build/hepcat-sm-seven-gluon" . "$out/expressions" 100000 7121510 "$j" > "$out/signed.tsv"
+```
+
+Repeat for the state numbers from 0 to 127 with two or five set bits.
+The `explicit-trees` file in each output directory identifies the direct
+calculation. Keep these reports separate from the MadGraph and residue
+checks on the optimized expressions.
