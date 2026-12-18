@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Select 100 distinct seven-point SM families for sewing tests.
+"""Select the original 100 seven-point SM families or the full tree inventory.
 
 Run from the repository root with
   python3 tests/SM-7-point/sample.py --output tests/results/sm-seven/sample.tsv --inventory tests/results/sm-seven/inventory.tsv
+
+Add --all to keep the first 100 family indices and crossings and append the
+remaining families in model inventory order. Use seed 7121500 + family index
+for every helicity of a family. In --all mode, states within each family are
+in the C++ driver's order, with the first A/G in bit zero.
 
 The sample is a coverage test. It is deliberately not a random sample for
 estimating the cost of the full seven-point catalog. The first two particles
@@ -24,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("sm_inventory", ROOT / "tests/SM-6-point/inventory.py")
 sm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sm)
+SEED_BASE = 7121500
 
 # Pin particle content and crossing before measuring the amplitudes. Include
 # all three generations, annihilation and scattering, identical fermions,
@@ -88,40 +94,48 @@ FAMILIES = {
 }
 
 
-def select(root):
+def select(root, *, all_families=False):
     """Check species, sectors and labeled helicity support against model 1."""
     known = {}
     for sector, family, _, legs, supported in sm.inventory(root, 7):
-        labels = tuple(sorted(legs.split(",")))
-        key = tuple(sorted(map(sm.species, labels)))
+        labels = legs.split(",")
+        bare = tuple(map(sm.species, labels))
+        key = tuple(sorted(bare))
         if key not in known:
-            known[key] = (sector, family, set())
+            known[key] = (sector, family, " ".join(bare), set())
         if supported:
-            known[key][2].add(labels)
+            known[key][3].add(tuple(sorted(labels)))
 
     if set(FAMILIES) != set(sm.SECTORS):
         raise ValueError("Missing SM sector")
+    requests = [(sector, text) for sector in sm.SECTORS for text in FAMILIES[sector]]
+    if len(requests) != 100:
+        raise ValueError("Expected 100 distinct sample families")
+    if all_families:
+        pinned = {tuple(sorted(text.split())) for _, text in requests}
+        requests.extend((sector, text) for key, (sector, _, text, _) in known.items()
+                        if key not in pinned)
+
     seen = set()
     rows, inventory = [], []
-    for sector in sm.SECTORS:
-        for text in FAMILIES[sector]:
-            legs = text.split()
-            key = tuple(sorted(legs))
-            if key not in known or known[key][0] != sector:
-                raise ValueError("Missing or misclassified family " + text)
-            _, family, support = known[key]
-            if family in seen or not support:
-                raise ValueError("Duplicate or disconnected family " + text)
-            seen.add(family)
-            count = sum(p in ("A", "G") for p in legs)
-            rows.append((len(rows) + 1, sector, family, text, 2**count))
-            for signs in itertools.product("+-", repeat=count):
-                helicity = iter(signs)
-                fixed = [p + "." + next(helicity) if p in ("A", "G") else p for p in legs]
-                inventory.append((sector, family, "".join(signs) or "none",
-                                  ",".join(fixed), int(tuple(sorted(fixed)) in support)))
-    if len(rows) != 100:
-        raise ValueError("Expected 100 distinct families")
+    for sector, text in requests:
+        legs = text.split()
+        key = tuple(sorted(legs))
+        if key not in known or known[key][0] != sector:
+            raise ValueError("Missing or misclassified family " + text)
+        _, family, _, support = known[key]
+        if family in seen or not support:
+            raise ValueError("Duplicate or disconnected family " + text)
+        seen.add(family)
+        count = sum(p in ("A", "G") for p in legs)
+        rows.append((len(rows) + 1, sector, family, text, 2**count))
+        for signs in itertools.product("+-", repeat=count):
+            if all_families:
+                signs = signs[::-1]  # First A/G changes fastest in construct.cpp.
+            helicity = iter(signs)
+            fixed = [p + "." + next(helicity) if p in ("A", "G") else p for p in legs]
+            inventory.append((sector, family, "".join(signs) or "none",
+                              ",".join(fixed), int(tuple(sorted(fixed)) in support)))
     return rows, inventory
 
 
@@ -138,11 +152,14 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--inventory", type=Path)
+    parser.add_argument("--all", action="store_true", help="include every seven-point SM tree family")
     options = parser.parse_args()
     if options.inventory and options.output.resolve() == options.inventory.resolve():
         parser.error("Choose distinct family and inventory output paths")
-    selected, labeled = select(options.root)
+    selected, labeled = select(options.root, all_families=options.all)
     write(options.output, ("index", "sector", "family", "legs", "states"), selected)
     if options.inventory:
         write(options.inventory, sm.FIELDS, labeled)
     print(f"{len(selected)} SM seven-point families, {len(labeled)} labeled helicity assignments")
+    if options.all:
+        print(f"Family seeds {SEED_BASE + 1} through {SEED_BASE + len(selected)}")

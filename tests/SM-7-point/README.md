@@ -1,4 +1,4 @@
-# A seven-point SM sample
+# Seven-point Standard Model sewing checks
 
 The sample contains 100 different external particle multisets in all 15
 sectors of the SM tree inventory. Keeping all labeled photon and gluon
@@ -8,6 +8,31 @@ vectors, identical fermions, gluon self-interactions and mixed radiation.
 The sample deliberately includes the seven-gluon process. Its 128 labeled
 helicities make up a large fraction of the work. Do not extrapolate a total
 cost for the seven-point SM from this sample.
+
+## Generate the full seven-point inventory
+
+Run from the HEPCAT root.
+
+```sh
+work=tests/results/sm-seven
+mkdir -p "$work"
+python3 tests/SM-7-point/sample.py --all --output "$work/families.tsv" --inventory "$work/states.tsv"
+python3 -B tests/SM-7-point/inventory_check.py
+```
+
+With the SM model in this checkout there are 8,848 families and 21,705 labeled
+states. The first 100 family indices, particle orderings and seeds are the
+ones in the original sample. The full state list uses the same ordering as
+the C++ driver. Keep all helicities, including the two all-alike gluon states
+with no cubic tree. The inventory test compares the multisets against an
+independent enumeration in the validation model. Only the constructive
+model supplies the list used for sewing.
+
+Apply the checks below to every family. Keep the pole, residue, signed and
+MadGraph results separate. When the jobs construct independently, check
+the graph hashes for each labeled state against the same restricted input
+manifest before combining results. A failed, skipped or incomplete job
+does not count as a successful comparison.
 
 ## Construct one family
 
