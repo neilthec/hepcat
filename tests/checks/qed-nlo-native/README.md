@@ -156,8 +156,12 @@ MINT subsequently adapts this fraction. Without explicit samples, five
 points uses seed 49053 with the budget in the example. Six points uses
 seed 49054 as above. At seven points the default uses seeds 49121 through
 49124, each with three 1024-point grid iterations and four 4096-point
-production iterations. Select the reduction library and Born grid
-separately. Four points runs a pilot with seed 31029, then
+production iterations. We keep the signed MadFKS result for each seed.
+With seven legs we average the independent grids equally, even for custom
+seeds. Use the same budget for each. We report the larger of the propagated
+error and the standard error from the spread of the grids. A few rare
+events can increase both the result and its uncertainty.
+Select the reduction library and Born grid separately. Four points runs a pilot with seed 31029, then
 two production samples with seeds 31030 and 85117, each with three
 4096-point grid iterations and six production iterations requesting
 262144 and 500000 points, respectively. The pilot is excluded from the

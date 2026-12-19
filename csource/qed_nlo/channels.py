@@ -1,5 +1,7 @@
 """Shared reaction conventions for HEPCAT's fixed-order numerical hosts."""
+import math
 import os
+import statistics
 from pathlib import Path
 
 FOUR = {
@@ -65,3 +67,21 @@ def set_matrix(args, legs):
 def term_row(args, legs, mode, result, stats):
     return [legs, mode, *result, *stats, args.mass, *kinematics(args, legs),
             args.profile, args.inverse_alpha]
+
+def combine_rates(samples, *, equal=False):
+    """Combine independent signed integrals with their standard errors."""
+    if not samples or not all(math.isfinite(x) and math.isfinite(e) and e>0
+                              for x,e in samples):
+        raise ValueError("Missing or invalid integration sample")
+    if len(samples)==1:
+        return samples[0]
+    if equal:
+        # A rare large weight can raise both the estimate and its error.
+        # Give each independent grid the same weight at seven points.
+        values,errors=zip(*samples)
+        n=len(values)
+        internal=math.hypot(*errors)/n
+        spread=statistics.stdev(values)/math.sqrt(n)
+        return statistics.mean(values),max(internal,spread)
+    w=sum(1/e**2 for _,e in samples)
+    return sum(x/e**2 for x,e in samples)/w,1/math.sqrt(w)

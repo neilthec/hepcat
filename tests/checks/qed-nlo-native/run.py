@@ -15,7 +15,7 @@ from fixed_beam import adapt_isr
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "csource/qed_nlo"))
-from channels import FIVE, SIX, SEVEN, code, kinematics
+from channels import FIVE, SIX, SEVEN, code, kinematics, combine_rates
 
 # Keys, MG syntax, expected emitters (FKS merges identical legs).
 CHANNELS = {
@@ -385,16 +385,14 @@ def main():
                 file.flush()
                 checked = True
             if not args.pilot_only:
-                weights = []
+                estimates = []
                 for job in args.sample or PRODUCTION[len(channel)]:
                     value, error = integrate(folder, channel, job, reuse=checked)
                     checked = True
                     out.writerow([channel, job[0], value, error])
                     file.flush()
-                    weights.append((value, 1 / error**2))
-                w = sum(weight for _, weight in weights)
-                mean = sum(value * weight for value, weight in weights) / w
-                out.writerow([channel, "combined", mean, 1 / math.sqrt(w)])
+                    estimates.append((value, error))
+                out.writerow([channel, "combined", *combine_rates(estimates, equal=len(channel)==7)])
                 print(f"{channel} combined: {mean:.9g} +/- {1 / math.sqrt(w):.6g} pb", flush=True)
             file.flush()
 

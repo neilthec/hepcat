@@ -504,7 +504,10 @@ six and seven. The option `--percent` changes only this projection.
 Repeat with `--seed 78331` and a fresh output path to generate new samples
 for all three calculations. To change the MadFKS integration budget, use
 `--sample SEED GRID GRID_ITERS POINTS ITERS` once per independent grid.
-An explicit sample overrides the native seed as well. Use the separate
+An explicit sample overrides the native seed as well. At seven points
+use the same budget for each grid. The comparison averages the signed
+MadFKS totals equally and takes the larger of the propagated statistical
+error and the standard error from the scatter between grids. Use the separate
 drivers for higher statistics in individual HEPCAT contributions.
 The ordinary tree-level SPINAS exports still compute tree-level rates.
 

@@ -8,7 +8,7 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'csource/qed_nlo'))
-from channels import FIVE, SIX, SEVEN, kinematics
+from channels import FIVE, SIX, SEVEN, kinematics, combine_rates
 
 CHARGED = [p for p in FIVE + SIX + SEVEN if p.strip("a")]
 
@@ -19,8 +19,8 @@ def read(files):
             yield from csv.DictReader(stream, delimiter="\t")
 
 
-def estimates(rows):
-    # Pool independent complete repeats by inverse variance. Train the
+def estimates(rows, *, equal=False):
+    # Pool independent complete repeats of a signed rate. Train the
     # numerical grids separately. Count the CPU seconds of all repeats.
     if not rows:
         raise ValueError("Missing sample")
@@ -28,9 +28,8 @@ def estimates(rows):
     for x, err, cpu in v:
         if not all(map(math.isfinite,(x,err,cpu))) or min(err,cpu) <= 0:
             raise ValueError(f"Invalid measurement {x}, {err}, {cpu}")
-    norm = sum(1 / err**2 for _,err,_ in v)
-    return (sum(x/err**2 for x,err,_ in v)/norm,
-            1/math.sqrt(norm), sum(t for _,_,t in v))
+    x,e = combine_rates([(x,e) for x,e,_ in v],equal=equal)
+    return x,e,sum(t for _,_,t in v)
 
 
 def hepcat(rows, process):
@@ -55,7 +54,7 @@ def native(rows, process):
     for row in group:
         if int(row["unrescued"]) or int(row.get("pole_failures",0)):
             raise ValueError(f"Unresolved MadLoop or pole check for {process}")
-    return estimates(group)
+    return estimates(group,equal=len(process)==7)
 
 
 def main():

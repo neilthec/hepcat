@@ -99,6 +99,14 @@ class TestInclusiveRates(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(schedule(rows[:2]+[dict(rows[2],cpu_s=0)],1.))
 
+    def test_seven_point_grid_spread(self):
+        a = dict(process="eEaaaaa", seed=11, unrescued=0,rate_pb=1.,error_pb=.01,cpu_s=12)
+        b = dict(a,seed=12,rate_pb=3.,error_pb=.1)
+        self.assertEqual(rates.native([a,b],"eEaaaaa"),(2.,1.,24.))
+        x,e,t = rates.native([a,dict(b,rate_pb=1.)],"eEaaaaa")
+        self.assertEqual((x,t),(1.,24.))
+        self.assertAlmostEqual(e,(.01**2+.1**2)**.5/2)
+
     def test_native_stability(self):
         r = dict(process="eEaaa", seed=32, unrescued=0,rate_pb=1,error_pb=.02,cpu_s=12)
         self.assertEqual(rates.native([r],"eEaaa"), (1,.02,12))
