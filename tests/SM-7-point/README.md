@@ -64,6 +64,16 @@ in parallel. The binary128 SPINAS replay uses the same partition and up
 to eight compiler workers. Leave this variable unset on a small machine
 to compile the replay serially. The numerical worker count is separate.
 
+For large MadGraph comparisons on Linux, check the stack available to
+each numerical worker. With `ulimit -s unlimited`, we measured only 2 MiB
+per worker. A spin sum can fall back to evaluating an individual spin
+state when terms nearly cancel. In one unoptimized export that call alone
+required over 4 MiB. The comparison could therefore run for many points
+before crashing. In the batch shell, if the hard limit permits it, run
+`ulimit -Ss 131072` before starting the driver to give each worker
+128 MiB of stack. Repeat an interrupted comparison from the original
+seed and verify the expression hashes and full point count.
+
 HEPCAT sews the 71 cubic amplitudes and the nine selected four-point inputs.
 It writes each expression before opening any validation model. The driver
 never adds these expressions to an amplitude table. For a quick construction
