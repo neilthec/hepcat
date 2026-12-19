@@ -49,6 +49,125 @@ real error(const char* label, value actual, value expected, real tol=5e-12L) {
     return err;
 }
 
+struct pair_cut { real t,l; };
+
+// Cut both fermions in their center-of-mass frame. Choose the first
+// momentum along +z and multiply the two spin columns for each probe.
+// H and h are sqrt(E+k) and sqrt(E-k) for each leg. Opposite ends
+// interfere with a relative minus for the temporal component.
+pair_cut open_pair(real t, real m, real n, real left, real right, real unit) {
+    const real plus=(m+n)*(m+n), minus=(m-n)*(m-n);
+    if (t<=plus) return {};
+    const real phase=std::sqrt((t-plus)/t)*std::sqrt((t-minus)/t);
+    const real root=std::sqrt(t), k=phase*root/2;
+    const real H=std::sqrt(std::hypot(m,k)+k), h=m/H;
+    const real K=std::sqrt(std::hypot(n,k)+k), a=n/K;
+    auto sq=[](real x){return x*x;};
+    const real time=sq(left*H*a-right*h*K)+sq(left*h*K-right*H*a);
+    const real z=sq(left*H*a+right*h*K)+sq(left*h*K+right*H*a);
+    const real x=sq(left*H*K+right*h*a)+sq(left*h*a+right*H*K);
+    return {unit*phase*(2*x+z)/3, unit*phase*time};
+}
+
+// Dispersion for L and C=(T+L)/s, with a subtraction at s=0. The
+// variable t=threshold/(1-u^2) removes the square-root endpoint.
+// Both spectral functions are constructed from the open spin sums.
+pair_cut weak_dispersion(real s, real m, real n, real left, real right, real unit) {
+    const real threshold=(m+n)*(m+n);
+    constexpr int count=1024;
+    real coefficient=0, longitudinal=0;
+    for (int i=0;i<=count;++i) {
+        const real u=real(i)/count;
+        const real weight=(i==0 || i==count ? 1 : i%2 ? 4 : 2)/(3.L*count);
+        const real factor=weight*2*s*u/(threshold-s*(1-u*u));
+        if (i==count) {
+            coefficient+=factor*unit*(2.L/3)*(left*left+right*right);
+            longitudinal+=factor*unit*((left*left+right*right)*(m*m+n*n)-4*left*right*m*n);
+            continue;
+        }
+        const real t=threshold/(1-u*u);
+        const auto cut=open_pair(t,m,n,left,right,unit);
+        coefficient+=factor*(cut.t+cut.l)/t;
+        longitudinal+=factor*cut.l;
+    }
+    return {coefficient,longitudinal};
+}
+
+void weak_tests(const hepcat::model& model, sm::vacuum_parameters input) {
+    const real cw=input.mw/input.mz, sw=std::sqrt(1-cw*cw);
+    struct doublet {const char* down; const char* up; real m,n; int colors;};
+    const doublet pairs[]={{"e","ne",.0005L,0,1},{"m","nm",.105L,0,1},{"l","nl",1.777L,0,1},
+                           {"d","u",.0047L,.00216L,3},{"s","c",.095L,1.3L,3},{"b","t",4.2L,173,3}};
+    real cut=0,subtraction=0,dispersion_error=0;
+    unsigned points=0;
+    for (const auto& f:pairs) for (int channel:{0,1,2}) {
+        const bool w=channel==2;
+        const real m=channel==1 ? f.n : f.m, n=w ? f.n : m;
+        const real threshold=(m+n)*(m+n);
+        const real scale=threshold==0 ? input.mz*input.mz : threshold;
+        const real isospin=channel==0 ? -.5L : .5L;
+        const real charge=isospin+(f.colors==3 ? 1.L/6 : -.5L);
+        const real left=w ? 1/(std::sqrt(2.L)*sw) : (isospin-charge*sw*sw)/(sw*cw);
+        const real right=w ? 0 : -charge*sw/cw;
+        const real unit=input.alpha*f.colors/(4*pi);
+        auto at=[&](real s) {
+            if (w) return sm::fermion_ww(model,f.down,f.up,m,n,s,input);
+            return sm::fermion_zz(model,channel==0 ? f.down : f.up,m,s,input);
+        };
+        auto zero=at(0);
+        // Compare C at two different nonzero momenta. The unknown
+        // subtraction constant C(0) cancels exactly between them.
+        const auto below=at(-scale);
+        const auto coeff_below=-(below.transverse.finite+below.longitudinal.finite)/scale;
+        for (real r:{-1.L,0.L,.5L,1.L,1.25L,5.L}) {
+            const real s=r*scale;
+            const auto result=at(s);
+            const auto& T=result.transverse;
+            const auto& L=result.longitudinal;
+            const real pole_L=unit*((left*left+right*right)*(m*m+n*n)-4*left*right*m*n);
+            const real pole_T=s*unit*(2.L/3)*(left*left+right*right)-pole_L;
+            error("Weak L pole",L.pole/scale,pole_L/scale);
+            error("Weak T pole",T.pole/scale,pole_T/scale);
+            const auto pair=open_pair(s,m,n,left,right,unit);
+            cut=std::max({cut,error("Transverse pair cut",T.spectral/scale,pair.t/scale),
+                          error("Longitudinal pair cut",L.spectral/scale,pair.l/scale)});
+            subtraction=std::max({subtraction,
+                error("Transverse subtraction",T.zero_subtracted/scale,
+                      (T.finite-zero.transverse.finite)/scale),
+                error("Longitudinal subtraction",L.zero_subtracted/scale,
+                      (L.finite-zero.longitudinal.finite)/scale)});
+            if (r==.5L && threshold>0) {
+                const auto a=weak_dispersion(s,m,n,left,right,unit);
+                const auto b=weak_dispersion(-scale,m,n,left,right,unit);
+                dispersion_error=std::max({dispersion_error,
+                    error("Weak C dispersion",(T.finite+L.finite)/s-coeff_below,a.t-b.t),
+                    error("Weak L dispersion",L.zero_subtracted/scale,a.l/scale),
+                    error("Weak spacelike L",below.longitudinal.zero_subtracted/scale,b.l/scale)});
+            }
+            if (!threshold && s!=0) {
+                const real pole=unit*2*left*left/3;
+                error("Neutrino finite",T.finite/s,
+                      pole*value(std::log(scale/std::abs(s))+5.L/3,s>0?pi:0));
+                error("Neutrino longitudinal",L.finite,0);
+            }
+            ++points;
+        }
+    }
+    bool rejected=false;
+    try { sm::fermion_ww(model,"d","t",.0047L,173,100,input); }
+    catch (const std::invalid_argument&) { rejected=true; }
+    if (!rejected) throw std::runtime_error("Undeclared charged current accepted");
+    auto top=sm::fermion_zz(model,"t",173,input.mz*input.mz,input);
+    auto bottom_top=sm::fermion_ww(model,"b","t",4.2L,173,input.mw*input.mw,input);
+    std::cout << "Weak finite parts (T,L), GeV^2 at the boson masses\n"
+              << "  ZZ top  " << top.transverse.finite << " " << top.longitudinal.finite
+              << "\n  WW b t  " << bottom_top.transverse.finite << " " << bottom_top.longitudinal.finite
+              << "\nWeak cuts and subtractions at " << points << " flavor-invariant pairs\n"
+              << "  Cut / scale squared           " << cut
+              << "\n  Subtractions / scale squared  " << subtraction
+              << "\n  Dispersion (C, L/threshold)   " << dispersion_error << '\n';
+}
+
 void run(const std::string& models) {
     const hepcat::model model(models,1,"SM",3);
     const sm::vacuum_parameters in{91.1876L,1/137.035999084L,.118L,91.1876L,80.4L};
@@ -126,6 +245,7 @@ void run(const std::string& models) {
               << "  UV poles    " << pole << "\n  cuts        " << cut
               << "\n  dispersion  " << disp << "\n  finite part " << scale
               << "\n  QED two-point comparison at eight invariants  " << qed_err << '\n';
+    weak_tests(model,in);
 }
 } // namespace
 

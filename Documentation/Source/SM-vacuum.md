@@ -1,10 +1,11 @@
-# Massive fermion contributions to neutral two-point functions
+# Fermion contributions to gauge-boson two-point functions
 
 Use `fermion_vacuum` to calculate the transverse photon, photon-Z and gluon
 two-point coefficients from a charged quark or lepton. The three entries
 share the same closed spinor product. HEPCAT reads the photon and Z
 couplings and, for quarks, the gluon coupling from the elementary Standard
-Model. Neither a higher-point amplitude file nor a reference model enters
+Model. For the W and Z self-energies, including longitudinal terms and
+massless neutrinos, see the weak-current example below. Neither a higher-point amplitude file nor a reference model enters
 the calculation.
 
 ## A top loop at the Z mass
@@ -84,6 +85,73 @@ counterterms. The function excludes massless fermions because their
 subtraction at zero is singular. The perturbative quark calculation
 also omits low-energy hadronic effects.
 
+## W and Z self-energies
+
+The Z couples differently to the two spinor ends. Its axial coupling
+survives twice on the same loop. The W can also join two different
+masses, for instance the bottom and top quarks. A single transverse
+coefficient is insufficient in both examples.
+
+Use the same model and parameters as above. Supply the down-type flavor
+first for the charged current. In model 1 the allowed pairs are
+`("d","u")`, `("s","c")`, `("b","t")`, `("e","ne")`, `("m","nm")` and
+`("l","nl")`. The reader checks the chiral spinor products and the
+normalizations of both conjugate charged amplitudes. It rejects a
+pair if the model does not supply the two vertices.
+
+```cpp
+const auto zz = hepcat::sm_loop::fermion_zz(
+    sm, "t", 173, input.mz*input.mz, input);
+const auto ww = hepcat::sm_loop::fermion_ww(
+    sm, "b", "t", 4.2L, 173, input.mw*input.mw, input);
+const auto lepton = hepcat::sm_loop::fermion_ww(
+    sm, "e", "ne", .0005L, 0, input.mw*input.mw, input);
+const auto neutrino = hepcat::sm_loop::fermion_zz(
+    sm, "ne", 0, input.mz*input.mz, input);
+```
+
+For two insertions $a,b$ write $(a,b)=\mathrm{tr}(a\,\mathrm{adj}\,b)/2$
+and $s=p^2$. We return `transverse` and `longitudinal` of mass dimension
+two, denoted by $T$ and $L$. Our signs follow from
+
+$$
+\Pi(a,b)=-(a,b)T+(a,p)(b,p)C, \qquad T=sC-L .
+$$
+
+Thus a unit spatial probe in the rest frame gives $T$ and a unit time
+probe gives $L$. To recover the vector result for a conserved current
+divide $T$ by $s$. Let $g_L$ and $g_R$ be the two chiral couplings in
+units of the electromagnetic coupling. With $w=N_c\alpha/(4\pi)$ set
+
+$$
+A=\frac{g_L^2+g_R^2}{2},\qquad B=g_Lg_R,\qquad
+M^2=(1-x)m_1^2+x m_2^2,\qquad
+D=\frac{1}{\epsilon}-\gamma_E+\log 4\pi+
+\log\frac{\mu^2}{M^2-sx(1-x)-i0}.
+$$
+
+The two momentum links give equal chiral couplings at the two insertions.
+Two mass links give opposite chiral couplings. Keeping the angular
+integral in $4-2\epsilon$ dimensions until after reduction gives
+
+$$
+C=8w A\int_0^1 dx\, x(1-x) D,\qquad
+L=4w\int_0^1 dx\, (A M^2-Bm_1m_2)D .
+$$
+
+For equal masses and equal couplings $L$ vanishes. For a neutrino
+loop both masses vanish and the dimensionless $C$ has a singularity
+at zero momentum. The dimensionful coefficients have well-defined
+limits $T(0)=L(0)=0$.
+
+At the specified scale the top Z loop gives finite parts
+$(T,L)=(175.81846,-185.76232)$ in GeV squared. The bottom-top W
+loop gives $(76.94236,-82.55870)$ in the same units. In these channels
+`zero_subtracted` is a difference of finite parts. A scale-dependent
+term proportional to $s$ survives in $T$. An on-shell treatment of
+the weak bosons requires the full set of diagrams, mass and field
+counterterms and a choice of tadpole prescription.
+
 ## Reproducing the checks
 
 From the repository root, run
@@ -102,3 +170,10 @@ the low-energy slope, the high-energy logarithm, a change of scale and
 a sign change of the neutral vector coupling. It independently compares
 one charged species with the QED sewing and dispersion routines and
 their on-shell pair cut.
+
+For the twelve Z and six W contributions the test compares both
+coefficients with the on-shell two-body spin sums. It also integrates
+the spectral densities for $C$ and $L$ with one subtraction each
+for every pair having a positive threshold. Differences between
+two invariants eliminate the unknown constant in $C$. The massless
+neutrino comparison uses its analytic logarithm.

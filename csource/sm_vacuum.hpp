@@ -13,7 +13,7 @@ struct vacuum_parameters {
     long double mz, mw; // cos(theta_W)=mw/mz
 };
 
-// Dimensionless Pi of the transverse tensor. With the QED convention
+// A scalar coefficient. With the QED convention
 // the photon exchange correction is -Pi. The bare answer is
 // pole*(1/epsilon - Euler + log(4 pi)) + finite, on the upper rim.
 // zero_subtracted = finite(p^2)-finite(0). spectral = Im Pi / pi.
@@ -34,6 +34,25 @@ struct vacuum_result {
 vacuum_result fermion_vacuum(const model& sm, const std::string& name,
                             long double mass, long double p2,
                             vacuum_parameters input, unsigned order=96);
+
+// For real p^2=s, these dimension-two coefficients satisfy
+// Pi(a,b) = -(a,b) T + (a,p)(b,p) C, with T=s*C-L.
+// The zero subtraction here is the difference of finite parts. It
+// retains scale dependence for T and is not a pole-mass prescription.
+struct weak_vacuum_result {
+    vacuum_component transverse, longitudinal;
+};
+
+// Include both chiralities of the specified neutral current, or one
+// complete charged doublet. Supply zero mass for a model neutrino.
+// The charged model rows fix the allowed pairings, e.g. ("b","t").
+weak_vacuum_result fermion_zz(const model& sm, const std::string& name,
+                              long double mass, long double p2,
+                              vacuum_parameters input, unsigned order=96);
+weak_vacuum_result fermion_ww(const model& sm, const std::string& down,
+                              const std::string& up, long double mass_down,
+                              long double mass_up, long double p2,
+                              vacuum_parameters input, unsigned order=96);
 
 } // namespace sm_loop
 } // namespace hepcat
