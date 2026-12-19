@@ -27,7 +27,7 @@ struct Channel {
     std::ifstream card("channel.dat");
     if (!(card >> legs >> mode >> mass >> energy >> inverse_alpha >> angle_cut >> profile) ||
         !std::getline(card >> std::ws, model_dir) ||
-        legs.size() < 4 || legs.size() > 6 || legs.find_first_not_of("eEa") != std::string::npos ||
+        legs.size() < 4 || legs.size() > 7 || legs.find_first_not_of("eEa") != std::string::npos ||
         mode < 0 || mode > 5 || mode == 3 || legs.size() + (mode == 2) != HEPCAT_QED_LEGS) {
       std::fprintf(stderr, "Invalid channel.dat. Start n_calchep in its own directory.\n");
       std::exit(EXIT_FAILURE);

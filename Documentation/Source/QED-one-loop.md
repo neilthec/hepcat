@@ -383,9 +383,9 @@ sum of the reported Monte Carlo errors. Missing channels, missing samples,
 and nonfinite estimates are errors. A discrepancy larger than five
 combined errors exits with failure for investigation.
 
-### Five- and six-point rates
+### Five-, six- and seven-point rates
 
-The Born process now has three or four outgoing particles. The labels
+The Born process has three, four or five outgoing particles. The labels
 are in physical order with the two beams first. See the
 [full list and host controls](../../csource/qed_nlo/madevent/README.md).
 For example, to integrate double Compton scattering with all three
@@ -409,7 +409,7 @@ The loop usually costs much more per call. Separate the terms with
 to `term::born_integrated` and `term::finite_virtual`. The original value
 `term::two_body` remains available for the sum on Born phase space.
 The C interface expects one four-momentum per Born leg plus the
-extra photon for term 2. The public C++ event has seven slots, so
+extra photon for term 2. The public C++ event has eight slots, so
 recompile the client as well as the library.
 
 For N outgoing particles of total mass M (sum of rest masses), the
@@ -428,7 +428,7 @@ phase-space Jacobian, checks the virtual pole at the actual Born
 point and evaluates the real and projected cuts separately. No
 one-angle interpolation is used for multiparticle kinematics.
 The low-energy six-photon result at W = m uses simplex quadrature
-for the tensor moments. It is a leading loop square. Five photons
+for the tensor moments. It is a leading loop square. Five and seven photons
 give zero by charge conjugation. Neither is a relative NLO calculation.
 
 Once you have pilot measurements, use the sample allocator separately on
@@ -464,3 +464,88 @@ numerical rescue rates and grid training can affect extrapolations.
 A [separate check](../../tests/checks/qed-nlo-multi-mg/README.md) inserts
 standalone MadGraph matrices into the same subtraction as HEPCAT. This
 tests matrix elements while the MadFKS run also tests the subtraction.
+
+### Seven-point comparison with MadLoop and MadFKS
+
+For a charged reaction the comparison can be run with one command.
+For example, the following computes an electron and a positron going to
+five resolved photons, inclusive of an extra photon at NLO.
+
+```sh
+python3 tests/checks/qed-nlo-crosscheck.py eEaaaaa \
+  --madgraph "$MG5" --calchep "$CALCHEP" --library "$lib" \
+  --collier "$MG_COLLIER" --ninja "$MG_NINJA/lib" \
+  --output tests/results/compare-five-photons
+```
+
+Use a new output directory. This is a production calculation, which can
+take hours. The two HEPCAT hosts use the same physics defaults described
+above. The third calculation uses MG5_aMC's own tree, MadLoop virtual
+and MadFKS subtraction with the [fixed-beam adapter](../../tests/checks/qed-nlo-native/README.md).
+It does not use HEPCAT weights. The example assumes a standard double-precision
+static COLLIER directory for MadLoop and a Ninja prefix with OneLOop.
+These options select the two reduction libraries and leave CutTools
+available for rescue. Omit the two options for a CutTools-only installation.
+Seven-point runs evaluate all loop helicities and request the more
+stringent MadLoop pole check with precision rescue. The HEPCAT MadEvent
+survey uses the massless phase-space map when all five daughters are photons.
+The cuts, charges, energy, flux and identical-particle factors are matched
+automatically. For example, at 2.5 GeV the five-photon sample requires at
+least five photons of energy 0.25 GeV or more. A sixth resolved photon is
+allowed. There is no need to generate a validation point or pass HEPCAT
+weights to the reference program.
+
+The adapter works on a separate copy of MG5_aMC. The two host files
+`terms.tsv`, the independent `madfks.tsv` and `comparison.tsv` retain the
+individual estimates, their errors and the integration CPU times.
+The CPU estimate at a common precision assumes inverse-square-root
+scaling. The default target is 0.3 percent at five points and 1 percent at
+six and seven. The option `--percent` changes only this projection.
+Repeat with `--seed 78331` and a fresh output path to generate new samples
+for all three calculations. To change the MadFKS integration budget, use
+`--sample SEED GRID GRID_ITERS POINTS ITERS` once per independent grid.
+An explicit sample overrides the native seed as well. Use the separate
+drivers for higher statistics in individual HEPCAT contributions.
+The ordinary tree-level SPINAS exports still compute tree-level rates.
+
+The seven-point reactions use all 128 spin choices. To inspect the
+interference at an individual point, call `matrix::helicities(legs,p)`.
+The returned weights have **no** initial average, flux or identical-particle
+factor. Read helicities in physical order, with minus before plus and
+the first beam as the most significant bit. Thus index 1 has only the
+last leg positive. Summing each field and dividing by four reproduces
+`matrix::evaluate`. The fixed-helicity comparison tests the Born square,
+the finite interference and its single infrared pole. It cannot determine
+the entire complex virtual amplitude. The seven-photon amplitude vanishes
+by charge conjugation and has no Born-level NLO rate.
+
+#### Repeating a sensitive virtual point
+
+For seven legs, large cancellations can spoil double-precision tensor
+reduction. If the virtual pole disagrees with the integrated soft term,
+HEPCAT retries the second COLLIER reduction with two choices of loop
+momentum. Both poles and the two finite terms have to agree within
+the numerical tolerance. If this check fails the integration stops. Do not
+drop that event or change the seed. Rebuild the HEPCAT provider with
+higher precision and rerun the same term. For a production run it is
+also possible to use this build from the outset. The following uses
+GNU Fortran 12 on Linux with binary128 support and the copy of
+COLLIER 1.2.9 supplied with MG5_aMC 3.8.1.
+
+```sh
+work="$PWD/tests/results/quad-tensors"
+bash csource/qed_nlo/build-collier-quad.sh "$MG5" "$work"
+cmake -S csource -B "$work/hepcat" -DCMAKE_BUILD_TYPE=Release \
+  -DHEPCAT_QED_NLO=ON -DHEPCAT_COLLIER_QUAD=ON \
+  -DCOLLIER_ROOT="$work/COLLIER-1.2.9"
+cmake --build "$work/hepcat" --target test_qed_nlo test_qed_nlo_matrix
+ctest --test-dir "$work/hepcat" -R '^qed_nlo' --output-on-failure
+lib="$work/hepcat/libhepcat_qed_nlo.so"
+```
+
+Use a fresh host cache with this library. This promotes the internal
+tensor reduction. External momenta, returned tensors and the host
+interfaces remain double precision. Keep the promoted COLLIER build
+separate from MadLoop's own libraries. The individual-helicity and
+spin-summed [standalone comparisons](../../tests/checks/qed-nlo-multi-mg/README.md)
+can run independently of the cross-section integration.

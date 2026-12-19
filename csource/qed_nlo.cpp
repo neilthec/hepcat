@@ -49,7 +49,7 @@ struct integrand::impl {
     mutable matrix amplitudes;
     std::string radiation;
     double E,alpha,delta,p_in,p_out,symmetry;
-    std::array<double,7> m{},charge{};
+    std::array<double,max_real_legs> m{},charge{};
     unsigned n,photons=0;
     double mass_sum=0,threshold=0,dimensional=1;
     bool light;
@@ -59,8 +59,8 @@ struct integrand::impl {
         cfg(std::move(input)),amplitudes(path,1/cfg.inverse_alpha),radiation(cfg.legs+"a"),
         E(cfg.roots/cfg.mass),alpha(1/cfg.inverse_alpha),light(cfg.legs=="aaaa") {
         const auto& l=cfg.legs;
-        require(l.size()>=4 && l.size()<=6 && l.find_first_not_of("eEa")==std::string::npos,
-                "Expected four to six e, E or a legs");
+        require(l.size()>=4 && l.size()<=max_born_legs && l.find_first_not_of("eEa")==std::string::npos,
+                "Expected four to seven e, E or a legs");
         n=unsigned(l.size());
         light=l.find_first_not_of('a')==std::string::npos;
         require(cfg.mass>0 && std::isfinite(cfg.mass) && E>0 && std::isfinite(E)
@@ -172,7 +172,7 @@ struct integrand::impl {
         const auto& photon=p[n];
         const double k=photon[0], M=std::sqrt(E*(E-2*k));
         require(M>mass_sum,"Singular recoil invariant");
-        double r2[7]{},rest[7]{};
+        double r2[max_real_legs]{},rest[max_real_legs]{};
         q[0]=p[0];q[1]=p[1];
         for(unsigned j=2;j<n;++j){
             rest[j]=((E-k)*p[j][0]+dot3(photon,p[j]))/M;
@@ -240,7 +240,7 @@ struct integrand::impl {
         return symmetry*dimensional*r/sq(cfg.mass);
     }
     double body(term mode,const event& p)const{
-        if(light && (mode==term::born || mode==term::born_integrated || n==5))return 0;
+        if(light && (mode==term::born || mode==term::born_integrated || n%2))return 0;
         if(mode==term::born || mode==term::born_integrated){
             double b=amplitudes.born(cfg.legs,p);
             return mode==term::born?b:b*(1+soft(p).second);
@@ -254,6 +254,27 @@ struct integrand::impl {
                 extern weight repeat_madloop(const std::string&,const event&);
                 w=repeat_madloop(cfg.legs,p);
                 err=std::abs(w.pole-w.born*pole)/std::max(w.born,std::abs(w.finite));
+            }
+#else
+            if(!(err<1.e-7)) {
+                // An accurate pole alone need not imply a stable finite
+                // term. Use the second reduction backend and check both
+                // projections before and after translating the loop momentum.
+                const double first=err;
+                w=amplitudes.evaluate_spins(cfg.legs,p,-1,nullptr,matrix::reduction::alternate);
+                const double scale=std::max(w.born,std::abs(w.finite));
+                err=std::abs(w.pole-w.born*pole)/scale;
+                if(err<1.e-7) {
+                    auto shifted=amplitudes.evaluate_spins(
+                        cfg.legs,p,-1,nullptr,matrix::reduction::translated);
+                    const double pole_check=std::abs(shifted.pole-shifted.born*pole)/scale;
+                    const double finite_check=std::abs(shifted.finite-w.finite)/scale;
+                    std::fprintf(stderr,"HEPCAT %s: IR residual %.9g, alternate %.9g, "
+                                 "translated %.9g, finite difference %.9g\n",
+                                 cfg.legs.c_str(),first,err,pole_check,finite_check);
+                    require(pole_check<1.e-7 && finite_check<1.e-7,
+                            "Unstable virtual correction after tensor reduction retry");
+                }
             }
 #endif
             require(err<1.e-7,"Radiation and virtual infrared poles disagree");

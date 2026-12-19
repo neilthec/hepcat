@@ -10,6 +10,10 @@ channels = ("eEaaa", "aaeEa", "eaeaa", "eeeea", "eEeEa", "eaeeE",
             "aaeeEE", "eEeeEE", "eeeeeE", "aaaaaa")
 
 
+seven = ("eEaaaaa", "eaeaaaa", "aaeEaaa", "eeeeaaa", "eEeEaaa", "eaeeEaa",
+         "aaeeEEa", "eEeeEEa", "eeeeeEa", "eaeeeEE", "aaaaaaa")
+
+
 def token(legs):
     """Encode electron and positron separately even on case-insensitive disks."""
     return legs.replace('e', 'm').replace('E', 'p')
@@ -65,7 +69,14 @@ if __name__ == '__main__':
     Path('lib').mkdir()
     os.environ.update(HOME=str(Path.cwd()/'home'), MAKEFLAGS='-j1',
                       OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
-    charged = [legs for legs in channels if legs != 'aaaaaa']
-    generate(charged, True, 'virtual')
-    generate(['aaaaaa'], True, 'induced')
-    generate(sorted(set(charged+[l+'a' for l in charged])), False, 'tree')
+    labels = sys.argv[2:] or channels
+    if any(l not in channels + seven for l in labels):
+        raise ValueError(labels)
+    charged = [legs for legs in labels if set(legs) != {'a'}]
+    induced = [legs for legs in labels if set(legs) == {'a'}]
+    if charged:
+        generate(charged, True, 'virtual')
+    if induced:
+        generate(induced, True, 'induced')
+    if charged:
+        generate(sorted(set(charged+[l+'a' for l in charged])), False, 'tree')

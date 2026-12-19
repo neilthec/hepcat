@@ -34,6 +34,48 @@ def phase_grid(d):
     f.write_text(f.read_text().replace('(i4,5e15.5)','(i4,5e23.15)'))
 
 
+def uniform_massless_phase_space(d):
+    """Draw the nested cluster masses with their exact massless density.
+
+    For a parent of n daughters and one emitted particle, x=s_child/s_parent
+    has density k(k+1)x^(k-1)(1-x), k=n-2. The two-body measure supplies
+    1-x and the child volume supplies x^(k-1). Invert the CDF by bisection.
+    MadEvent still supplies the random numbers, adaptive grid, angles,
+    boosts, flux, and phase-space normalization.
+    """
+    f=d/'SubProcesses/genps.f'
+    s=f.read_text()
+    start=s.index('      do ibranch = -1,-ns_channel,-1')
+    stop=s.index('      if (nt_channel .eq. 0 .and. nincoming .eq. 2)',start)
+    f.write_text(s[:start]+"""c     HEPCAT single chain with massless final particles.
+      if (nt_channel.ne.0.or.nincoming.ne.2.or.totmass.ne.0d0)
+     &     error stop 'Invalid massless phase space'
+      smax=s(-nbranch)
+      do ibranch=-ns_channel,-1
+         ix=-ibranch
+         call sample_get_x(wgt,x(ix),ix,iconfig,0d0,1d0)
+         xa2=0d0
+         xb2=1d0
+         do i=1,53
+            t=0.5d0*(xa2+xb2)
+            if (t**ix*(1d0+ix*(1d0-t)).lt.x(ix)) then
+               xa2=t
+            else
+               xb2=t
+            endif
+         enddo
+         if (t.le.0d0.or.t.ge.1d0) then
+            jac=-5d0
+            return
+         endif
+         jac=jac*smax/(ix*(ix+1)*t**(ix-1)*(1d0-t))
+         s(ibranch)=smax*t
+         m(ibranch)=sqrt(s(ibranch))
+         smax=s(ibranch)
+      enddo
+""" + s[stop:])
+
+
 def prepare(d,lib):
     """Remove the host matrix element and install the spin-averaged callback."""
     p,=d.glob('SubProcesses/P*_*')
@@ -81,7 +123,7 @@ def prepare(d,lib):
       read(897,*) ebeam(1),ebeam(2),iseed
       close(897)""")
     # Param_card values are usually compiled by MadEvent. Reload these
-    # ten slot masses for each private run, including the virtual slots.
+    # slot masses for each private run, including the virtual slots.
     with (d/'Source/MODEL/param_read.inc').open('a') as f:
         f.write("\n      open(unit=898,file='../hepcat.masses',status='old')\n")
         for i in LEGS+INTERNAL:
@@ -159,17 +201,43 @@ def reuse_host(cache,d):
     return p
 
 
+def fixed_grid(raw):
+    count = int(raw.splitlines()[0].split()[5])
+    # MadEvent retains the last three rows, numbered in the original survey.
+    rows = [line.split() for line in raw.splitlines()[1:4]]
+    if not rows or [int(r[0]) for r in rows] != list(range(max(1,count-2), count+1)):
+        raise ValueError('Incomplete fixed-grid iterations')
+    total = (1 << len(rows)) - 1
+    value = sum(2**i * float(r[5]) for i,r in enumerate(rows))
+    error = math.sqrt(sum((2**i * float(r[2]))**2 for i,r in enumerate(rows)))
+    return value/total, error/total
+
+
 def run(d,p,args,legs,mode,seed,stats=None):
     cfg=configure(d,p,args,legs,mode,seed)
     set_matrix(args,legs)
     if not (p/'madevent').exists():
         compile_host(d,p)
+    # MadEvent ordinarily offsets the random stream by the generated
+    # subprocess number. This single-process survey already chooses a
+    # different seed per term. Use the same stream with or without a cache.
+    if len(legs)>=7:
+        (p/'iproc.dat').write_text('0\n')
     tag=NAMES[legs]+'-'+str(mode)
-    points=args.points or (32 if mode==5 else 1000 if args.quick else 10000)
-    if mode==2:
-        points*=2
-    iterations=getattr(args,'iterations',None) or (3 if mode==5 else 5)
-    adapt=0 if points<512 or getattr(args,'flat',False) else 2
+    virtual = mode==5 or (mode==1 and len(legs)>=7)
+    if virtual:
+        # Guard against empty iterations in sparsely accepted regions.
+        # In the ordinary chart 4% of five-photon proposals pass the
+        # default cuts, compared with about 30% for the massless chart.
+        points=32
+        if len(legs)>=7 and not args.massless_phase_space:
+            photons=legs[2:].count('a')
+            points+=8*photons*(photons-1)
+    else:
+        points=1000 if args.quick else 6100 if len(legs)>=7 and mode==2 else 10000
+    points=(args.points or points)*(2 if mode==2 else 1)
+    iterations=args.iterations or (3 if virtual else 5)
+    adapt=0 if points<512 or getattr(args,'flat',False) or (len(legs)>=7 and mode==2) else 2
     # This is the input read by the native MadEvent survey worker in G1.
     # Keep signed and absolute rates, the native phase space and its grid.
     grid=p/'G1'
@@ -188,6 +256,8 @@ def run(d,p,args,legs,mode,seed,stats=None):
     after=resource.getrusage(resource.RUSAGE_CHILDREN)
     cpu=after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime
     logs=log.read_text(errors='replace')
+    if 'No nonzero events in iteration' in logs:
+        raise RuntimeError(f'{tag}: no accepted events in one iteration, increase --points. See {log}')
     if worker.returncode or not (grid/'results.dat').is_file():
         raise RuntimeError(f'{tag} failed. See {log}\n{logs[-800:]}')
     if f'HEPCAT provider {legs} mode {mode}' not in logs:
@@ -201,9 +271,7 @@ def run(d,p,args,legs,mode,seed,stats=None):
         # A small pilot has a single fixed proposal. Pool the retained
         # independent iterations using sample counts, so a noisy estimate
         # of the variance does not change the weight of an iteration.
-        rows=[line.split() for line in raw.splitlines()[1:4]]
-        x=sum(2**i*float(r[5]) for i,r in enumerate(rows))/7
-        err=math.sqrt(sum((2**i*float(r[2]))**2 for i,r in enumerate(rows)))/7
+        x,err=fixed_grid(raw)
     if not (math.isfinite(x) and math.isfinite(err) and err>0):
         raise RuntimeError(f'{tag}: invalid estimate')
     # MadEvent's kevent counts only nonzero contributions.
@@ -223,6 +291,8 @@ def main():
     parser.add_argument('--points',type=int,help='Initial points, doubled for term 2')
     parser.add_argument('--iterations',type=int,help='3 or more. Each survey iteration doubles the points.')
     parser.add_argument('--quick',action='store_true',help='Start with 1000 points')
+    parser.add_argument('--massless-phase-space',action='store_true',
+                        help='Use massless phase-space density for final states containing only photons')
     parser.add_argument('--flat',action='store_true',help='Do not train the survey grid')
     parser.add_argument('--host-cache',type=Path,help='Directory from --build-only')
     parser.add_argument('--build-only',action='store_true',help='Build reusable survey workers and exit')
@@ -239,6 +309,8 @@ def main():
         parser.error('Need at least two points and distinct processes')
     if args.iterations is not None and not 3<=args.iterations<=20:
         parser.error('Expected 3 to 20 survey iterations')
+    if args.massless_phase_space and any(p[2:].strip('a') for p in args.process):
+        parser.error('--massless-phase-space requires only photons in the final state')
     if args.terms and len(set(args.terms))!=len(args.terms):
         parser.error('Duplicate terms')
     if not all(math.isfinite(x) and x>0 for x in
@@ -256,11 +328,13 @@ def main():
     os.environ.update(OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',MAKEFLAGS='-j1')
     tasks=[(legs,mode) for legs in args.process for mode in modes(args,legs)]
     sizes={len(legs)+(mode==2):(legs,mode) for legs,mode in tasks}
-    config=f'{args.madgraph}\n{args.library}\n{args.mass}\n'
+    config=f'{args.madgraph}\n{args.library}\n{args.mass}\nslots={len(LEGS)}\n'
+    if args.massless_phase_space:
+        config+='massless-phase-space\n'
     if args.host_cache:
         args.host_cache=args.host_cache.resolve(strict=True)
         if args.build_only or (args.host_cache/'host.txt').read_text()!=config:
-            parser.error('Use a cache built for the same MadGraph, provider and mass')
+            parser.error('Rebuild with --build-only for this host version, MadGraph, provider, mass and phase-space option')
     else:
         generate(args.madgraph,args.output,sorted(sizes))
     hosts={}
@@ -269,6 +343,8 @@ def main():
         if args.host_cache:
             p=reuse_host(args.host_cache/FOLDER[n],d)
         else:
+            if args.massless_phase_space:
+                uniform_massless_phase_space(d)
             p=prepare(d,args.library)
             configure(d,p,args,legs,mode,args.seed)
             compile_host(d,p)
@@ -292,8 +368,16 @@ def main():
             w=csv.writer(f)
             w.writerow(['process','two_body_pb','two_body_error_pb','real_pb','real_error_pb','total_pb','stat_error_pb'])
             for j,legs in enumerate(args.process):
-                x,e=run(*hosts[len(legs)],args,legs,1,args.seed+10*j)
-                y,u=(0.,0.) if not legs.strip('a') else run(*hosts[len(legs)+1],args,legs,2,args.seed+1+10*j)
+                if len(legs)>=7 and legs.strip('a'):
+                    # Separate the expensive finite interference. The first
+                    # output column still contains the full Born-space rate.
+                    x,e=run(*hosts[len(legs)],args,legs,4,args.seed+10*j+4)
+                    v,ve=run(*hosts[len(legs)],args,legs,5,args.seed+10*j+5)
+                    x,e=x+v,math.hypot(e,ve)
+                else:
+                    x,e=run(*hosts[len(legs)],args,legs,1,args.seed+10*j)
+                real_seed=args.seed+10*j+(2 if len(legs)>=7 else 1)
+                y,u=(0.,0.) if not legs.strip('a') else run(*hosts[len(legs)+1],args,legs,2,real_seed)
                 w.writerow([legs,x,e,y,u,x+y,math.hypot(e,u)])
                 f.flush()
 

@@ -104,8 +104,7 @@ void seven_tree(matrix& m,const std::string& legs,double ref) {
     close(sum,ref,legs+" sampled emission");
     close(m.real(legs,p),ref,legs+" emission");
     close(m.real(conjugate(legs),p),ref,legs+" conjugate");
-    expect_invalid([&]{m.evaluate(legs,p);});
-    expect_invalid([&]{m.born(legs,p);});
+    close(m.born(legs,p),ref,legs+" Born at seven points");
 }
 
 void test_higher(matrix& m) {
@@ -234,6 +233,43 @@ int main(int argc,char** argv) {
     }
     test_virtual(m,"eEeE",boosted,{.5325011678528987,.0031184634403722935,.0010251677962076463});
 
+    // Seven-point MadLoop anchor and an independent eight-leg real tree.
+    // points.py uses seeds 1002 and 1001 respectively.
+    const event v7={{
+        {1.25,0.0,0.0,0.75},
+        {1.25,0.0,0.0,-0.75},
+        {0.3252181155773281,0.023435090652867117,-0.08809780506274639,-0.3121800697816672},
+        {0.4373070516638752,-0.4135438050423098,-0.017946526943921737,0.14105637495955414},
+        {0.2781241147707922,0.13549961619553613,0.23188251243585345,-0.07227293860315523},
+        {0.6738599442364975,-0.5055450830889106,-0.3071016704794186,0.32280018184597226},
+        {0.7854907737515062,0.7601541812828171,0.18126349005023332,-0.07940354842070396}}};
+    const auto spins=m.helicities("eEaaaaa",v7);
+    if(spins.size()!=128) throw std::runtime_error("Expected 128 helicity configurations");
+    weight total{};
+    for(auto w:spins) {
+        total.born+=w.born/4;
+        total.finite+=w.finite/4;
+        total.pole+=w.pole/4;
+    }
+    close(total.born,0.06184624784719617,"seven-leg Born");
+    close(total.finite,0.0013122599266373364,"seven-leg virtual");
+    close(total.pole,8.204772264707091e-05,"seven-leg soft pole");
+    const event r8={{
+        {1.25,0.0,0.0,0.75},
+        {1.25,0.0,0.0,-0.75},
+        {0.3361441469319073,0.16842407872576137,-0.2505906878859804,0.14775156299271217},
+        {0.38532359256005366,0.20592564963149368,-0.23205484424818978,0.22851574796539056},
+        {0.18502290195451304,0.16231795997271678,-0.052982774602731465,-0.071268364042968},
+        {0.10954035699467284,0.08460988810706767,-0.05625018503635853,0.04094109583786546},
+        {0.2948370415477304,0.061199689620176495,-0.2550772528656284,0.13460711024881414},
+        {1.189131960011123,-0.6824772660572159,0.8469557446388886,-0.4805471530018143}}};
+    close(m.real("eEaaaaaa",r8),4.755182848773098,"eight-leg real");
+    double sampled=0;
+    for(unsigned h=0;h<256;h++) sampled+=m.sample_tree("eEaaaaaa",r8,h)/256;
+    close(sampled,4.755182848773098,"sampled eight-leg real");
+    expect_invalid([&] { m.born("eEaaaaaa",r8); });
+    expect_invalid([&] { m.evaluate("eEaaaaaa",r8); });
+    expect_invalid([&] { m.real("eEaaaaaaa",r8); });
     expect_invalid([&] { m.born("eeaa",ee); });    // Wrong charge
     expect_invalid([&] { m.evaluate("eEaa",ee); }); // Off shell
     expect_invalid([&] { m.real("eeeee",ee); });

@@ -10,13 +10,16 @@ FIVE = ("eEaaa", "eaeaa", "aaeEa", "eeeea", "eEeEa", "eaeeE")
 SIX = ("eEaaaa", "eaeaaa", "aaeEaa", "eeeeaa", "eEeEaa", "eaeeEa",
        "aaeeEE", "eEeeEE", "eeeeeE", "aaaaaa")
 
+SEVEN = ("eEaaaaa", "eaeaaaa", "aaeEaaa", "eeeeaaa", "eEeEaaa", "eaeeEaa",
+         "aaeeEEa", "eEeeEEa", "eeeeeEa", "eaeeeEE")
+
 
 def code(legs):
     """Unambiguous on case-insensitive volumes."""
     return legs.translate(str.maketrans("eE", "mp"))
 
 
-PROCESSES = {**FOUR, **{p: code(p) for p in FIVE + SIX}}
+PROCESSES = {**FOUR, **{p: code(p) for p in FIVE + SIX + SEVEN}}
 TERM_NAMES = {0: "born", 1: "inclusive-born-space", 2: "real-minus-subtraction",
               4: "born-plus-soft", 5: "finite-virtual"}
 TERM_FIELDS = ("process", "term", "rate_pb", "error_pb", "cpu_s", "wall_s",

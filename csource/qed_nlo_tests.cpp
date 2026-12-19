@@ -27,7 +27,7 @@ event make_event(const settings& s,double omega=0,double z=.28){
              {((M-b)*(E-omega)+omega*x)/M,(-x*(E-omega)-omega*(M-b))/M,0,-q*z},{omega,omega,0,0}}};
 }
 // Build the inverse of the radial map independently of the integrand.
-// Use the components of a noncoplanar four-body state or a triangle.
+// Keep the total spatial momentum zero before introducing the recoil.
 event recoil(const settings& s,double photon){
     const unsigned n=s.legs.size();
     const double E=s.roots;
@@ -36,9 +36,13 @@ event recoil(const settings& s,double photon){
     const double pin=std::sqrt(a*a-int(s.legs[0]!='a'));
     event p{{{a,0,0,pin},{E-a,0,0,-pin},{0,.52,.22,-.19},
         {0,-.25,.46,.13},{0,-.27,-.68,.06}}};
-    if(n==6){
+    if(n>=6){
         p[4]={0,-.16,-.52,.31};
         p[5]={0,-.11,-.16,-.25};
+    }
+    if(n==7){
+        p[5]={0,.21,-.24,-.22};
+        p[6]={0,-.32,.08,-.03};
     }
     double lo=0,hi=E*4;
     auto energy=[&](unsigned j,double f){
@@ -60,11 +64,11 @@ event recoil(const settings& s,double photon){
     return p;
 }
 void higher_tests(const std::string& path,matrix& m){
-    for(std::string l:{"eEaaa","eEaaaa","eEeEa","eeeeeE"}){
+    for(std::string l:{"eEaaa","eEaaaa","eEaaaaa","eEeEa","eeeeeE"}){
         settings s{l};
         if(l=="eeeeeE")s.roots=4.5;
         if(l=="eEeEa"||l=="eeeeeE")s.max_abs_cos=.95;
-        const double sym=l=="eEaaaa"?1./24:l=="eEeEa"?1.:1./6;
+        const double sym=l=="eEaaaaa"?1./120:l=="eEaaaa"?1./24:l=="eEeEa"?1.:1./6;
         integrand w(path,s);
         const auto p=recoil(s,0);
         const double B=m.born(l,p);
@@ -72,7 +76,7 @@ void higher_tests(const std::string& path,matrix& m){
         const auto rad=recoil(s,1e-6);
         double R=m.real(l+"a",rad);
         check(R>0&&std::abs(w(term::real_subtracted,rad))<2e-4*sym*R,l+" local soft limit");
-        if(l=="eEaaa"||l=="eEaaaa"){
+        if(l=="eEaaa"||l=="eEaaaa"||l=="eEaaaaa"){
             // For N massless final particles the volume scales as M^(2N-4).
             // Check the subtraction at a finite energy, not just its limit.
             double E=s.roots,k=.12,beta2=1-4/(E*E);
@@ -91,9 +95,12 @@ void higher_tests(const std::string& path,matrix& m){
         integrand u(path,s);
         check(std::abs(u(term::born,scaled)*std::pow(2.,2*int(l.size())-8)-B*sym)<1e-11*B,l+" units");
     }
-    settings odd{"aaaaa",1,1};
-    integrand odd_loop(path,odd);
-    check(odd_loop(term::two_body,recoil(odd,0))==0,"charge conjugation");
+    for(std::string label:{"aaaaa","aaaaaaa"}){
+        settings odd{label,1,1};
+        integrand odd_loop(path,odd);
+        check(odd_loop(term::two_body,recoil(odd,0))==0,"charge conjugation");
+    }
+    reject([&]{integrand a(path,{"eEaaaaaa"});});
     reject([&]{integrand a(path,{"eEaaaa",1,2.5,137,1,.5,0});});
 }
 

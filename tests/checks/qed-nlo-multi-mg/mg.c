@@ -14,6 +14,30 @@ typedef void (*tree_fn)(const double *, double *);
 static tree_fn born, real_emission;
 static int (*virtual_me)(const double *, double *);
 static int ready, status;
+static int helicities[1<<NLEGS];
+
+/* MadLoop can order charged states nonlexicographically, especially
+   when fermion-flow conventions change from one crossing to another. */
+static int read_helicities(void) {
+    FILE *f = fopen("ML5_0_HelConfigs.dat","r");
+    if (!f) return 1;
+    memset(helicities,0,sizeof helicities);
+    for (int i=1;i<=(1<<NLEGS);++i) {
+        int h=0;
+        for (int j=0;j<NLEGS;++j) {
+            int s;
+            if (fscanf(f,"%d",&s)!=1 || (s!=1 && s!=-1)) {
+                fclose(f);
+                return 2;
+            }
+            h = 2*h + (s==1);
+        }
+        if (helicities[h]) { fclose(f); return 3; }
+        helicities[h] = i;
+    }
+    fclose(f);
+    return 0;
+}
 static void (*helicity_me)(const double *, int *, double *, double *, double *, int *);
 
 static int load_tree(const char *name, tree_fn *fn) {
@@ -37,6 +61,7 @@ static int initialize(void) {
     *strrchr(path,'/') = 0;
     if (chdir(path) || chdir(TAG) || !getcwd(path,sizeof path)) return 2;
     if (strlen(path) >= sizeof folder - 64 || strchr(path,' ')) return 3;
+    if (read_helicities()) return 9;
     memset(folder,' ',sizeof folder);
     memcpy(folder, path, strlen(path));
     if (!realpath("virtual.so",path)) return 4;
@@ -84,17 +109,24 @@ int mg_virtual(const double *p, double *w) {
     return 0;
 }
 
-/* Uniform six-photon helicity sample. The standalone fixed-helicity result
-   contains 1/4!, with no initial average. Undo that and include 64/4. */
-int mg_hel(const double *p, int h, double *w) {
-    if (!ready || !INDUCED || h < 0 || h >= 64) return -1;
-    int hel = 1+h;
+/* A fixed helicity carries no initial average. Undo only the factorials. */
+int mg_fixed(const double *p, int h, double *w) {
+    if (!ready || h < 0 || h >= (1<<NLEGS)) return -1;
+    int hel = helicities[h];
     double result[8]={0}, requested=-1., accuracy[2]={0};
     helicity_me(p,&hel,result,&requested,accuracy,&status);
     for (int i=0;i<4;++i) {
-        w[i] = result[i]*24.*16.;
+        w[i] = result[i]*FACTOR;
         if (!isfinite(w[i])) return -2;
     }
     if (status >= 400 || status < 100) return status ? status : -3;
+    return 0;
+}
+
+/* An unbiased sample for a uniform helicity, with both beams averaged. */
+int mg_hel(const double *p, int h, double *w) {
+    int e = mg_fixed(p,h,w);
+    if (e) return e;
+    for (int i=0;i<4;++i) w[i] *= (1<<NLEGS)/4.;
     return 0;
 }

@@ -55,13 +55,22 @@ def set_once(pattern, replacement, text):
     return result
 
 
-def calls(args, mode):
+def calls(args, mode, legs):
     if getattr(args, 'calls', None):
         return args.calls
+    if len(legs) >= 7 and mode in (1, 5):
+        # The resolved-photon cut accepts relatively few proposals for a
+        # completely massless final state. The first grid is frozen.
+        return "1x1 360x4" if not legs[2:].strip("a") else "1x1 40x4"
     if mode == 5:
         return "24x1 64x4"
+    # Avoid learning a grid from sparse signed weights at high multiplicity.
+    if len(legs) >= 7 and mode == 2:
+        return "1x1 8000x4" if args.quick else "1x1 500000x8" if args.high_statistics else "1x1 65000x6"
     if args.quick:
         return "1000x3 8000x4"
+    if len(legs) >= 7 and not args.high_statistics:
+        return "12000x4 48000x5"
     if mode == 2:
         return "100000x6 500000x8" if args.high_statistics else "25000x5 100000x6"
     return "100000x5 100000x5"
@@ -94,7 +103,7 @@ def prepare(args, folder, host, legs, mode, roots, cut):
     calchep(folder, "initialize.log", "[[[[[[[[[{0")
     session = folder / "session.dat"
     text = session.read_text()
-    text = set_once("^#Vegas_calls .*", "#Vegas_calls " + calls(args, mode), text)
+    text = set_once("^#Vegas_calls .*", "#Vegas_calls " + calls(args, mode, legs), text)
     if args.seed is not None:
         # CalcHEP uses a 48-bit state. Match the Born and two-body
         # streams, and separate radiation and different reactions.
@@ -156,15 +165,19 @@ def run(args, hosts, legs, writer=None):
     roots, cut = kinematics(args, legs)
     print(f"{legs}  sqrt(s) = {roots:g} GeV, |cos(theta)| < {cut:g}", flush=True)
     split = getattr(args, 'terms', None)
-    results = [(0., 0.)] * len(TERMS)
-    for mode in modes(args, legs, (0,1,2)):
-        folder = args.output / PROCESSES[legs] / (TERM_NAMES[mode] if split else TERMS[mode])
+    results = {}
+    # Keep the traditional output columns, but avoid evaluating loops at
+    # every Born point when the virtual integrand is expensive.
+    defaults = (0,4,5,2) if len(legs) >= 7 else (0,1,2)
+    for mode in modes(args, legs, defaults):
+        name = TERM_NAMES[mode] if split or mode >= len(TERMS) else TERMS[mode]
+        folder = args.output / PROCESSES[legs] / name
         prepare(args, folder, hosts[len(legs) + (mode == 2)], legs, mode, roots, cut)
         if not args.prepare_only:
             stats = []
             # Adapting the full VEGAS grid with only a few dozen samples
             # gives unstable PDFs. Use plain stratification in small pilots.
-            training = calls(args, mode).split("x")[0]
+            training = calls(args, mode, legs).split("x")[0]
             flat = ((len(legs) == 4 and cut == 0.8 and mode != 2)
                     or int(training) < 512 or getattr(args, 'flat', False))
             rate = integrate(folder, uniform=flat, stats=stats if split else None)
@@ -174,7 +187,10 @@ def run(args, hosts, legs, writer=None):
                 results[mode] = rate
     if args.prepare_only or split:
         return
-    # Born is a separate diagnostic. The two-body term includes it.
+    # Born is a separate diagnostic. The Born-space term includes it.
+    if 4 in results:
+        results[1] = (results[4][0] + results[5][0], math.hypot(results[4][1], results[5][1]))
+    results = [results.get(i, (0., 0.)) for i in range(len(TERMS))]
     value = results[1][0] + results[2][0]
     error = math.hypot(results[1][1], results[2][1])
     print(f"  {'total':24} {value:.11g} +/- {error:.4g} pb\n", flush=True)
@@ -214,6 +230,10 @@ def main():
         p.error("Expected positive finite parameters")
     if args.angle_cut >= 1 or args.profile >= 1:
         p.error("Expected angle cut below one and profile below one")
+    if args.seed is None and any(len(legs)>=7 for legs in args.process):
+        # Separate the Born, virtual and radiation streams even when
+        # the user runs all three terms with no explicit seed.
+        args.seed = 3127
     if args.seed is not None and not 0 <= args.seed < 2**32:
         p.error("Expected a 32-bit unsigned seed")
     if len(set(args.process)) != len(args.process):

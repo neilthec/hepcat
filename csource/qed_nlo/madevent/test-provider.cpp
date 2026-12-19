@@ -1,6 +1,7 @@
 // Test-only provider. The angular term integrates to zero by reflection.
 // It makes the subtracted real weight change sign and the finite virtual
-// integral negative. No particle symmetry factors or fiducial cuts apply.
+// integral negative. The optional photon test checks a resolved-energy
+// threshold and the sector in which the last photon is the softest.
 #include <cmath>
 #include <string>
 
@@ -34,6 +35,14 @@ extern "C" double hepcat_nlo_weight(int mode, const double* p) {
     }
     for (double x : balance) if (std::abs(x) > 1.e-7*energy) return NAN;
     if (std::abs(p[0] + p[4] - energy) > 1.e-7*energy) return NAN;
+#ifdef HEPCAT_TEST_PHOTON_CUTS
+    // Test the two effects separately. By symmetry, tagging one photon
+    // as the least energetic keeps the fraction 1/(k+1) for k+1 photons.
+    for (std::size_t i = 2; i < legs.size(); ++i) {
+        if (legs[i] != 'a') return NAN;
+        if (p[4*i] < (mode == 2 ? p[4*(count-1)] : .1*energy)) return 0.;
+    }
+#endif
     const double z = p[11] / p[8];
     if (mode == 2) return 1. + 3.*z;
     return (mode == 5 ? -1. : 1.) * (1. + .05*z);

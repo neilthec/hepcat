@@ -8,9 +8,9 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'csource/qed_nlo'))
-from channels import FIVE, SIX, kinematics
+from channels import FIVE, SIX, SEVEN, kinematics
 
-CHARGED = [p for p in FIVE + SIX if p.strip("a")]
+CHARGED = [p for p in FIVE + SIX + SEVEN if p.strip("a")]
 
 
 def read(files):
@@ -62,13 +62,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     for name in ("calchep","madevent","madgraph"):
         ap.add_argument("--"+name, type=Path, nargs="+", required=True)
-    ap.add_argument("--process", choices=CHARGED, nargs="+", default=CHARGED)
+    ap.add_argument("--process", choices=CHARGED, nargs="+", help="By default compare the reactions in the supplied data")
     ap.add_argument("--percent", type=float, default=1.,
                     help="Fractional error in percent for CPU estimates")
     args = ap.parse_args()
     if not 0 < args.percent < 100:
         ap.error("Supply a positive percentage below 100")
     a,b,c = [list(read(f)) for f in (args.calchep, args.madevent, args.madgraph)]
+    if not args.process:
+        found={row['process'] for row in a+b+c}
+        args.process=[p for p in CHARGED if p in found]
+        if not args.process or set(args.process)!=found:
+            ap.error("Supply charged five-, six- or seven-point rates")
     writer = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
     writer.writerow(["process","method","rate_pb","error_pb","cpu_s",
                      "error_pct","target_pct","estimated_cpu_s","pull_vs_mg"])

@@ -8,7 +8,7 @@ charged four-point reactions, run
 python3 -B tests/checks/qed-nlo-native/run.py /path/to/MG5_aMC
 ```
 
-For example, these two commands run the charged five- and six-point sets.
+The following examples run the charged five-, six- and seven-point sets.
 The first two letters are the incoming particles. An electron, a positron
 and a photon are denoted by `e`, `E` and `a`, respectively. The sets count
 each charge-conjugate reaction and permutation only once. Pure-photon
@@ -24,6 +24,27 @@ python3 -B tests/checks/qed-nlo-native/run.py /path/to/MG5_aMC \
     --channels eEaaaa eaeaaa aaeEaa eeeeaa eEeEaa eaeeEa aaeeEE eEeeEE eeeeeE \
     --work tests/results/native-six --virtual-fraction 0.01 \
     --sample 49054 2048 3 8192 5
+
+# Seven points. Each group writes to its own work directory.
+python3 -B tests/checks/qed-nlo-native/run.py /path/to/MG5_aMC \
+    --channels eEeEaaa eaeeeEE --work tests/results/native-seven-a \
+    --single-grid --collier /path/to/COLLIER
+
+python3 -B tests/checks/qed-nlo-native/run.py /path/to/MG5_aMC \
+    --channels eEaaaaa eeeeeEa --work tests/results/native-seven-b \
+    --single-grid --collier /path/to/COLLIER --all-loop-helicities
+
+python3 -B tests/checks/qed-nlo-native/run.py /path/to/MG5_aMC \
+    --channels eaeeEaa --work tests/results/native-seven-c \
+    --single-grid --collier /path/to/COLLIER --all-loop-helicities \
+    --ninja /path/to/ninja/lib
+
+python3 -B tests/checks/qed-nlo-native/run.py /path/to/MG5_aMC \
+    --channels eaeaaaa aaeEaaa eeeeaaa aaeeEEa eEeeEEa \
+    --work tests/results/native-seven-d --single-grid \
+    --collier /path/to/COLLIER --all-loop-helicities \
+    --ninja /path/to/ninja/lib --collier-first \
+    --strict-poles --mixed-precision-rescue
 ```
 
 The default scratch directory is `tests/results/qed-nlo-native`. It must be
@@ -35,6 +56,23 @@ where the directory contains `libcollier.a` and `modules/`. This changes the
 loop reduction library while leaving the MadGraph amplitudes and MadFKS
 integration in place. A comparison against a second COLLIER user then
 shares the tensor integral library.
+
+With a Ninja installation, add `--ninja /path/to/ninja/lib` for Ninja,
+then COLLIER if requested, then CutTools. Use `--collier-first` with
+both libraries to put COLLIER first. The Ninja directory should contain
+`libninja.a`, `libavh_olo.a` and the module `../include/mninja.mod`.
+For expensive exports the option `--all-loop-helicities` evaluates all
+loop helicities directly, skipping the startup search for helicities
+that vanish. The virtual interference always sums helicities exactly.
+The final group asks MadLoop for a tighter virtual accuracy of
+`1e-10` during the standalone infrared pole test (`--strict-poles`).
+This is useful when the pole coefficient is small compared with the
+finite part. With `--mixed-precision-rescue`, MadLoop can retain the
+double-precision loop numerator when it retries the integral reduction
+in quadruple precision. This can substantially reduce the time spent
+on these retries. The relative pole tolerance stays at `1e-5`, the
+runtime virtual precision setting stays at `1e-3`, and the same
+MadFKS subtraction is used in every group.
 
 ## Kinematics and acceptance
 
@@ -50,7 +88,7 @@ For instance, at 2.5 GeV the electron and photon energies are 1.45 and
   outgoing charge in the incoming center-of-mass frame. This includes
   Møller and Bhabha scattering. The four-point pair production,
   annihilation and Compton tests are inclusive.
-* At five and six points count photons with energy at least
+* From five through seven points count photons with energy at least
   `0.1 (sqrt(s) - n m)`. Require at least the number of outgoing
   photons in the Born reaction. In the real-emission contribution
   any photon can be the extra photon. These same cuts apply to
@@ -83,7 +121,7 @@ a custom QED model and an adapted phase-space generator.
 * `fixed_beam.py` handles radiation from massive incoming charges.
   These sectors have a soft singularity and no collinear pole. For an
   emitted photon with `xi = 2 E_gamma / sqrt(s)`, generate the remaining
-  two to four particles at invariant mass squared `s (1 - xi)` and boost
+  two to five particles at invariant mass squared `s (1 - xi)` and boost
   them back to the incoming center-of-mass frame. At each step draw a
   daughter direction and, for more than two remaining particles, the
   invariant mass squared of the remaining system. Multiply the two-body
@@ -113,10 +151,13 @@ order, and checks the massless real-emission normalization analytically.
 `--sample SEED GRID GRID_ITERS POINTS ITERS` requests a training budget
 followed by production. Repeat it with distinct seeds for independent
 estimates. MadFKS rounds the requested counts. The default initial
-virtual fraction is 1 at four and five points and 0.01 at six points.
+virtual fraction is 1 at four and five points and 0.01 at six and seven points.
 MINT subsequently adapts this fraction. Without explicit samples, five
-points uses seed 49053 with the budget in the example and six points
-uses the second example. Four points runs a pilot with seed 31029, then
+points uses seed 49053 with the budget in the example. Six points uses
+seed 49054 as above. At seven points the default uses seeds 49121 through
+49124, each with three 1024-point grid iterations and four 4096-point
+production iterations. Select the reduction library and Born grid
+separately. Four points runs a pilot with seed 31029, then
 two production samples with seeds 31030 and 85117, each with three
 4096-point grid iterations and six production iterations requesting
 262144 and 500000 points, respectively. The pilot is excluded from the
@@ -124,8 +165,15 @@ inverse-variance combination of production estimates. Use `--pilot-only`
 to exercise the setup. Its small budget can severely undertrain a
 multichannel grid at high multiplicity. Never quote it as a rate.
 
-Each job requires 20 passing pole checks, no failed pole checks and a
-passing soft test for every FKS sector. The diagnostics are copied to
+The driver checks that every incoming charge has an FKS sector and
+each distinct outgoing charged species is represented after MadFKS
+merges identical particles. Each export requires 20 passing pole checks,
+no failed pole checks and
+a passing soft test for every FKS sector. For subsequent samples of the
+same export, the driver checks those logs, reuses the executable with
+`--nocompile` and starts a fresh integration grid. It verifies every
+sample’s requested seed and budget in the corresponding run banner.
+The diagnostics are copied to
 `*.checks`. A passing sector can have nonzero individual soft-test
 residuals. `cross_sections.csv` uses the signed total in pb from
 `res_1.txt`. `launch_times.csv` records wall time from the start to the

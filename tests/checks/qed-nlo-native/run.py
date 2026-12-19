@@ -15,7 +15,7 @@ from fixed_beam import adapt_isr
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "csource/qed_nlo"))
-from channels import FIVE, SIX, code, kinematics
+from channels import FIVE, SIX, SEVEN, code, kinematics
 
 # Keys, MG syntax, expected emitters (FKS merges identical legs).
 CHANNELS = {
@@ -27,7 +27,7 @@ CHANNELS = {
 }
 FOUR = tuple(CHANNELS)
 names = {"a": "a", "e": "e-", "E": "e+"}
-for legs in FIVE + SIX:
+for legs in FIVE + SIX + SEVEN:
     if not legs.strip("a"):
         continue  # Loop-induced, no ordinary NLO Born process.
     reaction = " ".join(names[c] for c in legs[:2]) + " > " + " ".join(names[c] for c in legs[2:])
@@ -38,6 +38,7 @@ PRODUCTION = {
     4: [(31030, 4096, 3, 262144, 6), (85117, 4096, 3, 500000, 6)],
     5: [(49053, 4096, 3, 32768, 5)],
     6: [(49054, 2048, 3, 8192, 5)],
+    7: [(seed, 1024, 3, 4096, 4) for seed in range(49121, 49125)],
 }
 
 
@@ -64,6 +65,13 @@ def check_sectors(folder, channel):
             raise ValueError(f"Unexpected radiated legs {emitted} in {proc}")
         if any(i < 1 or i > len(channel) or channel[i - 1] == "a" for i in emitters):
             raise ValueError(f"Unexpected charged emitters {emitters} in {proc}")
+        # Each charged beam radiates independently. MadFKS may merge
+        # identical outgoing charges and choose any one as representative.
+        beams = {i for i, leg in enumerate(channel[:2], 1) if leg != "a"}
+        outgoing = set(channel[2:]) - {"a"}
+        if ({i for i in emitters if i <= 2} != beams or
+                {channel[i - 1] for i in emitters if i > 2} != outgoing):
+            raise ValueError(f"Incomplete FKS emitter coverage {emitters} for {channel} in {proc}")
         return len(emitters)
     for index, expected in [("I", (5,) * len(emitters)), ("J", emitters)]:
         legs = re.search(r"DATA FKS_" + index + r"_D\s*/([^/]+)/", info)
@@ -90,7 +98,7 @@ def run_card(folder, **settings):
     path.write_text(text)
 
 
-def prepare(folder, channel, virtual_fraction, isotropic_born, collier, single_grid):
+def prepare(folder, channel, virtual_fraction, reduction, args):
     # Fix an invalid counterterm identifier and preserve the input precision.
     for path in folder.rglob("*"):
         if path.is_symlink() or path.suffix not in {".inc", ".f", ".f90"}:
@@ -130,11 +138,27 @@ def prepare(folder, channel, virtual_fraction, isotropic_born, collier, single_g
         replace_one(cards / "FKS_params.dat", "#VirtualFraction\n1.0d0\n",
                     f"#VirtualFraction\n{virtual_fraction}\n")
     path = cards / "MadLoopParams.dat"
-    reduction = "7|1" if collier else "1"
+    if args.all_loop_helicities:
+        # Skip the search for zero loop helicities. Evaluate all of them.
+        replace_one(path, "#HelicityFilterLevel\n!2\n", "#HelicityFilterLevel\n0\n")
+    if args.mixed_precision_rescue:
+        for library in ("Ninja", "CutTools"):
+            replace_one(path, f"#UseQPIntegrandFor{library}\n!.TRUE.\n",
+                        f"#UseQPIntegrandFor{library}\n.FALSE.\n")
     path.write_text(re.sub(r"(?m)^#MLReductionLib\n.*$", "#MLReductionLib\n"+reduction, path.read_text()))
 
     # The standalone pole check must use the same incoming masses and scale.
     src = folder / "SubProcesses"
+    if args.strict_poles:
+        # Request a more accurate OLP value for the standalone pole
+        # check. The original FKS test and integration settings remain.
+        bridge = src / "BinothLHA.f"
+        replace_one(bridge, "      double precision tolerance\n",
+                    "      double precision tolerance,requested_accuracy\n")
+        replace_one(bridge, "         call sloopmatrix_thres(p, virt_wgts, tolerance, accuracies,",
+                    """         requested_accuracy=tolerance
+         if(force_polecheck) requested_accuracy=min(tolerance,1d-10)
+         call sloopmatrix_thres(p, virt_wgts, requested_accuracy, accuracies,""")
     pole = src / "check_poles.f"
     replace_one(pole, "ren_scale = energy/2.0d0", "ren_scale = 1d0")
     text = pole.read_text()
@@ -165,9 +189,9 @@ def prepare(folder, channel, virtual_fraction, isotropic_born, collier, single_g
             endif
          endif
       enddo""")
-    if channel[:2] != "aa" or isotropic_born:
-        adapt_isr(folder, isotropic_born)
-    if single_grid:
+    if channel[:2] != "aa" or args.isotropic_born or args.single_grid:
+        adapt_isr(folder, args.isotropic_born or args.single_grid)
+    if args.single_grid:
         # All Born charts now have identical full support. Replace the
         # partition of unity by a single unit weight. The .0 suffix tells
         # MadFKS to include every incoming and outgoing radiator.
@@ -184,7 +208,7 @@ def prepare(folder, channel, virtual_fraction, isotropic_born, collier, single_g
                         f"{name}=1d0")
 
 
-def generate(channel, virtual_fraction, isotropic_born, collier, single_grid):
+def generate(channel, virtual_fraction, args):
     tag = file_tag(channel)
     folder = Path("NLO_" + tag)
     reaction, _ = CHANNELS[channel]
@@ -194,8 +218,8 @@ def generate(channel, virtual_fraction, isotropic_born, collier, single_grid):
 set auto_update 0
 set nb_core 1
 set output_dependencies external
-set ninja None
-set collier {collier or "None"}
+set ninja {args.ninja or "None"}
+set collier {args.collier or "None"}
 import model QEDmass-full
 generate {reaction} QED^2={2*(len(channel)-2)} [QED]
 output {folder}
@@ -205,14 +229,39 @@ quit
         subprocess.run(["MG/bin/mg5_aMC", card], stdout=log, stderr=subprocess.STDOUT, check=True)
     if not (folder / "bin/calculate_xsect").is_file():
         raise RuntimeError(f"Incomplete MG export, see {tag}.export.log")
-    if collier and "-lcollier" not in (folder / "Source/make_opts").read_text():
+    make_opts = (folder / "Source/make_opts").read_text()
+    if args.ninja and "-lninja" not in make_opts:
+        raise RuntimeError(f"MadGraph did not link Ninja, see {tag}.export.log")
+    if args.collier and "-lcollier" not in make_opts:
         raise RuntimeError(f"MadGraph did not link COLLIER, see {tag}.export.log")
     check_sectors(folder, channel)
-    prepare(folder, channel, virtual_fraction, isotropic_born, collier, single_grid)
+    backends = [("6", args.ninja), ("7", args.collier)]
+    if args.collier_first:
+        backends.reverse()
+    reduction = "|".join([index for index, path in backends if path] + ["1"])
+    prepare(folder, channel, virtual_fraction, reduction, args)
     return folder
 
 
-def integrate(folder, channel, job):
+def process_checks(folder, channel):
+    proc, = (folder / "SubProcesses").glob("P0_*")
+    pole = (proc / "check_poles.log").read_text()
+    reduction = (folder / "Cards/MadLoopParams.dat").read_text().split("#MLReductionLib\n")[1].splitlines()[0]
+    if not re.search(rf"MLReductionLib\s*=\s*{re.escape(reduction)}\s", pole):
+        raise RuntimeError(f"MadLoop reduction order mismatch in {proc}")
+    if reduction.startswith("7") and "Complex One-Loop Library" not in pole:
+        raise RuntimeError(f"MadLoop did not initialize COLLIER in {proc}")
+    if reduction.startswith("6") and "Ninja - version" not in pole:
+        raise RuntimeError(f"MadLoop did not initialize Ninja in {proc}")
+    soft = (proc / "test_ME.log").read_text()
+    if not (re.search(r"PASSING THE CHECK\s+20\b", pole)
+            and re.search(r"FAILING THE CHECK\s+0\b", pole)
+            and len(re.findall(r"Sum of all orders:\s+Soft test\s+\d+ PASSED", soft)) == check_sectors(folder, channel)):
+        raise RuntimeError(f"Check pole and soft tests in {proc}")
+    return pole + "\n" + soft
+
+
+def integrate(folder, channel, job, *, reuse=False):
     seed, ng, ig, np, it = job
     run_card(folder, iseed=seed, npoints_fo_grid=ng, niters_fo_grid=ig,
              npoints_fo=np, niters_fo=it)
@@ -220,25 +269,30 @@ def integrate(folder, channel, job):
     log_path = Path(stem + ".log")
     events = folder / "Events"
     previous = set(events.glob("run_*"))
+    command = ["bin/calculate_xsect", "NLO", "-f", "--nb_core=1"]
+    if reuse:
+        # Only a change of random seed and integration statistics on the
+        # same export. Reuse the checked executable, never a MINT grid.
+        process_checks(folder, channel)
+        proc, = (folder / "SubProcesses").glob("P0_*")
+        if not (proc / "madevent_mintFO").is_file():
+            raise RuntimeError(f"Missing checked fixed-order executable in {proc}")
+        command.append("--nocompile")
     started=time.monotonic()
     with log_path.open("w") as log:
-        subprocess.run(["bin/calculate_xsect", "NLO", "-f", "--nb_core=1"],
+        subprocess.run(command,
                        cwd=folder, stdout=log, stderr=subprocess.STDOUT, check=True)
     elapsed = time.monotonic()-started
     if "Run complete" not in log_path.read_text():
         raise RuntimeError(f"Incomplete integration, see {log_path}")
     run, = set(events.glob("run_*")) - previous
-    proc, = (folder / "SubProcesses").glob("P0_*")
-    pole = (proc / "check_poles.log").read_text()
-    if "#MLReductionLib\n7|1" in (folder / "Cards/MadLoopParams.dat").read_text():
-        if not re.search(r"MLReductionLib\s*=\s*7\|1", pole) or "Complex One-Loop Library" not in pole:
-            raise RuntimeError(f"MadLoop did not initialize COLLIER in {proc}")
-    soft = (proc / "test_ME.log").read_text()
-    if not (re.search(r"PASSING THE CHECK\s+20\b", pole)
-            and re.search(r"FAILING THE CHECK\s+0\b", pole)
-            and len(re.findall(r"Sum of all orders:\s+Soft test\s+\d+ PASSED", soft)) == check_sectors(folder, channel)):
-        raise RuntimeError(f"Check pole and soft tests in {proc}")
-    Path(stem + ".checks").write_text(pole + "\n" + soft)
+    Path(stem + ".checks").write_text(process_checks(folder, channel))
+    banner, = run.glob("*_banner.txt")
+    settings = banner.read_text()
+    for field, expected in zip(("iseed", "npoints_fo_grid", "niters_fo_grid",
+                                "npoints_fo", "niters_fo"), job):
+        if not re.search(rf"(?im)^\s*{expected}\s*=\s*{field}\b", settings):
+            raise RuntimeError(f"Unexpected {field} in {banner}")
     # MadFKS prints the signed total AFTER the integral of the absolute weight.
     row = (run / "res_1.txt").read_text().strip().splitlines()[-1].split()
     value, error = float(row[0]), float(row[2])
@@ -268,18 +322,39 @@ def main():
     parser.add_argument("--isotropic-born", action="store_true",
                         help="Use common recursive decay coordinates for all Born channels.")
     parser.add_argument("--collier", type=Path, help="MadLoop COLLIER library directory. "
-                        "Use COLLIER first and CutTools for rescue. Default is CutTools only.")
+                        "Use COLLIER with CutTools rescue unless Ninja is also selected.")
+    parser.add_argument("--ninja", type=Path, help="MadLoop Ninja library directory. "
+                        "Use Ninja first, then COLLIER if supplied, then CutTools.")
+    parser.add_argument("--collier-first", action="store_true",
+                        help="Try COLLIER before Ninja when both are supplied.")
+    parser.add_argument("--all-loop-helicities", action="store_true",
+                        help="Evaluate every loop helicity without initialization filters.")
+    parser.add_argument("--mixed-precision-rescue", action="store_true",
+                        help="During automatic Ninja or CutTools rescue, use a double-precision "
+                             "integrand and quadruple-precision integral reduction.")
+    parser.add_argument("--strict-poles", action="store_true",
+                        help="Request 1e-10 virtual accuracy for pole checks. The FKS test "
+                             "threshold and runtime integration accuracy are unchanged.")
     parser.add_argument("--single-grid", action="store_true",
                         help="Use a single isotropic Born grid while retaining all FKS sectors.")
     args = parser.parse_args()
+    if args.collier_first and not (args.ninja and args.collier):
+        parser.error("--collier-first requires --ninja and --collier")
+    if args.ninja:
+        args.ninja = args.ninja.resolve(strict=True)
+        if not ((args.ninja / "libninja.a").is_file() and
+                (args.ninja / "libavh_olo.a").is_file() and
+                (args.ninja.parent / "include/mninja.mod").is_file()):
+            parser.error("--ninja must contain libninja.a, libavh_olo.a and ../include/mninja.mod")
     if args.collier:
         args.collier = args.collier.resolve(strict=True)
         if not ((args.collier / "libcollier.a").is_file() and (args.collier / "modules").is_dir()):
             parser.error("--collier must contain libcollier.a and modules/")
-        if any(c.isspace() for c in str(args.collier)):
+    for library in filter(None, (args.ninja, args.collier)):
+        if any(c.isspace() for c in str(library)):
             parser.error("MadGraph requires a library path without whitespace")
         for env in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
-            os.environ[env] = os.pathsep.join(filter(None, [str(args.collier), os.environ.get(env)]))
+            os.environ[env] = os.pathsep.join(filter(None, [str(library), os.environ.get(env)]))
 
     if args.virtual_fraction is not None and not .005 <= args.virtual_fraction <= 1.:
         parser.error("Initial virtual fraction must lie between 0.005 and 1.")
@@ -302,16 +377,18 @@ def main():
         for channel in dict.fromkeys(args.channels):
             fraction = args.virtual_fraction
             if fraction is None:
-                fraction = .01 if len(channel) == 6 else 1.
-            folder = generate(channel, fraction, args.isotropic_born or args.single_grid,
-                              args.collier, args.single_grid)
+                fraction = .01 if len(channel) >= 6 else 1.
+            folder = generate(channel, fraction, args)
+            checked = False
             if args.pilot_only or (len(channel) == 4 and not args.sample):
                 out.writerow([channel, "pilot", *integrate(folder, channel, PILOT)])
                 file.flush()
+                checked = True
             if not args.pilot_only:
                 weights = []
                 for job in args.sample or PRODUCTION[len(channel)]:
-                    value, error = integrate(folder, channel, job)
+                    value, error = integrate(folder, channel, job, reuse=checked)
+                    checked = True
                     out.writerow([channel, job[0], value, error])
                     file.flush()
                     weights.append((value, 1 / error**2))

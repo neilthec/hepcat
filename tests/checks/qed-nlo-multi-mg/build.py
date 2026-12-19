@@ -1,7 +1,7 @@
 """Build, from freshly generated MG5 standalone output, independent QED libraries."""
 import argparse, os, math, re, shutil, subprocess, sys
 from pathlib import Path
-from setup import channels, token
+from setup import channels, seven, token
 
 HERE = Path(__file__).resolve().parent
 DARWIN = sys.platform == 'darwin'
@@ -55,12 +55,6 @@ def virtual(legs, mode):
     resource = LIB/tag
     shutil.copytree(root/'SubProcesses/MadLoop5_resources', resource, dirs_exist_ok=True)
     fac = denominator((p/'loop_matrix.f').read_text(), legs)
-    if legs=='aaaaaa':
-        # mg_hel indexes this table using six bits in beam-to-final order.
-        configurations = (resource/'ML5_0_HelConfigs.dat').read_text().splitlines()
-        table = [[int(t) for t in row.split()] for row in configurations]
-        if table != [[1 if h & (1<<i) else -1 for i in range(5,-1,-1)] for h in range(64)]:
-            raise ValueError('Unexpected photon helicity order')
     (p/'check_sa.f').write_text(f"""
       subroutine initialize_v(path) bind(c)
       implicit none
@@ -138,15 +132,17 @@ if __name__ == '__main__':
     a.add_argument('--part',choices=('all','virtual','tree','shim'),default='all')
     args=a.parse_args()
     for l in args.labels or channels:
-        if l not in channels: raise ValueError(l)
+        if l not in channels + seven: raise ValueError(l)
         tag=token(l)
         resource=LIB/tag
         resource.mkdir(parents=True,exist_ok=True)
         if args.part in ('all','virtual'):
-            virtual(l,args.mode if args.mode is not None else (4 if l=='aaaaaa' else -1))
-        if args.part in ('all','tree') and l!='aaaaaa':
+            virtual(l,args.mode if args.mode is not None else (4 if set(l)=={'a'} else -1))
+        if args.part in ('all','tree') and set(l)!={'a'}:
             tree(l,args.tree_dir,'born',resource)
             tree(l+'a',args.tree_dir,'real',resource)
         if args.part in ('all','shim'):
             command(LIB,'cc','-O3','-fPIC',*DYNLINK,'-DTAG="'+tag+'"',
-                    '-DINDUCED='+str(int(l=='aaaaaa')),HERE/'mg.c','-ldl','-o',tag+'.so')
+                    '-DINDUCED='+str(int(set(l)=={'a'})), '-DNLEGS='+str(len(l)),
+                    '-DFACTOR='+str(math.prod(math.factorial(l[2:].count(t)) for t in 'eEa')),
+                    HERE/'mg.c','-ldl','-o',tag+'.so')

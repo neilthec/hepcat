@@ -14,19 +14,19 @@ using p4 = event::value_type;
 // Convert physical labels to ordered row and column ends. The convention
 // continues to work when crossing a charged pair from final to initial.
 struct ordering {
-    unsigned rows[3]{}, cols[3]{}, photons[7]{};
+    unsigned rows[max_real_legs/2]{}, cols[max_real_legs/2]{}, photons[max_real_legs]{};
     unsigned pairs=0;
     ordering(const std::string& legs, unsigned n) {
-        if (legs.size()!=n || n<4 || n>7) throw std::invalid_argument("Wrong QED multiplicity");
+        if (legs.size()!=n || n<4 || n>max_real_legs) throw std::invalid_argument("Wrong QED multiplicity");
         unsigned nr=0, nc=0, np=0;
         for (unsigned i=0;i<n;i++) {
             if (legs[i]=='a') photons[np++]=i;
             else if (legs[i]=='e'||legs[i]=='E') {
                 if ((i>=2)!=(legs[i]=='E')) {
-                    if (nr==3) break;
+                    if (nr==max_real_legs/2) break;
                     rows[nr++]=i;
                 } else {
-                    if (nc==3) break;
+                    if (nc==max_real_legs/2) break;
                     cols[nc++]=i;
                 }
             } else break;
@@ -252,8 +252,8 @@ struct tree_plan {
     };
     std::vector<node> nodes;
     std::string labels;
-    unsigned base[128]{}, src=0, snk=0, root=0, other=0;
-    bool done[128]{};
+    unsigned base[1u<<max_real_legs]{}, src=0, snk=0, root=0, other=0;
+    bool done[1u<<max_real_legs]{};
 
     explicit tree_plan(const std::string& legs) : labels(legs) {
         unsigned n=legs.size();
@@ -291,7 +291,13 @@ struct tree_plan {
     }
 
     double evaluate(const event& p,int mask) const {
-        thread_local tree_entry cache[729];
+        // Nonroot legs are absent or in one of two spin states.
+        static constexpr unsigned capacity=[]{
+            unsigned n=1;
+            for(unsigned i=1;i<max_real_legs;++i) n*=3;
+            return n;
+        }();
+        thread_local tree_entry cache[capacity];
         const bool all=mask<0;
         auto entry=[&](unsigned group,unsigned h) -> tree_entry& {
             return cache[base[group]+base[h&group]];
@@ -378,15 +384,15 @@ double tree_weight(const std::string& legs,const event& p,double e2,int mask) {
 } // namespace
 
 double matrix::born(const std::string& legs,const event& p) const {
-    if(legs.size()>6) throw std::invalid_argument("Expected 4 to 6 Born legs");
+    if(legs.size()>max_born_legs) throw std::invalid_argument("Expected 4 to 7 Born legs");
     return tree_weight(legs,p,e2_,-1);
 }
 double matrix::real(const std::string& legs,const event& p) const {
-    if(legs.size()<5) throw std::invalid_argument("Expected 5 to 7 real legs");
+    if(legs.size()<5) throw std::invalid_argument("Expected 5 to 8 real legs");
     return tree_weight(legs,p,e2_,-1);
 }
 double matrix::sample_tree(const std::string& legs,const event& p,unsigned mask) const {
-    return tree_weight(legs,p,e2_,int(mask&127));
+    return tree_weight(legs,p,e2_,int(mask&((1u<<max_real_legs)-1)));
 }
 
 } // namespace hepcat::qed_nlo
@@ -397,6 +403,7 @@ namespace {
 
 using tensor_value=std::complex<double>;
 extern "C" void hepcat_collier_init();
+extern "C" void hepcat_collier_mode(int);
 extern "C" int hepcat_collier_tensors(int,int,tensor_value*,tensor_value*,tensor_value*,tensor_value*,int);
 
 // Symmetric tensor indices ordered by total rank. Multiplying a monomial
@@ -726,7 +733,42 @@ struct loop_integrals {
     std::map<real,coefficients> bubbles;
     std::vector<tensor> integrals;
 
-    explicit loop_integrals(real charge) : params{1,charge,0,32,1} {}
+    const bool reroute;
+    std::vector<unsigned> origins;
+
+    loop_integrals(real charge,bool alternate) : params{1,charge,0,32,1},reroute(alternate) {}
+
+    // A cyclic rotation only translates the integration variable. Prefer
+    // an origin on an exchanged soft photon, then minimize the product
+    // of 1+|shift|^2 on the charged links (in units of the lepton mass).
+    // Long shifts otherwise enter high powers in the tensor contraction.
+    static unsigned origin(const cycle& c,currents& trees) {
+        unsigned n=c.blocks.size(),best=0;
+        bool soft=false;
+        real best_cost=std::numeric_limits<real>::infinity();
+        for(unsigned i=0;i<n;i++) {
+            const auto previous=(i+n-1)%n;
+            const bool at_soft=c.links[previous]==edge::photon &&
+                count(c.blocks[previous])==1 && count(c.blocks[i])==1;
+            if(soft && !at_soft)continue;
+            momentum k{};
+            real cost=1;
+            for(unsigned j=0;j<n-1;++j) {
+                const auto link=(i+j)%n;
+                add(k,trees.get(c.blocks[link]).p);
+                if(c.links[link]==edge::photon)continue;
+                real t=0;
+                for(auto v:k)t+=std::norm(v);
+                cost*=1+t;
+            }
+            if(at_soft!=soft || cost<best_cost) {
+                best=i;
+                soft=at_soft;
+                best_cost=cost;
+            }
+        }
+        return best;
+    }
 
     // All tensors and two-point coefficients depend only on momenta and
     // routing. Compute them once and reuse them across all spin states.
@@ -737,8 +779,21 @@ struct loop_integrals {
         currents trees(legs,1);
         std::array<value,2> out{};
         unsigned id=0;
-        for_each_cycle(types,[&](const cycle& c){
-            const int sign=fermion_sign(c,types);
+        unsigned route=0;
+        for_each_cycle(types,[&](const cycle& original){
+            const int sign=fermion_sign(original,types);
+            cycle rotated;
+            unsigned shift=0;
+            if(reroute && original.blocks.size()>=4) {
+                if(route==origins.size())origins.push_back(origin(original,trees));
+                shift=origins[route++];
+                if(shift) {
+                    rotated=original;
+                    std::rotate(rotated.blocks.begin(),rotated.blocks.begin()+shift,rotated.blocks.end());
+                    std::rotate(rotated.links.begin(),rotated.links.begin()+shift,rotated.links.end());
+                }
+            }
+            const auto& c=shift?rotated:original;
             std::vector<const tree*> blocks;
             for(auto group:c.blocks) blocks.push_back(&trees.get(group));
             if(blocks.size()==2) {
@@ -764,6 +819,9 @@ struct loop_integrals {
             // even loop for the cancellation-sensitive light-by-light sum.
             const unsigned n=blocks.size();
             const unsigned rank=n-std::count(c.links.begin(),c.links.end(),edge::photon);
+            // Through seven external legs a surviving charged cycle has
+            // rank at most six. Closed odd cycles cancel in the planner.
+            if(rank>6) throw std::logic_error("Unsupported QED tensor rank");
             const bool closed=rank==n;
             if(id==integrals.size()) integrals.emplace_back(c,blocks,rank);
             const auto& t=integrals.at(id++);
@@ -813,16 +871,24 @@ weight matrix::evaluate(const std::string& legs,const event& p) const {
     return evaluate_spins(legs,p,-1);
 }
 weight matrix::sample(const std::string& legs,const event& p,unsigned mask) const {
-    return evaluate_spins(legs,p,int(mask&63));
+    return evaluate_spins(legs,p,int(mask&((1u<<max_born_legs)-1)));
 }
-weight matrix::evaluate_spins(const std::string& legs,const event& p,int spin_mask) const {
+std::vector<weight> matrix::helicities(const std::string& legs,const event& p) const {
+    std::vector<weight> result;
+    evaluate_spins(legs,p,-1,&result);
+    return result;
+}
+
+weight matrix::evaluate_spins(const std::string& legs,const event& p,int spin_mask,
+                              std::vector<weight>* hel,reduction method) const {
     namespace q=qed_loop;
     const unsigned n=legs.size();
-    if (n>6) throw std::invalid_argument("Expected 4 to 6 virtual legs");
+    if (n>max_born_legs) throw std::invalid_argument("Expected 4 to 7 virtual legs");
     const ordering order(legs,n);
     check_event(legs,p);
+    if (hel) hel->resize(1u<<n);
     if (!order.pairs && n%2) return {}; // charge conjugation
-    q::external states[6][2];
+    q::external states[max_born_legs][2];
     for(unsigned i=0;i<n;i++) {
         const auto k=incoming(p,i);
         const bool row=(i>=2)!=(legs[i]=='E');
@@ -839,25 +905,55 @@ weight matrix::evaluate_spins(const std::string& legs,const event& p,int spin_ma
                 for(int a=0;a<2;a++) for(int b=0;b<2;b++) st.wave[a][b]=x[a][b];
             }
         }
+        if (!hel) continue;
+        // Rotate the two external states once per leg. Outgoing
+        // polarization vectors are conjugated. A positron of helicity h
+        // uses the opposite two-spinor eigenspace from an electron of h.
+        const auto a=states[i][0],b=states[i][1];
+        for(unsigned h=0;h<2;++h) {
+            auto& st=states[i][h];
+            if (legs[i]=='a') {
+                const q::value ih(0,(i>=2?-1:1)*(h?1:-1));
+                for(unsigned j=0;j<4;++j)
+                    st.polarization[j]=(a.polarization[j]+ih*b.polarization[j])/std::sqrt(2.L);
+            } else {
+                const q::real x=p[i][1],y=p[i][2],z=p[i][3];
+                const auto xy=std::hypot(x,y),t=std::atan2(xy,z)/2;
+                const q::value phase=xy ? q::value{x,y}/xy : q::value{1};
+                const auto c=std::cos(t),s=std::sin(t);
+                q::spinor u=(bool(h)!=(legs[i]=='E')) ? q::spinor{c,s*phase}
+                                                     : q::spinor{-s*std::conj(phase),c};
+                if(row) for(auto& v:u) v=std::conj(v);
+                for(unsigned j=0;j<2;++j) for(unsigned l=0;l<2;++l)
+                    st.wave[j][l]=u[0]*a.wave[j][l]+u[1]*b.wave[j][l];
+            }
+        }
     }
     static std::mutex library;
     const std::lock_guard<std::mutex> guard(library);
     static std::once_flag ready;
     std::call_once(ready,q::hepcat_collier_init);
+    // COLLIER stores the selected backend globally. Set it for every
+    // event under the same lock as the integrals, including after errors.
+    q::hepcat_collier_mode(method==reduction::standard ? 1 : 2);
 
     const q::real charge=std::sqrt(e2_);
-    q::loop_integrals integrals(charge);
+    q::loop_integrals integrals(charge,method==reduction::translated);
     q::real b=0,f=0,r=0;
     std::vector<q::external> external(n);
     const unsigned spins=spin_mask<0?(1u<<n):1;
     for(unsigned state=0;state<spins;state++) {
         const unsigned h=spin_mask<0?state:unsigned(spin_mask);
-        for(unsigned i=0;i<n;i++) external[i]=states[i][(h>>i)&1];
+        for(unsigned i=0;i<n;i++) external[i]=states[i][(h>>(hel?n-1-i:i))&1];
         const auto tree=q::tree_amplitude(external,charge);
         const auto [loop,ir]=integrals.calc(external);
-        b+=std::norm(tree);
-        f+=order.pairs ? 2*std::real(std::conj(tree)*loop) : std::norm(loop);
-        r+=2*std::real(std::conj(tree)*ir);
+        const auto born=std::norm(tree);
+        const auto finite=order.pairs ? 2*std::real(std::conj(tree)*loop) : std::norm(loop);
+        const auto pole=2*std::real(std::conj(tree)*ir);
+        if(hel) (*hel)[h]={checked(born),checked(finite),checked(pole)};
+        b+=born;
+        f+=finite;
+        r+=pole;
     }
     const auto norm=q::real(1u<<n)/(4*spins);
     return {checked(b*norm),checked(f*norm),checked(r*norm)};

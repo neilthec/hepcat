@@ -1,6 +1,6 @@
 """Adapt the generated MadFKS kinematics for the massive fixed-beam test.
 
-This covers two- to four-body Born states with one radiated photon.
+This covers two- to five-body Born states with one radiated photon.
 Only the generated subprocess tree is edited. MadLoop and the Born
 and real matrix elements are left untouched.
 """
@@ -71,7 +71,7 @@ c     generate the recoiling Born system directly at s(1-xi).
     code=code[:i]+"""c     Massive fixed beams. Apply the same decay coordinates at
 c     full energy and at the recoil invariant before boosting.
       m_j_fks=m(j_fks)
-      if(nexternal.lt.5.or.nexternal.gt.7.or.nincoming.ne.2
+      if(nexternal.lt.5.or.nexternal.gt.8.or.nincoming.ne.2
      &   .or.i_fks.ne.nexternal.or.m_j_fks.eq.0d0)
      &   error stop 'Invalid fixed-beam mapping'
       m_born(:)=m(1:nexternal-1)
@@ -82,6 +82,10 @@ c     full energy and at the recoil invariant before boosting.
       p_born_l(:,1:2)=pb(:,1:2)
       call fixed_decay(x,nexternal-1,sqrtshat,m_born,
      &                 p_born_l,fixed_weight)
+      if(fixed_weight.le.0d0) then
+         xjac=-199
+         goto 112
+      endif
       p_born(:,:)=p_born_l(:,:)
       p_born_ev(:,:)=p_born_l(:,:)
       p_born_norad(:,:)=p_born_l(:,:)

@@ -7,7 +7,7 @@ namespace hepcat::qed_nlo {
 // Physical momenta in the incoming centre of mass. The unit of mass is
 // arbitrary and the same unit must be used for the momenta and sqrt(s).
 struct settings {
-    std::string legs;              // physical order, beams first, 4 to 6 legs
+    std::string legs;              // physical order, beams first, 4 to 7 legs
     double mass=1.0, roots=2.5, inverse_alpha=137.035999084;
     double max_abs_cos=1.0;         // all final charged legs, including real emission
     double profile=0.5;            // soft subtraction range as a fraction of Emax
