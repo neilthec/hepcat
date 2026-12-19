@@ -110,6 +110,9 @@ struct MadGraphConfiguration {
   bool complete_polarization_sum = false;
   // Native exports can rebuild the same SPINAS algebra on the reference chart.
   std::string spinas_include_directory;
+  // Optional extra allowance for compiling the native process in binary128.
+  // An explicit per-call preparation limit still applies to every stage.
+  unsigned spinas_replay_timeout_seconds = 0;
 };
 
 struct MadGraphHelicityReport {
@@ -142,6 +145,22 @@ struct MadGraphValidationReport {
 inline void write_madgraph_validation_report_json(std::ostream&, const MadGraphValidationReport&);
 
 namespace madgraph_detail {
+
+// The native replay recompiles the generated algebra. Large sources can take
+// longer to compile than either MadGraph library. Allow five minutes per
+// started MiB, capped at three hours, without reading the source into memory.
+inline unsigned spinas_replay_allowance(const std::string& source) {
+  std::ifstream input(source.c_str(), std::ios::binary | std::ios::ate);
+  const std::streamoff bytes = input.tellg();
+  if (bytes <= 0) return 0;
+  const auto mib = 1 + (bytes - 1) / (1024 * 1024);
+  return 300u * static_cast<unsigned>(std::min<std::streamoff>(mib, 36));
+}
+
+// Give the helper time to terminate its compiler group and write diagnostics.
+inline unsigned watchdog_limit(unsigned seconds) {
+  return seconds > std::numeric_limits<unsigned>::max() - 10 ? seconds : seconds + 10;
+}
 
 inline std::string json_string(const std::string& value) {
   std::ostringstream result;
@@ -679,10 +698,7 @@ MadGraphValidationReport validate_madgraph(
     const unsigned preparation_budget = options.preparation_timeout_seconds
       ? options.preparation_timeout_seconds : config.preparation_timeout_seconds;
     madgraph_detail::write_configuration(configuration, process, config, preparation_budget);
-    // The helper owns its compiler/MG process groups. Let it terminate them
-    // and write diagnostics before the emergency outer watchdog fires.
-    const unsigned watchdog_budget = preparation_budget > std::numeric_limits<unsigned>::max() - 10
-      ? preparation_budget : preparation_budget + 10;
+    const unsigned watchdog_budget = madgraph_detail::watchdog_limit(preparation_budget);
     const int status = madgraph_detail::run_helper(
       {config.python_executable, config.helper_path, "--config", configuration, "--output", output},
       log, watchdog_budget);
@@ -1040,9 +1056,15 @@ MadGraphValidationReport validate_madgraph(
           madgraph_detail::Reference chart(output + "/precision/chart_" + basename);
           auto prepare_spinors = [&]() {
             if (chart.has_spinors()) return true;
+            const unsigned budget = options.preparation_timeout_seconds
+                ? options.preparation_timeout_seconds
+                : std::max(preparation_budget, config.spinas_replay_timeout_seconds);
+            const auto replay_config = workspace.path() + "/spinas-configuration.json";
+            madgraph_detail::write_configuration(replay_config, process, config, budget);
             const int built = madgraph_detail::run_helper(
-                {config.python_executable, config.helper_path, "--config", configuration, "--output",
-                 output, "--spinas-include", config.spinas_include_directory}, log, watchdog_budget);
+                {config.python_executable, config.helper_path, "--config", replay_config, "--output",
+                 output, "--spinas-include", config.spinas_include_directory}, log,
+                madgraph_detail::watchdog_limit(budget));
             if (built != 0) {
               result.build_log += "\n[SPINAS precision replay]\n" + madgraph_detail::read_tail(log);
               return false;

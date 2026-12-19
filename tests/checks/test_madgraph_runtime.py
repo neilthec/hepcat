@@ -112,6 +112,9 @@ try:
     assert config["ParameterMap"] == {"coupling": "g"}
     assert config["ParameterRules"] == {"other": 7}
     assert config["TimeConstraint"] > 0
+    if fast_chart:
+        with (Path(__file__).parent / "limits.txt").open("a") as limits:
+            print(config["TimeConstraint"], file=limits)
     assert config["ZeroWidths"] is True
     if mode == "width_parameter":
         assert len(config["Parameters"]) == 2
@@ -276,9 +279,13 @@ int main(int argc, char** argv) {
   options.progress_every = 0;
   if (argc > 2) options.workers = std::stoull(argv[2]);
   if (argc > 3) options.point_offset = std::stoull(argv[3]);
+  if (argc > 4) options.preparation_timeout_seconds = std::stoul(argv[4]);
   MadGraphConfiguration config;
   config.madgraph_directory = "/fixture/no-MadGraph-required";
   config.model = "fixture";
+  if (mode == "mixed_matched_fixed")
+    config.spinas_replay_timeout_seconds = madgraph_detail::spinas_replay_allowance(
+        directory + "/process.cpp");
   config.python_executable = @PYTHON_EXECUTABLE@;
   config.helper_path = directory + "/helper.py";
   config.leg_order = {0, 1, 2, 3};
@@ -455,8 +462,9 @@ class MadGraphRuntimeTests(unittest.TestCase):
         if result.returncode:
             raise AssertionError("Could not compile runtime fixture:\n" + result.stdout)
 
-    def run_case(self, mode, workers=1, offset=0):
-        result = subprocess.run([str(self.executable), mode, str(workers), str(offset)], cwd=self.directory,
+    def run_case(self, mode, workers=1, offset=0, timeout=0):
+        result = subprocess.run([str(self.executable), mode, str(workers), str(offset), str(timeout)],
+                                cwd=self.directory,
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -561,6 +569,24 @@ class MadGraphRuntimeTests(unittest.TestCase):
                         self.assertEqual(after, before)
                     else:
                         self.assertEqual(after['Mismatches'], 0 if expected else failed['Mismatches'])
+
+    def test_large_native_replay_budget_is_bounded_and_respects_overrides(self):
+        source = self.directory / "process.cpp"
+        limits = self.directory / "limits.txt"
+        self.addCleanup(source.unlink, missing_ok=True)
+        for size, override, expected in ((1, 0, [600, 600, 600]),
+                                         (12, 0, [600, 600, 3600]),
+                                         (50, 0, [600, 600, 10800]),
+                                         (12, 600, [600, 600, 600]),
+                                         (12, 90, [90, 90, 90])):
+            with self.subTest(mib=size, timeout=override):
+                with source.open("wb") as stream:
+                    stream.truncate(size * 1024 * 1024)
+                limits.write_text("")
+                report = self.run_case("mixed_matched_fixed", timeout=override)
+                self.assertTrue(report["Passed"], report["Message"])
+                # Ordinary MG, binary128 MG, then binary128 SPINAS.
+                self.assertEqual(list(map(int, limits.read_text().split())), expected)
 
     def test_matched_replay_sums_massive_spins_and_retains_passing_rows(self):
         report = self.run_case("mixed_matched")

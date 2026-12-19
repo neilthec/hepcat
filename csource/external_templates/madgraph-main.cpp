@@ -46,6 +46,8 @@ int main(int argc, char **argv) {
     config.replay_binary128 = true;
 #ifdef HEPCAT_SPINAS_INCLUDE
     config.spinas_include_directory = HEPCAT_SPINAS_INCLUDE;
+    config.spinas_replay_timeout_seconds = madgraph_detail::spinas_replay_allowance(
+        std::string(HEPCAT_PROJECT_DIR) + "/process.cpp");
 #endif
     config.check_polarization_sum = true;
     config.complete_polarization_sum = native_export::complete_helicities;
