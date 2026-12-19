@@ -316,6 +316,38 @@ int main(int argc, char** argv) try {
             throw std::runtime_error("Changed signed scalar spectator amplitude for " + gluon);
     }
 
+    // The three like-helicity adjoints have no four-point residue.
+    // Test a charged singlet exchange, two color lines joined by gauge
+    // currents, and a colorless fermion pair. In the second case keeping
+    // only the root matter port would drop a physical denominator.
+    for (const std::vector<std::string>& legs : std::vector<std::vector<std::string>>{
+             {"U","d","G.+","G.+","G.+","c","S"},
+             {"u","U","G.-","G.-","G.-","d","D"},
+             {"ne","Ne","G.+","G.+","G.+","u","U"}}) {
+        auto allowed = validation_detail::model_channel_shells(cuts,legs);
+        for (const auto& cut : validation_detail::sewing_channel_shells(sm.vertices,legs))
+            if (cut.legs.size() == 2) allowed.push_back(cut);
+        Algebra a;
+        std::vector<Id> masses;
+        std::vector<int> colors;
+        for (const auto& leg : legs) {
+            const auto& part = sm.vertices.particle(leg);
+            masses.push_back(a.parse(part.mass));
+            colors.push_back(part.color == 3 && leg == part.antiname ? -3 : part.color);
+        }
+        a.setKinematics(masses,{});
+        std::size_t count = 0;
+        const auto grouped = sew_matched_trees(sm,legs,count);
+        const auto root = validation_detail::import_expression(a,grouped);
+        if (!count || root == a.integer(0) || !validation_detail::nonphysical_factors(a,root,allowed).empty())
+            throw std::runtime_error("Extra matter line left an unphysical adjoint denominator");
+        const auto reference = sew_matched_trees_explicit(sm,legs,count);
+        const auto pairs = validation_detail::fundamental_color_projections(a,colors)
+            .independent_components({root,validation_detail::import_expression(a,reference)});
+        if (pairs.empty() || !equal_at_external_point(a,pairs,7126160,{}))
+            throw std::runtime_error("Changed signed amplitude with two matter lines");
+    }
+
     // Homogeneous branches, a contact spanning the split and a mixture
     // of direct emissions and gluon currents on a massive fermion line.
     for (const std::vector<std::string>& legs : std::vector<std::vector<std::string>>{

@@ -1443,7 +1443,15 @@ class sewing {
         }
         for (std::size_t i=0; i<edges.size(); ++i) {
             const auto& edge = tree.edges[i];
-            if (frame && (nodes.count(edge.a) || nodes.count(edge.b))) continue;
+            if (frame) {
+                // A collapsed ladder owns even the internal gauge edges
+                // that grow did not visit. At a matter port only the root
+                // propagator is included by grow. Every other matter port
+                // still needs its propagator, once for the whole current.
+                const int slot = -int(i+1);
+                if ((nodes.count(edge.a) && nodes.count(edge.b)) ||
+                    partial.count({edge.a,slot}) || partial.count({edge.b,slot})) continue;
+            }
             factors.push_back(a.pow(den(edges[i]),-1));
         }
         factors.push_back(a.integer(tree.edges.size()%2?-tree.sign:tree.sign));

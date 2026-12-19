@@ -26,7 +26,7 @@ struct adjoint_frame {
         const model& m = blocks.vertices;
         adjoint_frame f;
         f.sign.push_back(0);
-        int np = 0, nm = 0, matter = 0;
+        int np = 0, nm = 0, matter = 0, balance = 0;
         for (int i = 1; i <= int(p.size()); ++i) {
             const auto& part = m.particle(p[i-1]);
             if (part.name == species) {
@@ -40,22 +40,34 @@ struct adjoint_frame {
                 f.sign.push_back(0);
                 if (part.color == 1) continue;
                 if (part.color != 3 || part.spin2 != 1 || part.mass == "0") return {};
+                balance += part.name == p[i-1] ? 1 : -1;
                 if (++matter == 1) f.emitter = i;
             }
         }
         if (std::max(np, nm) < 3) return {};
         if (matter == 0) {
             if (np+nm != int(p.size()) || std::min(np,nm) < 3) return {};
-        } else if (matter != 2) return {};
-        // A single open fundamental line. Every gauge subtree must be made
-        // of minimal cubic vertices and meet that line at exactly one port.
+        } else if (balance != 0) return {};
+        // Each massive fundamental line must preserve its representation.
+        // A gauge subtree can end on several such lines. They all have to
+        // use the same reference for a given external helicity.
         std::set<std::string> flavors;
         std::set<std::size_t> checked;
         for (const auto& plan : plans) for (const auto& t : plan.terms) {
             for (const auto& v : t.vertices) {
                 if (!checked.insert(v.row).second) continue;
                 const auto& row = m.vertices()[v.row];
-                if (row.legs.size() != 3 || row.pending_constructive_derivation) return {};
+                if (row.pending_constructive_derivation) return {};
+                if (row.legs.size() != 3) {
+                    // A local scalar potential is independent of the gauge frame.
+                    if (matter && row.legs.size() == 4 &&
+                        std::all_of(row.legs.begin(), row.legs.end(), [&](const auto& leg) {
+                            const auto& part = m.particle(leg);
+                            return part.color == 1 && part.spin2 == 0;
+                        }) && leg_independent_scalar(m.algebra(), row.factor) &&
+                        leg_independent_scalar(m.algebra(), row.expression)) continue;
+                    return {};
+                }
                 int adjoints = 0, fundamental = 0, conjugate = 0;
                 for (const auto& leg : row.legs) {
                     const auto& part = m.particle(leg);
@@ -68,15 +80,10 @@ struct adjoint_frame {
                     }
                 }
                 if (adjoints == 3) continue;
-                // A local interaction among neutral scalars commutes with
-                // the entire adjoint current. Its subtree can be attached
-                // to the fermion line without choosing a polarization.
-                // Keep separate vector contacts in their ordinary frame.
-                if (matter && std::all_of(row.legs.begin(), row.legs.end(), [&](const auto& leg) {
-                        const auto& part = m.particle(leg);
-                        return part.color == 1 && part.spin2 == 0;
-                    }) && leg_independent_scalar(m.algebra(), row.factor) &&
-                    leg_independent_scalar(m.algebra(), row.expression)) continue;
+                // A singlet subgraph never carries an adjoint polarization.
+                // Its cubic vertices can include fermions and vectors as
+                // well as scalars. Contacts still require a supported frame.
+                if (matter && !adjoints && !fundamental && !conjugate) continue;
                 if (!matter || fundamental != 1 || conjugate != 1) return {};
                 if (adjoints && m.particle(row.legs.back()).name != species) return {};
             }
@@ -84,7 +91,7 @@ struct adjoint_frame {
         if (matter && flavors.empty()) return {};
 
         // Require the two minimal conjugate vertices on EVERY flavor
-        // along the line, even for helicities not used in these plans.
+        // on every line, even for helicities not used in these plans.
         // A missing emission would invalidate the common Ward identity.
         Algebra a(&m.algebra());
         std::optional<Id> coupling;
@@ -159,7 +166,7 @@ struct adjoint_frame {
     // When every adjoint has the same helicity no opposite-helicity
     // reference exists. By the Ward identity the stripped sum is
     // F(Q) = A product_i <Q i>. At Q = |k> both sides vanish. Differentiate
-    // once in direction p_s|k], with s the adjacent massive emitter, to
+    // once in direction p_s|k], with s a massive emitter, to
     // divide out that simple zero analytically. Keep the graph factored.
     Id tangent(Algebra& a, Id root, int k, bool angle) const {
         const Id q = ref(a,angle), base = spinor(a,k,angle), conjugate = spinor(a,k,!angle);
