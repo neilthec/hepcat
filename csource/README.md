@@ -68,6 +68,12 @@ two-point coefficients and independent dispersive check. See the
 for external states, renormalization, numerical contours, resource limits
 and tests.
 
+With `-DHEPCAT_QED_NLO=ON` the [fixed-order QED provider](../Documentation/Source/QED-one-loop.md#four-point-rates-at-fixed-order)
+adds the two-body and real-emission weights for MadEvent and CalcHEP.
+It requires COLLIER and a compatible Fortran compiler. The five charged
+channels include the full photonic NLO correction. The four-photon rate
+is leading loop-induced.
+
 ## Read, publish or reuse an expression
 
 | In C++ | Notebook output | Use |

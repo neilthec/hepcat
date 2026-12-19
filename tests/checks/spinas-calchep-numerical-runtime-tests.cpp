@@ -115,6 +115,19 @@ int main(){
     int mi,wi,pi;char*den=i.den_info(1,1,&mi,&wi,&pi);check(den&&den[0]==1&&den[1]==3&&mi==1&&wi==0&&pi==0);
     check(i.pinf(1,0,&mass,&pdg)==nullptr&&std::isnan(mass));
   }
+  for (bool allow_signed : {false, true}) {
+    auto options = c;
+    options.signed_weights = allow_signed;
+    hepcat_calchep::NumericalProcess<ProbeProcess> probe(options);
+    auto interface = probe.process_interface();
+    REAL p[16] = {-10};
+    int error = 0;
+    const auto result = interface.sqme(1, 3, p, nullptr, &error);
+    if (allow_signed) check(result == -21 && !error);
+    else check(std::isnan(result) && error);
+    p[0] = std::numeric_limits<REAL>::infinity();
+    check(std::isnan(interface.sqme(1, 3, p, nullptr, &error)) && error);
+  }
   c.amplitude_factor=static_cast<REAL>(0.5L);
   {hepcat_calchep::NumericalProcess<ProbeProcess>a(c);auto i=a.process_interface();REAL p[16]={20,0,0,0,10,0,0,0,5,0,0,0,25,0,0,0};int e;check(i.sqme(1,3,p,nullptr,&e)==94.5&&e==0);}
   hepcat_calchep::Configuration zero;

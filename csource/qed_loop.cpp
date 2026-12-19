@@ -335,6 +335,19 @@ template<class F> value dispersive(F rho,real z,real T,real infinity) {
 
 } // namespace
 
+namespace detail {
+// Bare finite electron insertions with a massless internal photon.
+// At mu=m the finite field and mass subtractions add 5 and -10.
+// Their single infrared poles are kept separately by the tensor backend.
+// The transverse coefficient is already subtracted at zero momentum.
+coefficients massless_photon_insertion(real z) {
+    const auto spin=sew_ends(1);
+    return {spin.a*log_moment(field::angle_square,z,0)+5.L,
+            spin.b*log_moment(field::like,z,0)-10.L,
+            spin.photon*log_moment(field::transverse,z,1)};
+}
+} // namespace detail
+
 two_point::two_point(const model& cubic,const model& catalog,parameters p): p_(p) {
     require(std::isfinite(p.mass) && p.mass>0 && std::isfinite(p.charge) &&
             p.charge!=0 && std::isfinite(p.photon_mass) && p.photon_mass>0 &&

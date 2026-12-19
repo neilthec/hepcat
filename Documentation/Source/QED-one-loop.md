@@ -63,7 +63,7 @@ approximately `0.2085045451`. The amplitude includes the charge powers
 and loop normalization. It is a complex virtual correction with the
 external legs amputated. To obtain a cross-section correction one also
 needs interference with the tree, spin sums or averages, and infrared
-cancellation with the corresponding real radiation.
+cancellation with the corresponding real radiation. The [fixed-order driver](#four-point-rates-at-fixed-order) performs these steps for two-body QED processes.
 
 ### Specify external states
 
@@ -240,3 +240,145 @@ unresolved quadrature and unsupported structures raise exceptions. The
 [regressions](../../csource/qed_loop_tests.cpp) include analytic special
 values, independent scalar integration benchmarks, both sides of thresholds,
 changes of units, scale dependence and a deliberately altered model row.
+
+## Four-point rates at fixed order
+
+The optional `hepcat_qed_nlo` target supplies the same signed integrands to
+MadEvent and to CalcHEP's `n_calchep`. It implements one massive species of
+minimal QED with on-shell mass and charge and both dimensional scales set to
+the mass. The physical order is two incoming particles followed by the two
+outgoing particles. Use one of the following representatives, up to charge
+conjugation and relabeling.
+
+| Labels | Initial and final states | Order of the reported rate |
+| --- | --- | --- |
+| `aaeE` | γγ → e⁻e⁺ | NLO including γ radiation |
+| `eEaa` | e⁻e⁺ → γγ | NLO including γ radiation |
+| `eaea` | e⁻γ → e⁻γ | NLO including γ radiation |
+| `eeee` | e⁻e⁻ → e⁻e⁻ | NLO including γ radiation |
+| `eEeE` | e⁻e⁺ → e⁻e⁺ | NLO including γ radiation |
+| `aaaa` | γγ → γγ | Leading loop-induced square |
+
+Four photons have zero tree amplitude. Relative NLO for that reaction
+requires a two-loop amplitude. The extra-photon tree also vanishes. These
+are fixed-order inclusive photon-radiation calculations. They do not include
+other final states such as additional charged pairs, beam distributions,
+showers, event unweighting or detector simulation.
+
+### Build and run
+
+The default CMake build needs no new dependencies. To opt in, provide a
+Fortran compiler and a compatible build of COLLIER, including its Fortran
+module. The runs used COLLIER 1.2.9, MG5_aMC 3.8.1 and CalcHEP 3.9.2 on
+macOS. Set `COLLIER_ROOT`, `MG5` and `CALCHEP` to their respective directories.
+Use the following commands from the repository root with new output paths.
+
+```sh
+build="$PWD/tests/results/nlo-build"
+cmake -S csource -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DHEPCAT_QED_NLO=ON -DCOLLIER_ROOT="$COLLIER_ROOT"
+cmake --build "$build" -j2 --target test_qed_nlo test_qed_nlo_matrix
+ctest --test-dir "$build" -R '^qed_nlo' --output-on-failure
+lib="$build/libhepcat_qed_nlo.dylib"
+python3 csource/qed_nlo/madevent/run.py --madgraph "$MG5" --library "$lib" \
+  --output tests/results/me-rates --points 24000
+python3 csource/qed_nlo/calchep/run.py --calchep "$CALCHEP" --library "$lib" \
+  --output tests/results/ch-rates --high-statistics
+```
+
+Adjust the shared-library extension on other systems. Use simple paths
+without spaces. Add `--process eaea` to run only Compton scattering.
+Both drivers take `--mass` and `--roots` in GeV, `--inverse-alpha`,
+`--angle-cut` for the elastic charged reactions and `--profile` for the
+soft subtraction. Use `--help` for the full list. MadEvent generates a
+private, single-channel phase-space host with labeled scalar slots. The
+exporter replaces the dummy matrix element, keeps the adaptive grid based
+on the absolute weight and reads the signed survey integral. The
+[CalcHEP driver](../../csource/qed_nlo/calchep/README.md) prepares numerical
+sessions with signed weights enabled only for this interface. The supplied
+generator installations stay unchanged.
+
+For the benchmark, the lepton mass is 1 GeV, a convenient unit for this
+check. The inverse fine structure constant is 137.035999084. The energy
+is 2.5 GeV for charged reactions and 1 GeV for four photons. For Møller
+and Bhabha scattering require both outgoing charged particles to have
+|cos θ| below 0.8 in the initial center of mass, including radiation.
+Smaller masses or higher energies can produce sharply peaked integrands.
+The implementation rejects a failed pole or angular interpolation check.
+Convergence tests at the benchmark energy do not guarantee accuracy at
+arbitrary boosts or near thresholds.
+
+The two results files are `rates.csv` and `results.tsv`. The totals are in
+pb. Add the two-body weight (Born, virtual interference and integrated
+soft subtraction) and the real weight (radiation minus local subtraction)
+after separate phase-space integrations. The separate Born diagnostic in
+CalcHEP is already included in the first contribution. When comparing a
+new calculation, repeat with a different profile and independent seed.
+For example `--profile 0.3 --seed 20261218` moves weight between the two
+integrals while preserving their sum.
+
+### Use the C++ interface
+
+```cpp
+#include "qed_nlo.hpp"
+using namespace hepcat::qed_nlo;
+settings s{"eEeE"};
+s.max_abs_cos = 0.8;
+integrand w("models", s);
+event p{{{1.25,0,0,0.75}, {1.25,0,0,-0.75},
+         {1.25,0.72,0,0.21}, {1.25,-0.72,0,-0.21}}};
+double full = w(term::two_body, p);
+double direct = w.direct_two_body(term::two_body, p);
+auto accuracy = w.checks();
+```
+
+Build the integrand once per channel. Momenta are positive-energy
+(E,px,py,pz) in the beam center of mass, with leg one on +z. The class
+includes the initial spin average and final symmetry factor. Supply flux,
+phase space and unit conversion once in the integrator. `term::born` gives
+the tree square, `term::virtual_subtracted` gives the finite two-body
+remainder, and `term::two_body` gives their sum. In the four-photon case
+the entire two-body result is the finite loop square.
+
+Use `term::real_subtracted` with an additional photon in slot five.
+Integrate the full labeled phase space. HEPCAT selects the sector where
+this photon is the least energetic final photon for the exact tree.
+The extra multiplicity cancels the additional factorial. The subtraction
+has its own support, including negative weights. The projection preserves
+the direction of leg three in the recoiling pair's rest frame. A linear
+profile with support up to `profile * Emax` multiplies the soft square
+and the inverse two-body phase-space ratio. The code integrates this
+term analytically over photon energy and polar angle and numerically over
+one smooth parameter. The integrated pole must cancel the virtual pole.
+The two-body interpolation is checked on additional angles. The local
+counterterm always uses a directly evaluated Born square.
+
+For individual momenta, `matrix::evaluate` returns Born, finite interference
+and single pole, or the leading loop square in the finite field for four
+photons. `matrix::real` returns the exact emitted-photon tree square.
+These lower-level calls take momenta **in units of the lepton mass** and
+include only the initial average and final spin sum. COLLIER has global
+state. Use separate processes for independent integration workers.
+
+### Check with independent amplitudes
+
+The two integrations above share their physics provider. For an independent
+prediction, run the [massive-beam MG5_aMC tests](../../tests/checks/qed-nlo-native/README.md)
+and the [standalone MadLoop and light-by-light tests](../../tests/checks/qed-nlo-madloop/README.md).
+The former modify a private copy for fixed massive beams. The latter
+need no MadFKS changes. The [separate slicing check](../../tests/checks/qed-nlo-hard/README.md)
+uses only standalone MadGraph trees and MadLoop virtual terms. All
+comparisons require aligned masses, couplings, cuts, energies and spin
+averages. To compare the full benchmark using the same settings, pass
+the four generated files in order.
+
+```sh
+python3 tests/checks/qed-nlo-compare.py tests/results/me-rates/rates.csv \
+  tests/results/ch-rates/results.tsv tests/results/qed-nlo-native/cross_sections.csv \
+  "$scratch/light.dat"
+```
+
+The last three columns give signed differences divided by the quadrature
+sum of the reported Monte Carlo errors. Missing channels, missing samples,
+and nonfinite estimates are errors. A discrepancy larger than five
+combined errors exits with failure for investigation.

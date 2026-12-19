@@ -162,6 +162,9 @@ struct Configuration {
   // Recompute dependent model parameters in their stored topological order.
   // Return zero on success, or the failing zero-based slot plus one.
   int (*evaluate)(REAL* values) = nullptr;
+  // Fixed-order integrations can contain negative virtual or subtracted real
+  // terms. Require explicit opt-in to keep ordinary squared amplitudes guarded.
+  bool signed_weights = false;
 };
 
 template <class Process>
@@ -538,8 +541,11 @@ private:
       const long double value = static_cast<long double>(process.amp2()) *
         static_cast<long double>(self->config.amplitude_factor);
       const double result = static_cast<double>(value);
-      if (!std::isfinite(value) || value < 0 || !std::isfinite(result) || (value != 0 && result == 0)) {
-        throw std::runtime_error("The squared amplitude is not a finite nonnegative CalcHEP double.");
+      if (!std::isfinite(value) || !std::isfinite(result) || (value != 0 && result == 0)) {
+        throw std::runtime_error("The weight is outside the finite CalcHEP double range.");
+      }
+      if (!self->config.signed_weights && value < 0) {
+        throw std::runtime_error("A squared amplitude cannot be negative.");
       }
       if (error != nullptr) *error = 0;
       last_error().clear();

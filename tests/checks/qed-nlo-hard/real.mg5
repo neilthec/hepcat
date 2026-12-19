@@ -1,0 +1,16 @@
+set automatic_html_opening False
+set auto_update 0
+set nb_core 1
+set group_subprocesses False
+import model QEDmass-full
+generate a a > e- e+ a
+output standalone inv -f
+generate e- e+ > a a a
+output standalone ann -f
+generate e- a > e- a a
+output standalone com -f
+generate e- e- > e- e- a
+output standalone moller -f
+generate e- e+ > e- e+ a
+output standalone bhabha -f
+quit

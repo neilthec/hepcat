@@ -1,0 +1,18 @@
+set automatic_html_opening False
+set auto_update 0
+set nb_core 1
+set output_dependencies external
+set ninja None
+set collier None
+import model QEDmass-full
+generate a a > e- e+ [virt=QED]
+output standalone P_inv -f
+generate e- e+ > a a [virt=QED]
+output standalone P_ann -f
+generate e- a > e- a [virt=QED]
+output standalone P_com -f
+generate e- e- > e- e- [virt=QED]
+output standalone P_ee -f
+generate e- e+ > e- e+ [virt=QED]
+output standalone P_ep -f
+quit

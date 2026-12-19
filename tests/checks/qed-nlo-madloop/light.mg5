@@ -1,0 +1,10 @@
+set automatic_html_opening False
+set auto_update 0
+set nb_core 1
+set output_dependencies external
+set ninja None
+set collier None
+import model QEDmass-full
+generate a a > a a [noborn=QED]
+output madevent ME_light -f
+quit
