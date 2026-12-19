@@ -28,12 +28,9 @@ inline std::optional<amp_expression> sew_adjoint_mhv(const matched_vertices& blo
         else if (legs[i] == gauge.antiname) minus.push_back(i + 1);
         else return {};
     }
-    if (plus.size() != 2 && minus.size() != 2) return {};
+    if (std::min(plus.size(), minus.size()) > 2) return {};
 
     Algebra a(&m.algebra());
-    const bool angle = minus.size() == 2;
-    const auto& ends = angle ? minus : plus;
-    auto& middle = angle ? plus : minus;
     std::array<std::optional<Id>, 2> coupling;
     for (std::size_t k = 0; k < m.vertices().size(); ++k) {
         const auto& v = m.vertices()[k];
@@ -55,6 +52,17 @@ inline std::optional<amp_expression> sew_adjoint_mhv(const matched_vertices& blo
     }
     if (!coupling[0] || coupling[0] != coupling[1]) return {};
 
+    // Only after certifying the minimal gauge sector can we choose one
+    // common reference for the like helicities. With one opposite helicity
+    // use that leg as their reference. All polarization dyads are then
+    // mutually orthogonal, including at four points where the explicit
+    // contact calibration uses a cyclic reference instead.
+    if (std::min(plus.size(), minus.size()) < 2)
+        return amp_expression(a, a.integer(0), std::vector<std::string>(legs.size(), "0"));
+
+    const bool angle = minus.size() == 2;
+    const auto& ends = angle ? minus : plus;
+    auto& middle = angle ? plus : minus;
     const auto hand = a.atom(angle ? "\"Angle\"" : "\"Square\"");
     auto spinor = [&](int i) {
         return a.call("Spinor", {a.atom("\"Helicity\""), hand, a.integer(i)});

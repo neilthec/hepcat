@@ -240,6 +240,26 @@ int main(int argc, char** argv) try {
                                          std::string(first) + "," + second + ". " + result.detail);
         }
 
+    // The cyclic four-point calibration need not simplify term by term.
+    // In the certified gauge sector all equal and single-flip trees must
+    // instead give literal zero, for either chirality and any ordering.
+    for (const std::string same : {"G.+", "G.-"}) {
+        for (std::size_t count : {4, 5, 6, 7}) {
+            for (std::size_t flip = 0; flip <= count; ++flip) {
+                std::vector<std::string> legs(count, same);
+                if (flip != count) legs[flip] = same == "G.+" ? "G.-" : "G.+";
+                const auto result = sew_adjoint_mhv(sm, legs);
+                if (!result || result->plain_text() != "0")
+                    throw std::runtime_error("Expected an exact zero in the minimal adjoint sector");
+                if (count == 4) {
+                    std::size_t trees = 0;
+                    if (sew_matched_trees(sm, legs, trees).plain_text() != "0")
+                        throw std::runtime_error("Grouped four-point sewing lost a tree zero");
+                }
+            }
+        }
+    }
+
     // In an MHV color ladder the two minority helicities are the ends.
     // Their mutual bracket has already canceled. Check both phase conventions
     // against the lower amplitudes, including a nontrivial permutation.
@@ -264,6 +284,9 @@ int main(int argc, char** argv) try {
     auto deformed = *blocks;
     deformed.adjoint_contacts.at("G.+") += 1;
     if (sew_adjoint_mhv(deformed, {"G.+", "G.+", "G.+", "G.+", "G.-", "G.-"}) ||
+        sew_adjoint_mhv(deformed, {"G.+", "G.+", "G.+", "G.-"}) ||
+        sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "A.-"}) ||
+        sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.-"}) ||
         sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "G.-", "G.-", "G.-"}) ||
         sew_adjoint_mhv(*blocks, {"G.+", "G.+", "G.+", "G.+", "G.-", "A.-"}))
         throw std::runtime_error("Applied MHV reduction outside the certified gauge sector");
