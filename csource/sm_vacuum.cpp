@@ -1,4 +1,5 @@
 #include "sm_vacuum.hpp"
+#include "sm_current.hpp"
 #include "higgs_top.hpp"
 #include "higgs_triangle.hpp"
 #include "higgs_zgamma_fermion.hpp"
@@ -288,5 +289,54 @@ weak_vacuum_result fermion_ww(const model& sm, const std::string& down, const st
     require_weak(d.color==u.color && std::abs(left-conjugate)<=128*q::eps*std::abs(left),
                  "Inconsistent color or conjugate W couplings");
     return weak_pair(md,mu,p2,d.color,left,0,input,order);
+}
+inclusive_current quark_current(const model& sm,const std::string& down,
+                                const std::string& up,vacuum_parameters in) {
+    const bool charged=down!=up;
+    const real mass=charged ? in.mw : in.mz;
+    const auto& d=sm.particle(down);
+    const auto& u=sm.particle(up);
+    require_weak(!sm.is_feynman() && !sm.has_sewing_flags() &&
+                 d.color==3 && u.color==3 && d.spin2==1 && u.spin2==1 &&
+                 d.name==down && u.name==up && in.mz>in.mw && in.mw>0 &&
+                 in.alpha>0 && std::isfinite(in.alpha) && in.scale>0 &&
+                 std::isfinite(in.scale) && std::isfinite(in.mz) &&
+                 in.alpha_s>=0 && std::isfinite(in.alpha_s),"Invalid massless quark inputs");
+    real left=0,right=0;
+    if (charged) {
+        left=left_vertex(sm,d,u,"W+",in);
+        const real partner=left_vertex(sm,u,d,"W-",in);
+        require_weak(std::abs(left-partner)<=128*q::eps*std::abs(left),
+                     "Charged couplings disagree");
+    } else {
+        const auto v=neutral_current(sm,down,in.mz,in.mw);
+        left=v.vector_charge+v.axial_charge;
+        right=v.vector_charge-v.axial_charge;
+    }
+    const real g=minimal_vector_charge(sm,down,true);
+    require_weak(std::abs(g-minimal_vector_charge(sm,up,true))<128*q::eps,
+                 "Inconsistent quark-gluon coupling");
+    inclusive_current out{};
+    // Cut the transverse massless two-point function. weak_trace is
+    // 4 (gL^2+gR^2). Contracting the transverse projector gives
+    // 2 s (gL^2+gR^2) before the three-state spin average.
+    out.born=mass*mass*(4*q::pi*in.alpha)*d.color*weak_trace(left,right,false)/6;
+
+    const real l=2*std::log(in.scale/mass),pi2=q::pi*q::pi;
+    out.interference=massless_vertex(l);
+    // Both final-state dipoles. The ratio Gamma(1-e)^3/Gamma(1-3e)
+    // multiplies [2/e^2+(3+e)/(e(1-3e))] before scale expansion.
+    out.integrated_dipoles={2,3+2*l, 10-pi2+3*l+l*l};
+    // Analytic integrals of each finite term over x2 in [1-x1,1].
+    // By symmetry the two results coincide, each equals -int x1/2 dx1.
+    out.real_remainder=-.5L;
+    const real cf=(d.color*d.color-1)/(2.L*d.color);
+    const real correction=out.interference.finite+out.integrated_dipoles.finite+
+                          out.real_remainder;
+    out.squared=out.born*(1+g*g*cf*in.alpha_s*correction/(2*q::pi));
+    out.width=out.squared/(16*q::pi*mass);
+    if (!(out.width>0 && std::isfinite(out.width)))
+        throw std::overflow_error("Invalid inclusive width");
+    return out;
 }
 } // namespace hepcat::sm_loop

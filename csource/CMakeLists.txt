@@ -44,10 +44,12 @@ target_link_libraries(hepcat-qed-loop PRIVATE hepcat_qed_loop)
 
 # The Higgs and two-point calculations use direct parameter integration.
 add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
-    higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp)
+    higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_reduce)
 add_executable(hepcat-sm-loop ../tests/SM-1-loop.cpp)
 target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_loop)
+add_executable(hepcat-sm-current ../tests/SM-current.cpp)
+target_link_libraries(hepcat-sm-current PRIVATE hepcat_sm_loop)
 
 # Optional one-flavor QED NLO integrands for MadEvent and CalcHEP.
 # The ordinary HEPCAT library remains independent of Fortran and COLLIER.
@@ -121,6 +123,9 @@ if(BUILD_TESTING)
     add_executable(test_higgs_feynman ../tests/checks/higgs-feynman.cpp)
     target_link_libraries(test_higgs_feynman PRIVATE hepcat_sm_loop)
     add_test(NAME higgs_feynman COMMAND test_higgs_feynman "${HEPCAT_TEST_MODELS}")
+    add_executable(test_sm_current ../tests/checks/sm-current.cpp)
+    target_link_libraries(test_sm_current PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_current COMMAND test_sm_current "${HEPCAT_TEST_MODELS}")
     add_executable(test_sm_vacuum ../tests/checks/sm-vacuum.cpp)
     target_link_libraries(test_sm_vacuum PRIVATE hepcat_sm_loop hepcat_qed_loop)
     add_test(NAME sm_vacuum COMMAND test_sm_vacuum "${HEPCAT_TEST_MODELS}")

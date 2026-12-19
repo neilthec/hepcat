@@ -138,3 +138,46 @@ supplies a spin and color sum for integration. It does not generate
 polarized or color-selected events. CalcHEP uses the numerical interface
 directly. The original HEPCAT model, provider and host installations
 must remain accessible when rerunning the workers.
+
+## Inclusive Z and W partial widths at NLO in QCD
+
+For massless quarks, HEPCAT combines the virtual correction, integrated
+subtraction terms and the finite real-emission remainder before exporting
+the inclusive width. Build the current example and integrate all six channels
+with the same host installations used above.
+
+```sh
+b=tests/results/current
+cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$b" --target hepcat-sm-current
+python3 csource/sm_loop_hosts/currents.py --provider "$b/hepcat-sm-current" \
+  --calchep "$CH" --madgraph "$MG" --output tests/results/current-hosts
+```
+
+Use `--process zup wud` for just one neutral and one charged current.
+The default masses are 91.188 and 80.41900244575616 GeV, with
+α = 1/132.507, αₛ = 0.118 and unit mixing for the indicated charged
+currents. Override them at export with `--mz`, `--mw`, `--alpha` and
+`--alpha_s`. The integrals and input parameters are recorded in
+`widths.tsv` and `inputs.json`.
+
+| Channel options | Massless flavors | Inclusive width per channel (GeV) |
+| --- | --- | ---: |
+| `zup`, `zcharm` | Z → u ū, c c̄ | 0.301014364587 |
+| `zdown`, `zstrange` | Z → d d̄, s s̄ | 0.386012353901 |
+| `wud`, `wcs` | W⁺ → u d̄, c s̄ | 0.708334547117 |
+
+The inclusive weight already contains the final spin and color sum
+and the initial spin average. The hosts integrate this constant over
+the two-body measure with distinguishable daughters, giving Γ = weight / (16πM)
+for parent mass M. CalcHEP
+uses the physical particle names. MadEvent uses scalar labels for
+the phase space and the physical parent mass. The exporter removes
+the auxiliary amplitude calls, preserves the mass precision in the
+generated Fortran parameter file and disables unweighted event output.
+
+All six widths agreed with the analytic phase-space integral within
+7.1 × 10⁻¹⁴ in CalcHEP and 1.71 × 10⁻⁸ in MadEvent, with the same
+π convention as above. These checks cover normalization only. The
+inclusive weight cannot predict a resolved jet distribution, accept
+cuts on the daughter momenta or generate differential NLO events.

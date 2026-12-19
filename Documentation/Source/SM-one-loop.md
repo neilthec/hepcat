@@ -240,3 +240,50 @@ to generate independent amplitudes, check fixed helicities and spin sums,
 and isolate the Higgs contribution. See the [CalcHEP and MadEvent
 instructions](SM-loop-hosts.md) to integrate HEPCAT's widths and partonic
 cross sections with both host programs.
+
+## Inclusive QCD corrections to light-quark currents
+
+The charged and neutral nonsinglet currents are a different check. A
+nonzero Born amplitude interferes with the virtual correction. Use the
+first two quark generations in the massless limit, zero widths and
+identity mixing. There are no electroweak corrections in this mode.
+
+From the repository root with the native build configured,
+
+~~~sh
+cmake --build "$b" -j2 --target hepcat-sm-current test_sm_current test_sm_vacuum
+ctest --test-dir "$b" -R '^sm_(current|vacuum)$' --output-on-failure
+"$b/hepcat-sm-current" models zup 91.188 80.41900244575616 0.0075467711139788835 0.118 --terms
+~~~
+
+The arguments are models directory, channel, MZ, MW, alpha and alpha_s.
+Use zup, zdown, zcharm, zstrange, wud or wcs. By default the program
+prints the inclusive weight in GeV squared and the width in GeV. For
+zup these are 1379.73209476 and 0.301014364587. The weight includes
+the parent spin average and final spin and color sums. With --terms it
+appends the Born weight, the double pole, single pole and finite part
+of the relative virtual interference, the same three coefficients of
+the integrated dipoles and the subtracted real integral. Append a
+scale mu in GeV after --terms to change it from the parent mass.
+Keep alpha_s fixed when testing the explicit logarithms.
+
+In [C++](../../csource/sm_current.hpp) call quark_current(sm, "d", "u", inputs)
+for W+ or quark_current(sm, "u", "u", inputs) for Z. Use the parameters in
+[the two-point calculation](SM-vacuum.md). The calculation contracts the
+two-particle cut using scalar pairings of alternating spinor insertions.
+A closed metric contraction carries 4−2ε. The cut coefficient multiplies
+the massless bubble. See [Gehrmann et al., Eq. 2.20](https://arxiv.org/abs/1004.3653)
+for the form factor and [Catani and Seymour, Appendix D](https://arxiv.org/abs/hep-ph/9605323)
+for the infrared convention. With the common factor
+C_F alpha_s/(2π) and (4π)^ε/Γ(1−ε) stripped, at mu=M the virtual
+coefficients are (−2, −3, π²−8) and the integrated dipoles give
+(2, 3, 10−π²). The real remainder integrates to −1/2. After
+restoring the coupling the inclusive correction is alpha_s/π.
+
+The [spinor test](../../tests/checks/sm-current.cpp) checks the cut,
+the real-emission spin sum, the gluon Ward identity, the subtracted
+energy distribution and the scale dependence. Use the independent
+[MadLoop driver](../../tests/checks/sm-current-madloop/README.md)
+to compare all six Born and virtual terms at three scales.
+The [host export](SM-loop-hosts.md) is for inclusive widths only.
+It cannot generate resolved gluon events or apply a jet cut.

@@ -71,6 +71,10 @@ def calchep(args, process, squared):
         f'constexpr bool gluons={int(process=="gg")}, has_z={int(process=="za")};\n'
         '}\n')
     compile_calchep(args, folder, HERE)
+    return integrate_calchep(folder)
+
+
+def integrate_calchep(folder):
     # Five adaptation passes then five frozen-grid passes.
     path = folder / 'session.dat'
     text, count = re.subn(r'(?m)^#Vegas_calls .*$', '#Vegas_calls 100000x5 100000x5',
@@ -87,9 +91,7 @@ def calchep(args, process, squared):
     return total/n, math.sqrt(var)/n, int(count)
 
 
-def generate(args, scattering=False):
-    """Use a private, single-channel phase-space model for MadEvent."""
-    processes = [args.process] if scattering else args.process
+def phase_model(args):
     mg = args.output / 'MG'
     if args.madgraph in args.output.parents:
         raise ValueError('Select a work directory outside MadGraph.')
@@ -106,6 +108,13 @@ def generate(args, scattering=False):
     for name in ('__init__', 'function_library', 'object_library', 'coupling_orders',
                  'couplings', 'lorentz', 'particles', 'parameters'):
         shutil.copyfile(model.parent/'sm'/(name+'.py'), model/(name+'.py'))
+    return model
+
+
+def generate(args, scattering=False):
+    """Use a private, single-channel phase-space model for MadEvent."""
+    processes = [args.process] if scattering else args.process
+    model = phase_model(args)
     # Only labels and color flow are used. Discard every placeholder
     # amplitude call before compiling the native survey workers.
     imports = """from object_library import all_vertices,Vertex
@@ -162,6 +171,10 @@ def compile_madevent(folder, p):
                  "self.configure_directory(html_opening =False)",
                  "self.run_card = banner_mod.RunCard(pjoin(self.me_dir, 'Cards', 'run_card.dat'))\n        "
                  "self.configure_directory(html_opening =False)")
+    # Preserve the mass shell chosen by the provider. MadEvent 3.8.1
+    # otherwise rounds the mass to seven significant digits on export.
+    replace_once(folder/'bin/internal/check_param_card.py',
+                 "(variable, ('%e'%float(value))", "(variable, ('%.17e'%float(value))")
     sample = folder/'Source/dsample.f'
     sample.write_text(sample.read_text().replace('3e13.5','3e23.15'))
     (folder/'compile.in').write_text('compile\nquit\n')
@@ -215,8 +228,11 @@ def madevent(args, process, squared):
 """)
     set_masses(folder, mh=args.point['mh'], mz=args.point['mz'])
     compile_madevent(folder, p)
-    grid = p/'G1'
-    grid.mkdir()
+    return integrate_madevent(p/'G1')
+
+
+def integrate_madevent(grid):
+    grid.mkdir(exist_ok=True)
     survey = '2000 5 3\n0.00003\n0\n1\n0\n1\n'
     (grid/'input_app.txt').write_text(survey)
     run(['../madevent'], grid, 'survey.log', input=survey)
