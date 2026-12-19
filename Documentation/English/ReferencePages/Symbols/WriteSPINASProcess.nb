@@ -462,6 +462,28 @@ the bounds for the particles present. With ",
 beside the results directory when a new preset takes effect. Rebuilding with \
 the same settings preserves manual edits. The point-by-point validators use \
 their own phase-space samples."}], "Notes"],
+  Cell[TextData[{"The CalcHEP Composites menu defines a for photons, l for \
+charged leptons and j for light jets when present in the model. Cuts use \
+these aliases for outgoing particles. As in MadEvent, the preset excludes \
+particles heavier than 20 GeV. If a group includes both lighter and exempt \
+final particles, a separate alias such as lcut selects the eligible members."}\
+], "Notes"], Cell[TextData[{"For massless pairs, J(a,a) uses pseudorapidity, \
+which equals rapidity. When either group contains a massive final particle, \
+HEPCAT supplies Udr to compute the minimum separation in rapidity and azimuth \
+over all matching pairs of distinct outgoing particles. For example, Udr(a,l) \
+with a lower bound of 0.4 requires every photon to be at least 0.4 from every \
+charged lepton. Udr(l,l) tests all lepton pairs, including pairs of the same \
+charge."}], "Notes"], Cell[TextData[{"Udr reads the current Composites \
+definitions. A lower bound has no effect if no pair matches. Editing an alias \
+changes the CalcHEP cut without changing the MadEvent run card. Older saved \
+sessions with explicit leg numbers such as Udr3_4 still test those fixed \
+legs."}], "Notes"], Cell[TextData[{"Rounding in a highly boosted CalcHEP \
+decay can put a final particle slightly off its mass shell. If SPINAS rejects \
+such a point, the adapter checks that the discrepancy is small and \
+four-momentum is conserved. It then adjusts a local copy of the outgoing \
+momenta to restore on-shell energies while conserving total four-momentum. \
+SPINAS checks the corrected point again. The incoming beams and the original \
+CalcHEP event remain unchanged."}], "Notes"],
   Cell[TextData[{"The numerical parameter and mass menus are connected to the \
 generated process, including dependent parameter functions. The explicit \
 width prescription of the supplied amplitude is retained. Unsupported \
@@ -512,6 +534,12 @@ other. Beam energies and cuts remain in the native run card. You can choose \
 supported beam distributions there later; rebuilding an existing session \
 preserves your cards and events. The builder generates and checks the native \
 card include files before compiling Fortran."}], "Notes"],
+  Cell[TextData[{"For three or more outgoing particles and multiple \
+phase-space mappings, new sessions set sde_strategy = 2 when the MadEvent \
+template supports propagator weights. MadEvent uses the propagator \
+denominators to divide the integrand among the mappings. Older templates \
+without this support use equal shares. In both cases the full HEPCAT matrix \
+element, including interference, enters the integral."}], "Notes"],
   Cell[TextData[{"After preparation, enter ",
      Cell[BoxData[RowBox[{"PROC", "_", "eeAA"}]], "InlineFormula"],
      Cell[BoxData[RowBox[{" ", "and", " ", "run", " "}]], "InlineFormula"],

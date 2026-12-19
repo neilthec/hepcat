@@ -833,6 +833,47 @@ bool condition_sensitive(const Algebra& a, Id id) {
     inspect(id);
     return has_inverse_chain && supported;
 }
+// A flat sum of thousands of independent products can exhaust the compiler
+// stack and keep every product live at once. Pass the running sum between
+// small functions in the original order, including the final overall sign.
+bool emit_long_sum(plan& p, const strings& rhs, const std::string& value, const std::string& member) {
+    constexpr size_t block = 64;
+    if (rhs.size() <= 1024) return false;
+    const size_t count = rhs.size() - 1;
+    const auto last = "(v" + std::to_string(count) + ")";
+    if (value != last && value != "-" + last) return false;
+    size_t pos = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const auto term = std::string(i ? " + v" : "v") + std::to_string(i);
+        if (rhs.back().compare(pos, term.size(), term) != 0) return false;
+        pos += term.size();
+        bool dependent = false;
+        spinas_detail::spin_operands(rhs[i], [&](bool temp, unsigned, size_t, size_t) {
+            dependent |= temp;
+        });
+        if (dependent) return false;
+    }
+    if (pos != rhs.back().size()) return false;
+
+    std::ostringstream helpers, body;
+    const auto prefix = "cdouble " + p.project.name + "::" + member;
+    body << prefix << "(const Indices& indices) const {\n";
+    for (size_t start = 0; start < count; start += block) {
+        const auto part = member + "_part_" + std::to_string(start / block);
+        const std::string args = start ? "(const Indices& indices, cdouble sum) const"
+                                       : "(const Indices& indices) const";
+        p.spin_declarations.push_back("    cdouble " + part + args + ";");
+        helpers << "cdouble " << p.project.name << "::" << part << args << " {\n";
+        for (size_t i = start; i < std::min(start + block, count); ++i)
+            helpers << (i ? "    sum += cdouble(" : "    cdouble sum = cdouble(") << rhs[i] << ");\n";
+        helpers << "    return sum;\n}\n\n";
+        body << (start ? "    sum = " : "    cdouble sum = ") << part
+             << (start ? "(indices, sum);\n" : "(indices);\n");
+    }
+    body << "    return " << (value == last ? "sum" : "-sum") << ";\n}";
+    p.functions.push_back(helpers.str() + body.str());
+    return true;
+}
 // Each stage runs when its last required spin becomes known. Its shared
 // storage contains only values used by a later stage of this same helicity.
 bool emit_spin_schedule(plan& p, strings& rhs, const std::string& value,
@@ -1111,32 +1152,34 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                 if (p.optimized && emit_spin_schedule(p, gen.expressions, signed_value, member, target, track)) {
                     p.spin_sums.push_back("    result += " + member + "_sum();");
                 } else {
-                    strings body{std::string(track ? "template<class Scalar> Scalar " : "cdouble ") +
-                                 p.project.name + "::" + member + "(const Indices& indices) const {"};
-                    if (!p.optimized)
-                        body.insert(body.begin(), "// Twice the external spin/helicity labels: " + integer_list(target));
-                    const auto signed_expression = sign < 0 ? "-(" + value + ")" : value;
-                    if (p.optimized) {
-                        for (size_t j = 0; j < gen.expressions.size(); ++j)
-                            body.push_back(std::string("    const ") + (track ? "Scalar" : "cdouble") + " v" +
-                                           std::to_string(j) + " = " + gen.expressions[j] + ";");
-                        body.push_back("    return " + signed_value + ";");
-                    } else {
-                        for (size_t i = 0; i < n && !component_zero; ++i) {
-                            for (int slot = 0; slot < slots[i]; ++slot) {
-                                const auto ds = "ds" + std::to_string(i + 1) +
-                                    (p.project.spin2[i] == 1 ? "" : std::string(1, char('a' + slot)));
-                                body.push_back("    const int " + ds + " = " +
-                                               compiler::spin_index({static_cast<int>(i), slot}) + ";");
+                    if (!(p.optimized && !track && emit_long_sum(p, gen.expressions, signed_value, member))) {
+                        strings body{std::string(track ? "template<class Scalar> Scalar " : "cdouble ") +
+                                     p.project.name + "::" + member + "(const Indices& indices) const {"};
+                        if (!p.optimized)
+                            body.insert(body.begin(), "// Twice the external spin/helicity labels: " + integer_list(target));
+                        const auto signed_expression = sign < 0 ? "-(" + value + ")" : value;
+                        if (p.optimized) {
+                            for (size_t j = 0; j < gen.expressions.size(); ++j)
+                                body.push_back(std::string("    const ") + (track ? "Scalar" : "cdouble") + " v" +
+                                               std::to_string(j) + " = " + gen.expressions[j] + ";");
+                            body.push_back("    return " + signed_value + ";");
+                        } else {
+                            for (size_t i = 0; i < n && !component_zero; ++i) {
+                                for (int slot = 0; slot < slots[i]; ++slot) {
+                                    const auto ds = "ds" + std::to_string(i + 1) +
+                                        (p.project.spin2[i] == 1 ? "" : std::string(1, char('a' + slot)));
+                                    body.push_back("    const int " + ds + " = " +
+                                                   compiler::spin_index({static_cast<int>(i), slot}) + ";");
+                                }
                             }
+                            for (size_t j = 0; j < gen.expressions.size(); ++j)
+                                body.push_back(readable_formula("    const auto subexpression_" +
+                                               std::to_string(j) + " =", gen.expressions[j]));
+                            body.push_back(readable_formula("    return", signed_expression));
                         }
-                        for (size_t j = 0; j < gen.expressions.size(); ++j)
-                            body.push_back(readable_formula("    const auto subexpression_" +
-                                           std::to_string(j) + " =", gen.expressions[j]));
-                        body.push_back(readable_formula("    return", signed_expression));
+                        body.push_back("}");
+                        p.functions.push_back(join(body, "\n"));
                     }
-                    body.push_back("}");
-                    p.functions.push_back(join(body, "\n"));
                     if (!p.colored) {
                         std::ostringstream loop;
                         loop << "    {\n        Spins spins" << integer_list(target) << ";\n";

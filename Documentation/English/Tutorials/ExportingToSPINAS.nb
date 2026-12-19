@@ -18,8 +18,8 @@ Evaluate loading in its own cell before the calculation.", "ExampleText"],
          "]", ";", "\n", "hepcatDirectory", " ", "=", " ",
          "\"~/code/hepcat\"", ";", "\n", "modelDirectory", " ", "=", " ",
          "\"~/code/hepcat/models\"", ";", "\n", "feynmanModelDirectory", " ",
-         "=", " ", "\"~/code/hepcat/models/reference/calchep\"",
-         ";"}]], "Input", InitializationCell -> True]}, Closed]],
+         "=", " ", "\"~/code/hepcat/models/reference/calchep\"", ";"}]],
+      "Input", InitializationCell -> True]}, Closed]],
   Cell["Collect Analytic Helicity Amplitudes", "TechNoteSection"],
   Cell[TextData[{"This tutorial starts with known, checked QED amplitudes and \
 turns them into one numerical process. It separates source generation, \
@@ -117,6 +117,13 @@ data stays separate from source. Validation and example programs stay in \
 build. Move the complete results directory elsewhere before deleting build if \
 you want to keep that numerical session. Keep the installed CalcHEP and \
 system runtime dependencies available."}], "TechNoteText"],
+  Cell[TextData[{"In the Cuts menu, J(a,a) tests the separation of every \
+photon pair. In a final state with two photons, a massive electron and a \
+positron, Udr(a,l) tests all four photon and lepton combinations and Udr(l,l) \
+tests the charged pair. Each lower bound applies to every matching pair. The \
+generated Udr observable reads the current aliases in Composites and uses \
+rapidity and azimuth as MadEvent does. Compare the bounds with draa, dral and \
+drll in the MadEvent run card if you edit the cuts."}], "TechNoteText"],
   Cell["Validate Each Photon Helicity with MadGraph", "TechNoteSection"],
   Cell[TextData[{"ValidateMadGraph provides an independent numerical check \
 using MadGraph's own generated matrix element. It fixes each massless \

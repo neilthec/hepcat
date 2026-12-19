@@ -81,18 +81,33 @@ The generated build also contains the validators for the enabled backends.
 
 ### Compare integrated cross sections
 
-Both examples start the integrations with pointlike 500 GeV beams and
-the same photon acceptance. Each photon must have transverse momentum of at
-least 10 GeV and absolute pseudorapidity at most 2.5. Every photon pair must
-have `Delta R` of at least 0.4. In CalcHEP, `a` aliases the photon `A`, and
-the **Cuts** menu in `n_calchep` shows `T(a)`, `Y(a)`, and `J(a,a)`.
-In MadEvent the
-corresponding run-card entries are `pta`, `etaa`, and `draa`. CalcHEP also
-provides `j` for gluons and the four lightest quark flavors, plus `l` for
-charged leptons, including antiparticles present in the model. Only aliases
-with members in the model are created. The QED model therefore supplies `l`
-for electrons and positrons. The example applies cuts to photons. The event adapters currently support
-integration of colorless tree-level matrix elements.
+Both examples use pointlike 500 GeV beams. Each photon must have transverse
+momentum of at least 10 GeV and absolute rapidity at most 2.5. Every photon
+pair must have `Delta R` of at least 0.4. The **Cuts** menu in `n_calchep`
+shows `T(a)`, `Y(a)` and `J(a,a)`. The corresponding MadEvent run-card entries
+are `pta`, `etaa` and `draa`.
+
+CalcHEP's **Composites** menu defines `a` for photons, `l` for charged leptons
+and `j` for gluons and the four lightest quark flavors, including antiparticles
+present in the model. The QED model has `a` for `A` and `l` for `e` and `E`.
+The event adapters currently support colorless tree-level matrix elements.
+
+Each separation cut covers every matching pair of distinct outgoing particles.
+For example, in `e,E -> e,E,A,A` the three cut rows cover all six pairs.
+
+| CalcHEP | MadEvent | Pairs tested |
+| --- | --- | --- |
+| `J(a,a)` | `draa` | One photon pair |
+| `Udr(a,l)` | `dral` | All four photon and lepton combinations |
+| `Udr(l,l)` | `drll` | The electron and positron |
+
+For massless pairs CalcHEP's `J` uses pseudorapidity, which equals rapidity.
+When a group includes a massive final particle, HEPCAT supplies `Udr` to
+compute the smallest separation in rapidity and azimuth over the matching
+pairs. A lower bound on that minimum applies to every pair. `Udr` reads the
+current **Composites** definitions, so changing a group's members changes
+which pairs are tested. If no pair matches, the lower bound leaves the event
+untouched. Edits in CalcHEP do not update the MadEvent card.
 
 For this tree-level process the acceptance removes the soft and beam-collinear
 regions. CalcHEP uses its default three-body phase-space map and the regularization
@@ -119,6 +134,34 @@ the previous run is saved in `build/results.previous` (or a numbered copy).
 Rebuilding with the same settings preserves edits made in CalcHEP.
 MadEvent uses the cuts in `Cards/run_card.dat`. The point-by-point amplitude
 checks use their own phase-space samples.
+
+For three or more outgoing particles and multiple phase-space mappings,
+new HEPCAT sessions use MadEvent's propagator weights (`sde_strategy = 2`)
+when the installed templates support them. These weights guide sampling.
+Each mapping evaluates the full HEPCAT amplitude. Older templates divide
+the integral equally among mappings.
+
+For two outgoing particles, the CalcHEP session requests 24 production
+iterations of 100,000 calls each. With only one scattering angle, a hard
+acceptance boundary can fall within a single VEGAS cell. Repeating the
+integration improves the error estimate for that cell. When four or more
+outgoing particles occupy several acceptance groups, such as leptons and
+photons, VEGAS first adapts the grid for ten iterations of 20,000 calls,
+then runs six production iterations of 100,000 calls. For five to seven
+outgoing particles consisting of photons and charged lepton pairs, the
+session instead uses six warmup iterations of 100,000 calls and six
+production iterations of 200,000 calls. The kinematical scheme samples the
+photons first to help VEGAS resolve soft radiation. The numbered legs in
+this scheme specify integration coordinates. The cuts apply to every
+member of each alias in any ordering. Other multibody
+sessions use three warmup iterations of 20,000 calls and four production
+iterations of 150,000 calls.
+
+A successful program exit alone does not establish convergence. Check the
+warmup and production iteration counts in CalcHEP's `prt_1`, and check the
+reported error in both programs. For processes with several soft or nearly
+collinear particles, repeat with a different seed and a larger sample if the
+estimates differ by more than the combined integration errors.
 
 From the generated `eeAAA` directory, run the two integrations as follows.
 

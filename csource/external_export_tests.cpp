@@ -70,6 +70,7 @@ int main(int argc, char **argv) {
         session.find("j      |") != std::string::npos ||
         session.find("T(a)          | 12") == std::string::npos ||
         session.find("Y(a)          | -2.5") == std::string::npos ||
+        session.find("#Vegas_calls 20000x3 100000x24") == std::string::npos ||
         session.find("J(a,a)        | 0.25") == std::string::npos ||
         madevent.find("\"IntegrationCuts\"") == std::string::npos ||
         madevent.find("\"BeamEnergy\": 120") == std::string::npos ||
@@ -125,10 +126,10 @@ int main(int argc, char **argv) {
       const auto mixed_session = read(mixed.directory / "calchep-session-defaults.dat");
       const auto mixed_card = read(mixed.directory / "madevent-config.json");
       for (const auto *token : {"lcut   | E, e |", "T(lcut)       | 13", "Y(lcut)", "T(a)",
-                                "Udr3_4", "Udr3_6", "Udr4_6"})
+                                "Udr(lcut,lcut)", "Udr(a,lcut)", "#Vegas_calls 20000x10 100000x6"})
         if (mixed_session.find(token) == std::string::npos)
           throw std::runtime_error(std::string("Missing mixed-process CalcHEP setting: ") + token);
-      for (const auto *token : {"Udr3_5", "Udr4_5", "Udr5_6", "Y(a)", "T(l)"})
+      for (const auto *token : {"Udr3_", "Udr4_", "Udr5_", "Udr(a,l)", "Y(a)", "T(l)"})
         if (mixed_session.find(token) != std::string::npos)
           throw std::runtime_error(std::string("Unexpected mixed-process CalcHEP cut: ") + token);
       for (const auto *key : {"BeamEnergy", "pta", "ptj", "ptl", "etaa", "etaj", "etal",
@@ -139,6 +140,20 @@ int main(int argc, char **argv) {
           mixed_card.find("\"ptl\": 13") == std::string::npos ||
           read(mixed.directory / "calchep-replay.json").find("IntegrationCuts") != std::string::npos)
         throw std::runtime_error("Expected matching Monte Carlo settings and independent validation");
+      const std::vector<std::string> pair_legs{"e", "E", "e", "E", "e", "E", "A.+"};
+      auto pair_minus = pair_legs;
+      pair_minus.back() = "A.-";
+      const std::vector<std::string> masses{me, me, me, me, me, me, "0"};
+      auto pairs = write_spinas_process(tmp / "radiative", elementary,
+          {{pair_legs, amp_expression("0", masses)}, {pair_minus, amp_expression("0", masses)}}, export_options);
+      auto pair_options = o;
+      pair_options.photon_cuts.reset();
+      write_external_project(pairs, elementary, pair_options);
+      const auto pair_card = read(pairs.directory / "calchep-session-defaults.dat");
+      if (pair_card.find("#Vegas_calls 100000x6 200000x6\n#Kinematical_scheme\n"
+                         "12 -> 7 , 3456\n3456 -> 4 , 356\n356 -> 3 , 56\n56 -> 6 , 5\n\n#END") == std::string::npos ||
+          pair_card.find("Udr(a,l)") == std::string::npos || pair_card.find("T(a)") == std::string::npos)
+        throw std::runtime_error("Missing radiative pair coordinates or alias cuts");
       auto threshold = mixed;
       threshold.mass_defaults[0] = 400;
       threshold.mass_defaults[4] = 700;

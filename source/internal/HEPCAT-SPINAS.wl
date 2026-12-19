@@ -2464,8 +2464,8 @@ spinasCalcHEPNumericalSource[name_String, config_Association] := Module[
     "double usrFF_(int incoming, int outgoing, double* momenta, char** names, int* pdgs) {",
     "  return usrFF(incoming, outgoing, momenta, names, pdgs);", "}", "",
     "#ifndef HEPCAT_CALCHEP_EXTERNAL_USRFUN",
-    "double usrfun(char* name, int incoming, int outgoing, double* momenta, char**, int*) {",
-    "  return hepcat_calchep::user_observable(name, incoming, outgoing, momenta);",
+    "double usrfun(char* name, int incoming, int outgoing, double* momenta, char** names, int*) {",
+    "  return hepcat_calchep::user_observable(name, incoming, outgoing, momenta, names);",
     "}",
     "#endif",
     "double usrfun_(char* name, int incoming, int outgoing, double* momenta, char** names, int* pdgs) {",
@@ -2474,11 +2474,31 @@ spinasCalcHEPNumericalSource[name_String, config_Association] := Module[
   StringRiffle[lines, "\n"]
 ];
 
+(* For many-body photon and lepton final states, expose the soft photon
+   energies to VEGAS first. The single-digit leg labels are coordinates only. *)
+spinasRadiativePairScheme[legs_, active_] := Module[
+  {order, minus, plus, parent = "12", rest, lines = {"#Kinematical_scheme"}},
+  If[!TrueQ[7 <= Length[legs] <= 9] || !KeyExistsQ[active, "a"] || !KeyExistsQ[active, "l"] ||
+      Length[active["a"]] + Length[active["l"]] != Length[legs] - 2, Return[{}]];
+  order = active["a"];
+  Do[
+    minus = Select[active["l"], legs[[#, "PDG"]] == flavour &];
+    plus = Select[active["l"], legs[[#, "PDG"]] == -flavour &];
+    If[Length[minus] == Length[plus], order = Join[order, Flatten[Transpose[{minus, plus}]]]],
+    {flavour, {11, 13, 15}}];
+  If[Length[order] != Length[legs] - 2, Return[{}]];
+  Do[
+    rest = StringJoin[ToString /@ Sort[Drop[order, i]]];
+    AppendTo[lines, parent <> " -> " <> ToString[order[[i]]] <> " , " <> rest];
+    parent = rest, {i, Length[order] - 1}];
+  Append[lines, ""]
+];
+
 (* Settings for n_calchep's interactive phase-space integrator. Particle names
    come from the numerical model and may differ from their MadGraph names. *)
 spinasCalcHEPSessionDefaults[config_Association] := Module[
   {particles = config["Particles"], cuts, lines = {}, groups, members, p, eta, number, row, divider,
-   masses, legs, selected, active, tag, cutNames, rows = {}, pairs, classes, variables, limit, observable},
+   masses, legs, selected, active, tag, cutNames, rows = {}, classes, limit, observable, scheme},
   cuts = Lookup[config, "IntegrationCuts", None];
   number[x_] := StringDelete[ToString[N[x, MachinePrecision], CForm], "." ~~ EndOfString];
   row[observable_, lo_, hi_] := " | " <> StringPadRight[observable, 14] <> "| " <>
@@ -2509,21 +2529,25 @@ spinasCalcHEPSessionDefaults[config_Association] := Module[
     Do[
       classes = {first, second}; limit = cuts["dr" <> StringJoin[classes]];
       If[limit == 0, Continue[]];
-      pairs = If[first === second, Subsets[active[first], {2}], Tuples[Lookup[active, classes]]];
-      If[pairs === {}, Continue[]];
-      variables = If[AllTrue[Flatten[pairs], TrueQ[masses[[#]] == 0] &],
-        {"J(" <> StringRiffle[Lookup[cutNames, classes], ","] <> ")"},
-        ("Udr" <> StringRiffle[ToString /@ Sort[#], "_"] & /@ pairs)];
-      Do[AppendTo[rows, row[observable, number[limit], ""]], {observable, variables}],
+      If[first === second && Length[active[first]] < 2, Continue[]];
+      observable = If[AllTrue[Flatten[Lookup[active, classes]], TrueQ[masses[[#]] == 0] &],
+        "J", "Udr"] <> "(" <> StringRiffle[Lookup[cutNames, classes], ","] <> ")";
+      AppendTo[rows, row[observable, number[limit], ""]],
       {first, Keys[active]}, {second, Select[Keys[active], OrderedQ[{first, #}] &]}]];
   If[Length[members] > 0,
     lines = Join[lines, {"#Composites", "*** Table ***", " Composites",
       "  Name  |> Comma separated list of particles                           <|"},
       KeyValueMap[" " <> StringPadRight[#1, 7] <> "| " <> StringRiffle[#2, ", "] <> " |" &, members], {divider}]];
   If[AssociationQ[cuts],
+    scheme = spinasRadiativePairScheme[legs, active];
     lines = Join[lines, {"#Cuts", "*** Table ***", " Cuts",
       "!| Parameter     |> Min bound              <|> Max bound              <|"}, rows,
-      {divider, "#Vegas_calls 20000x3 150000x4"}]];
+      (* With only one angle, repeat the sampling of cells split by a hard cut. *)
+      {divider, "#Vegas_calls " <> Which[
+        Length[legs] == 4, "20000x3 100000x24",
+        scheme =!= {}, "100000x6 200000x6",
+        Length[legs] >= 6 && Length[active] > 1, "20000x10 100000x6",
+        True, "20000x3 150000x4"]}, scheme]];
   StringRiffle[Append[lines, "#END"], "\n"] <> "\n"
 ];
 
@@ -2536,7 +2560,7 @@ spinasCalcHEPNumericalCMake[name_String, config_Association, overwrite_:False] :
   "if(UNIX AND " <> If[TrueQ[config["Supported"]], "TRUE", "FALSE"] <>
     " AND EXISTS \"${CALCHEP_ROOT}/lib/n_calchep.o\" AND EXISTS \"${CALCHEP_ROOT}/lib/num_c.a\")",
   "  add_executable(n_calchep calchep-spinas.cpp \"${CALCHEP_ROOT}/lib/n_calchep.o\")",
-  "  target_include_directories(n_calchep PRIVATE \"${CALCHEP_ROOT}/include\")",
+  "  target_include_directories(n_calchep PRIVATE \"${CALCHEP_ROOT}/include\" \"${CALCHEP_ROOT}/c_source/num/include\" \"${CALCHEP_ROOT}/c_source/chep_crt/include\" \"${CALCHEP_ROOT}/c_source/getmem/include\")",
   "  target_compile_definitions(n_calchep PRIVATE HEPCAT_CALCHEP_ROOT=\"${CALCHEP_ROOT}\")",
   "  find_library(CALCHEP_X11_LIBRARY NAMES X11 HINTS /opt/X11/lib /usr/X11R6/lib)",
   "  target_link_libraries(n_calchep PRIVATE " <> name <> "_process",

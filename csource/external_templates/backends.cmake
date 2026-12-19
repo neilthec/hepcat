@@ -28,7 +28,7 @@ if(NOT CALCHEP_ROOT)
 endif()
 if(UNIX AND HEPCAT_CALCHEP AND NOT HEPCAT_CALCHEP_NUMERICAL_ERROR AND EXISTS "${CALCHEP_ROOT}/lib/n_calchep.o" AND EXISTS "${CALCHEP_ROOT}/lib/num_c.a")
   add_executable(n_calchep calchep-spinas.cpp "${CALCHEP_ROOT}/lib/n_calchep.o")
-  target_include_directories(n_calchep PRIVATE "${CALCHEP_ROOT}/include")
+  target_include_directories(n_calchep PRIVATE "${CALCHEP_ROOT}/include" "${CALCHEP_ROOT}/c_source/num/include" "${CALCHEP_ROOT}/c_source/chep_crt/include" "${CALCHEP_ROOT}/c_source/getmem/include")
   target_compile_definitions(n_calchep PRIVATE HEPCAT_CALCHEP_ROOT="${CALCHEP_ROOT}")
   find_library(CALCHEP_X11_LIBRARY NAMES X11 HINTS /opt/X11/lib /usr/X11R6/lib)
   target_link_libraries(n_calchep PRIVATE ${HEPCAT_PROCESS}_process

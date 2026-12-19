@@ -51,19 +51,123 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 extern "C" {
 #include "num_out.h"
 #include "VandP.h"
+#include "comp.h"
 }
 #pragma pop_macro("log10")
 
 namespace hepcat_calchep {
 
-// CalcHEP passes Udr3_4 to usrfun as "dr3_4", with the four-momenta in
-// physical order (incoming legs first). MadEvent uses rapidity in its ΔR.
+// Sequential two-body decays in CalcHEP can lose a few digits when a
+// daughter is highly boosted. Only retry an otherwise conserving event with
+// a small final-state shell residual. Leave both beams and CalcHEP's point
+// untouched. The ordinary SPINAS validation is repeated on the result.
+template<class Momenta, class Masses, class Incoming>
+bool restore_final_shells(Momenta& p, const Masses& mass, const Incoming& beams) {
+  using Real = long double;
+  constexpr Real limit = 1.e-8L;
+  std::array<Real,4> initial{}, final{};
+  const auto incoming = [&](std::size_t i) { return i==beams[0] || i==beams[1]; };
+  bool needs_repair = false;
+  for (std::size_t i=0; i<p.size(); ++i) {
+    const Real e=p[i][0], m=mass[i];
+    if (!(e>0 && m>=0 && std::isfinite(e) && std::isfinite(m))) return false;
+    Real residual=(e-m)*(e+m);
+    for (int j=1; j<4; ++j) residual-=Real(p[i][j])*p[i][j];
+    const Real error=std::abs(residual)/(e*e);
+    if (!(error<=limit) || (incoming(i) && error>1.e-10L)) return false;
+    if (!incoming(i) && error>1.e-14L) needs_repair=true;
+    for (int j=0; j<4; ++j) (incoming(i) ? initial : final)[j]+=p[i][j];
+  }
+  if (!needs_repair) return false;
+  for (int j=0; j<4; ++j)
+    if (std::abs(initial[j]-final[j])>1.e-10L*initial[0]) return false;
+
+  // The directions q_i = p_i - (E_i/E_out) P_out sum to zero in any frame.
+  // Solve sum_i sqrt(m_i^2 + |p_i + shift*q_i|^2) = E_in by Newton iteration.
+  auto trial=p;
+  Real shift=0;
+  for (int iteration=0; iteration<4; ++iteration) {
+    Real total=0, derivative=0;
+    for (std::size_t i=0; i<p.size(); ++i) if (!incoming(i)) {
+      Real square=Real(mass[i])*mass[i], dot=0;
+      for (int j=1; j<4; ++j) {
+        const Real direction=p[i][j]-p[i][0]*final[j]/final[0];
+        const Real component=p[i][j]+shift*direction;
+        trial[i][j]=component;
+        square+=component*component;
+        dot+=component*direction;
+      }
+      const Real e=std::sqrt(square);
+      if (!(e>0 && std::abs(e-p[i][0])<=limit*p[i][0])) return false;
+      trial[i][0]=e;
+      total+=e;
+      derivative+=dot/e;
+    }
+    if (std::abs(total-initial[0])<=1.e-14L*initial[0]) {
+      p=trial;
+      return true;
+    }
+    if (!(derivative>0)) return false;
+    shift+=(initial[0]-total)/derivative;
+    if (!(std::abs(shift)<=limit)) return false;
+  }
+  return false;
+}
+
+// J uses pseudorapidity. For massive particles use the same rapidity
+// difference as MadEvent, with the final-state aliases from CalcHEP itself.
+inline double rapidity_distance(const double* a, const double* b) {
+  auto coordinates = [](const double* p, double& rapidity, double& phi) {
+    const double energy = p[0], longitudinal = std::abs(p[3]);
+    if (!std::isfinite(energy) || !std::isfinite(p[1]) || !std::isfinite(p[2]) ||
+        !std::isfinite(longitudinal) || energy <= longitudinal ||
+        (p[1] == 0. && p[2] == 0.)) return false;
+    rapidity = std::copysign(0.5 * std::log1p(2. * (longitudinal / (energy - longitudinal))), p[3]);
+    phi = std::atan2(p[2], p[1]);
+    return true;
+  };
+  double y1, y2, phi1, phi2;
+  if (!coordinates(a, y1, phi1) || !coordinates(b, y2, phi2)) return 0.;
+  return std::hypot(y1 - y2, std::remainder(phi1 - phi2, 2. * std::acos(-1.)));
+}
+
 inline bool madgraph_delta_r(const char* name, int incoming, int outgoing,
-                             const double* momenta, double& result) {
+                             const double* momenta, double& result, char** names = nullptr) {
   if (!name || std::strncmp(name, "dr", 2) != 0 || !momenta ||
       incoming < 0 || outgoing < 2 || outgoing > std::numeric_limits<int>::max() - incoming) return false;
   const int count = incoming + outgoing;
   const char* cursor = name + 2;
+  if (*cursor == '(' && names) {
+    // U passes its argument verbatim to usrfun. Resolve against the live
+    // Composites table, so edits in the numerical menu apply to Udr too.
+    auto alias = [&](char delimiter) {
+      const auto start = ++cursor;
+      while (*cursor && *cursor != delimiter) ++cursor;
+      if (*cursor != delimiter || start == cursor) return -1;
+      const auto length = static_cast<std::size_t>(cursor-start);
+      for (int a = 0; a < nComps; ++a)
+        if (std::strlen(compName[a]) == length && !std::strncmp(start, compName[a], length)) return a;
+      return -1;
+    };
+    const int left = alias(',');
+    if (left < 0) return false;
+    const int right = alias(')');
+    if (right < 0 || cursor[1] != '\0') return false;
+    auto member = [&](int group, int leg) {
+      for (int j = 0; j < nCompParts[group]; ++j)
+        if (std::strcmp(compParts[group][j], names[leg]) == 0) return true;
+      return false;
+    };
+    result = std::numeric_limits<double>::max();
+    for (int i = incoming; i < count; ++i) {
+      if (!member(left, i)) continue;
+      for (int j = left == right ? i+1 : incoming; j < count; ++j)
+        if (i != j && member(right, j))
+          result = std::min(result, rapidity_distance(momenta+4*i, momenta+4*j));
+    }
+    return true; // No applicable pair imposes no lower bound.
+  }
+  // Preserve saved sessions containing explicit one-based leg indices.
   auto read_leg = [&]() -> long {
     if (*cursor < '1' || *cursor > '9') return 0;
     char* end;
@@ -77,30 +181,14 @@ inline bool madgraph_delta_r(const char* name, int incoming, int outgoing,
   const long second = read_leg();
   if (!second || first == second || *cursor != '\0') return false;
 
-  auto coordinates = [](const double* p, double& rapidity, double& phi) {
-    const double energy = p[0], longitudinal = std::abs(p[3]);
-    if (!std::isfinite(energy) || !std::isfinite(p[1]) || !std::isfinite(p[2]) ||
-        !std::isfinite(longitudinal) || energy <= longitudinal ||
-        (p[1] == 0. && p[2] == 0.)) return false;
-    rapidity = std::copysign(0.5 * std::log1p(2. * (longitudinal / (energy - longitudinal))), p[3]);
-    phi = std::atan2(p[2], p[1]);
-    return true;
-  };
-  double y1, y2, phi1, phi2;
-  if (!coordinates(momenta + 4 * static_cast<std::size_t>(first - 1), y1, phi1) ||
-      !coordinates(momenta + 4 * static_cast<std::size_t>(second - 1), y2, phi2)) {
-    // A beam-axis direction has undefined azimuth. It fails any positive separation cut.
-    result = 0.;
-    return true;
-  }
-  const double delta_phi = std::remainder(phi1 - phi2, 2. * std::acos(-1.));
-  result = std::hypot(y1 - y2, delta_phi);
+  result = rapidity_distance(momenta+4*(first-1), momenta+4*(second-1));
   return true;
 }
 
-inline double user_observable(const char* name, int incoming, int outgoing, const double* momenta) {
+inline double user_observable(const char* name, int incoming, int outgoing, const double* momenta,
+                              char** names = nullptr) {
   double value;
-  if (madgraph_delta_r(name, incoming, outgoing, momenta, value)) return value;
+  if (madgraph_delta_r(name, incoming, outgoing, momenta, value, names)) return value;
   // CalcHEP's stock usrfun_dummy.c reports unknown U-observables and exits with status 54.
   std::fprintf(stderr, "Unknown CalcHEP user observable U%s\n", name ? name : "");
   std::exit(54);
@@ -532,7 +620,18 @@ private:
         }
       }
       Process& process = self->thread_process(&strong_coupling);
-      process.set_momenta(point);
+      try {
+        process.set_momenta(point);
+      } catch (const std::invalid_argument&) {
+        if (!restore_final_shells(point, process.masses(), Process::incoming_legs())) throw;
+        process.set_momenta(point);
+      } catch (const std::runtime_error& failure) {
+        // SPINAS also checks each particle's energy against a tighter
+        // absolute shell tolerance than the event-level validation.
+        if (std::strstr(failure.what(), "Momentum and mass don't match") == nullptr) throw;
+        if (!restore_final_shells(point, process.masses(), Process::incoming_legs())) throw;
+        process.set_momenta(point);
+      }
       // amp2 already includes the incoming average and identical-particle factor.
       // CalcHEP supplies the flux, phase-space measure, cuts and optional PDFs.
       const long double value = static_cast<long double>(process.amp2()) *
@@ -548,6 +647,12 @@ private:
       last_error() = exception.what();
     } catch (...) {
       last_error() = "Unknown SPINAS matrix-element failure.";
+    }
+    // A batch VEGAS session can exit successfully after a truncated iteration.
+    static thread_local bool reported = false;
+    if (!reported) {
+      std::fprintf(stderr, "HEPCAT matrix element failed. Check the VEGAS log. %s\n", last_error().c_str());
+      reported = true;
     }
     return std::numeric_limits<double>::quiet_NaN();
   }

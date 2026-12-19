@@ -180,6 +180,43 @@ def mapconfig_representatives(source):
     return reps
 
 
+def channel_weight_hook(prefix):
+    """Partition the same full spin sum using MadEvent's propagator weights."""
+    declaration = "      REAL*8 T,MATRIX"
+    start = "      IF (MULTI_CHANNEL) THEN\n        XTOT=0D0\n        DO I=1,NDIAGS"
+    if (prefix.count(declaration+"\n") != 1 or prefix.count(start) != 1
+            or "GET_CHANNEL_CUT" in prefix.upper() or "INCLUDE 'run.inc'" not in prefix
+            or "AMP2(MAPCONFIG(ICONFIG))/XTOT" not in prefix):
+        return prefix
+    prefix = prefix.replace(declaration+"\n", declaration+"""
+      REAL*8 GET_CHANNEL_CUT,HC_MAXWT
+      EXTERNAL GET_CHANNEL_CUT
+""")
+    # Nonrepresentative slots stay zero. Scale by the largest weight before
+    # summing, and fall back to a uniform partition if the weights are singular.
+    partition = """        IF (SDE_STRAT.EQ.2) THEN
+          HC_MAXWT=0D0
+          DO I=1,MAPCONFIG(0)
+            AMP2(MAPCONFIG(I))=GET_CHANNEL_CUT(P,I)
+            IF (.NOT.(AMP2(MAPCONFIG(I)).GE.0D0.AND.
+     $           AMP2(MAPCONFIG(I)).LE.HUGE(1D0))) THEN
+              HC_MAXWT=0D0
+              EXIT
+            ENDIF
+            HC_MAXWT=MAX(HC_MAXWT,AMP2(MAPCONFIG(I)))
+          ENDDO
+          DO I=1,MAPCONFIG(0)
+            IF (HC_MAXWT.GT.0D0) THEN
+              AMP2(MAPCONFIG(I))=AMP2(MAPCONFIG(I))/HC_MAXWT
+            ELSE
+              AMP2(MAPCONFIG(I))=1D0
+            ENDIF
+          ENDDO
+        ENDIF
+"""
+    return prefix.replace(start, start.replace("        XTOT", partition+"        XTOT"))
+
+
 def matrix_hook(source, config, parameter_expressions, mapconfig=None):
     """Replace the raw MATRIX body while retaining native SMATRIX normalization."""
     match = re.search(r"(?im)^\s*(?:REAL\*8|DOUBLE\s+PRECISION)\s+FUNCTION\s+MATRIX\s*\(\s*P\s*,\s*NHEL\s*,\s*IC\s*,\s*IVEC\s*\)\s*$", source)
@@ -317,9 +354,22 @@ def patch_subprocess(path, config, parameter_expressions):
     backup = matrix.with_name("matrix.f.hepcat-original")
     if backup.exists():
         raise MadEventSetupError("The generated matrix was already patched.")
+    # The HEPCAT amplitude has no separate per-diagram squares. Use the
+    # generated phase-space maps to guide sampling in multi-body final states.
+    # Older MadEvent versions retain the original equal partition.
+    weighted = False
+    genps, run = path / "genps.f", path / "run.inc"
+    if (len(config["PhysicalPDGs"]) > 4 and len(reps) > 1 and genps.is_file() and run.is_file()
+            and re.search(r"(?im)^ +double +precision +function +get_channel_cut\s*\(p, *config\)", genps.read_text())
+            and re.search(r"(?im)^ +integer +sde_strat\b", run.read_text())):
+        original_prefix, sep, rest = original.partition("      REAL*8 FUNCTION MATRIX(")
+        changed = channel_weight_hook(original_prefix)
+        weighted = bool(sep and changed != original_prefix)
+    patched = matrix_hook((changed+sep+rest) if weighted else original, config, parameter_expressions, reps)
     backup.write_text(original)
-    matrix.write_text(matrix_hook(original, config, parameter_expressions, reps))
+    matrix.write_text(patched)
     return {"Subprocess": path.name, "MapConfigurations": reps,
+            "PropagatorWeights": weighted,
             "MGNormalizationDivisor": int(iden.group(1)), "RawSpinMultiplier": config["_MGInitialSpinDivisor"] / config["InitialSpinAverage"]}
 
 
@@ -334,9 +384,11 @@ def set_card_value(path, key, value):
     path.write_text(text)
 
 
-def initialize_run_cards(process, config=None):
+def initialize_run_cards(process, config=None, propagator_weights=False):
     """Set pointlike beams and matching acceptance in both cards for a new session."""
     settings = {"lpp1": "0", "lpp2": "0", "nhel": "0", "hel_recycling": ".False."}
+    if propagator_weights:
+        settings["sde_strategy"] = 2
     cuts = (config or {}).get("PhotonIntegrationCuts")
     if cuts:
         settings.update({"ebeam1": str(cuts["BeamEnergy"]), "ebeam2": str(cuts["BeamEnergy"]),
@@ -352,6 +404,33 @@ def initialize_run_cards(process, config=None):
         card = process / "Cards" / filename
         for key, value in settings.items():
             set_card_value(card, key, value)
+
+
+def size_event_permutations(process):
+    """Keep MadEvent's event records large enough for its generated swaps."""
+    # Some LO templates reserve only 99 columns. An ungrouped process
+    # with five identical particles already has 120 DATA initializers.
+    count = 0
+    for include in (process / "SubProcesses").glob("P*/symswap.inc"):
+        source = include.read_text()
+        for match in re.finditer(r"(?im)^\s*data\s+nsym\s*/\s*(\d+)\s*/", source):
+            count = max(count, int(match[1]))
+    if not count:
+        return
+    bound = re.compile(r"(?im)^([ \t]*integer\b[^!\n]*?\bisym\s*\(\s*nexternal\s*,\s*)(\d+)(?=\s*\))")
+    for name in ("Source/lhe_event_infos.inc", "SubProcesses/addmothers.f"):
+        path = process / name
+        if not path.is_file():
+            continue
+        source = path.read_text()
+        adjusted = bound.sub(lambda m: m[1] + str(count) if int(m[2]) < count else m[0], source)
+        if adjusted != source:
+            # Replace the local copy only, even if a template was linked.
+            with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as out:
+                out.write(adjusted)
+            temp = Path(out.name)
+            shutil.copymode(path, temp)
+            temp.replace(path)
 
 
 def patch_event_spins(process, config):
@@ -798,9 +877,10 @@ def prepare(data, root=None, refresh_generated=False):
         patch_reports = [patch_subprocess(matrix.parent, config, expressions) for matrix in matrices]
         bundle, local_link = bundle_dependencies(process, config, link)
         patch_linking(process, local_link)
+        size_event_permutations(process)
         patch_event_spins(process, config)
         install_runtime_guard(process)
-        initialize_run_cards(process, config)
+        initialize_run_cards(process, config, patch_reports[0]["PropagatorWeights"])
         options = process / "Cards" / "me5_configuration.txt"
         options.write_text(options.read_text() + "\n# HEPCAT: serial default; the user can select native multicore mode.\nrun_mode = 0\nnb_core = 1\nautomatic_html_opening = False\nnotification_center = False\n")
         hashes = [{"Path": str(matrix.relative_to(process)), "SHA256": hashlib.sha256(matrix.read_bytes()).hexdigest()} for matrix in matrices]

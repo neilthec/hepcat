@@ -281,6 +281,41 @@ integration_settings matched_settings(const spinas_project &p, const external_op
   return cuts;
 }
 
+// Choose sequential two-body decay coordinates that expose soft photon
+// energies to VEGAS before resolving the outgoing lepton pairs. Only the
+// coordinate map uses leg numbers. Cuts continue to use the entire alias.
+std::string radiative_pair_scheme(const spinas_project &p, const std::vector<std::size_t> &legs,
+                                   const std::map<char, std::vector<std::size_t>> &groups) {
+  // CalcHEP labels the legs in a cluster with single digits.
+  if (legs.size() < 7 || legs.size() > 9 || !groups.count('a') || !groups.count('l') ||
+      groups.at('a').size() + groups.at('l').size() != legs.size() - 2)
+    return {};
+  auto order = groups.at('a');
+  std::map<int, std::vector<std::size_t>> leptons;
+  for (auto i : groups.at('l')) leptons[p.pdgs[legs[i]]].push_back(i);
+  for (int flavour : {11, 13, 15}) {
+    const auto &minus = leptons[flavour], &plus = leptons[-flavour];
+    if (minus.size() != plus.size()) return {};
+    for (std::size_t i = 0; i < minus.size(); ++i) {
+      order.push_back(minus[i]);
+      order.push_back(plus[i]);
+    }
+  }
+  std::ostringstream scheme;
+  scheme << "#Kinematical_scheme\n";
+  std::string parent = "12";
+  std::set<std::size_t> remaining(order.begin(), order.end());
+  for (auto i : order) {
+    remaining.erase(i);
+    if (remaining.empty()) break;
+    std::string rest;
+    for (auto j : remaining) rest += std::to_string(j + 1);
+    scheme << parent << " -> " << i + 1 << " , " << rest << '\n';
+    parent = rest;
+  }
+  return scheme.str() + "\n";
+}
+
 std::string calchep_session(const model &m, const spinas_project &p,
                             const std::vector<std::size_t> &legs, const integration_settings &cuts) {
   std::ostringstream session;
@@ -359,20 +394,21 @@ std::string calchep_session(const model &m, const spinas_project &p,
       const char a = first->first, b = second->first;
       const auto dr = cuts.at(std::string("dr") + a + b);
       if (dr == 0 || (first == second && first->second.size() < 2)) continue;
-      if (!has_mass.count(a) && !has_mass.count(b)) {
-        row("J(" + cut_names.at(a) + "," + cut_names.at(b) + ")", number(dr), "");
-        continue;
-      }
-      for (auto i : first->second) {
-        for (auto j : second->second) {
-          if (first == second && i >= j) continue;
-          row("Udr" + std::to_string(std::min(i, j) + 1) + "_" + std::to_string(std::max(i, j) + 1),
-              number(dr), "");
-        }
-      }
+      const auto op = has_mass.count(a) || has_mass.count(b) ? "Udr(" : "J(";
+      row(op + cut_names.at(a) + "," + cut_names.at(b) + ")", number(dr), "");
     }
   }
-  session << std::string(72, '=') << "\n#Vegas_calls 20000x3 150000x4\n#END\n";
+  // Two-body phase space has a single scattering angle. A sharp acceptance
+  // edge can fall inside just one VEGAS cell. Use more independent iterations
+  // to sample that cell and avoid a spuriously small variance.
+  // For four or more outgoing particles in multiple acceptance groups,
+  // allow more grid adaptation before freezing the production grid.
+  const auto scheme = radiative_pair_scheme(p, legs, groups);
+  const bool mixed = legs.size() >= 6 && groups.size() > 1;
+  const auto grid = legs.size() == 4 ? "20000x3 100000x24" :
+                    !scheme.empty() ? "100000x6 200000x6" :
+                    mixed ? "20000x10 100000x6" : "20000x3 150000x4";
+  session << std::string(72, '=') << "\n#Vegas_calls " << grid << '\n' << scheme << "#END\n";
   return session.str();
 }
 

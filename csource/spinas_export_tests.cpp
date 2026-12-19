@@ -97,6 +97,30 @@ void check_open_currents() {
             throw std::runtime_error("Isolated Weyl sum has no reusable probes");
     }
 }
+// This model contains a flat sum of 8,064 products for each photon helicity.
+// A single addition chain this long exhausts the stack on some compilers.
+void check_long_sum(const fs::path& models, const fs::path& directory, spinas_export_options opts) {
+    const model qed(models, 3), catalog(models, 5);
+    std::vector<spinas_component> family;
+    for (const auto* photon : {"A.+", "A.-"}) {
+        const std::vector<std::string> legs{"e", "E", "e", "E", "e", "E", photon};
+        family.push_back({legs, catalog.retrieve_amplitude(legs)});
+    }
+    opts.name = "radiative_pairs";
+    write_spinas_process(directory, qed, family, opts);
+    std::ifstream generated(directory / "process.cpp");
+    std::string line;
+    int terms = 0, components = 0, spin_loops = 0, accumulations = 0;
+    while (std::getline(generated, line)) {
+        if (line.size() > 4096) throw std::runtime_error("Unbounded expression in radiative pair code");
+        if (line.find("cdouble sum = cdouble(") != std::string::npos) ++components;
+        if (line.find("sum += cdouble(") != std::string::npos) ++terms;
+        if (line.find("for (int h") != std::string::npos) ++spin_loops;
+        if (line.find("result += amp_squared(spins)") != std::string::npos) ++accumulations;
+    }
+    if (components != 2 || terms + components != 2 * 8064 || spin_loops != 7 || accumulations != 1)
+        throw std::runtime_error("Missing terms or spin loop in radiative pair code");
+}
 void check_spin_schedule() {
     // v2 is a two-spin current. It must survive both choices of spin 5.
     const std::vector<std::string> rhs{
@@ -161,6 +185,8 @@ int main(int argc, char** argv) {
             throw std::runtime_error("accepted missing independent photon helicities");
         } catch (const std::invalid_argument&) {
         }
+        if (argc == 3)
+            check_long_sum(argv[1], directory / "long_sum", opts);
         opts.fixed_helicities = {{2, 2}, {3, 2}};
         auto selected = write_spinas_process(directory / "polarized", m, {family.front()}, opts);
         if (selected.complete_helicities || selected.helicities.size() != 1)
