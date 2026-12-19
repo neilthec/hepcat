@@ -8,7 +8,10 @@ message once at program startup on standard error, leaving standard output
 available for calculation results.
 
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
-and [loop-induced Higgs decays and quark scattering](../Documentation/Source/SM-one-loop.md).
+and [Higgs decays, gluon fusion, fermion self-energies and light-quark
+currents at one loop](../Documentation/Source/SM-one-loop.md).
+The [SM host examples](../Documentation/Source/SM-loop-hosts.md) integrate
+the supported processes in CalcHEP and MadEvent.
 Both guides include the build commands, conventions and validation checks.
 
 `hepcat::amp_expression` holds a symbolic expression, the ordered external masses, and any internal numerator shells declared for that expression. Its particle count is the length of the mass list. Labels start at 1 and all momenta are incoming. Construct it once, then call `amp.reduce()` to simplify it in place. To keep the original for comparison, copy the object before reduction. Copies share their stored expression nodes. An ordinary native process needs no Wolfram installation.

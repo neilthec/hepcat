@@ -23,6 +23,10 @@ struct cycle_ports {
     double external_mass=0, partner_mass=0;
 };
 
+// Check a four-particle physical event with two equal-mass particles.
+// The other two are massless. This also applies if the coupling vanishes.
+void check_pair_event(const event& p,unsigned massive,double mass);
+
 // Unit couplings including the loop measure. Four or six external
 // particles. A pair of scalar or chiral insertions is supported at
 // four points. Products at a scalar exchange use the same phases.

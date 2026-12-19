@@ -13,6 +13,8 @@
 namespace hepcat::sm_loop {
 vector_scattering::vector_scattering(const model& sm,double mz,double mw,double mh)
   : mz_(mz),mw_(mw),mh_(mh),sm_(sm) {
+    if (!(mh>0 && std::isfinite(mh)))
+        throw std::invalid_argument("Expected a finite positive Higgs mass");
     unsigned i=0;
     for (const auto* name: {"t","b","c","s","u","d"}) {
         const auto neutral=neutral_current(sm,name,mz,mw);
@@ -56,9 +58,10 @@ vector_scattering::result vector_scattering::evaluate(
     std::map<std::pair<double,double>,weights> flavor;
     static const std::string quark[]={"t","b","c","s","u","d"};
     static const std::string anti[]={"T","B","C","S","U","D"};
-    for (unsigned f=0;f<m.size();++f) {
-        if (!std::isfinite(m[f]) || m[f]<0 || (n==6 && !m[f]))
+    for (double mass:m)
+        if (!std::isfinite(mass) || mass<0 || (n==6 && !mass))
             throw std::invalid_argument("Unsupported quark mass for this cycle");
+    for (unsigned f=0;f<m.size();++f) {
         // The trace is delta^{ab}/2 in both orientations. A gluon
         // self-interaction feeding a single octet into the loop has
         // zero trace. Identical masses therefore share every spin sum.
@@ -87,6 +90,13 @@ vector_scattering::result vector_scattering::evaluate(
     out.helicities.resize((1u<<(n-nz))*(hh ? 1 : nz==2 ? 9 : nz==1 ? 3 : 1));
     const double energy=momenta[0][0]+momenta[1][0];
     if (!(energy>0 && std::isfinite(energy))) throw std::invalid_argument("Bad energy");
+    if (flavor.empty()) {
+        // In the all-massless limit every quark Yukawa vanishes.
+        // Both terms are zero, but still validate the physical event.
+        qed_nlo::check_pair_event(momenta,iz,external_mass);
+        out.scalar_exchange.resize(out.helicities.size());
+        return out;
+    }
     for (const auto& [pair,weight]:flavor) {
         const auto [mass,partner]=pair;
         // Suppress large tensor components. Restore the overall dimension

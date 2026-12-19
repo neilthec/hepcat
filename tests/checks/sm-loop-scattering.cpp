@@ -71,6 +71,16 @@ int main(int argc,char** argv) try {
     close(8*std::norm(hh.helicities[1]),5.3209540394907836e-5);
     if (std::abs(hh.scalar_exchange[1])>1e-14)
         throw std::runtime_error("Opposite-helicity gluons should not couple to a scalar");
+    const double pq=std::sqrt(200.*200-125.*125);
+    qed_nlo::event hpair{{{200,0,0,200},{200,0,0,-200},{200,pq,0,0},{200,-pq,0,0}}};
+    const auto no_yukawa=weak.evaluate("gghh",hpair,alpha,strong,{});
+    if (no_yukawa.averaged!=0 || no_yukawa.scalar_exchange.size()!=4)
+        throw std::runtime_error("Inconsistent zero Yukawa result");
+    hpair[2][0]=201;
+    try {
+        weak.evaluate("gghh",hpair,alpha,strong,{});
+        throw std::runtime_error("Invalid momenta accepted");
+    } catch (const std::invalid_argument&) {}
     auto massless=m;
     massless[2]=massless[3]=massless[4]=massless[5]=0;
     const auto light=v.evaluate("ggaa",p,alpha,strong,massless);

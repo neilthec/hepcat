@@ -48,6 +48,9 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_reduce)
 add_executable(hepcat-sm-loop ../tests/SM-1-loop.cpp)
 target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_loop)
+# Standalone three-body callback, independent of any integral library.
+add_library(hepcat_sm_current SHARED sm_current.cpp)
+target_compile_features(hepcat_sm_current PUBLIC cxx_std_17)
 add_executable(hepcat-sm-current ../tests/SM-current.cpp)
 target_link_libraries(hepcat-sm-current PRIVATE hepcat_sm_loop)
 

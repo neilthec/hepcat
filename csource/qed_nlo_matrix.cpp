@@ -903,6 +903,12 @@ std::unique_lock<std::mutex> lock_integrals() {
 }
 } // namespace
 
+void check_pair_event(const event& p,unsigned massive,double mass) {
+    if (massive>=16 || qed_loop::count(massive)!=2 || !std::isfinite(mass) || mass<0)
+        throw std::invalid_argument("Expected two valid equal-mass slots");
+    check_event("aaaa",p,massive,mass);
+}
+
 // A closed loop has no tree against which to interfere. Expose the
 // complex coefficients so different species can interfere with each
 // other, using the same transverse axes and helicity order for all.
