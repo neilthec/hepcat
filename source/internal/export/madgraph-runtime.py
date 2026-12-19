@@ -31,6 +31,7 @@ Only its private output directory is modified. No optional MG tools are needed.
 import argparse
 import ast
 import contextlib
+from decimal import Decimal
 import hashlib
 import inspect
 import json
@@ -1202,6 +1203,80 @@ def compile_spinas_replay(compiler, target, units, source, library, log, deadlin
         link(objects)
 
 
+def replay_parameters(data, native, declarations):
+    """Locate previously matched real model inputs in generated COMMON blocks."""
+    # A continued fixed-form line can split an identifier.
+    text = re.sub(r"\n     [^ 0\n]", "", declarations.upper())
+    real, common = set(), set()
+    for line in text.splitlines():
+        for pattern, names in ((r"^\s*(?:DOUBLE\s+PRECISION|REAL\*8)\s+(.+)", real),
+                               (r"^\s*COMMON\s*/\w+/\s*(.+)", common)):
+            match = re.match(pattern, line)
+            if match:
+                names.update(s.strip() for s in match[1].split(",")
+                             if re.fullmatch(r"[A-Z]\w*", s.strip()))
+    matches = {normalized_name(m["HEPCAT"]): m for m in native["ParameterMatching"]}
+    selected = []
+    for i, row in enumerate(data["Parameters"]):
+        match = matches.get(normalized_name(row["Name"]))
+        if not match or match["RequestedValue"] != row["Value"] or row["Value"] == 0:
+            continue
+        name = normalized_name(match["MadGraph"]).upper()
+        found = real & common & {name, "MDL_" + name}
+        if len(found) == 1:
+            selected.append((i, row, found.pop()))
+    return selected
+
+
+def replay_assignments(selected, values):
+    if len(values) != len(selected):
+        raise ValidationSetupError("Incomplete binary128 model input list.")
+    receipt, assignments = [], []
+    for (i, row, symbol), value in zip(selected, values):
+        original = Decimal.from_float(float(row["Value"]))
+        actual = Decimal(value)
+        if not actual.is_finite():
+            raise ValidationSetupError("Non-finite binary128 model parameter " + symbol)
+        # Same input-roundoff bound as the external-mass chart. Larger
+        # differences remain visible in the comparison, never corrected.
+        apply = abs(actual - original) <= 16 * Decimal(2)**-52 * abs(original)
+        receipt.append({"Name": row["Name"], "Index": i, "Symbol": symbol,
+                        "Requested": str(original), "Binary128": str(actual), "Applied": apply})
+        if apply:
+            assignments.append(f"    align_input({i}, {actual:E}Q);")
+    return receipt, "\n".join(assignments)
+
+
+def matched_replay_inputs(data, output, deadline):
+    """Read the independent binary128 model, never fit a parameter to an amplitude."""
+    native = json.loads((output / "result.json").read_text())
+    model = output / "process/Source/MODEL"
+    blocks = [name for name in ("input.inc", "coupl.inc") if (model / name).is_file()]
+    selected = replay_parameters(data, native, "\n".join((model / f).read_text() for f in blocks))
+    if not selected:
+        return [], ""
+    # Near a pole, even a one-ulp difference in a derived mass can dominate
+    # the comparison. Read the live parameters with the same card and model
+    # archive as MATRIX. The reference itself is never modified.
+    replay = output / "precision"
+    source = replay / "read_parameters.f"
+    exe = replay / "read_parameters"
+    card = output / "process/Cards/param_card.dat"
+    source.write_text("\n".join([
+        "      program hepcat_read_parameters", "      implicit none",
+        *["      include '" + f + "'" for f in blocks],
+        "      call setParamLog(.false.)", "      call setpara(" + fortran_literal(str(card)) + ")",
+        "      open(97,file='parameters.txt',status='replace')",
+        *["      write(97,'(ES48.38E4)') " + name for _, _, name in selected],
+        "      close(97)", "      end", ""]))
+    precision = json.loads((output / "precision-result.json").read_text())
+    log = replay / "build.log"
+    run_logged([precision["FortranCompiler"], *precision["FortranFlags"], "-I", model, source,
+                replay / "libmodel.a", "-o", exe], replay, log, deadline)
+    run_logged([exe], replay, log, deadline)
+    return replay_assignments(selected, (replay / "parameters.txt").read_text().split())
+
+
 def build_spinas_replay(data, output, include):
     """Compile the unmodified exported algebra with binary128 spinor arithmetic."""
     from calchep_chart import prepare_spinas, digest
@@ -1210,15 +1285,25 @@ def build_spinas_replay(data, output, include):
     model = export / "external-model.hpp"
     hashes[model.name] = digest(model)
     shutil.copyfile(model, target / model.name)
+    deadline = time.monotonic() + float(data.get("TimeConstraint", 600))
+    inputs, assignments = matched_replay_inputs(data, output, deadline)
     source = target / "chart.cpp"
     source.write_text(r"""
 #include "external-model.hpp"
 #include <algorithm>
+#include <stdexcept>
 using Process = native_export::Process;
 using Chart = void (*)(const double*, void*);
 static void initialize(Process& proc, const long double* params, size_t count) {
     Process::Parameters parameters{};
     for (size_t i = 0; i < count; ++i) parameters[i] = hepcat_quad::real(params[i]);
+    auto align_input = [&](size_t i, hepcat_quad::real value) {
+        if (i >= count || !hepcat_quad::isfinite(params[i]) ||
+            hepcat_quad::abs(value - params[i]) > 0x1p-48Q * hepcat_quad::abs(hepcat_quad::real(params[i])))
+            throw std::runtime_error("Replay parameter outside the binary64 roundoff bound");
+        parameters[i] = value;
+    };
+@MATCHED_INPUTS@
     proc.set_parameters(parameters);
     proc.set_widths_enabled(false);
 }
@@ -1275,7 +1360,7 @@ int hepcat_spinas_chart_fixed(Chart chart, const double* p, const int* spins, co
     return evaluate_chart(chart, p, spins, order, params, count, legs, value, true);
 }
 #endif
-""")
+""".replace("@MATCHED_INPUTS@", assignments))
     fc = Path(find_compiler(data.get("FortranCompiler")))
     driver = re.sub(r"gfortran(?=(-[0-9.]+)?$)", "g++", fc.name)
     compiler = (os.environ.get("HEPCAT_QUADMATH_CXX")
@@ -1284,9 +1369,9 @@ int hepcat_spinas_chart_fixed(Chart chart, const double* p, const int* spins, co
     if not compiler:
         raise ValidationSetupError("GCC with libquadmath is required for SPINAS precision replay.")
     library = target / "spinors.so"
-    deadline = time.monotonic() + float(data.get("TimeConstraint", 600))
     compile_spinas_replay(compiler, target, units, source, library, output/"precision/build.log", deadline)
     return {"Status": "READY", "MantissaBits": 113, "Compiler": compiler,
+            "MatchedInputs": inputs,
             "InputSourcesSHA256": hashes, "AdapterSHA256": digest(target/"spinas-quad.hpp"),
             "DriverSHA256": digest(source), "LibrarySHA256": digest(library)}
 

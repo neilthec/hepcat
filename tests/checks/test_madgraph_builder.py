@@ -25,6 +25,7 @@ import json
 import math
 from pathlib import Path
 import os
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -38,6 +39,87 @@ _HELPER = Path(__file__).resolve().parents[2] / "source" / "internal" / "export"
 _SPEC = importlib.util.spec_from_file_location("hepcat_madgraph_builder", _HELPER)
 builder = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(builder)
+
+
+class ReplayInputTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("gfortran") and shutil.which("ar"), "requires gfortran and ar")
+    def test_replay_reads_derived_parameter_from_promoted_model_and_card(self):
+        with tempfile.TemporaryDirectory() as work:
+            output = Path(work).resolve()
+            model = output / "process/Source/MODEL"
+            model.mkdir(parents=True)
+            cards = output / "process/Cards"
+            cards.mkdir()
+            (cards / "param_card.dat").write_text("1.50000000000000005\n")
+            replay = output / "precision"
+            replay.mkdir()
+            (model / "input.inc").write_text("      DOUBLE PRECISION MDL_M\n")
+            (model / "coupl.inc").write_text("      COMMON/MASSES/ MDL_M\n")
+            (model / "model.f").write_text("""      subroutine setParamLog(flag)
+      logical flag
+      end
+      subroutine setpara(card)
+      character*(*) card
+      include 'input.inc'
+      include 'coupl.inc'
+      open(98,file=card,status='old')
+      read(98,*) MDL_M
+      close(98)
+      MDL_M = 2 * MDL_M
+      end
+""")
+            flags = ["-ffixed-line-length-none", "-freal-8-real-16"]
+            probe = subprocess.run(["gfortran", *flags, "-fsyntax-only", "-x", "f95", "-"],
+                                   input="real(kind=16) x\nend\n", text=True, capture_output=True, cwd=model)
+            if probe.returncode:
+                self.skipTest("Fortran real(kind=16) unavailable")
+            subprocess.run(["gfortran", *flags, "-c", "model.f"], cwd=model, check=True)
+            subprocess.run(["ar", "rcs", replay / "libmodel.a", "model.o"], cwd=model, check=True)
+            builder.write_json(output / "precision-result.json", {"FortranCompiler": "gfortran",
+                                                                "FortranFlags": flags})
+            builder.write_json(output / "result.json", {"ParameterMatching": [
+                {"HEPCAT": "M", "RequestedValue": 3., "MadGraph": "MDL_M"}]})
+            data = {"Parameters": [{"Name": "M", "Value": 3.}]}
+            receipt, code = builder.matched_replay_inputs(data, output, time.monotonic() + 30)
+            self.assertTrue(receipt[0]["Applied"])
+            self.assertRegex(code, r"align_input\(0, 3\.000000000000000(09999|10000)")
+
+    def test_resolve_only_unambiguous_matched_real_inputs(self):
+        data = {"Parameters": [{"Name": name, "Value": value} for name, value in
+                              [("x", 1.), ("m", 3.), ("z", 0.), ("a", 1.), ("b", 1.), ("c", 1.)]]}
+        native = {"ParameterMatching": [
+            {"HEPCAT": row["Name"], "RequestedValue": row["Value"],
+             "MadGraph": "MassX" if row["Name"] == "m" else row["Name"]}
+            for row in reversed(data["Parameters"])]}
+        declarations = """      DOUBLE PRECISION MDL_MAS
+     $SX, MDL_Z, MDL_A, A, C
+      COMMON/MASSES/ MDL_MASSX,
+     $ MDL_Z, MDL_A, A
+      COMPLEX*16 X
+      COMMON/COUPLINGS/ X
+      REAL*8 B(3)
+      COMMON/VALUES/ B
+"""
+        rows = builder.replay_parameters(data, native, declarations)
+        self.assertEqual(rows, [(1, data["Parameters"][1], "MDL_MASSX")])
+        native["ParameterMatching"][-2]["RequestedValue"] = 4.
+        self.assertFalse(builder.replay_parameters(data, native, declarations))
+
+    def test_replay_internal_pole_preserves_sub_ulp_input_and_rejects_large_changes(self):
+        # A one-ulp mismatch is amplified near a resonance even on identical momenta.
+        row = {"Name": "m", "Value": 80.385}
+        parameters = [(3, row, "MDL_MASSX")]
+        value = "8.03850000000000148134515882025279579595E+0001"
+        receipt, code = builder.replay_assignments(parameters, [value])
+        self.assertIn("align_input(3, 8.03850000000000148134515882025279579595E+1Q);", code)
+        self.assertTrue(receipt[0]["Applied"])
+        self.assertNotEqual(receipt[0]["Binary128"], receipt[0]["Requested"])
+        receipt, code = builder.replay_assignments(parameters, ["80.3850000001"])
+        self.assertFalse(receipt[0]["Applied"])
+        self.assertFalse(code)
+        for values in ([], ["NaN"], ["Infinity"]):
+            with self.assertRaises(builder.ValidationSetupError):
+                builder.replay_assignments(parameters, values)
 
 
 class ReplayBuildTests(unittest.TestCase):
