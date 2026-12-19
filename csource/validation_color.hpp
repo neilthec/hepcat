@@ -395,7 +395,7 @@ class fundamental_color_projections {
             // color tensor retains all intermediate prefixes in the arena.
             // Accumulate the coefficients once per network and per root.
             std::map<size_t, std::vector<Id>> coefficients;
-            for (auto& term : pieces.split(root)) {
+            for (auto& term : pieces.split(root, &a)) {
                 if (root == a.integer(0)) continue;
                 std::sort(term.tensors.begin(), term.tensors.end());
                 auto [it, added] = index.emplace(term.tensors, networks.size());

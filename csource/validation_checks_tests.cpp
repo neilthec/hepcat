@@ -143,6 +143,45 @@ int main() {
         if (rows.size() != 1 || rows[0][0] != sum || rows[0][1] != sum || test.size() > before + 32)
             throw std::runtime_error("Repeated color tensor must collect in a single pass");
     }
+    // A residue can join two long sums through a single internal color.
+    // Their 512 x 512 products all share the same contraction.
+    {
+        Algebra test;
+        const auto left = test.parse("ColorDelta[ColorIndex[1],j]");
+        const auto right = test.parse("ColorDelta[j,ColorIndex[2]]");
+        std::vector<Id> x, y, u, v;
+        for (int i = 0; i < 512; ++i) {
+            x.push_back(test.atom("x" + std::to_string(i)));
+            y.push_back(test.atom("y" + std::to_string(i)));
+            u.push_back(test.mul({left, x.back()}));
+            v.push_back(test.mul({right, y.back()}));
+        }
+        const auto product = test.mul({test.add(u), test.add(v)});
+        const auto expected = test.mul({test.add(x), test.add(y)});
+        const auto before = test.size();
+        const auto rows = validation_detail::fundamental_color_projections(test, {3,-3})
+            .independent_components({product});
+        if (rows.size() != 1 || rows[0][0] != expected || test.size() > before + 32)
+            throw std::runtime_error("Repeated color factors expanded the kinematic product");
+    }
+    // The same work limit still applies to distinct tensor products.
+    {
+        Algebra test;
+        std::vector<Id> x, y;
+        for (int i = 0; i < 320; ++i) {
+            const auto j = "j" + std::to_string(i);
+            x.push_back(test.parse("ColorDelta[ColorIndex[1]," + j + "]"));
+            y.push_back(test.parse("ColorDelta[" + j + ",ColorIndex[2]]"));
+        }
+        const auto product = test.mul({test.add(x), test.add(y)});
+        bool limited = false;
+        try {
+            (void)validation_detail::color_polynomial(test).split(product, &test);
+        } catch (const std::invalid_argument& e) {
+            limited = std::string(e.what()) == "validation color expansion exceeds budget";
+        }
+        if (!limited) throw std::runtime_error("Distinct color products bypassed the expansion limit");
+    }
     // Eight adjoints exceed the old 2^21 assignment limit. The chain has
     // norm squared dim(adj) C_A^6 and its first swap is exactly its negative.
     {
