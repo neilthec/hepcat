@@ -408,7 +408,7 @@ The loop usually costs much more per call. Separate the terms with
 `--terms` and use a different budget for each. Terms 4 and 5 correspond
 to `term::born_integrated` and `term::finite_virtual`. The original value
 `term::two_body` remains available for the sum on Born phase space.
-The C interface now expects one four-momentum per Born leg plus the
+The C interface expects one four-momentum per Born leg plus the
 extra photon for term 2. The public C++ event has seven slots, so
 recompile the client as well as the library.
 
@@ -430,6 +430,20 @@ one-angle interpolation is used for multiparticle kinematics.
 The low-energy six-photon result at W = m uses simplex quadrature
 for the tensor moments. It is a leading loop square. Five photons
 give zero by charge conjugation. Neither is a relative NLO calculation.
+
+Once you have pilot measurements, use the sample allocator separately on
+each host. For example,
+
+```sh
+python3 tests/checks/qed-nlo-schedule.py --percent 0.3 tests/results/me-three/terms.tsv
+```
+
+Use the column for the host that produced the pilot. For each term
+launch a new integration with an independent seed and the indicated
+`--calls` schedule in CalcHEP or `--points` and `--iterations 3` in
+MadEvent. The allocation estimates variance per unit of computing cost,
+subject to minimum samples. It does not guarantee a given error. Repeat
+with larger samples if a grid is poorly trained or the error is too large.
 
 For an independent check use the
 [fixed-beam MadFKS adapter](../../tests/checks/qed-nlo-native/README.md).

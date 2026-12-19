@@ -4,6 +4,7 @@ import itertools
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+import runpy
 
 folder = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("nlo_rates", folder/"qed-nlo-higher.py")
@@ -47,6 +48,22 @@ class TestInclusiveRates(unittest.TestCase):
         for bad in (rows[:2],rows+[rows[0]],rows[:2]+[dict(rows[2],profile=.1)]):
             with self.assertRaises(ValueError):
                 rates.hepcat(bad,"eEaaa")
+
+    def test_budget(self):
+        schedule = runpy.run_path(str(folder / "qed-nlo-schedule.py"))["schedule"]
+        common = dict(process="eEaaa",mass=1,roots=2.5,angle_cut=1,
+                      inverse_alpha=137.035999084,profile=.5,rate_pb=1,
+                      evaluations=100000,error_pb=.01)
+        rows = [dict(common,term=i,cpu_s=16 if i==5 else 1) for i in (2,4,5)]
+        allocation = list(schedule(rows,1.))
+        self.assertEqual([m for m,_,_ in allocation],[2,4,5])
+        self.assertLess(allocation[2][1], allocation[1][1])
+        with self.assertRaises(ValueError):
+            list(schedule(rows[1:],1.))
+        with self.assertRaises(ValueError):
+            list(schedule(rows + [rows[1]],1.))
+        with self.assertRaises(ValueError):
+            list(schedule(rows[:2]+[dict(rows[2],cpu_s=0)],1.))
 
     def test_native_stability(self):
         r = dict(process="eEaaa", seed=32, unrescued=0,rate_pb=1,error_pb=.02,cpu_s=12)
