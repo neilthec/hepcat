@@ -7,7 +7,7 @@
 
 namespace hepcat {
 
-inline constexpr char version[] = "0.1.0";
+inline constexpr char version[] = "0.1.1";
 
 namespace detail {
 

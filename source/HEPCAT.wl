@@ -97,7 +97,7 @@ EndPackage[];
 With[{documentationLoader = FileNameJoin[{sourceDirectory, "internal", "HEPCAT-Documentation.wl"}]},
   If[FileExistsQ[documentationLoader], Get[documentationLoader]]
 ];
-Print["HEPCAT 0.1.0"];
+Print["HEPCAT 0.1.1"];
 Print["High Energy Physics Constructive Amplitude Tool"];
 Print["N. Christensen"];
 If[$Notebooks,

@@ -24,7 +24,7 @@ along with HEPCAT.  If not, see <https://www.gnu.org/licenses/>.
 
 PacletObject[<|
   "Name" -> "HEPCAT",
-  "Version" -> "0.1.0",
+  "Version" -> "0.1.1",
   "WolframVersion" -> "13.0+",
   "Creator" -> "N. Christensen",
   "Description" -> "Constructive scattering amplitudes, symbolic spinor identities, and numerical amplitude checks.",

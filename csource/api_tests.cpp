@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
-static_assert(std::string_view(hepcat::version) == "0.1.0");
+static_assert(std::string_view(hepcat::version) == "0.1.1");
 
 using hepcat::amp_expression;
 void check(bool ok, const char* message) {
