@@ -71,6 +71,12 @@ def check(directory, state, seed, possible, *, inventory=None):
             if r["kind"] == "Spurious":
                 if not r["detail"].startswith("Vanishing residue on an unlisted channel"):
                     raise ValueError(f"Missing zero-residue evidence for {label}")
+                # The SM checks use three exact parameter choices. A missing
+                # denominator must not reduce the number of charts tested.
+                color = re.search(r"\(([1-9]\d*) independent color projections\)$", r["detail"])
+                projections = int(color[1]) if color else 1
+                if samples < 3 * per_cut * projections:
+                    raise ValueError(f"Insufficient zero-residue probes for {label}")
                 vanishing += 1
             checked[count] += 1
             probes += samples

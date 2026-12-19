@@ -35,6 +35,15 @@ class CutAudit(unittest.TestCase):
         self.assertEqual(self.check(), dict(four_by_six=1, five_by_five=0,
                                           skipped_three_by_seven=1, samples=72, zero_targets=1))
 
+    def test_zero_without_an_explicit_denominator(self):
+        self.lines[3] += (". Both intermediate helicities give exact zero in the matched minimal "
+                          "adjoint sector. Agrees with the signed sewn product "
+                          "(6 independent color projections)")
+        self.assertEqual(self.check()["zero_targets"], 1)
+        self.lines[3] = self.lines[3].replace("72", "60")
+        with self.assertRaises(ValueError):
+            self.check()
+
     def test_reject_incomplete_or_duplicate_results(self):
         last = self.lines[-1]
         for edit in ("", last.replace("SKIPPED", "PASS"), last.replace("T,h", "b,h"), self.lines[3]):

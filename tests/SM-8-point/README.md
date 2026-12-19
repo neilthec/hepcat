@@ -100,11 +100,18 @@ unphysical denominator or explicit reference spinor was found. This
 focused check does not test the high-energy limit. Numerical agreement
 provides evidence at the sampled points.
 
-For some helicities an allowed channel has a vanishing lower amplitude.
-For example, in the three-gluon sample with three positive helicities the
-four-gluon factor vanishes for either intermediate helicity. HEPCAT then
-tests whether the pole cancels. The raw validation uses the label
-`Spurious` for this test. The audit counts a successful, sampled cancellation
+An allowed channel can have a vanishing lower amplitude. In the sample
+with three gluons of like helicity, either intermediate helicity gives a
+zero four-gluon amplitude. The table omits these zeros. If the final
+expression also has no denominator for that channel, the driver verifies
+both zeros using the cubic amplitudes and the matched four-vector contact
+in the minimal gauge sector. It then checks the residue of the frozen
+expression against zero on the same branches and color projections used
+for the other products. Missing entries alone never justify a zero target.
+
+The raw report uses `Spurious` for a sampled zero residue even when the
+denominator is already absent. The detail column distinguishes this case
+from a cancellation between terms. The audit counts a successful check
 in `zero_targets` and in the corresponding four-by-six or five-by-five
 total. It checks the individual labels against `allowed.tsv` and rejects
 omissions, duplicates and skips without an appropriate seven-point input.

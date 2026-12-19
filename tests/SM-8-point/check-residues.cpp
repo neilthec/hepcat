@@ -4,6 +4,7 @@
 // Supply the SM models directory containing the complete six-point parts.
 // No seven-point table is loaded, even if a newer model contains one.
 #include "hepcat.hpp"
+#include "adjoint_mhv.hpp"
 #include "validation_inventory.hpp"
 #include "../SM-6-point/expression-archive.hpp"
 #include "../construction-progress.hpp"
@@ -44,6 +45,83 @@ std::string field(std::string text) {
     return text;
 }
 
+// A missing catalog row is not evidence for a zero. Require the exact
+// minimal gauge match, including both cubic orientations and the contact.
+// sew_adjoint_mhv also rules out any vertex with one foreign leg, so this
+// side cannot exchange a different species at the same mass.
+bool zero_product(const generation::matched_vertices& blocks, const model& lower,
+                  const std::vector<std::string>& particles, const numerator_shell& cut) {
+    if (cut.legs.size() < 3 || cut.mass != "0") return false;
+    for (bool complement : {false, true}) {
+        std::vector<std::string> side;
+        for (int i = 1; i <= int(particles.size()); ++i)
+            if (std::binary_search(cut.legs.begin(), cut.legs.end(), i) != complement)
+                side.push_back(particles[i - 1]);
+        const auto& p = blocks.vertices.particle(side.front());
+        if (p.name == p.antiname || !blocks.adjoint_contacts.count(p.name)) continue;
+        bool proven = true;
+        for (const auto& port : {p.name, p.antiname}) {
+            side.push_back(port);
+            const auto part = generation::sew_adjoint_mhv(blocks, side);
+            if (!part || part->str() != "0" ||
+                std::any_of(lower.vertices().begin(), lower.vertices().end(), [&](const auto& row) {
+                    return row.legs.size() == side.size() &&
+                        std::is_permutation(side.begin(), side.end(), row.legs.begin());
+                })) proven = false;
+            side.pop_back();
+            if (!proven) break;
+        }
+        if (proven) return true;
+    }
+    return false;
+}
+
+// When a zero lower product and its denominator are both absent the
+// ordinary residue inventory has no entry. Put the certified zero target
+// through exactly the same cut charts and color projections as other cuts.
+void check_zeros(std::vector<builtin_check>& checks, const std::vector<numerator_shell>& allowed,
+                 const sewing_model& sewing, const model& lower, const Algebra& a,
+                 const sm_catalog::saved_expression& graph, const amp_expression& candidate,
+                 const validation_options& options) {
+    std::set<std::string> present, targets;
+    for (const auto& row : checks) present.insert(row.label);
+    amplitude zeros(graph.masses);
+    std::vector<numerator_shell> other;
+    for (const auto& cut : allowed) {
+        if (!present.count(label(cut)) && zero_product(sewing.blocks, lower, graph.particles, cut)) {
+            zeros.add_factorization_product("0", cut);
+            targets.insert(label(cut));
+        } else other.push_back(cut);
+    }
+    if (targets.empty()) return;
+    std::vector<int> colors;
+    for (const auto& leg : graph.particles) {
+        const auto& p = lower.particle(leg);
+        colors.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
+    }
+    std::vector<std::string> active;
+    for (Id i = 0; i < a.size(); ++i)
+        if (a.node(i).head == "ModelParameter") active.push_back(a.format(i));
+    const auto points = lower.high_energy_parameter_points(active);
+    auto rows = validation_detail::sewing_builtin_checks(zeros, candidate, 4 - int(graph.particles.size()),
+        points, options.samples_per_cut, options.energy_directions, *options.seed, colors,
+        options.workers, other, true);
+    for (auto& row : rows) {
+        if (row.kind == "Reference" && row.status == check_outcome::pass) continue;
+        if (row.kind != "Physical" || !targets.erase(row.label))
+            throw std::runtime_error("Unexpected zero-product check: " + row.label + " " + row.detail);
+        if (row.status == check_outcome::pass) {
+            if (row.samples < options.samples_per_cut * std::max<std::size_t>(1, points.size()))
+                throw std::runtime_error("Incomplete zero-product sampling");
+            row.kind = "Spurious";
+            row.detail = "Vanishing residue on an unlisted channel. Both intermediate helicities "
+                         "give exact zero in the matched minimal adjoint sector. " + row.detail;
+        }
+        checks.push_back(std::move(row));
+    }
+    if (!targets.empty()) throw std::runtime_error("Missing zero-product check");
+}
+
 // Canonical channel labels count a split and its complement only once.
 // At eight points a split of two external legs from six requires a three-
 // and a seven-point amplitude. A 3|5 or 4|4 split needs at most six points.
@@ -81,7 +159,8 @@ bool check(const fs::path& dir, unsigned state, const sewing_model& sewing, cons
     if (!poles_only) {
         amplitude test(graph.particles, sewing, lower);
         const amp_expression candidate(a, graph.root, graph.masses);
-        const auto report = validation_detail::residue_screen::run(test, candidate, options);
+        auto report = validation_detail::residue_screen::run(test, candidate, options);
+        check_zeros(report.checks, allowed, sewing, lower, a, graph, candidate, options);
         bool reference_free = false;
         for (const auto& r : report.checks) {
             rows << r.kind << '\t' << field(r.label) << '\t' << notebook_output::status(r.status)
