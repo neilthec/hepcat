@@ -57,3 +57,34 @@ The check requires MadLoop status 120, relative error below
 $10^{-10}$ for $B$ and absolute errors below $10^{-10}$ for
 each normalized virtual coefficient. Integrated dipoles, real
 emission and the inclusive width are outside this comparison.
+
+## Real gluon emission
+
+The independent tree check uses MadGraph's `sm-no_widths` model to
+generate each of the six decays with an extra gluon. It passes momenta
+through the standard `PS.input` file to the original standalone
+`check` program. Both the generated matrix elements and their driver
+are unchanged.
+
+With the same `root`, `build` and `MG5` settings, use a new working
+directory.
+
+```sh
+cmake --build "$build" -j1 --target hepcat-sm-current hepcat_sm_current
+lib="$build/libhepcat_sm_current.dylib"   # .so on Linux
+work=$(mktemp -d "$root/tests/results/current-tree.XXXXXX")
+cd "$work"
+python3 -B "$root/tests/checks/sm-current-madloop/real.py" \
+  --mg5 "$MG5" --engine "$build/hepcat-sm-current" --provider "$lib"
+```
+
+Write $x_1=2E_q/M$ and $x_2=2E_{\bar q}/M$ in the parent rest frame.
+Use $(x_1,x_2)=(2/3,2/3),(0.75,0.50),(0.50,0.75),(0.80,0.88),
+(0.44,0.94),(0.91,0.96)$. The angle between the quarks satisfies
+$1-\cos\theta_{12}=2(x_1+x_2-1)/(x_1x_2)$. Momentum conservation then
+fixes the gluon momentum. These points keep all pair invariants positive.
+
+The HEPCAT call uses its own Born square, the resolved real contribution
+and zero cut. The test compares the full spin-averaged and color-summed
+three-body square before subtraction. It writes all 36 results to
+`real.csv` and requires relative agreement within $10^{-10}$.

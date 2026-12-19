@@ -61,6 +61,12 @@ void radiation(real x1,real x2) {
     }
     close(ward,0,1.e-10L);
     close(square/8,(x1*x1+x2*x2)/(u*v));
+    const auto rate=[&](int piece,double cut) {
+        return hepcat_current_real(x1,x2,1,1,.118,cut,piece)/(8*q::pi*.118L*(4.L/3));
+    };
+    close(rate(1,0),square/8);
+    close(rate(0,0),hepcat::sm_loop::subtracted_current(x1,x2));
+    for (const double cut:{.01,.1,.25}) close(rate(1,cut)+rate(2,cut),rate(0,0));
     const real d1=(2/(u+v)-1-x1)/u+v/x2;
     const real d2=(2/(u+v)-1-x2)/v+u/x1;
     close(square/8-d1-d2,hepcat::sm_loop::subtracted_current(x1,x2),2.e-10L);
@@ -84,6 +90,25 @@ int main(int argc,char** argv) try {
         });
     });
     close(finite,-.5);
+    // The resolved region is a smaller triangle in the Dalitz plane.
+    // The independent one-dimensional check integrates x2 analytically.
+    for (real y:{.05L,.1L,.2L}) {
+        real resolved=0,exact=0;
+        detail::quadrature(64,[&](real t,real weight) {
+            const real x=2*y+t*(1-3*y);
+            exact+=weight*(1-3*y)*2*x*x/(1-x)*std::log((x-y)/y);
+            detail::quadrature(64,[&](real z,real w) {
+                const real x2=1-x+y+(x-2*y)*z;
+                resolved+=weight*(1-3*y)*w*(x-2*y)*
+                    hepcat_current_real(x,x2,1,1,.118,y,1)/(8*q::pi*.118L*(4.L/3));
+            });
+        });
+        close(resolved,exact);
+        std::cout<<std::setprecision(15)<<"Resolved integral for cut "<<y<<": "<<exact<<'\n';
+    }
+    if (!std::isnan(hepcat_current_real(.2,.3,1,1,.118,0,0)) ||
+        !std::isnan(hepcat_current_real(.6,.8,1,1,.118,0,2)))
+        throw std::runtime_error("Invalid Dalitz point or veto accepted");
     const real z=91.188L,w=80.41900244575616L,alpha=1/132.507L,strong=.118L;
     for (auto pair:{"uu","dd","cc","ss","du","sc"}) {
         const real m=pair[0]==pair[1] ? z : w;

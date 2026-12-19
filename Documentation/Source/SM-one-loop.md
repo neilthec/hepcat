@@ -285,5 +285,11 @@ the real-emission spin sum, the gluon Ward identity, the subtracted
 energy distribution and the scale dependence. Use the independent
 [MadLoop driver](../../tests/checks/sm-current-madloop/README.md)
 to compare all six Born and virtual terms at three scales.
-The [host export](SM-loop-hosts.md) is for inclusive widths only.
-It cannot generate resolved gluon events or apply a jet cut.
+The two-body current export integrates inclusive widths only. The
+[three-body driver](SM-loop-hosts.md#real-gluon-radiation-and-an-invariant-mass-jet-cut)
+integrates the finite real remainder, the resolved three-parton width
+and the subtracted two-jet contribution. It combines them with the
+finite virtual and integrated terms. See the
+[independent MadGraph real checks](../../tests/checks/sm-current-madloop/README.md)
+for the separate real-emission comparisons. Neither program generates
+showered or unweighted events.

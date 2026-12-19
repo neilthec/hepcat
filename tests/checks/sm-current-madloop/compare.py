@@ -23,7 +23,7 @@ GROUPS = {
 }
 
 
-def prepare(mg):
+def prepare(mg, *, with_loops=True):
     if any(Path.cwd().iterdir()) or Path.cwd().is_relative_to(mg):
         raise ValueError('Generate in an empty directory outside MadGraph')
     if 'version = 3.8.1\n' not in (mg/'VERSION').read_text():
@@ -36,6 +36,8 @@ def prepare(mg):
         raise ValueError('Use an installation with a local configuration file')
     with config.open('a') as out:
         out.write('\nauto_update = 0\nautomatic_html_opening = False\nnb_core = 1\n')
+    if not with_loops:
+        return
     # No IREGI calls in these tests. Speed up the unused library build.
     make = Path('MG/vendor/IREGI/src/makefile_ML5_lib')
     if make.is_file() and make.resolve().is_relative_to(Path('MG').resolve()):

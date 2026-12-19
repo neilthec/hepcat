@@ -1,5 +1,7 @@
 #include "sm_current.hpp"
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -98,3 +100,27 @@ real subtracted_current(real x1,real x2) {
 }
 
 } // namespace hepcat::sm_loop
+
+extern "C" double hepcat_current_real(double x1,double x2,double born,double mass,
+                                     double alpha_s,double cut,int piece) {
+    using std::isfinite;
+    const auto bad=std::numeric_limits<double>::quiet_NaN();
+    if (!(isfinite(x1) && isfinite(x2) && isfinite(born) && born>=0 &&
+          isfinite(mass) && mass>0 && isfinite(alpha_s) && alpha_s>=0 &&
+          isfinite(cut) && cut>=0 && cut<=1./3) ||
+        piece<0 || piece>2 || (piece==2 && !cut)) return bad;
+    // Allow a few rounding units on the boundary of the physical triangle.
+    const double tol=64*std::numeric_limits<double>::epsilon();
+    if (x1>1+tol || x2>1+tol || x1+x2<1-tol || x1< -tol || x2< -tol) return bad;
+    if (x1<=0 || x2<=0) return 0; // boundary of zero phase-space measure
+    x1=std::min(x1,1.);
+    x2=std::min(x2,1.);
+    if (x1+x2<1) x2=1-x1;
+    const double u=1-x1,v=1-x2,w=x1+x2-1;
+    const bool resolved=std::min({u,v,w})>cut;
+    const double coefficient=8*std::acos(-1.)*alpha_s*(4./3)*born/(mass*mass);
+    const double emission=(piece && resolved) ? (x1*x1+x2*x2)/(u*v) : 0;
+    if (piece==1) return coefficient*emission;
+    const double remainder=-u/x2-v/x1;
+    return coefficient*(remainder-emission);
+}

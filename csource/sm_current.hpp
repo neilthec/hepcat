@@ -26,3 +26,11 @@ inclusive_current quark_current(const model& sm,const std::string& down,
 // x1 and x2 are twice the energies divided by the parent mass.
 long double subtracted_current(long double x1,long double x2);
 } // namespace hepcat::sm_loop
+
+// Spin-averaged, color-summed three-particle weight. x1 and x2 are
+// 2E/M in the parent rest frame. Born includes the spin average.
+// 0: inclusive real minus dipoles. 1: resolved real above min(sij/M²)=cut.
+// 2: real below the cut minus the dipoles over the entire phase space.
+// The inclusive remainder ignores the cut. The veto requires a positive cut.
+extern "C" double hepcat_current_real(double x1,double x2,double born,double mass,
+                                     double alpha_s,double cut,int piece);

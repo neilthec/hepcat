@@ -181,3 +181,46 @@ All six widths agreed with the analytic phase-space integral within
 π convention as above. These checks cover normalization only. The
 inclusive weight cannot predict a resolved jet distribution, accept
 cuts on the daughter momenta or generate differential NLO events.
+
+## Real gluon radiation and an invariant-mass jet cut
+
+The separate driver `real_current.py` integrates each of the six
+massless-quark channels on three-body phase space. Use the build directory
+from the preceding example.
+
+```sh
+cmake --build "$b" --target hepcat-sm-current hepcat_sm_current
+library="$b/libhepcat_sm_current.so"
+if [ "$(uname)" = Darwin ]; then library="$b/libhepcat_sm_current.dylib"; fi
+python3 csource/sm_loop_hosts/real_current.py --provider "$b/hepcat-sm-current" \
+  --library "$library" --calchep "$CH" --madgraph "$MG" --ycut 0.1 \
+  --output tests/results/current-real
+```
+
+Use `--process zup wud` for a shorter run. At each point the host passes
+the quark and antiquark energy fractions, twice their energies in the
+parent rest frame divided by its mass M, to `hepcat_current_real`.
+Let R denote the real-emission weight and D the sum of local dipoles.
+Count three resolved jets when every pair satisfies
+`(p_i + p_j)^2 / M^2 > ycut`. The cut must lie strictly between 0 and 1/3.
+Each host separately integrates three contributions.
+
+| Piece in `real.tsv` | Integrand | Contribution |
+| ---: | --- | --- |
+| 0 | R − D | Inclusive finite remainder |
+| 1 | R in the resolved region, zero elsewhere | Three-jet width |
+| 2 | R outside the resolved region, minus D everywhere | Two-jet finite remainder |
+
+The driver restores the minus sign for pieces 0 and 2 after integrating
+their positive magnitudes. The last two pieces must sum to the first.
+The normalized column divides by Γ₀ αₛ C_F / (2π), where Γ₀ is the
+Born width and C_F is 4/3. The exact normalized inclusive remainder
+is −1/2. The output `widths.tsv` adds the Born width and the finite
+sum of the virtual and integrated dipole corrections to pieces 0 and
+2. This gives the inclusive and two-jet NLO QCD widths. The resolved
+three-jet rate first appears at this order.
+
+The two hosts integrate the same HEPCAT provider. The MadEvent labels
+stand for three distinct massless daughters. No unweighted events are
+produced. The runs can reuse random sequences, so the individual errors
+should not be combined as if the estimates were independent.
