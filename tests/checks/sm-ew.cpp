@@ -126,9 +126,16 @@ void poles(const hepcat::model& sm,ew_inputs p) {
     c.check("charge pole",b.charge.uv,-3.5L*f);
     c.check("weak pole",b.weak.uv,-43*f/(12*(1-w/z)));
     c.check("hypercharge pole",b.isospin_y.uv,f*z/(12*w));
-    // Do not mistake pole subtractions for off-shell UV finiteness.
-    require(std::abs(ew.renormalized(Ch::aa,-z,Sec::bosons).value.uv)>1e-5L,
-            "Lost the higher-order local polynomial");
+    // Check the explicit spin-product calculation in the text, including
+    // the rational constant from the regulated spin trace. The two higher
+    // powers survive the zero-momentum subtraction on an isolated link.
+    c.check("photon slope at zero", -b.aa.finite.real(),
+            f*(-7*std::log(p.scale*p.scale/w)-2.L/3),.001L);
+    for (const R s:{-z,z,7*w}) {
+        const auto photon=ew.renormalized(Ch::aa,s,Sec::bosons);
+        c.check("photon polynomial after subtraction",photon.value.uv,
+                f*s*s/w*(7.L/6+s/(12*w)));
+    }
     const auto d=ew.on_shell();
     c.check("full charge pole",d.charge.uv,11*f/6);
     c.check("full weak pole",d.weak.uv,-19*f/(12*(1-w/z)));
