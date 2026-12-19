@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -489,11 +490,12 @@ class conversion {
             out.push_back(contract(std::move(t)));
         return scalar_products.emplace(key, a.add(std::move(out))).first->second;
     }
-    // A scalar/vector tree needs no global distribution of its tensor sums.
+    // Vector branches need no global distribution of their tensor sums.
     // Contract an external vector into an adjacent vertex or propagator,
     // then add coefficients of identical remaining tensors. This computes
     // the same independent reference, keeping repeated subexpressions shared.
-    // Leave general contractions and powers to the ordinary converter.
+    // Stop at a fermion line. Its matrices and open color factors must
+    // stay together until the remaining contractions are evaluated.
     std::optional<Id> vector_tree(const Node& n) {
         if (local(n) != "Times" || n.args.size() < 8) return {};
         struct factor {
@@ -501,6 +503,8 @@ class conversion {
             terms values;
         };
         std::vector<factor> factors;
+        std::vector<terms> currents;
+        std::set<Id> current_ports;
         std::vector<Id> scalars;
         std::map<Id, unsigned> uses;
         // Small diagrams are cheaper to distribute directly.
@@ -513,31 +517,45 @@ class conversion {
             }
             auto values = expansion(child, true);
             if (values.empty()) return {};
+            const bool current = !values.front().chains.empty();
             std::vector<Id> indices;
             for (const auto& t : values) {
-                if (!t.chains.empty() || t.tensors.empty()) return {};
-                for (Id s : t.scalars)
-                    if (!leg_independent_scalar(a, s)) return {};
                 std::vector<Id> ports;
-                for (auto f : t.tensors) {
-                    if (f.kind == tensor_kind::metric) ports.push_back(f.first);
-                    ports.push_back(f.second);
+                if (current) {
+                    if (t.chains.empty() || !t.tensors.empty()) return {};
+                    for (const auto& c : t.chains)
+                        for (const auto& m : c.matrices)
+                            if (m.kind == matrix_kind::sigma) ports.push_back(m.arg);
+                } else {
+                    if (!t.chains.empty() || t.tensors.empty()) return {};
+                    for (Id s : t.scalars)
+                        if (!leg_independent_scalar(a, s)) return {};
+                    for (auto f : t.tensors) {
+                        if (f.kind == tensor_kind::metric) ports.push_back(f.first);
+                        ports.push_back(f.second);
+                    }
                 }
                 std::sort(ports.begin(), ports.end());
                 if (std::adjacent_find(ports.begin(), ports.end()) != ports.end()) return {};
-                if (indices.empty()) indices = ports;
+                if (&t == &values.front()) indices = ports;
                 if (ports != indices) return {};
             }
             if (combinations < min_combinations) combinations *= values.size();
             for (Id i : indices) ++uses[i];
-            factors.push_back({std::move(indices), std::move(values)});
+            if (current) {
+                current_ports.insert(indices.begin(), indices.end());
+                currents.push_back(std::move(values));
+            } else {
+                factors.push_back({std::move(indices), std::move(values)});
+            }
         }
         if (combinations < min_combinations) return {};
         for (auto [i, count] : uses)
             if (count != 2) return {};
         for (;;) {
-            auto leaf = std::find_if(factors.begin(), factors.end(),
-                                     [](const factor& f) { return f.indices.size() == 1; });
+            auto leaf = std::find_if(factors.begin(), factors.end(), [&](const factor& f) {
+                return f.indices.size() == 1 && !current_ports.count(f.indices.front());
+            });
             if (leaf == factors.end()) break;
             Id i = leaf->indices.front();
             auto parent = std::find_if(factors.begin(), factors.end(), [&](const factor& f) {
@@ -581,6 +599,18 @@ class conversion {
             if (!parent->indices.empty() && parent->values.empty()) return {};
             leaf->indices.clear();
             leaf->values.clear();
+        }
+        if (!currents.empty()) {
+            // The remaining factors may connect several currents. Apply
+            // the usual expansion bound to this smaller product, keeping
+            // all indexed scalars inside each term for color contraction.
+            terms rest{{std::move(scalars), {}, {}}};
+            for (const auto& c : currents) rest = product(rest, c);
+            for (const auto& f : factors)
+                if (!f.indices.empty()) rest = product(rest, f.values);
+            std::vector<Id> out;
+            for (auto& t : rest) out.push_back(contract(std::move(t)));
+            return a.add(std::move(out));
         }
         for (const auto& f : factors)
             if (!f.indices.empty()) return {}; // a loop

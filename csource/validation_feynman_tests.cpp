@@ -115,6 +115,23 @@ void contraction_tests() {
     auto pp = a.parse("MomProd[1,1]");
     auto expected_path = a.mul({pp, a.pow(a.add({a.integer(1), a.mul({a.integer(-1), pp})}), 17)});
     require(feynman_to_spinors(a, a.mul(path)) == expected_path, "factored vector tree");
+    // Replace the endpoint by a fermion line. The same 17 projectors
+    // must act on p before multiplying out the two chiral components.
+    auto gamma = a.call("DiracGamma", {index(17)});
+    auto line = a.call("DiracChain", {bar, a.call("DiracWord", {gamma}), ket});
+    auto weight = a.pow(a.add({a.integer(1), a.mul({a.integer(-1), pp})}), 17);
+    auto mixed_path = path;
+    mixed_path.back() = line;
+    require(feynman_to_spinors(a, a.mul(mixed_path)) ==
+                feynman_to_spinors(a, a.mul({weight, field(17), line})),
+            "contract vector branches before expanding a fermion current");
+    auto axial = a.call("DiracChain", {bar, a.call("DiracWord", {gamma, a.atom("DiracGamma5")}), ket});
+    auto chiral = a.add({a.mul({color, line}), a.mul({a.integer(-1), color, axial})});
+    mixed_path.back() = chiral;
+    mixed_path.push_back(partner);
+    require(feynman_to_spinors(a, a.mul(mixed_path)) ==
+                feynman_to_spinors(a, a.mul({weight, field(17), chiral, partner})),
+            "preserve open color indices and chiral signs across a vector branch");
     // End the same path at a branching vertex. Compare against directly
     // distributing that one vertex, including both massive spin indices.
     auto metric = [&](int i, int j) { return a.call("LorentzMetric", {index(i), index(j)}); };
