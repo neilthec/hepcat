@@ -14,6 +14,28 @@
 #include <set>
 
 namespace hepcat::generation {
+bool minimal_adjoint_pair(const model& m, const std::string& species) {
+    // The signed helicity sum represents one minimal gauge interaction.
+    // A chiral deformation, an additional independent interaction or
+    // nonconjugate couplings need a different continuation.
+    std::array<std::optional<std::pair<Id,mpq_class>>,2> helicities;
+    for (std::size_t index=0; index<m.vertices().size(); ++index) {
+        const auto& v=m.vertices()[index];
+        if (v.legs.size()!=3 || !std::all_of(v.legs.begin(),v.legs.end(),
+            [&](const auto& name){ return m.particle(name).name==species; })) continue;
+        if (v.pending_constructive_derivation) return false;
+        auto cubic=minimal_vector_cubic(m, vertex{index,{1,2,3}});
+        if (!cubic || helicities[cubic->angle]) return false;
+        const bool repeated_positive = v.legs[cubic->first_slot]==species;
+        if (repeated_positive==cubic->angle ||
+            (v.legs[cubic->second_slot]==species)!=repeated_positive ||
+            (v.legs[3-cubic->first_slot-cubic->second_slot]==species)==repeated_positive) return false;
+        helicities[cubic->angle]=std::make_pair(v.factor,cubic->normalization);
+    }
+    if (!helicities[0] || !helicities[1] || *helicities[0]!=*helicities[1]) return false;
+    return true;
+}
+
 namespace {
 using ids = std::vector<Id>;
 using legs = std::vector<std::string>;
@@ -37,24 +59,7 @@ std::optional<mpq_class> match_adjoint(const model& m, const model& lower, const
     if (!std::all_of(p.begin(), p.end(), [&](const auto& name) {
             return m.particle(name).name == species;
         })) return {};
-    // The signed helicity sum represents one minimal gauge interaction.
-    // A chiral deformation, an additional independent interaction or
-    // nonconjugate couplings need a different continuation.
-    std::array<std::optional<std::pair<Id,mpq_class>>,2> helicities;
-    for (std::size_t index=0; index<m.vertices().size(); ++index) {
-        const auto& v=m.vertices()[index];
-        if (v.legs.size()!=3 || !std::all_of(v.legs.begin(),v.legs.end(),
-            [&](const auto& name){ return m.particle(name).name==species; })) continue;
-        if (v.pending_constructive_derivation) return {};
-        auto cubic=minimal_vector_cubic(m, vertex{index,{1,2,3}});
-        if (!cubic || helicities[cubic->angle]) return {};
-        const bool repeated_positive = v.legs[cubic->first_slot]==species;
-        if (repeated_positive==cubic->angle ||
-            (v.legs[cubic->second_slot]==species)!=repeated_positive ||
-            (v.legs[3-cubic->first_slot-cubic->second_slot]==species)==repeated_positive) return {};
-        helicities[cubic->angle]=std::make_pair(v.factor,cubic->normalization);
-    }
-    if (!helicities[0] || !helicities[1] || *helicities[0]!=*helicities[1]) return {};
+    if (!minimal_adjoint_pair(m,species)) return {};
     Algebra a(&m.algebra());
     set_masses(a, m, p);
     const auto trees = spinor_tree_plans(m, p);
@@ -242,11 +247,18 @@ contact_weights select_open_contacts(const matched_vertices& blocks, const plan&
                         slots.push_back(row.legs[k]);
             }
             if (slots.size() != 4) continue;
+            // Interchanging one pair of ports interchanges the two cross
+            // contractions. Interchanging both leaves the basis unchanged.
+            const bool swap_cross = blocks.charged_first &&
+                ((m.particle(slots[0]).name==carrier.name) !=
+                 (m.particle(slots[2]).name==carrier.name));
             std::sort(slots.begin(), slots.end());
             const auto match = blocks.open_contacts.find(slots);
             if (match == blocks.open_contacts.end()) continue;
-            const auto existing = selected.emplace(j,match->second);
-            if (!existing.second && existing.first->second != match->second)
+            auto weights = match->second;
+            if (swap_cross) std::swap(weights[1],weights[2]);
+            const auto existing = selected.emplace(j,weights);
+            if (!existing.second && existing.first->second != weights)
                 throw std::invalid_argument("Incompatible open helicity continuations");
         }
     }

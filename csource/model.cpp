@@ -528,7 +528,11 @@ model::model(const fs::path& directory, unsigned number, std::string scope)
 
 model::model(const fs::path& directory, unsigned number, std::string scope, std::size_t maximum_multiplicity)
     : data_(std::make_shared<data>(directory, number, std::move(scope), maximum_multiplicity)) {
-    if (has_sewing_flags()) sewing_cache_ = new_sewing_cache();
+    // Keep a single preparation per immutable input model. A truncated
+    // table can omit an independent scalar quartic, so do not infer a
+    // complete elementary model from a three-point-only read.
+    if (!is_feynman() && !data_->sewing_arity && (has_sewing_flags() || maximum_multiplicity>=4))
+        sewing_cache_ = new_sewing_cache();
 }
 // Regenerate a minimal conserved current when only an elementary expression
 // and its external masses are available. A complete algebraic comparison
@@ -671,7 +675,7 @@ model model::sewing_inputs() const {
 }
 
 model model::without_sewing_flags() const {
-    if (!has_sewing_flags()) return *this;
+    if (!has_sewing_flags()) return model(data_);
     auto plain = std::make_shared<data>(data_);
     plain->origin = data_->origin;
     for (auto& row : plain->vertices) row.sewing_input = false;

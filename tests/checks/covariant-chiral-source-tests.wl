@@ -1,6 +1,9 @@
 (* Portable production chiral-current and admission controls. No full construction. *)
 root=DirectoryName[DirectoryName[DirectoryName[$InputFileName]]];
 Get[FileNameJoin[{root,"source","HEPCAT.wl"}]];
+(* The current-source helpers are optional. Load them before selecting rows
+   for the initial certificate. The second load below checks isolation. *)
+Get[FileNameJoin[{root,"source","internal","HEPCAT-CovariantSources.wl"}]];
 Begin["HEPCATChiralProductionTest`Private`"];
 $ContextPath=Prepend[DeleteCases[$ContextPath,"HEPCATChiralProductionTest`Private`"],"HEPCATChiralProductionTest`Private`"];
 $HistoryLength=0;directory=DirectoryName[$InputFileName];root=DirectoryName[DirectoryName[directory]];
@@ -53,7 +56,7 @@ electronPosition=First[FirstPosition[model[[1,All,2]],"e"]];
 leftMassive=ReplacePart[model,{1,electronPosition,9}->"L"];rightMassive=ReplacePart[model,{1,electronPosition,9}->"R"];
 record["massive L metadata is rejected consistently at the endpoint and row guard",FailureQ[HEPCATCovariantCurrentSources`Private`fermionEndpointHand["e",leftMassive]]&&!HEPCATCovariantCurrentSources`Private`supportedFermionRowQ[leftMassive[[1,electronPosition]]]];
 record["massive R metadata is rejected consistently at the endpoint and row guard",FailureQ[HEPCATCovariantCurrentSources`Private`fermionEndpointHand["e",rightMassive]]&&!HEPCATCovariantCurrentSources`Private`supportedFermionRowQ[rightMassive[[1,electronPosition]]]];
-lower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];quartic=SelectFirst[model[[2]],Sort[parts[#]]===Sort[{"h","h","Z","Z"}]&];
+lower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];quartic=SelectFirst[model[[2]],parts[#]==={"h","h","h","h"}&];
 definitionsBefore={DownValues[CreateDiagrams],DownValues[HEPCATCovariantCurrentSources`Private`usedRows],DownValues[HEPCATCovariantCurrentSources`Private`sourceCatalog]};
 probeUsed[used_List]:=Internal`InheritedBlock[{CreateDiagrams,HEPCATCovariantCurrentSources`Private`usedRows,HEPCATCovariantCurrentSources`Private`sourceCatalog},
  Unprotect[CreateDiagrams];DownValues[CreateDiagrams]={};DownValues[HEPCATCovariantCurrentSources`Private`usedRows]={};DownValues[HEPCATCovariantCurrentSources`Private`sourceCatalog]={};
@@ -62,8 +65,8 @@ probeUsed[used_List]:=Internal`InheritedBlock[{CreateDiagrams,HEPCATCovariantCur
  probeResult=HEPCATCovariantContactCalibration`Private`calibratedCovariantSource[{"ne","Ne","Z","Z","h"},model,lower,"TimeConstraint"->2];
  {probeResult,catalogReached}];
 empty=probeUsed[{}];quarticOnly=probeUsed[{quartic}];cubicOnly=probeUsed[{neutral}];higher=probeUsed[{neutral,{"ne","Ne","Z","h","h",1,1}}];
-record["empty used vertices do not form a source candidate",FailureQ[First[empty]]&&First[empty][[1]]==="UnsupportedCalibratedSourceVertexArity"&&Last[empty]===False];
-record["quartics alone cannot bypass the required nonempty cubic catalog",FailureQ[First[quarticOnly]]&&First[quarticOnly][[1]]==="UnsupportedCalibratedSourceVertexArity"&&Last[quarticOnly]===False];
+record["empty used vertices do not form a source candidate",FailureQ[First[empty]]&&First[empty][[1]]==="NoCertifiedCubicSourceOrEmitter"&&Last[empty]===False];
+record["quartics alone cannot bypass the required nonempty cubic catalog",FailureQ[First[quarticOnly]]&&First[quarticOnly][[1]]==="NoCertifiedCubicSourceOrEmitter"&&Last[quarticOnly]===False];
 record["empty quartics reach cubic certification and cannot bypass it",FailureQ[First[cubicOnly]]&&First[cubicOnly][[1]]==="UsedCubicCurrentNotCertified"&&Last[cubicOnly]===True];
 record["an unsupported higher-arity used row is rejected before certification",FailureQ[First[higher]]&&First[higher][[1]]==="UnsupportedCalibratedSourceVertexArity"&&Last[higher]===False];
 record["all mock diagram and catalog definitions are restored exactly",definitionsBefore==={DownValues[CreateDiagrams],DownValues[HEPCATCovariantCurrentSources`Private`usedRows],DownValues[HEPCATCovariantCurrentSources`Private`sourceCatalog]}];

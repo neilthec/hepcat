@@ -5,7 +5,7 @@
 #include "hepcat.hpp"
 #include "high_energy_chart.hpp"
 #include "pole_fit.hpp"
-#include "sewing_blocks.hpp"
+#include "../SM-6-point/restricted-sewing.hpp"
 #include "validation_color.hpp"
 #include "validation_inventory.hpp"
 
@@ -21,17 +21,25 @@ namespace {
 using namespace hepcat;
 using legs = std::vector<std::string>;
 
-// The constructor here has access only to the elementary model and to
-// complete four-point rows. Both readers enforce the cutoff independently.
-generation::matched_vertices calibrate(const std::filesystem::path& dir, const model& elementary) {
-    const model four(dir, 2, "SM", 4);
-    auto matched = generation::match_vector_blocks(elementary, four);
-    if (!matched) throw std::runtime_error("No four-point vector blocks matched");
-    std::cout << "Matched " << matched->corrections << " local terms at four points, including "
-              << matched->open_contacts.size() << " with open electroweak polarizations.\n";
-    for (const auto& [family,weight] : matched->adjoint_contacts)
-        std::cout << "Four-point adjoint contact for " << family << " has relative weight " << weight << ".\n";
-    return std::move(*matched);
+generation::matched_vertices calibrate(const std::filesystem::path& dir, const model& elementary,
+                                        bool restricted, bool omission) {
+    if (!restricted) {
+        if (!sm_seeds::elementary_only(elementary))
+            throw std::runtime_error("Model 1 must include the hhhh interaction");
+        auto sewing = make_sewing_model(elementary);
+        if (sewing.inputs != std::vector<legs>{legs(4, "h")} || sewing.blocks.corrections != 9)
+            throw std::runtime_error("Only the SM cubic interactions and hhhh are required");
+        return std::move(sewing.blocks);
+    }
+    if (!omission) return sm_seeds::prepare(elementary, dir).blocks;
+    // Only this negative control removes one row from the original fit.
+    sm_seeds::verify_multiplicity(elementary, 3, 71);
+    const model four(dir, 2, "SM");
+    sm_seeds::verify_multiplicity(four, 4, 8);
+    auto legacy = generation::match_vector_blocks(elementary, four);
+    if (!legacy || legacy->corrections != 8)
+        throw std::runtime_error("Expected eight four-point matches in the omission test");
+    return std::move(*legacy);
 }
 
 struct signed_mismatch : std::runtime_error {
@@ -102,6 +110,11 @@ void check_gauge_subtrees(const std::filesystem::path& root, const model& elemen
     // Include separated gluon subtrees, an independent vector exchange,
     // two simultaneous contacts, and two contacts sharing a photon.
     for (const auto& p : std::vector<legs>{
+            {"h","h","h","h"},
+            {"h","h","W+","W-"},
+            {"h","h","Z","Z"},
+            {"W+","W-","h","h","h","h"},
+            {"Z","Z","h","h","h","h"},
             {"c","C","G.+","G.+","G.-","G.-"},
             {"e","E","G.+","G.-","b","B"},
             {"t","B","Z","G.+","G.-","W-"},
@@ -134,7 +147,8 @@ int validate(const std::filesystem::path& root, const model& elementary,
     std::size_t trees = 0;
     const auto candidate = generation::sew_matched_trees(blocks, process, trees);
     std::cout << "Direct sewing took " << std::chrono::duration<double>(clock::now()-start).count()
-              << " s for " << trees << " trees and " << candidate.leaf_count() << " leaves.\n";
+              << " s for " << trees << (trees == 1 ? " tree" : " trees") << " and "
+              << candidate.leaf_count() << " leaves.\n";
     // Read the independent lower-amplitude table only after sewing. The
     // complete SM catalog currently extends through six external legs.
     if (process.size() > 7)
@@ -153,6 +167,7 @@ int validate(const std::filesystem::path& root, const model& elementary,
     options.points = 100000;
     options.seed = 671351;
     options.workers = 4;
+    std::cout << "Validation seed " << *options.seed << '\n';
     const auto result = audit.validate(candidate, options);
     std::size_t poles = 0;
     for (const auto& row : result.checks) {
@@ -164,6 +179,13 @@ int validate(const std::filesystem::path& root, const model& elementary,
     for (const auto& row : result.numerical) {
         std::cout << row.kind << "  " << row.compared << " samples, " << row.failures
                   << " mismatches, maximum relative error " << row.max_relative_error << '\n';
+        if (row.replays)
+            std::cout << "Precision replays " << row.replays << ", maximum replay relative error "
+                      << row.max_replay_relative_error << '\n';
+        if (row.first_raw_outlier_seed)
+            std::cout << "First raw outlier seed " << *row.first_raw_outlier_seed << '\n';
+        if (row.first_failure_seed)
+            std::cout << "First failure seed " << *row.first_failure_seed << '\n';
         if (row.kind == "Feynman" && row.compared == options.points && row.status == check_outcome::pass)
             signed_pass = true;
     }
@@ -184,11 +206,14 @@ int main(int argc, char** argv) try {
         inputs = args[1];
         args.erase(args.begin(), args.begin()+2);
     }
-    const model elementary(inputs, 1, "SM", 4);
-    const auto blocks = calibrate(inputs, elementary);
-    if (restricted && (args.size()==6 || args.size()==7) && args.front()=="--omission-control") {
-        if (blocks.corrections != 8)
-            throw std::runtime_error("Expected eight four-point matches in the omission test");
+    const model elementary(inputs, 1, "SM");
+    const bool omission = restricted && (args.size()==6 || args.size()==7) && args.front()=="--omission-control";
+    const auto blocks = calibrate(inputs, elementary, restricted, omission);
+    std::cout << "Prepared " << blocks.corrections << " local terms at four points, including "
+              << blocks.open_contacts.size() << " with open electroweak polarizations.\n";
+    for (const auto& [family,weight] : blocks.adjoint_contacts)
+        std::cout << "Four-point adjoint contact for " << family << " has relative weight " << weight << ".\n";
+    if (omission) {
         if (args.size() == 7) {
             const legs p(args.begin()+1,args.end());
             std::size_t trees = 0;
@@ -215,9 +240,7 @@ int main(int argc, char** argv) try {
         }
         throw std::runtime_error("Omission produced no signed counterexample for this control");
     }
-    if (restricted && blocks.corrections != 9)
-        throw std::runtime_error("The SM cubic-only experiment requires nine matched four-point inputs");
-    if (args.size() >= 6 && args.front() == "--validate")
+    if (args.size() >= 5 && args.front() == "--validate")
         return validate(root, elementary, blocks, legs(args.begin()+1,args.end()));
     const model reference(root / "models", 2, "SM", 5);
     if (args.empty()) {
@@ -233,7 +256,7 @@ int main(int argc, char** argv) try {
         return 0;
     }
     if (args != legs{"--catalog"})
-        throw std::invalid_argument("Expected --catalog or --validate and at least five external legs");
+        throw std::invalid_argument("Expected --catalog or --validate and at least four external legs");
     // Exploration, deliberately outside the default regression. Return a
     // nonzero status for every incomplete catalog, including singular charts.
     unsigned passes = 0, misses = 0;

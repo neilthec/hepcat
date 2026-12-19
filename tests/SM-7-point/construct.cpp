@@ -16,7 +16,7 @@
 // expressions before opening any reference model. Never update the SM tables.
 
 #include "hepcat.hpp"
-#include "sewing_blocks.hpp"
+#include "../SM-6-point/restricted-sewing.hpp"
 #include "external_export.hpp"
 #include "../SM-6-point/expression-archive.hpp"
 #include <algorithm>
@@ -117,14 +117,14 @@ struct State {
     fs::path file;
 };
 
-std::vector<State> states(const Run& r, const model& cubics) {
+std::vector<State> states(const Run& r, const model& primary) {
     std::vector<std::size_t> vectors;
     Legs masses;
     for (std::size_t i = 0; i < r.legs.size(); ++i) {
         // A vector with two massless helicities has two labeled entries
         // (e.g. A.+ and A.-), with no particle named A in the model.
         const auto& name = r.legs[i];
-        const auto& particles = cubics.particles();
+        const auto& particles = primary.particles();
         const auto it = std::find_if(particles.begin(), particles.end(), [&](const auto& p) {
             return p.spin2 == 2 && p.mass == "0" &&
                    ((p.name == name + ".+" && p.antiname == name + ".-") ||
@@ -134,7 +134,7 @@ std::vector<State> states(const Run& r, const model& cubics) {
             masses.push_back(it->mass);
             vectors.push_back(i);
         } else {
-            const auto& p = cubics.particle(name);
+            const auto& p = primary.particle(name);
             if (p.spin2 == 2 && p.mass == "0")
                 throw std::invalid_argument("Use bare particle names without helicity labels");
             masses.push_back(p.mass);
@@ -159,21 +159,11 @@ std::vector<State> states(const Run& r, const model& cubics) {
     return result;
 }
 
-void require_complete(const model& input, std::size_t n, std::size_t rows) {
-    if (input.is_feynman() || input.vertices().size() != rows ||
-        std::any_of(input.vertices().begin(), input.vertices().end(), [n](const auto& v) {
-            return v.legs.size() != n || v.pending_constructive_derivation;
-        }))
-        throw std::invalid_argument("Expected restricted complete cubic and four-point sewing inputs");
-}
-
-void sew(const Run& r, const model& cubics, const std::vector<State>& family) {
-    const model four(r.seeds, 2, "SM");
-    require_complete(cubics, 3, 71);
-    require_complete(four, 4, 9);
-    const auto blocks = generation::match_vector_blocks(cubics, four);
-    if (!blocks || blocks->corrections != 9)
-        throw std::runtime_error("Failed to match all nine four-point inputs");
+void sew(const Run& r, const model& primary, const std::vector<State>& family) {
+    const auto prepared = sm_seeds::prepare(primary, r.seeds);
+    const auto& blocks = prepared.blocks;
+    std::cout << "Sewing route " << prepared.route << ", " << prepared.complete_inputs
+              << " complete four-point inputs and " << blocks.corrections << " local terms.\n";
     fs::copy_file(r.seeds / "sewing-inputs.json", r.output / "sewing-inputs.json");
     fs::create_directory(r.output / "expressions");
     auto report = writer(r.output / "construction.tsv");
@@ -184,8 +174,8 @@ void sew(const Run& r, const model& cubics, const std::vector<State>& family) {
         generation::sewing_reuse_report reuse;
         const auto start = Clock::now();
         const auto amp = r.explicit_trees
-            ? generation::sew_matched_trees_explicit(*blocks, s.legs, count)
-            : generation::sew_matched_trees(*blocks, s.legs, count, &reuse);
+            ? generation::sew_matched_trees_explicit(blocks, s.legs, count)
+            : generation::sew_matched_trees(blocks, s.legs, count, &reuse);
         const auto elapsed = std::chrono::duration<double>(Clock::now()-start).count();
         Algebra tree;
         const auto root = validation_detail::import_expression(tree, amp);
@@ -211,7 +201,7 @@ amp_expression frozen(const State& s) {
     return amp_expression(tree, saved.root, saved.masses);
 }
 
-bool compare_signed(const Run& r, const model& cubics, const std::vector<State>& family) {
+bool compare_signed(const Run& r, const model& primary, const std::vector<State>& family) {
     const model reference(r.root / "tests/reference-models/calchep", 1, "Feynman");
     validation_options options;
     options.points = r.points;
@@ -224,7 +214,7 @@ bool compare_signed(const Run& r, const model& cubics, const std::vector<State>&
     for (const auto& s : family) {
         numerical_check row{"Feynman"};
         try {
-            amplitude check(s.legs, cubics);
+            amplitude check(s.legs, primary);
             check.set_feynman_model(reference);
             row = check.screen_feynman(frozen(s), options);
         } catch (const std::exception& e) {
@@ -333,13 +323,13 @@ int main(int argc, char** argv) try {
             std::cout << "Sewing each tree separately without the pure-gluon MHV shortcut.\n";
             writer(r.output / "explicit-trees") << "sew_matched_trees_explicit\n";
         }
-        const model cubics(r.seeds, 1, "SM");
-        const auto family = states(r, cubics);
-        sew(r, cubics, family);
+        const model primary(r.seeds, 1, "SM");
+        const auto family = states(r, primary);
+        sew(r, primary, family);
         status(r, "FROZEN");
         if (r.signed_check) {
             status(r, "COMPARING_SIGNED");
-            if (!compare_signed(r, cubics, family)) {
+            if (!compare_signed(r, primary, family)) {
                 status(r, "SIGNED_INCOMPLETE");
                 return 2;
             }

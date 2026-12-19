@@ -47,7 +47,7 @@ std::string field(std::string text) {
 // Canonical channel labels count a split and its complement only once.
 // At eight points a split of two external legs from six requires a three-
 // and a seven-point amplitude. A 3|5 or 4|4 split needs at most six points.
-bool check(const fs::path& dir, unsigned state, const model& lower, Algebra& a,
+bool check(const fs::path& dir, unsigned state, const sewing_model& sewing, const model& lower, Algebra& a,
            const sm_catalog::saved_expression& graph, const validation_options& options, bool poles_only) {
     std::vector<Id> masses;
     for (std::size_t i = 0; i < graph.particles.size(); ++i) {
@@ -56,8 +56,7 @@ bool check(const fs::path& dir, unsigned state, const model& lower, Algebra& a,
         masses.push_back(mass);
     }
     a.setKinematics(std::move(masses), {});
-    const auto sewing = lower.matched_sewing_inputs();
-    const auto allowed = validation_detail::sewing_channel_shells(sewing->blocks.vertices, graph.particles);
+    const auto allowed = validation_detail::sewing_channel_shells(sewing.blocks.vertices, graph.particles);
     const auto bad = validation_detail::nonphysical_factors(a, graph.root, allowed);
     std::set<std::string> available, unavailable;
     for (const auto& cut : allowed)
@@ -80,7 +79,7 @@ bool check(const fs::path& dir, unsigned state, const model& lower, Algebra& a,
     bool ok = bad.empty();
     std::size_t checked = 0, skipped = 0, vanishing = 0;
     if (!poles_only) {
-        amplitude test(graph.particles, lower);
+        amplitude test(graph.particles, sewing, lower);
         const amp_expression candidate(a, graph.root, graph.masses);
         const auto report = validation_detail::residue_screen::run(test, candidate, options);
         bool reference_free = false;
@@ -151,7 +150,8 @@ int main(int argc, char** argv) try {
     if (states.empty() || !fs::create_directories(output))
         throw std::invalid_argument("Use a nonempty input and a fresh output directory");
 
-    const model lower(argv[1], 2, "SM", poles_only ? 4 : 6);
+    const auto sewing = make_sewing_model(model(argv[1], 1, "SM"));
+    const model lower = poles_only ? sewing.elementary : model(argv[1], 2, "SM", 6);
     if (!poles_only && std::none_of(lower.vertices().begin(), lower.vertices().end(),
                                    [](const auto& row) { return row.legs.size() == 6; }))
         throw std::invalid_argument("Missing six-point model parts");
@@ -178,7 +178,7 @@ int main(int argc, char** argv) try {
         if (names != family || mask != state || (!selected && states.size() != count))
             throw std::invalid_argument("Missing or mismatched helicity states");
         std::cout << "Checking " << file.string() << std::endl;
-        ok &= check(output / std::to_string(state), state, lower, a, graph, options, poles_only);
+        ok &= check(output / std::to_string(state), state, sewing, lower, a, graph, options, poles_only);
     }
     return ok ? 0 : 1;
 } catch (const std::exception& e) {

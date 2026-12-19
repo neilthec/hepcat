@@ -94,10 +94,18 @@ check["unsupported spin color mass and input classes fail without a candidate",
  FailureQ[qcCalibrate[qcSource,qcLower,{"V","unknown"},"phi"]]&&
  FailureQ[qcCalibrate[qcSource,qcLower,{"V","V","V"},"phi"]]];
 check["the source and complete lower models remain unchanged",qcSource===qcSourceBefore&&qcLower===qcLowerBefore];
-(* Fresh ordinary SM lower amplitudes exercise both self-conjugate and charged vectors. *)
+(* Exercise the old existing-contact calibration on a local test model.
+   Model 1 now has only hhhh. Reuse the two-vector tensor of each hVV
+   with unit coefficient so only the complete lower amplitude fixes it. *)
 qcSM=ReadModel[FileNameJoin[{root,"models"}],1];qcSMLower=ReadModel[FileNameJoin[{root,"models"}],2,"MaximumMultiplicity"->5];
-qcZZ=qcCalibrate[qcSM,qcSMLower,{"Z","Z"},"h"];
-qcWW=qcCalibrate[qcSM,qcSMLower,{"W+","W-"},"h"];
+qcOperators=Select[qcSM[[2]],MemberQ[{{"Z","Z","h",""},{"W+","W-","h",""}},Take[#,4]]&];
+check["the elementary inputs supply the two hVV tensors",Length[qcOperators]===2];
+check["the existing-contact helper declines to calibrate undeclared hhVV operators",
+ AllTrue[{{"Z","Z"},{"W+","W-"}},MatchQ[qcCalibrate[qcSM,qcSMLower,#,"h"],
+   Failure["MissingOrAmbiguousExistingQuarticOperator",_]]&]];
+qcLegacy=ReplacePart[qcSM,2->Join[qcSM[[2]],ReplacePart[#,{4->"h",5->1}]&/@qcOperators]];
+qcZZ=qcCalibrate[qcLegacy,qcSMLower,{"Z","Z"},"h"];
+qcWW=qcCalibrate[qcLegacy,qcSMLower,{"W+","W-"},"h"];
 qcE=ModelParameter[qcSM,"EE"];qcSW=ModelParameter[qcSM,"SW"];qcMW=ModelParameter[qcSM,"MW"];qcMZ=ModelParameter[qcSM,"MZ"];
 If[FailureQ[qcZZ],Print["ZZ RESULT ",qcZZ]];If[FailureQ[qcWW],Print["WW RESULT ",qcWW]];
 check["fresh HHZZ is exactly reconstructed from its complete constructive lower amplitude",
@@ -136,13 +144,14 @@ check["unsupported wrapper classes remain unavailable without a candidate",
  FailureQ[qcCandidateBuild[{"f","F","phi","phi","phi"},qcFFSource,qcFFLower]]&&
  FailureQ[qcCandidateBuild[{"f","F","V","phi","phi"},ReplacePart[qcFFSource,{1,3,9}->"L"],qcFFLower]]&&
  FailureQ[qcCandidateBuild[{"f","F","V","phi","phi"},ReplacePart[qcFFSource,{1,3,8}->3],qcFFLower]]];
-qcSMCandidate=qcCandidateBuild[{"e","E","Z","h","h"},qcSM,qcSMLower];
+qcSMCandidate=qcCandidateBuild[{"e","E","Z","h","h"},qcLegacy,qcSMLower];
 If[FailureQ[qcSMCandidate],Print["SM FIVE RESULT ",qcSMCandidate]];
-check["the fresh SM metadata class obtains all sixteen source-derived graphs without a saved answer",
+check["the SM fixture with a declared hhZZ operator obtains all sixteen source-derived graphs",
  AssociationQ[qcSMCandidate]&&qcSMCandidate["OriginalDiagramCount"]===16&&qcSMCandidate["LiftedDiagramCount"]===16&&
  qcSMCandidate["CompleteOffShellConversionCoverage"]&&!qcSMCandidate["IndependentBenchmarkRead"]];
-check["the fresh SM wrapper keeps source ownership and all nine lower-contact component certificates",
+check["the SM fixture keeps source ownership and all nine lower-contact component certificates",
  AssociationQ[qcSMCandidate]&&Complement[DeleteDuplicates[Cases[qcSMCandidate["Expression"],_ModelParameter,Infinity]],First/@Join[qcSM[[3]],qcSM[[4]]]]==={}&&
+ Length[qcSMCandidate["ContactCalibrations"]]===1&&
  AllTrue[qcSMCandidate["ContactCalibrations"],#["AllCoherentCoefficientRemainders"]===ConstantArray[0,9]&]];
 qcPureVectors=qcCandidateBuild[{"V","V","V","V","phi"},qcSource,qcLower];
 check["a purely bosonic four-vector source uses the same model-derived metric-current class",

@@ -192,8 +192,7 @@ spinas_component construct_helicity(const settings& run, const construction_mode
 
     // A four-point cut needs only cubic vertices. Higher-point cuts use the
     // lower-point amplitudes stored in the selected factorization model.
-    const model& cuts = legs.size() == 4 && !models.factorization.has_sewing_flags()
-                      ? models.vertices : models.factorization;
+    const model& cuts = legs.size() == 4 ? models.vertices : models.factorization;
     const auto preference = spurious ? generation_references::cyclic : generation_references::physical;
     amplitude amp(legs, models.vertices, cuts, preference);
     const bool separate_benchmarks = !run.lower_models.empty();

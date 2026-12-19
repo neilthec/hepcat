@@ -1,9 +1,9 @@
 # Can sewing work without the seven-point amplitudes?
 
 This sample tests 100 distinct eight-point Standard Model processes.
-Construction uses the 71 cubic and nine four-point sewing inputs. No
-five-, six- or seven-point amplitudes enter the construction. HEPCAT saves
-the result before opening either reference model. The complete lower
+Construction uses only the 71 cubic interactions and the local `hhhh`
+vertex in model 1. HEPCAT saves the result before opening either
+reference model. The complete lower
 amplitudes through six points enter only the separate residue check.
 
 ## How the sample was chosen
@@ -84,8 +84,9 @@ See [the range test](verify_check.py) for the directory layout and receipts.
 
 ## Interpreting the residue check
 
-The residue driver reads the frozen expressions and limits model 2 to six
-points. It checks the allowed pole locations using the sewing interactions.
+The residue driver reads the frozen expressions and uses model 1 to
+identify the allowed poles. With `--poles-only`, this needs no model 2
+files. The residue checks use model 2 through six points.
 It compares signed residues for four-point times six-point and five-point
 times five-point products. With four samples per cut it checks all four
 branches for each of three parameter assignments. Color projections can

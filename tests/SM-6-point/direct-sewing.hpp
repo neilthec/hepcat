@@ -4,7 +4,7 @@
 #pragma once
 #include "expression-archive.hpp"
 #include "runner-output.hpp"
-#include "sewing_blocks.hpp"
+#include "restricted-sewing.hpp"
 #include "process_memory.hpp"
 #include "residue.hpp"
 #include <chrono>
@@ -57,26 +57,15 @@ inline std::vector<std::string> ordered_masses(const model& sm, const std::vecto
     return masses;
 }
 
-inline void verify_multiplicity(const model& input, std::size_t multiplicity, std::size_t count) {
-    if (input.vertices().size() != count || std::any_of(input.vertices().begin(),input.vertices().end(),
-            [&](const auto& v) { return v.legs.size()!=multiplicity || v.pending_constructive_derivation; }))
-        throw std::invalid_argument("Expected exactly "+std::to_string(count)+" complete "+
-                                    std::to_string(multiplicity)+"-point rows in the restricted SM model");
-}
-
-inline void freeze_direct(const fs::path& output, const direct_options& run, const model& cubics) {
+inline void freeze_direct(const fs::path& output, const direct_options& run, const model& primary) {
     using clock = std::chrono::steady_clock;
     const auto start = clock::now();
-    // The input writer selects the required rows into a separate directory.
-    // Read the complete files so an accidental extra row fails the audit.
-    const model four(run.seeds,2,"SM");
-    verify_multiplicity(four,4,9);
-    auto blocks = generation::match_vector_blocks(cubics,four);
-    if (!blocks || blocks->corrections != 9)
-        throw reconstruction_unresolved("Could not match all nine SM four-point sewing inputs");
+    const auto prepared = sm_seeds::prepare(primary, run.seeds);
+    const auto& blocks = prepared.blocks;
+    const std::string route = prepared.route;
     const auto assembled = clock::now();
     std::size_t trees = 0;
-    const auto candidate = generation::sew_matched_trees(*blocks,run.legs,trees);
+    const auto candidate = generation::sew_matched_trees(blocks,run.legs,trees);
     const auto finish = clock::now();
     // Store the dependency graph once, including zeros. Expanding a shared
     // spinor subexpression at every occurrence can exhaust memory on six legs.
@@ -84,13 +73,14 @@ inline void freeze_direct(const fs::path& output, const direct_options& run, con
     const auto root = validation_detail::import_expression(arena,candidate);
     std::ofstream out(output/"amplitude.expr.tmp");
     out.exceptions(std::ios::badbit | std::ios::failbit);
-    sm_catalog::write_expression(out,arena,{run.legs,ordered_masses(cubics,run.legs),root});
+    sm_catalog::write_expression(out,arena,{run.legs,ordered_masses(primary,run.legs),root});
     out.close();
     fs::rename(output/"amplitude.expr.tmp",output/"amplitude.expr");
     std::ostringstream stats;
-    stats << std::setprecision(12) << "Method direct\nSewing route FourPointMatchedSewing"
+    stats << std::setprecision(12) << "Method direct\nSewing route " << route
           << "\nSewn elementary trees " << trees
-          << "\nMatched four-point inputs " << blocks->corrections
+          << "\nComplete four-point inputs " << prepared.complete_inputs
+          << "\nEffective local terms " << blocks.corrections
           << "\nCalibration seconds " << std::chrono::duration<double>(assembled-start).count()
           << "\nSewing seconds " << std::chrono::duration<double>(finish-assembled).count()
           << "\nExpression leaves " << candidate.leaf_count()
@@ -101,7 +91,7 @@ inline void freeze_direct(const fs::path& output, const direct_options& run, con
     boundary << std::setprecision(12) << "Construction seconds " << std::chrono::duration<double>(clock::now()-start).count()
              << "\nConstruction peak RSS (bytes) " << highWaterRSS() << '\n';
     write_text(output/"before-validation.txt",boundary.str());
-    write_text(output/"frozen.txt","FourPointMatchedSewing\n");
+    write_text(output/"frozen.txt",route + "\n");
     std::cout << stats.str() << std::flush;
 }
 
@@ -123,7 +113,8 @@ inline amp_expression read_direct(const fs::path& source, const std::vector<std:
 
 inline void reuse_direct(const fs::path& source, const fs::path& output, const fs::path& seeds,
                          bool screen) {
-    if (file_text(source/"frozen.txt") != "FourPointMatchedSewing\n" ||
+    const auto marker = file_text(source/"frozen.txt");
+    if ((marker != "ElementarySewing\n" && marker != "FourPointMatchedSewing\n" && marker != "CubicScalarSewing\n") ||
         file_text(source/"sewing-inputs.json") != file_text(seeds/"sewing-inputs.json"))
         throw std::runtime_error("Frozen input receipt does not match the restricted sewing model");
     for (const auto* name : {"before-validation.txt","construction.txt","sewing-inputs.json"})
@@ -141,14 +132,14 @@ inline void reuse_direct(const fs::path& source, const fs::path& output, const f
 }
 
 inline int audit_direct(const fs::path& root, const fs::path& output, const direct_options& run,
-                        const model& cubics, validation_options options) {
+                        const model& primary, validation_options options) {
     const auto source = run.screen ? run.source : output;
-    const auto candidate = read_direct(source,run.legs,ordered_masses(cubics,run.legs));
+    const auto candidate = read_direct(source,run.legs,ordered_masses(primary,run.legs));
     const model reference(root/"tests/reference-models/calchep",1,"Feynman");
     if (run.screen) {
         // Screening uses the same Feynman comparison and precision replay
         // as validation. It needs no factorization model.
-        amplitude audit(run.legs,cubics);
+        amplitude audit(run.legs,primary);
         audit.set_feynman_model(reference);
         options.points = screen_points;
         const auto signed_row = audit.screen_feynman(candidate,options);
@@ -169,7 +160,7 @@ inline int audit_direct(const fs::path& root, const fs::path& output, const dire
     // Only a frozen expression reaches this point. The complete lower
     // amplitudes now provide the physical residues for the independent audit.
     const model lower(root/"models",2,"SM",5);
-    amplitude audit(run.legs,cubics,lower);
+    amplitude audit(run.legs,primary,lower);
     audit.set_feynman_model(reference);
     const auto report = audit.validate(candidate,options);
     save_checks(output,report);
@@ -214,11 +205,11 @@ inline int run_direct(const fs::path& root, const fs::path& output, const constr
         if (!run.source.empty()) inputs << "Frozen source " << run.source << '\n';
         write_text(output/"inputs.txt",inputs.str());
         std::cout << inputs.str() << std::flush;
-        const model cubics(run.seeds,1,"SM");
-        verify_multiplicity(cubics,3,71);
+        const model primary(run.seeds,1,"SM");
+        sm_seeds::elementary_only(primary);
         if (run.source.empty()) {
             stage = "Sew from restricted inputs";
-            freeze_direct(output,run,cubics);
+            freeze_direct(output,run,primary);
             if (run.freeze_only) {
                 direct_status(output,"DIRECT_FROZEN","DIRECT_FROZEN\nCompletion applied no");
                 return 0;
@@ -230,7 +221,7 @@ inline int run_direct(const fs::path& root, const fs::path& output, const constr
         stage = run.screen ? "Screen frozen expression" : "Validate frozen expression";
         auto validation = settings.validation;
         validation.workers = settings.workers;
-        return audit_direct(root,output,run,cubics,validation);
+        return audit_direct(root,output,run,primary,validation);
     } catch (const reconstruction_unresolved& e) {
         const bool construction = stage == "Sew from restricted inputs";
         direct_status(output,construction ? "CONSTRUCTION_UNRESOLVED" : "VALIDATION_UNRESOLVED",stage+"\n"+e.what());

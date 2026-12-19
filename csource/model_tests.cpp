@@ -216,7 +216,9 @@ void scalar_exchange_reconstruction() {
     const std::string expected_exchange =
         "Times[-1,Power[" + g + ",2]," + masses.front() + ",Power[" + good + ",-1]]";
     auto check_sewing = [&](const model& vertices_model, const std::string& expected, int energy_bound) {
-        amplitude candidate(legs, vertices_model, lower);
+        // This check explicitly supplies a complete lower contact to the
+        // legacy channel method, independent of direct elementary sewing.
+        amplitude candidate(legs, vertices_model, lower.without_sewing_flags());
         construct_options direct;
         direct.workers = 1;
         direct.method = reconstruction_method::sewing;
@@ -268,7 +270,7 @@ void competing_scalar_cuts() {
         "x|c|d|e|-1|(1+(2*MomProd[1,2]+2*m^2-s34)/m^2)/(s34-m^2)\n"
         "a|b|c|y|-1|1/(s12-m^2)\n======\n");
     model lower(files.dir,1,"Overlap");
-    amplitude process({"a","b","c","d","e"},vertices,lower);
+    amplitude process({"a","b","c","d","e"},vertices,lower.without_sewing_flags());
     construct_options options;
     options.workers = 1;
     options.method = reconstruction_method::sewing;
@@ -343,7 +345,9 @@ void massless_locality_controls() {
         const std::string rows = contact ? "a|b|c|d|e|1|1\n" : "a|b|x||1|1\nx|c|d|e|1|1\n";
         files.write("amps1.mdl", "Amplitudes [PhysicalPolesOnly]\n"+rows+"======\n");
         const model inputs(files.dir,1);
-        amplitude process(legs,inputs,inputs);
+        // The assertion below inspects the generated lower products.
+        // Select that route explicitly, even for a purely scalar table.
+        amplitude process(legs,inputs,inputs.without_sewing_flags());
         construct_options options;
         options.method = reconstruction_method::sewing;
         options.workers = 1;

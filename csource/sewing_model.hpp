@@ -2,8 +2,8 @@
 #include "sewing_blocks.hpp"
 
 namespace hepcat {
-// The four-point rows calibrate local terms once. The construction consumes
-// only blocks. Keep the original tables separate for independent checks.
+// Only independent inputs are listed. The construction consumes only blocks.
+// Keep the original tables separate for independent checks.
 struct sewing_model {
     generation::matched_vertices blocks;
     std::vector<std::vector<std::string>> inputs;
@@ -11,6 +11,9 @@ struct sewing_model {
     model elementary;
 };
 
+// Build directly from an elementary model with cubic interactions and
+// independent scalar quartics. A lower catalog is optional for validation.
+sewing_model make_sewing_model(const model& elementary);
 sewing_model make_sewing_model(const model& elementary, const model& complete_four);
 void write_sewing_model(const std::filesystem::path& directory, unsigned elementary_number,
                         unsigned four_number, const std::filesystem::path& output);

@@ -48,15 +48,15 @@ four-leg tensor and high-energy component suites for quicker development checks.
 
 ## SM factorization catalog
 
-Ordinary model 1 supplies the elementary SM vertices. Model 2 retains its
-71 cubic rows and supplies 357 nonzero complete four-point amplitudes in
-place of its three elementary quartic rows. The coverage audit includes all
+Model 1 supplies 71 cubic interactions and the local `hhhh` vertex.
+The native sewing calculation derives the vector terms from these inputs.
+Model 2 retains the 71 cubic rows and supplies 357 nonzero complete
+four-point amplitudes for comparison. The coverage audit includes all
 359 external particle and helicity multisets supported by the declared tree interactions, including
 the two vanishing three-plus/one-minus (and opposite) gluon cases, and the
 two additional vanishing all-same-helicity gluon cases. All four zero
 amplitudes are tested in the notebook and omitted from the model, since an
-unlisted amplitude is already zero. The elementary model remains
-unchanged and must still be used for diagram generation.
+unlisted amplitude is already zero. Use model 1 for diagram generation.
 
 `sm-factorization-model-tests.wl` reconstructs the tree inventory, verifies
 all 36 simultaneous quark/lepton generation permutations on every elementary

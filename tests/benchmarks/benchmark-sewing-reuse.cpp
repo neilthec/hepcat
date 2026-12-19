@@ -15,7 +15,7 @@
 // The signed check here compares two representations, independently of
 // squared spin sums. Neither construction reads a reference amplitude.
 
-#include "sewing_blocks.hpp"
+#include "../SM-6-point/restricted-sewing.hpp"
 #include "sm-spin-export.hpp"
 #include "validation_color.hpp"
 #include <algorithm>
@@ -99,13 +99,6 @@ std::vector<entry> read_cases(const fs::path& path, const std::string& selection
     return rows;
 }
 
-void check_model(const model& m, std::size_t legs, std::size_t count) {
-    if (m.is_feynman() || m.vertices().size() != count ||
-        std::any_of(m.vertices().begin(), m.vertices().end(), [legs](const auto& vertex) {
-            return vertex.legs.size() != legs || vertex.pending_constructive_derivation;
-        }))
-        throw std::runtime_error("Use the two restricted models from sewing_seeds.py");
-}
 std::string score(const amp_expression& amplitude) {
     try {
         return std::to_string(amplitude.complexity());
@@ -131,21 +124,18 @@ int main(int argc, char** argv) try {
     if (first >= stride)
         throw std::invalid_argument("Expected a zero-based shard number below SHARDS");
     const auto rows = read_cases(argv[4], family, first, stride);
-    const model cubic(seeds, 1, "SM"), four(seeds, 2, "SM");
-    check_model(cubic, 3, 71);
-    check_model(four, 4, 9);
-    if (!scan && rows.size() != spin_bench::helicity_count(cubic, split(rows.front().labels, ',')))
+    const model primary(seeds, 1, "SM");
+    if (!scan && rows.size() != spin_bench::helicity_count(primary, split(rows.front().labels, ',')))
         throw std::runtime_error("Incomplete helicity inventory for " + family);
     if (!fs::create_directories(output))
         throw std::runtime_error("Output already exists: " + output.string());
     fs::copy_file(seeds / "sewing-inputs.json", output / "sewing-inputs.json");
 
     const auto start = timer::now();
-    const auto blocks = match_vector_blocks(cubic, four);
-    if (!blocks || blocks->corrections != 9)
-        throw std::runtime_error("Could not match the nine four-point inputs");
-    std::cout << family << "  Matched nine four-point inputs in " << seconds(start) << " s\n";
-
+    const auto prepared = sm_seeds::prepare(primary, seeds);
+    const auto& blocks = prepared.blocks;
+    std::cout << family << "  " << prepared.route << " prepared " << blocks.corrections
+              << " local terms in " << seconds(start) << " s\n";
     std::ofstream summary(output / "summary.tsv");
     summary.exceptions(std::ios::badbit | std::ios::failbit);
     summary << std::setprecision(12)
@@ -162,7 +152,7 @@ int main(int argc, char** argv) try {
         options.samples = samples;
         options.seed = row.seed;
         for (const auto& leg : legs) {
-            const auto& p = cubic.particle(leg);
+            const auto& p = primary.particle(leg);
             options.color_representations.push_back(p.color == 3 && leg == p.antiname ? -3 : p.color);
         }
 
@@ -171,10 +161,10 @@ int main(int argc, char** argv) try {
         std::size_t count = 0, grouped_count = 0;
         sewing_reuse_report reuse;
         const auto t1 = timer::now();
-        auto a = sew_matched_trees_explicit(*blocks, legs, count);
+        auto a = sew_matched_trees_explicit(blocks, legs, count);
         const double explicit_time = seconds(t1);
         const auto t2 = timer::now();
-        auto b = sew_matched_trees(*blocks, legs, grouped_count, &reuse);
+        auto b = sew_matched_trees(blocks, legs, grouped_count, &reuse);
         const double reuse_time = seconds(t2);
         // Compare in one arena. Identical expressions require no numerical
         // probes. In family mode always run the requested signed comparison.
@@ -216,8 +206,8 @@ int main(int argc, char** argv) try {
     summary.close();
     if (scan)
         return 0;
-    const auto states = spin_bench::write_family(root, output / "explicit", cubic, reference);
-    if (spin_bench::write_family(root, output / "reuse", cubic, grouped) != states)
+    const auto states = spin_bench::write_family(root, output / "explicit", primary, reference);
+    if (spin_bench::write_family(root, output / "reuse", primary, grouped) != states)
         throw std::runtime_error("Exported spin counts disagree");
     std::cout << rows.size() << " helicity components, " << states << " spin states per project in " << output
               << '\n';

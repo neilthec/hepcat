@@ -1,6 +1,6 @@
 // Compare grouped direct sewing with a separate contraction of every tree.
 // The elementary models already include all local inputs needed by these cases.
-#include "sewing_blocks.hpp"
+#include "sewing_model.hpp"
 #include "adjoint_mhv.hpp"
 #include "high_energy_chart.hpp"
 #include "validation_color.hpp"
@@ -200,7 +200,7 @@ int main(int argc, char** argv) try {
         throw std::invalid_argument("Supply the constructive models directory");
     incomplete_product();
     vector_products();
-    const matched_vertices sm{model(argv[1], 1, "SM"), 0, {}, {}};
+    const auto sm=make_sewing_model(model(argv[1], 1, "SM")).blocks;
     const matched_vertices qed{model(argv[1], 3, "QED"), 0, {}, {}};
 
     // Cubic and quartic scalar vertices, massive vector exchange and the

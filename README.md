@@ -41,15 +41,17 @@ Git. Experimental models 5 and 6 are retained in
 SM model 1 supplies the elementary interactions. Model 2 contains 71 cubic
 rows and the complete nonzero amplitudes through six points. There are 357
 four-point, 1,418 five-point and 5,235 six-point representatives. Keep
-`amps2.mdl` and its five `amps2.6.*.mdl` parts together. Loading model 2
+`amps2.mdl` and its four `amps2.6.*.mdl` parts together. Loading model 2
 reads the parts automatically. For a five-point calculation in Mathematica,
 `ReadModel[modelDirectory, 2, "MaximumMultiplicity" -> 5]` avoids loading
 the larger six-point expressions.
 
 The complete four-point amplitudes include the elementary quartic terms.
-Sewing uses the cubic amplitudes and nine flagged four-point inputs. The
-other rows allow independent residue checks. A missing amplitude returns
-zero. See the [SM catalog checks](tests/checks/README.md#sm-factorization-catalog)
+For native [sewing](Documentation/Source/Cubic-sewing.md), the SM needs
+the 71 cubic rows and one independent four-point input, the four-Higgs
+interaction. The other complete amplitudes remain available for residue checks.
+A missing amplitude returns zero.
+See the [SM catalog checks](tests/checks/README.md#sm-factorization-catalog)
 and the [100-family seven-point sample](tests/SM-7-point/README.md).
 The sample stays outside the model.
 

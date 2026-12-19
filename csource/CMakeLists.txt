@@ -8,7 +8,7 @@ find_library(GMPXX_LIBRARY gmpxx REQUIRED)
 find_library(GMP_LIBRARY gmp REQUIRED)
 
 add_library(hepcat_reduce
-    local_completion.cpp sewing_blocks.cpp sewing_reuse.cpp sewing_model.cpp
+    local_completion.cpp cubic_sewing.cpp sewing_blocks.cpp sewing_reuse.cpp sewing_model.cpp
     model.cpp model_expression.cpp model_orbit.cpp model_parameters.cpp generation_plan.cpp generation_sew.cpp generation_spin.cpp generation_null.cpp
     color_basis.cpp color_completion.cpp generation_current.cpp generation_feynman.cpp generation.cpp amplitude.cpp construct.cpp model_sewing.cpp sewn_numerator.cpp equal_helicity_line.cpp mixed_dirac_line.cpp spinas_export.cpp external_export.cpp completion.cpp ordered_residues.cpp ordered_retained.cpp ordered_cubic.cpp ordered_polarizations.cpp ordered_shift.cpp massive_pole_numerators.cpp continuations.cpp null_shift.cpp residue.cpp
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
@@ -101,6 +101,7 @@ if(BUILD_TESTING)
     target_include_directories(test_generation_plan SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_generation_plan PRIVATE hepcat_reduce)
     set(HEPCAT_TEST_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../models" CACHE PATH "HEPCAT model files for native tests")
+    get_filename_component(HEPCAT_MODEL_ROOT "${HEPCAT_TEST_MODELS}" DIRECTORY)
     if(HEPCAT_QED_NLO)
         # Validation only. The production library never needs MG.
         if(UNIX)
@@ -141,6 +142,11 @@ if(BUILD_TESTING)
     add_executable(test_sewing_model sewing_model_tests.cpp)
     target_link_libraries(test_sewing_model PRIVATE hepcat_reduce)
     add_test(NAME sewing_model COMMAND test_sewing_model "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_BINARY_DIR}/Testing/sewing-model")
+    add_executable(test_one_vertex_sewing ../tests/checks/one-vertex-sewing.cpp)
+    target_include_directories(test_one_vertex_sewing SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
+    target_link_libraries(test_one_vertex_sewing PRIVATE hepcat_reduce)
+    add_test(NAME one_vertex_sewing COMMAND test_one_vertex_sewing "${HEPCAT_MODEL_ROOT}"
+             "${CMAKE_CURRENT_BINARY_DIR}/Testing/one-vertex-sewing")
     add_executable(test_sewing_blocks sewing_blocks_tests.cpp)
     target_include_directories(test_sewing_blocks SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_sewing_blocks PRIVATE hepcat_reduce)
@@ -176,7 +182,6 @@ if(BUILD_TESTING)
     target_include_directories(test_model SYSTEM PRIVATE ${GMP_INCLUDE_DIR})
     target_link_libraries(test_model PRIVATE hepcat_reduce)
     add_test(NAME model COMMAND test_model)
-    get_filename_component(HEPCAT_MODEL_ROOT "${HEPCAT_TEST_MODELS}" DIRECTORY)
     set_tests_properties(model PROPERTIES ENVIRONMENT "HEPCAT_ROOT=${HEPCAT_MODEL_ROOT}")
     foreach(suite IN ITEMS validation validation_color_process validation_precision_parameters sewn_numerator)
         add_executable(test_${suite} ${suite}_tests.cpp)

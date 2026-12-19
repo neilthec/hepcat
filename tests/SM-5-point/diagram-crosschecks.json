@@ -1,7 +1,7 @@
 {
   "SchemaVersion": 1,
   "ModelFiles": {
-    "models/amps1.mdl": "2c45632e6322fa4610f906e3747a8b9a15ee0370b875a79c5c059b86090d62b6",
+    "models/amps1.mdl": "751f6542aa30a3dbebbcec1fa546792c44d71226ce2e96a7c937be2540397e33",
     "models/prtcls1.mdl": "e1fac239bac11069b1bd6228b44bb0f6b298b6f4de207f094fef3b3c2b37cee8",
     "models/vars1.mdl": "84ee802c3b439afb0d5720bf7687a261a731b36e05ee6de9772692a5b1443ec8",
     "models/func1.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2"
@@ -17,7 +17,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 25,
-      "Seconds": 0.292152,
+      "Seconds": 0.275817,
       "Status": "PASS"
     },
     {
@@ -29,8 +29,8 @@
         "h"
       ],
       "ExpectedHasDiagrams": true,
-      "DiagramCount": 25,
-      "Seconds": 0.035351,
+      "DiagramCount": 16,
+      "Seconds": 0.026194,
       "Status": "PASS"
     },
     {
@@ -42,8 +42,8 @@
         "h"
       ],
       "ExpectedHasDiagrams": true,
-      "DiagramCount": 25,
-      "Seconds": 0.036707,
+      "DiagramCount": 16,
+      "Seconds": 0.025808,
       "Status": "PASS"
     },
     {
@@ -56,7 +56,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 16,
-      "Seconds": 0.027622,
+      "Seconds": 0.025787,
       "Status": "PASS"
     },
     {
@@ -69,7 +69,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 16,
-      "Seconds": 0.028412,
+      "Seconds": 0.026601,
       "Status": "PASS"
     },
     {
@@ -81,8 +81,8 @@
         "W+"
       ],
       "ExpectedHasDiagrams": true,
-      "DiagramCount": 9,
-      "Seconds": 0.014885,
+      "DiagramCount": 8,
+      "Seconds": 0.013382,
       "Status": "PASS"
     },
     {
@@ -95,7 +95,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 6,
-      "Seconds": 0.012122,
+      "Seconds": 0.011851,
       "Status": "PASS"
     },
     {
@@ -108,7 +108,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 6,
-      "Seconds": 0.012598,
+      "Seconds": 0.012628,
       "Status": "PASS"
     },
     {
@@ -121,7 +121,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 28,
-      "Seconds": 0.038491,
+      "Seconds": 0.038321,
       "Status": "PASS"
     },
     {
@@ -134,7 +134,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 4,
-      "Seconds": 0.008426,
+      "Seconds": 0.008147,
       "Status": "PASS"
     },
     {
@@ -147,7 +147,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 16,
-      "Seconds": 0.046261,
+      "Seconds": 0.024429,
       "Status": "PASS"
     },
     {
@@ -160,7 +160,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 15,
-      "Seconds": 0.032658,
+      "Seconds": 0.03157,
       "Status": "PASS"
     },
     {
@@ -173,7 +173,7 @@
       ],
       "ExpectedHasDiagrams": true,
       "DiagramCount": 15,
-      "Seconds": 0.031697,
+      "Seconds": 0.030239,
       "Status": "PASS"
     },
     {
@@ -186,7 +186,7 @@
       ],
       "ExpectedHasDiagrams": false,
       "DiagramCount": 0,
-      "Seconds": 0.027824,
+      "Seconds": 0.026742,
       "Status": "PASS"
     },
     {
@@ -199,7 +199,7 @@
       ],
       "ExpectedHasDiagrams": false,
       "DiagramCount": 0,
-      "Seconds": 0.008716,
+      "Seconds": 0.007952,
       "Status": "PASS"
     },
     {
@@ -212,7 +212,7 @@
       ],
       "ExpectedHasDiagrams": false,
       "DiagramCount": 0,
-      "Seconds": 0.003286,
+      "Seconds": 0.003039,
       "Status": "PASS"
     }
   ]

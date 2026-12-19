@@ -47,7 +47,10 @@ benchmark.
 
 To compare sewing algorithms from scratch, use the commands at the top of
 [benchmark-sewing-reuse.cpp](benchmark-sewing-reuse.cpp). They use the
-same 71 three-point and nine four-point inputs for both constructions.
+same 71 cubic interactions and the local `hhhh` vertex from model 1 for
+both constructions. To repeat with one or nine complete four-point
+amplitudes, add `--paired` or `--legacy-nine` to the seed command and
+choose a separate directory.
 Family mode writes signed comparisons and construction times in
 `summary.tsv`, then exports `explicit/` and `reuse/` for the same SPINAS
 benchmark. Here `explicit/` means separate sewing of every tree. Both

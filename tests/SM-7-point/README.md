@@ -74,7 +74,11 @@ before crashing. In the batch shell, if the hard limit permits it, run
 128 MiB of stack. Repeat an interrupted comparison from the original
 seed and verify the expression hashes and full point count.
 
-HEPCAT sews the 71 cubic amplitudes and the nine selected four-point inputs.
+HEPCAT uses only model 1, with the 71 cubic interactions and the local
+`hhhh` vertex. For the controls with one or nine complete amplitudes,
+use `--paired` or `--legacy-nine` with `sewing_seeds.py` in a separate
+directory. Verification requires the signed and MadGraph
+calculations to use identical sewing inputs.
 It writes each expression before opening any validation model. The driver
 never adds these expressions to an amplitude table. For a quick construction
 run, append `--freeze-only`. After installing the six-point catalog, run

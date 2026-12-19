@@ -64,7 +64,7 @@ class SMFivePointInventoryTests(unittest.TestCase):
     def test_generation_maps_keep_equality_patterns_and_order_metadata(self):
         for certificate in self.inventory["FlavorCertificates"]:
             self.assertEqual(certificate["Status"], "EXACT_ROW_MATCH")
-            self.assertEqual(certificate["ElementaryVertices"], 74)
+            self.assertEqual(certificate["ElementaryVertices"], 72)
         self.assertEqual(len(self.inventory["FlavorMaps"]), 36)
         for case in self.cases.values():
             representative = self.cases[case["RepresentativeID"]]

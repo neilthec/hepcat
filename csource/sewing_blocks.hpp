@@ -15,7 +15,15 @@ struct matched_vertices {
     // the two spinors of the adjoining charged current have been selected.
     std::map<std::vector<std::string>, std::array<mpq_class,3>> open_contacts;
     std::map<std::string,mpq_class> adjoint_contacts;
+    // The analytic rule orders the remaining charged port before the neutral
+    // at each end. Legacy fits use the order of the slots in the file.
+    bool charged_first = false;
 };
+// Derive the regular products analytically from the supported minimal cubic
+// tensors. Scalar inputs can be vertices or complete four-scalar amplitudes.
+bool minimal_adjoint_pair(const model&, const std::string&);
+matched_vertices collect_cubic_sewings(const model& cubic, const model& scalars, bool elementary,
+                                        std::vector<std::vector<std::string>>& selected);
 // With a selection log, also accept a cubic model needing no contact.
 std::optional<matched_vertices> match_vector_blocks(const model& elementary, const model& four_point,
                          std::vector<std::vector<std::string>>* selected = nullptr);

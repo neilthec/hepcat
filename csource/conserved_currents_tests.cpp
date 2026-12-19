@@ -89,10 +89,10 @@ void identities() {
 }
 
 void sewn_examples(const std::string& models) {
-    const auto sewing = model(models,2,"SM",4).matched_sewing_inputs();
+    const auto sewing = make_sewing_model(model(models,1,"SM"));
     auto test = [&](std::vector<std::string> legs, std::size_t bound) {
         std::size_t count = 0;
-        const auto original = generation::sew_matched_trees(sewing->blocks,legs,count);
+        const auto original = generation::sew_matched_trees(sewing.blocks,legs,count);
         auto reduced = original;
         reduced.reduce();
         std::cout << legs.size() << " legs, " << count << " trees, score "

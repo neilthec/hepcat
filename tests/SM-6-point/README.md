@@ -2,11 +2,10 @@
 
 The inventory contains one family for each distinct multiset of external particles connected by a tree in SM model 1. It keeps flavors and charges explicit. For each family it lists every labeled photon and gluon helicity, including assignments whose amplitude can vanish. One crossing per family specifies the two incoming particles for the numerical checks.
 
-### Construct from the flagged SM catalog
+### Construct from the elementary SM interactions
 
-Model 2 already identifies the nine complete four-point amplitudes that
-supplement the three-point interactions in model 1. The default physical
-construction uses just those inputs. The runner checks residues against
+The default sewing calculation uses only the 71 cubic interactions and
+the local `hhhh` vertex in model 1. The runner checks residues against
 the full lower amplitudes in model 2 and compares the signed result with
 the Feynman amplitude. From the repository root, try the following example.
 
@@ -19,11 +18,7 @@ cmake --build "$work/build" --target hepcat-write-sewing-model hepcat-sm-six-poi
 
 Use a new output directory for each run. To force the ordinary constructive
 diagram method insert `--method diagrams` before the particle names.
-After changing the low-point model, rediscover the flags with
-`"$work/build/native/hepcat-write-sewing-model" --flags models 1 2`.
-It updates the header of `amps2.mdl` and preserves all amplitude rows.
-
-To export the restricted inputs separately, run
+No sewing flags are needed. To export a separate pair of inputs, run
 `"$work/build/native/hepcat-write-sewing-model" models 1 2 "$work/inputs"`.
 Insert `--sewing-model "$work/inputs"` before the particle names to use
 the pair with model 2 for validation. With `--sewing-only "$work/inputs"`
@@ -32,24 +27,31 @@ The saved amplitude is identical. A result labeled `RESIDUES_SKIPPED` does
 not qualify as `NATIVE_PASS`. With a supplied validation catalog the runner
 also returns a nonzero status for incomplete coverage.
 
-The separate staged checks below
-preserve the hand-selected inputs for comparison with the generated files.
+The staged checks below isolate the inputs in a separate directory.
 
-### Sew with only three- and four-point input
+### Sew with the cubic interactions and four Higgs bosons
 
-The restricted experiment uses the 71 cubic rows from model 1 and nine
-complete amplitudes from model 2. In all-incoming order these are
+By default, `sewing_seeds.py` copies only the model 1 inputs. The file
+`amps1.mdl` contains 71 cubic interactions and the local four-Higgs
+vertex. The vector terms follow from the three-point couplings. The
+runner checks that these inputs produce nine local terms in total.
+The directory contains no model 2 files.
+
+Two optional controls use complete four-point amplitudes. Add `--paired`
+to `sewing_seeds.py` to supply the cubic interactions and the complete
+`hhhh` amplitude from model 2. Subtracting the three exchange terms
+built from `hhh` then leaves the local four-Higgs interaction.
+
+To reproduce the original fit, add `--legacy-nine` to the command for
+`sewing_seeds.py` and choose a separate output directory. This fit uses
 `hhhh`, `W+ W- h h`, `Z Z h h`, `W+ W- W+ W-`, `W+ W- Z Z`,
 `W+ W- Z A.+`, `W+ W- Z A.-`, `W+ W- A.+ A.-` and `G.+ G.+ G.- G.-`.
-The three-point exchange terms already contain part of each amplitude.
-Matching the difference at four points fixes the local terms used in larger
-trees. The two photon helicities of the Z channel are separate inputs.
-The elementary quartics and the five-point amplitudes are absent from the
-two construction files.
+All three input selections have distinct receipts. A frozen expression can
+only be replayed with the same receipt.
 
 At six points a tree can contain two separate four-point interactions.
 For every set of internal lines whose endpoints do not overlap, replace each
-chosen pair of cubic vertices by its matched local term. Remove one propagator
+chosen pair of cubic vertices by its local term. Remove one propagator
 per replacement. If the two local terms share a photon, keep their spinor
 indices open until the photon spin sum connects them. A fermion line can
 also join two gluon subtrees. Each subtree needs its own complete helicity
@@ -127,7 +129,7 @@ files as one model. Copy all the files together and check the digests in
 Run `python3 tests/SM-6-point/physical-model_check.py --build "$work/build"`
 to test both table formats and the rejection of a sign change.
 
-### Run the original six-point experiment
+### Run the six-point calculation in stages
 
 From the repository root, run a six-Higgs example using fresh output paths.
 
@@ -256,7 +258,8 @@ family. The worker honors the same locks as the original pool. It records
 the executable checksum and skips completed work. A failed comparison
 stays available for inspection until an explicit retry.
 
-To test which rows this prescription needs, enable CMake testing and run
+To test all three input selections and the original fit's sensitivity to each
+omitted row, enable CMake testing and run
 
 ```sh
 cmake --build "$work/build" --target test_four_point_sewing
@@ -264,12 +267,28 @@ python3 tests/SM-6-point/sewing_seeds_check.py --root . \
   --binary "$work/build/native/test_four_point_sewing" --omit-each
 ```
 
-Each trial removes one row from a temporary model. It appends one and
+The signed checks first run with model 1 alone and then with the two
+paired controls. Each omission trial removes one row from a
+temporary copy of the original nine-amplitude model. It appends one and
 then two Higgs bosons to the omitted process, or a positive and then a
 negative gluon for the four-gluon input. The five-point control looks for
 a signed difference from model 2. The six-point control requires a signed
 counterexample from the independent Feynman calculation. These tests measure
-the dependence on each row with the present helicity and matching conventions.
+the dependence on each row of that original fit.
+
+For a full check of any one process, including its physical residues and
+100,000 signed Feynman comparisons, use the new seed directory. For
+example, test the four-point `hhZZ` amplitude and then two internal `Z`
+lines with the same Higgs pair.
+
+```sh
+test_sewing="$work/build/native/test_four_point_sewing"
+"$test_sewing" . --seed-models "$work/seeds" --validate h h Z Z
+"$test_sewing" . --seed-models "$work/seeds" --validate ne Ne nm Nm h h
+```
+
+This check accepts four through seven external legs. The lower amplitudes
+enter only after sewing. Use a separate run for MadGraph.
 
 ### Compare sewing with ordinary construction
 
@@ -534,7 +553,7 @@ count was used.
 | 5 | 1,418 | 572 | 389 | 0 | 457 |
 | 6 | 5,235 | 4,647 | 563 | 4 | 21 |
 
-The nine sewing flags and the 71 cubic rows are unchanged. The native
+That reduction preserved the original nine sewing flags and 71 cubic rows. The native
 reader reproduced all 7,010 selected expressions after canonicalization,
 with no nonphysical denominators. The six-point table now takes four parts.
 The two higher-multiplicity samples are outside this model.

@@ -1,4 +1,7 @@
 #include "sewing_model.hpp"
+#include "high_energy_chart.hpp"
+#include "pole_fit.hpp"
+#include "validation_color.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -62,7 +65,49 @@ std::set<legs> required_contacts(const model& cubic) {
     return needed;
 }
 
+// Offline flag discovery only. Never discard an independent interaction
+// just because the tensor shapes in the cubic file look familiar.
+bool agrees_with_catalog(const generation::matched_vertices& blocks, const model& reference,
+                         const legs& p) {
+    std::size_t trees = 0;
+    const auto sewn = generation::sew_matched_trees(blocks,p,trees);
+    Algebra a;
+    std::vector<Id> masses;
+    std::vector<int> colors;
+    for (const auto& name : p) {
+        const auto& species = reference.particle(name);
+        masses.push_back(a.parse(species.mass));
+        colors.push_back(species.color==3 && species.antiname==name ? -3 : species.color);
+    }
+    a.setKinematics(masses,{});
+    const auto f = validation_detail::import_expression(a,sewn);
+    const auto g = validation_detail::import_expression(a,reference.retrieve_amplitude(p));
+    if (f==g) return true;
+    validation_detail::fundamental_color_projections projection(a,colors);
+    const auto pairs = projection.independent_components({f,g});
+    const auto points = pole_fit::model_points(a,blocks.vertices,{f,g},{175,187});
+    if (points.empty() || pairs.empty()) return false;
+    for (const auto& point : points) {
+        unsigned accepted = 0;
+        for (unsigned j=0; j<32 && accepted<4; ++j) try {
+            if (!equal_at_external_point(a,pairs,34231+j,point)) return false;
+            ++accepted;
+        } catch (const residue_singular&) {}
+        if (accepted<4) return false;
+    }
+    return true;
+}
+
 } // namespace
+
+sewing_model make_sewing_model(const model& elementary) {
+    if (elementary.has_sewing_flags()) return make_sewing_model(elementary,elementary);
+    const auto cubics = elementary.cubic_inputs(elementary);
+    std::vector<legs> selected;
+    auto blocks = generation::collect_cubic_sewings(cubics,elementary,true,selected);
+    // A local scalar vertex cannot serve as an independent residue target.
+    return {std::move(blocks),std::move(selected),cubics,elementary};
+}
 
 sewing_model make_sewing_model(const model& elementary, const model& complete_four) {
     if (complete_four.has_sewing_flags()) {
@@ -78,6 +123,28 @@ sewing_model make_sewing_model(const model& elementary, const model& complete_fo
         if (q.name != p.name || q.antiname != p.antiname || q.spin2 != p.spin2 ||
             q.color != p.color || q.mass != p.mass)
             throw std::invalid_argument("Incompatible sewing species " + p.name);
+    }
+    const bool scalar_inputs = std::all_of(complete_four.vertices().begin(),complete_four.vertices().end(),
+        [&](const auto& row) {
+            return row.legs.size()==3 || (row.legs.size()==4 &&
+                std::all_of(row.legs.begin(),row.legs.end(),[&](const auto& leg) {
+                    return cubics.particle(leg).spin2==0;
+                }));
+        });
+    if (scalar_inputs) {
+        std::vector<legs> selected;
+        auto blocks = generation::collect_cubic_sewings(cubics,complete_four,false,selected);
+        if (!elementary.same_catalog(complete_four)) {
+            for (const auto& row : elementary.vertices()) {
+                if (row.legs.size()<=3) continue;
+                if (row.legs.size()>4) throw std::invalid_argument("Unsupported higher interaction");
+                if (std::none_of(blocks.vertices.vertices().begin(),blocks.vertices.vertices().end(),
+                    [&](const auto& v){return signature(v.legs)==signature(row.legs);}))
+                    throw std::invalid_argument("Missing sewing input for " + label(row.legs));
+            }
+        }
+        return {std::move(blocks),std::move(selected),complete_four,
+                elementary.same_catalog(complete_four) ? cubics : elementary};
     }
     auto required = required_contacts(cubics);
     // An independent elementary table can declare additional interactions,
@@ -100,6 +167,29 @@ sewing_model make_sewing_model(const model& elementary, const model& complete_fo
                                     label(*required.begin()));
     if (complete_four.is_sewing_four_point() && selected.size() != complete_four.vertices().size())
         throw std::invalid_argument("Could not reproduce every four-point sewing input");
+    // An unmarked table can have additional local data. First discover the
+    // independent contacts in the older basis. Reduce the table only if the
+    // cubic prescription reproduces all of them with their signs and colors.
+    // Explicit restricted tables retain their requested input set.
+    if (!complete_four.is_sewing_four_point() && !selected.empty()) {
+        auto scalars = cubics;
+        for (const auto& p : selected)
+            if (std::all_of(p.begin(),p.end(),[&](auto& n){ return cubics.particle(n).spin2==0; }))
+                scalars = add_local_remainder(scalars,p,complete_four.retrieve_amplitude(p));
+        std::vector<legs> inputs;
+        std::optional<generation::matched_vertices> derived;
+        try {
+            derived = generation::collect_cubic_sewings(cubics,scalars,false,inputs);
+        } catch (const std::invalid_argument&) {
+            // The validated four-point matching remains available for
+            // nonminimal tensors and nonstandard scalar representations.
+        }
+        if (derived && derived->corrections==selected.size() &&
+            std::all_of(selected.begin(),selected.end(),[&](const auto& p) {
+                return agrees_with_catalog(*derived,complete_four,p);
+            }))
+            return {std::move(*derived),std::move(inputs),complete_four,same ? cubics : elementary};
+    }
     return {std::move(*matched), std::move(selected), complete_four, same ? cubics : elementary};
 }
 
@@ -108,15 +198,43 @@ sewing_model make_sewing_model(const model& elementary, const model& complete_fo
 // which has no cache of its own, to avoid retaining a reference to ourselves.
 struct sewing_cache {
     std::mutex lock;
-    std::shared_ptr<const sewing_model> single, paired;
+    std::shared_ptr<const sewing_model> single, paired, elementary;
+    bool ineligible = false;
 };
 
 std::shared_ptr<sewing_cache> new_sewing_cache() {
     return std::make_shared<sewing_cache>();
 }
 
+std::shared_ptr<const sewing_model> model::elementary_sewing_inputs() const {
+    if (!sewing_cache_ || has_sewing_flags()) return {};
+    const std::lock_guard<std::mutex> guard(sewing_cache_->lock);
+    if (sewing_cache_->ineligible) return {};
+    if (sewing_cache_->elementary) return sewing_cache_->elementary;
+    // Automatic selection accepts just cubic rows and local scalar constants.
+    // An additional interaction needs its own prescription. A full catalog
+    // must never be mistaken for a list of elementary vertices.
+    for (const auto& v : vertices()) {
+        if (v.legs.size()==3) continue;
+        if (v.legs.size()!=4 || std::any_of(v.legs.begin(),v.legs.end(),
+                [&](const auto& name){return particle(name).spin2!=0;})) {
+            sewing_cache_->ineligible = true;
+            return {};
+        }
+    }
+    try {
+        // The saved model owns its particles and algebra, never the cache
+        // in which it is stored.
+        sewing_cache_->elementary = std::make_shared<sewing_model>(make_sewing_model(model(data_)));
+    } catch (const std::invalid_argument&) {
+        sewing_cache_->ineligible = true;
+        return {};
+    }
+    return sewing_cache_->elementary;
+}
+
 std::shared_ptr<const sewing_model> model::matched_sewing_inputs(const model* elementary) const {
-    if (!sewing_cache_) throw std::invalid_argument("Expected a catalog with sewing flags");
+    if (!has_sewing_flags() || !sewing_cache_) throw std::invalid_argument("Expected a catalog with sewing flags");
     if (elementary && elementary->parameter_scope() != parameter_scope())
         throw std::invalid_argument("Sewing requires compatible parameter scopes");
     const bool paired = elementary && !same_catalog(*elementary);

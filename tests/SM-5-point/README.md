@@ -321,7 +321,8 @@ one construction stage exceeds three minutes. That family stays pending. Signed
 physics checks, precision replays and external validations can run to completion.
 Omitting the option gives every construction stage unlimited time.
 
-The worked C++ example calls the general constructor for each selected process. Use
+The worked C++ example sews the 71 cubic interactions and the local
+`hhhh` vertex from model 1. It uses model 2 to check the residues. Use
 `--retrieve` to read its amplitude from SM model 2 and run the same independent
 checks. A new run needs only the models and the configured validation programs.
 The family and case filters can select a single calculation.
@@ -350,7 +351,7 @@ the external particle inventory.
 
 The 36 simultaneous bijective quark/lepton generation maps are copied from
 the four-point factorization catalog. Every rebuild checks each map against
-all 74 ordered elementary vertex expressions and every particle's mass,
+all 72 ordered elementary vertex expressions and every particle's mass,
 spin, color, chirality and antiparticle role. Widths are not included in this
 bare-tree equivalence. First-generation representatives are preferred, with
 the equality and distinct-flavor patterns preserved. No parity or charge

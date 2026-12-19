@@ -55,10 +55,10 @@ sm_six::direct_options arguments(int argc, char** argv) {
 }
 
 int check(const fs::path& root, const fs::path& output, const sm_six::direct_options& run,
-          const model& cubics, const validation_options& options) {
+          const model& primary, const validation_options& options) {
     // All tests, even in a single combined invocation, operate on the saved graph.
     // Never import the existing amplitude for the multiplicity being constructed.
-    const auto result = sm_six::read_direct(output, run.legs, sm_six::ordered_masses(cubics, run.legs));
+    const auto result = sm_six::read_direct(output, run.legs, sm_six::ordered_masses(primary, run.legs));
     const auto max_lower = run.legs.size() - 1;
     const model lower(root / "models", 2, "SM", max_lower);
     const auto extra = lower.nonphysical_denominators(run.legs, result);
@@ -89,7 +89,7 @@ int check(const fs::path& root, const fs::path& output, const sm_six::direct_opt
         return 0;
     }
 
-    amplitude audit(run.legs, cubics, lower);
+    amplitude audit(run.legs, primary, lower);
     audit.set_feynman_model(model(root / "tests/reference-models/calchep", 1, "Feynman"));
     const auto report = audit.validate(result, options);
     sm_six::save_checks(output, report);
@@ -146,17 +146,17 @@ int main(int argc, char** argv) try {
         if (!run.source.empty()) inputs << "Frozen source " << run.source << '\n';
         write_text(output / "inputs.txt", inputs.str());
         std::cout << inputs.str() << std::flush;
-        const model cubics(run.seeds, 1, "SM");
-        sm_six::verify_multiplicity(cubics, 3, 71);
+        const model primary(run.seeds, 1, "SM");
+        sm_seeds::elementary_only(primary);
         if (run.source.empty()) {
             stage = "Sew from restricted inputs";
-            sm_six::freeze_direct(output, run, cubics);
+            sm_six::freeze_direct(output, run, primary);
         } else {
             stage = "Check frozen provenance";
             sm_six::reuse_direct(run.source, output, run.seeds, false);
         }
         stage = "Check frozen graph";
-        return check(root, output, run, cubics, options);
+        return check(root, output, run, primary, options);
     } catch (const reconstruction_unresolved& e) {
         direct_status(output, stage == "Sew from restricted inputs" ? "CONSTRUCTION_UNRESOLVED"
                                                                    : "VALIDATION_UNRESOLVED",

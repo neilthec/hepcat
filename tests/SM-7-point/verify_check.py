@@ -23,7 +23,7 @@ class Receipts(unittest.TestCase):
         for d in [self.mg, *self.signed]:
             (d / "expressions").mkdir(parents=True)
             (d / "status").write_text("MG_PASS" if d == self.mg else "SIGNED_PASS")
-            (d / "sewing-inputs.json").write_text(json.dumps(dict(schema=1, inputs=seeds)))
+            (d / "sewing-inputs.json").write_text(json.dumps(dict(schema=2, inputs=seeds)))
         for i, h in enumerate(["++", "-+", "+-", "--"]):
             states.append([2 if v == "+" else -2 for v in h] + [0] * 5)
             legs = ["A." + sign for sign in h] + ["h"] * 5
@@ -56,6 +56,33 @@ class Receipts(unittest.TestCase):
         report = dict(Rows=self.rows, Passed=True, Status="PASS", Seed=42, ReferenceBuildJSON=json.dumps(self.reference))
         (self.mg / "madgraph-comparison.json").write_text(json.dumps(report))
         return audit["verify"](self.signed[::-1], self.mg, self.legs, 10000, 42, signed_points=3, signed_seed=12)
+
+    def test_sewing_inputs(self):
+        manifest = json.loads((self.mg / "sewing-inputs.json").read_text())
+        self.assertEqual(manifest["inputs"]["amps2.mdl"], [dict(legs=["h"] * 4)])
+        manifest["inputs"]["amps2.mdl"] = [dict(legs=list(p)) for p in audit["legacy_four_point"]]
+        (self.mg / "sewing-inputs.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "Invalid restricted"):
+            self.check()
+        manifest["schema"] = 1
+        (self.mg / "sewing-inputs.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "Different sewing inputs"):
+            self.check()
+        for d in self.signed:
+            (d / "sewing-inputs.json").write_text(json.dumps(manifest))
+        self.assertEqual(self.check()["status"], "PASS")
+
+    def test_elementary_sewing(self):
+        manifest = audit["seed_catalog"]["build"](audit["ROOT"] / "models", self.mg.parent / "seeds")
+        self.assertEqual(manifest["schema"], 3)
+        self.assertEqual(set(manifest["inputs"]), {"amps1.mdl"})
+        for d in [self.mg, *self.signed]:
+            (d / "sewing-inputs.json").write_text(json.dumps(manifest))
+        self.assertEqual(self.check()["status"], "PASS")
+        manifest["inputs"]["amps2.mdl"] = [dict(legs=["h"] * 4)]
+        (self.mg / "sewing-inputs.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "Invalid elementary"):
+            self.check()
 
     def test_split(self):
         result = self.check()

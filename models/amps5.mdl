@@ -1,6 +1,5 @@
 QED AllSpurious
  Amplitudes
-SewingModel 0
 P1   |P2   |P3   |P4   |>   Factor                   <|> Amplitude/Factor
 e | E | A.+ |  | -Sqrt[2]*EE | x12*<12>
 e | E | A.- |  | -Sqrt[2]*EE | xt12*[12]

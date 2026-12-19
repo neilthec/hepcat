@@ -268,10 +268,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
   staged.direct_sewn_ = false;
   // In a four-point diagram calculation both sides of every cut are
   // cubic, so a generated pair already contains the complete targets.
-  if (sewing_model_ && !staged.channels_model_ && particles_.size() == 4 &&
+  if (vertices_model_ && !staged.channels_model_ && particles_.size() == 4 &&
       (options.method == method::diagrams || options.method == method::ordered ||
        options.ordered_transverse_reconstruction))
-    staged.attach_channels(sewing_validation_model(*sewing_model_));
+    staged.attach_channels(sewing_model_ ? sewing_validation_model(*sewing_model_) : *vertices_model_);
   construction_report report;
   auto run = [&](const char *name, auto action) {
     if (options.progress)
@@ -446,24 +446,36 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     staged.sewing_model_ = staged.channels_model_->matched_sewing_inputs(&*staged.vertices_model_);
   // An explicit cyclic pole preference or custom completion inputs still
   // select their normal routes. A restricted file pair cannot provide those.
-  if (staged.sewing_model_ && request_matched && (!flagged || can_match)) {
+  const bool restricted = staged.sewing_model_ && !staged.channels_model_;
+  if (request_matched && can_match && !staged.sewing_model_ && staged.vertices_model_ &&
+      (!staged.channels_model_ || staged.channels_model_->sewing_cache_)) {
+    staged.sewing_model_ = staged.vertices_model_->elementary_sewing_inputs();
+    if (!staged.sewing_model_ && !staged.channels_model_)
+      throw std::invalid_argument("No supported elementary sewing prescription. Supply complete elementary inputs or a lower-amplitude catalog.");
+  }
+  if (staged.sewing_model_ && request_matched && (restricted || can_match)) {
     if (policy != generation_references::physical || custom_inputs ||
         supplied(staged.diagrams_) || supplied(staged.products_))
       throw std::invalid_argument("Direct sewing requires physical poles and no manual inputs or completion bases");
     if (particles_.size() < 4)
       throw std::invalid_argument("Direct sewing requires at least four external legs");
+    // A local scalar vertex is not a complete four-point amplitude. When
+    // the same table is supplied twice, only the cubics can check residues.
+    if (staged.channels_model_ && staged.vertices_model_->same_catalog(*staged.channels_model_) &&
+        !flagged && !restricted)
+      staged.channels_model_ = staged.sewing_model_->four_point;
     staged.vertices_model_ = staged.sewing_model_->blocks.vertices;
     staged.diagrams_.clear();
     staged.products_.clear();
     staged.diagrams_generated_ = staged.channels_generated_ = false;
     staged.direct_sewn_ = true;
     report.first_method = report.final_method = method::sewing;
-    report.selection_reason = requested == method::automatic ? "Matched sewing model" : "Forced direct sewing";
+    report.selection_reason = requested == method::automatic ? "Sew elementary interactions" : "Forced direct sewing";
     const bool cubic_only = staged.sewing_model_->inputs.empty();
     // At low multiplicity also keep the explicit sewing for the signed
     // reduction check. Avoid building a factorial sum for longer lines.
     if (!(cubic_only && particles_.size() >= 6 && contract_line(true))) {
-      run("Sew matched three- and four-point inputs", [&] {
+      run("Sew cubic interactions and independent four-point inputs", [&] {
         staged.completed_ = generation::sew_matched_trees(staged.sewing_model_->blocks, particles_,
                                                           report.sewing_elementary_trees);
       });
@@ -482,7 +494,10 @@ const amp_expression &amplitude::construct(const construct_options &options) {
     }
     staged.high_energy_result_ = staged.completed_;
     staged.report_ = {};
-    staged.report_.route = "FourPointMatchedSewing";
+    const auto& inputs = staged.sewing_model_->four_point.vertices();
+    const bool elementary_only = std::all_of(inputs.begin(),inputs.end(),
+        [](const auto& row) { return row.legs.size() == 3; });
+    staged.report_.route = elementary_only ? "ElementarySewing" : "FourPointMatchedSewing";
     staged.high_energy_report_ = {};
     staged.high_energy_report_.route = staged.report_.route;
     staged.high_energy_report_.bound = options.high_energy.energy_bound.value_or(4 - int(masses_.size()));

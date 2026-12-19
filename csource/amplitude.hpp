@@ -56,7 +56,7 @@ struct high_energy_report {
 };
 
 
-// With matched sewing inputs, automatic means direct sewing. Other models
+// With elementary or matched inputs, automatic means direct sewing. Other models
 // retain the ordinary/ordered policy. "diagrams" names the ordinary method.
 enum class reconstruction_method { automatic, ordinary, ordered, sewing, diagrams = ordinary };
 

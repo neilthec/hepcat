@@ -82,6 +82,8 @@ class model {
     // A catalog may declare zero four-point inputs. Cubics are always implicit.
     bool has_sewing_flags() const;
     model sewing_inputs() const;
+    // Request the legacy factorization selection on this view, without
+    // changing either the elementary model or a file on disk.
     model without_sewing_flags() const;
     std::shared_ptr<const sewing_model> matched_sewing_inputs(const model* elementary = nullptr) const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
@@ -97,7 +99,10 @@ class model {
     parameter_points parameter_probes(const std::vector<std::string>& active_parameters, unsigned variant) const;
 
   private:
+    friend class amplitude;
+    std::shared_ptr<const sewing_model> elementary_sewing_inputs() const;
     friend model add_local_remainder(const model&, const std::vector<std::string>&, const amp_expression&);
+    friend sewing_model make_sewing_model(const model&);
     friend sewing_model make_sewing_model(const model&, const model&);
     friend model sewing_validation_model(const sewing_model&, const model*);
     bool same_catalog(const model&) const;

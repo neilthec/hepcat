@@ -2,7 +2,7 @@
 """Run the fixed-input sewing experiment, retaining the exact candidate for every audit.
 
 Install a native runner as WORK/native, its checkout as WORK/checkout and the
-cubic-only and four-point models as WORK/seeds. Supply manifest.tsv from
+restricted model directory as WORK/seeds. Supply manifest.tsv from
 inventory.py. A new campaign fixes the full input hash before the first job.
 Run 'init', then 'work --phase probe' and 'work --phase audit' for each shard.
 A signed screen can find a counterexample quickly. Every frozen expression,
@@ -46,8 +46,13 @@ def prepare(work, shards, base_seed):
     files = [work/'native', work/'manifest.tsv', work/'seeds/sewing-inputs.json', *sorted((work/'seeds').glob('*.mdl'))]
     files.extend(model_inputs(work/'checkout/models', 2))
     files.extend(model_inputs(work/'checkout/tests/reference-models/calchep', 1))
-    if not (work/'seeds/amps1.mdl').is_file() or not (work/'seeds/amps2.mdl').is_file():
-        raise ValueError('Build the two restricted model files before initializing the campaign')
+    receipt = read(work/'seeds/sewing-inputs.json')
+    expected = {1: {'amps1.mdl', 'amps2.mdl'}, 2: {'amps1.mdl', 'amps2.mdl'}, 3: {'amps1.mdl'}}
+    selected = expected.get(receipt['schema'])
+    actual = {p.name: file_digest(p) for p in (work/'seeds').glob('*.mdl')}
+    if ({name for name in actual if name.startswith('amps')} != selected
+            or set(receipt['inputs']) != selected or actual != receipt['files']):
+        raise ValueError('Rebuild the restricted model directory before initializing the campaign')
     signature = {str(p.relative_to(work)):file_digest(p) for p in files}
     study = work/'study'
     study.mkdir(exist_ok=True)

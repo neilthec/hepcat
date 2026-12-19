@@ -39,9 +39,8 @@ check["model 2 retains the elementary particles, parameters and functions",
  full[[{1,3,4}]] === elementary[[{1,3,4}]]];
 check["every elementary cubic is retained exactly once",
  Select[full[[2]],Length[parts[#]]===3&] === cubics && Length[cubics]===71];
-check["model 1 retains its original elementary quartics",
- Sort[Sort[parts[#]]&/@Select[elementary[[2]],Length[parts[#]]===4&]] ===
- Sort[Sort/@{{"h","h","h","h"},{"W+","W-","h","h"},{"Z","Z","h","h"}}]];
+check["model 1 contains only its cubic interactions and the local hhhh vertex",
+ (parts/@Select[elementary[[2]],Length[parts[#]]=!=3&])==={{"h","h","h","h"}}];
 check["model 2 contains the complete three-, four- and five-point tables",
  Length[full[[2]]]===Length[cubics]+Length[fours]+Length[fives] &&
  Length[fours]===357 && Length[fives]===1418];

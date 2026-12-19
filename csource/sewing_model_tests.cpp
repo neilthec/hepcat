@@ -104,8 +104,9 @@ void check_direct(amplitude& amp, construct_options settings, bool complete) {
     const auto& report = amp.last_construction();
     require(report.first_method == reconstruction_method::sewing &&
             report.final_method == reconstruction_method::sewing &&
-            amp.last_factorization().route == "FourPointMatchedSewing" &&
-            amp.diagrams().empty(), "marked input must go straight to sewing");
+            (amp.last_factorization().route == "FourPointMatchedSewing" ||
+             amp.last_factorization().route == "ElementarySewing") &&
+            amp.diagrams().empty(), "expected direct sewing");
     const auto& check = report.validation;
     std::cout << "Checked " << passed_poles(check) << " residues, skipped "
               << check.skipped_residues.size() << std::endl;
@@ -124,7 +125,7 @@ int main(int argc, char** argv) try {
     fs::create_directory(tables);
     for (int n = 1; n <= 5; ++n) unmarked_copy(src, tables, n);
     const model original(tables, 2, "SM");
-    check_update(tables, 1, 2, 9);
+    check_update(tables, 1, 2, 1);
     check_update(tables, 3, 4, 0);
     check_update(tables, 3, 5, 0);
     std::cout << "Build matched SM inputs" << std::endl;
@@ -133,23 +134,21 @@ int main(int argc, char** argv) try {
     const model cubic(sm, 1, "SM"), four(sm, 2, "SM"), full(src, 2, "SM", 5);
     require(cubic.is_sewing_cubic() && four.is_sewing_four_point() && cubic.vertices().size()==71,
             "missing SM markers or cubics");
-    std::set<legs> expected = {{"h","h","h","h"}, {"W+","W-","h","h"}, {"Z","Z","h","h"},
-        {"W+","W-","W+","W-"}, {"W+","W-","Z","Z"}, {"W+","W-","Z","A.+"},
-        {"W+","W-","Z","A.-"}, {"W+","W-","A.+","A.-"}, {"G.+","G.+","G.-","G.-"}};
+    std::set<legs> expected = {{"h","h","h","h"}};
     const model regenerated(tables, 2, "SM");
     const auto assert_flags = [&](const model& catalog) {
         require(catalog.has_sewing_flags(), "SM catalog lacks sewing flags");
         std::set<legs> flags;
         for (const auto& v : catalog.vertices())
             if (v.sewing_input) flags.insert(v.legs);
-        require(flags.size()==9, "expected nine distinct SM flags");
+        require(flags.size()==1, "expected the scalar input only");
         for (const auto& v : four.vertices())
             require(flags.count(v.legs)==1, "SM sewing flag differs from the generated pair");
     };
-    assert_flags(full);
+    require(!full.has_sewing_flags(), "The full SM table should not require flags");
     assert_flags(regenerated);
-    require(full.sewing_inputs().vertices().size()==80, "unexpected SM construction inputs");
-    const model only_three(src, 2, "SM", 3);
+    require(regenerated.sewing_inputs().vertices().size()==72, "unexpected SM construction inputs");
+    const model only_three(tables, 2, "SM", 3);
     rejects([&] { only_three.sewing_inputs(); }, "silently dropped required SM four-point inputs");
     for (const auto& v : four.vertices()) {
         auto row = std::find_if(expected.begin(), expected.end(), [&](const legs& names) {
@@ -163,7 +162,7 @@ int main(int argc, char** argv) try {
     }
     require(expected.empty(), "missing SM input");
     const auto inputs = make_sewing_model(cubic, four);
-    require(inputs.blocks.corrections==9, "expected nine fitted contacts");
+    require(inputs.blocks.corrections==9, "expected nine collected products from one input");
     construct_options settings;
     settings.validation.seed = 721833;
     settings.workers = 1;
@@ -206,21 +205,48 @@ int main(int argc, char** argv) try {
     std::cout << "Method selection" << std::endl;
     const model elementary(src, 1, "SM");
     require(!elementary.has_sewing_flags(), "elementary model was marked");
+    require(elementary.vertices().size()==72 &&
+            std::count_if(elementary.vertices().begin(),elementary.vertices().end(),
+                [&](const auto& row){return row.legs==h4;})==1, "unexpected elementary interactions");
+    amplitude minimal(h6,elementary);
+    settings.reference_amplitude = audited.final_amplitude();
+    check_direct(minimal,settings,false);
+    settings.reference_amplitude.reset();
+    require(minimal.last_factorization().route=="ElementarySewing" &&
+            minimal.last_construction().validation.skipped_residues.size()==25,
+            "mistook a local four-Higgs interaction for a full lower amplitude");
+    amplitude duplicated(h5,elementary,elementary);
+    check_direct(duplicated,settings,false);
+    for (const legs pair : {legs{"Z","Z"},legs{"W+","W-"}}) {
+        const legs p{"h","h",pair[0],pair[1]};
+        amplitude direct(p,elementary);
+        settings.reference_amplitude = full.retrieve_amplitude(p);
+        check_direct(direct,settings,true);
+        require(passed_poles(direct.last_construction().validation)==3,"missing cubic residue");
+        settings.method = reconstruction_method::diagrams;
+        direct.construct(settings);
+        require(direct.last_construction().final_method==reconstruction_method::ordinary &&
+                direct.last_construction().validation.passed(),"ordinary reconstruction from cubics");
+        settings.method = reconstruction_method::automatic;
+        check_direct(direct,settings,true);
+        settings.reference_amplitude.reset();
+    }
     amplitude normal(h4, elementary, original);
-    normal.construct(settings);
-    require(normal.last_construction().final_method==reconstruction_method::ordinary, "changed ordinary defaults");
-    amplitude from_catalog(h6, full);
+    check_direct(normal,settings,true);
+    amplitude old_catalog(h5,regenerated);
+    check_direct(old_catalog,settings,true);
+    amplitude from_catalog(h6,elementary,full);
     settings.reference_amplitude = audited.final_amplitude();
     check_direct(from_catalog, settings, true);
     settings.reference_amplitude.reset();
     require(passed_poles(from_catalog.last_construction().validation)==25,
-            "flagged catalog lost residue coverage");
-    amplitude with_flags(h4, elementary, full);
-    check_direct(with_flags, settings, true);
+            "full catalog lost residue coverage");
+    amplitude with_lower(h4, elementary, full);
+    check_direct(with_lower, settings, true);
     settings.method = reconstruction_method::diagrams;
-    with_flags.construct(settings);
-    require(with_flags.last_construction().final_method==reconstruction_method::ordinary &&
-            !with_flags.diagrams().empty(), "flags defeated diagram override");
+    with_lower.construct(settings);
+    require(with_lower.last_construction().final_method==reconstruction_method::ordinary &&
+            !with_lower.diagrams().empty(), "could not override sewing");
     settings.method = reconstruction_method::automatic;
     amplitude toggle(h4, cubic, four);
     check_direct(toggle, settings, true);
@@ -256,19 +282,16 @@ int main(int argc, char** argv) try {
     check_direct(four_fermions, settings, true);
     const model vertices(src,3,"QED"), spurious(src,5,"QED",4);
     require(!vertices.has_sewing_flags(), "QED elementary model was marked");
-    for (const auto* table : {&catalog, &spurious})
-        require(table->has_sewing_flags() &&
-                std::none_of(table->vertices().begin(), table->vertices().end(),
-                    [](const auto& v) { return v.sewing_input; }), "QED must declare zero local inputs");
-    require(model(src,4,"QED",3).sewing_inputs().vertices().size()==2, "QED needs only cubics");
-    amplitude qed_catalog(electrons, catalog);
+    require(!catalog.has_sewing_flags() && !spurious.has_sewing_flags(), "unexpected QED flags");
+    amplitude qed_catalog(electrons, vertices);
     check_direct(qed_catalog, settings, true);
     const legs mixed{"e","E","A.+","A.-"};
     settings.reference_amplitude = catalog.retrieve_amplitude(mixed);
     amplitude emission(mixed, vertices, catalog);
     check_direct(emission, settings, true);
     require(emission.final_amplitude().complexity() <= 10, "lost the mixed endpoint contraction");
-    rejects([&] { amplitude conflict(mixed, catalog, spurious); }, "accepted different sewing catalogs");
+    const model old_qed(tables,4,"QED"), old_cyclic(tables,5,"QED");
+    rejects([&] { amplitude conflict(mixed, old_qed, old_cyclic); }, "accepted different sewing catalogs");
     const model through_five(src, 4, "QED", 5);
     for (const auto& [labels, bound] : std::vector<std::pair<legs, std::size_t>>{
             {{"e","E","A.+","A.+"}, 1}, {{"e","E","A.-","A.-","A.-"}, 27},
@@ -287,7 +310,11 @@ int main(int argc, char** argv) try {
     settings.pole_preference = generation_references::cyclic;
     amplitude cyclic(mixed, vertices, spurious);
     cyclic.construct(settings);
-    require(cyclic.last_factorization().route != "FourPointMatchedSewing" &&
+    emission.construct(settings);
+    require(emission.last_factorization().route != "ElementarySewing" &&
+            emission.last_construction().validation.passed() &&
+            cyclic.last_factorization().route != "ElementarySewing" &&
+            cyclic.last_factorization().route != "FourPointMatchedSewing" &&
             cyclic.last_construction().validation.passed(), "physical sewing overrode cyclic references");
     rejects([&]{ amplitude bad(h5,cubic,full); }, "accepted a mismatched input pair");
     std::ofstream(sm/"amps2.mdl",std::ios::trunc) << "incomplete\n";

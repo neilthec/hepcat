@@ -18,7 +18,9 @@ import shlex
 ROOT = Path(__file__).resolve().parents[2]
 SIX = ROOT / "tests/SM-6-point"
 physical = runpy.run_path(str(SIX / "physical-external.py"))
-four_point = runpy.run_path(str(SIX / "sewing_seeds.py"))["FOUR_POINT_INPUTS"]
+seed_catalog = runpy.run_path(str(SIX / "sewing_seeds.py"))
+four_point = seed_catalog["FOUR_POINT_INPUTS"]
+legacy_four_point = seed_catalog["LEGACY_FOUR_POINT_INPUTS"]
 
 
 def members(legs, *, leg_count=7):
@@ -223,10 +225,21 @@ def verify(signed: list[Path], mg: Path, legs: list[str], points: int, seed: int
     indices = {h: i for i, h in enumerate(family)}
     inputs = json.loads((mg / "sewing-inputs.json").read_bytes())
     rows = inputs["inputs"]
-    if (inputs["schema"] != 1 or set(rows) != {"amps1.mdl", "amps2.mdl"}
-            or len(rows["amps1.mdl"]) != 71 or any(len(r["legs"]) != 3 for r in rows["amps1.mdl"])
-            or sorted(sorted(r["legs"]) for r in rows["amps2.mdl"]) != sorted(map(sorted, four_point))):
-        raise ValueError("Expected the restricted 71 cubic and nine four-point inputs")
+    # A new run reads only model 1. Archive both paired workflows
+    # separately and require identical signed and MadGraph manifests.
+    schema = inputs["schema"]
+    if schema == 3:
+        primary = [r["legs"] for r in rows["amps1.mdl"]]
+        cubics = [tuple(sorted(p)) for p in primary if len(p) == 3]
+        if (set(rows) != {"amps1.mdl"} or len(cubics) != 71 or len(set(cubics)) != 71
+                or [p for p in primary if len(p) != 3] != [["h"] * 4]):
+            raise ValueError("Invalid elementary sewing inputs")
+    else:
+        expected = {1: legacy_four_point, 2: four_point}.get(schema)
+        if (expected is None or set(rows) != {"amps1.mdl", "amps2.mdl"}
+                or len(rows["amps1.mdl"]) != 71 or any(len(r["legs"]) != 3 for r in rows["amps1.mdl"])
+                or sorted(sorted(r["legs"]) for r in rows["amps2.mdl"]) != sorted(map(sorted, expected))):
+            raise ValueError("Invalid restricted sewing inputs for this schema")
     graphs = construction(mg, family, indices, inputs, {"MG_PASS", "PASS"})
     if graphs.keys() != family.keys():
         raise ValueError("Missing MadGraph construction states")

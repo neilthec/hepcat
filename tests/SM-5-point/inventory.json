@@ -8,7 +8,7 @@
   "PermutationConvention": "One-based source-slot to target-slot bijections. Apply HEPCAT typed relabeling, including fermion conventions; no numerical phase fitting or parity/conjugation reduction is used.",
   "FlavorConvention": "Only the 36 certified simultaneous bijective quark/lepton generation maps are used. Representative relations do not mark a case or numerical validation complete.",
   "Files": {
-    "models/amps1.mdl": "2c45632e6322fa4610f906e3747a8b9a15ee0370b875a79c5c059b86090d62b6",
+    "models/amps1.mdl": "751f6542aa30a3dbebbcec1fa546792c44d71226ce2e96a7c937be2540397e33",
     "models/prtcls1.mdl": "e1fac239bac11069b1bd6228b44bb0f6b298b6f4de207f094fef3b3c2b37cee8",
     "models/vars1.mdl": "84ee802c3b439afb0d5720bf7687a261a731b36e05ee6de9772692a5b1443ec8",
     "models/func1.mdl": "d8324bfd399b39e34f904dc8dbd57c7a0ea7d7b8048ab9439de2f2f3db10cab2",
@@ -16,7 +16,7 @@
   },
   "Summary": {
     "CubicVertices": 71,
-    "QuarticVertices": 3,
+    "QuarticVertices": 1,
     "FourLegCubicTreeMultisets": 359,
     "TreeSupportedCases": 1420,
     "Cases": 1422,
@@ -2081,217 +2081,217 @@
   "FlavorCertificates": [
     {
       "Map": 0,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 1,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 2,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 3,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 4,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 5,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 6,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 7,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 8,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 9,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 10,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 11,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 12,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 13,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 14,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 15,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 16,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 17,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 18,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 19,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 20,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 21,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 22,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 23,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 24,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 25,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 26,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 27,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 28,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 29,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 30,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 31,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 32,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 33,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 34,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     },
     {
       "Map": 35,
-      "ElementaryVertices": 74,
+      "ElementaryVertices": 72,
       "ParticleRoles": 34,
       "Status": "EXACT_ROW_MATCH"
     }
@@ -2595,7 +2595,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_7446a494c4a7",
@@ -2657,7 +2656,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_d104ea79c141",
@@ -2720,7 +2718,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_24843ff1e5fe",
@@ -2781,7 +2778,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f6c76904211c",
@@ -2966,7 +2962,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_8265082dfef9",
@@ -3029,7 +3024,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_579ad80e96b9",
@@ -4968,7 +4962,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_92e2210bc1af",
@@ -5029,7 +5022,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_12f5b131b136",
@@ -5090,7 +5082,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_268bfd2334c3",
@@ -5151,7 +5142,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_33c3db088b44",
@@ -5212,7 +5202,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_42d2baa06efc",
@@ -5273,7 +5262,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_de9e05710e5e",
@@ -5334,7 +5322,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f47f37de5e38",
@@ -5395,7 +5382,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_caa5ca0e3ee5",
@@ -6851,7 +6837,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_232ad70370e0",
@@ -6973,7 +6958,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_6fdc186a74a1",
@@ -7035,7 +7019,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_b23cea26bb30",
@@ -7157,7 +7140,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f13b4237bc07",
@@ -7401,7 +7383,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_401530c62b60",
@@ -7523,7 +7504,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_10a73b4e70cc",
@@ -8304,7 +8284,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f47f37de5e38",
@@ -8365,7 +8344,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_caa5ca0e3ee5",
@@ -8426,7 +8404,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_268bfd2334c3",
@@ -8487,7 +8464,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_33c3db088b44",
@@ -8548,7 +8524,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_42d2baa06efc",
@@ -8609,7 +8584,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_de9e05710e5e",
@@ -8670,7 +8644,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_92e2210bc1af",
@@ -8731,7 +8704,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_12f5b131b136",
@@ -9152,7 +9124,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_92e2210bc1af",
@@ -9213,7 +9184,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_12f5b131b136",
@@ -9274,7 +9244,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_268bfd2334c3",
@@ -9335,7 +9304,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_33c3db088b44",
@@ -9396,7 +9364,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_42d2baa06efc",
@@ -9457,7 +9424,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_de9e05710e5e",
@@ -9518,7 +9484,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f47f37de5e38",
@@ -9579,7 +9544,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_caa5ca0e3ee5",
@@ -11035,7 +10999,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_401530c62b60",
@@ -11157,7 +11120,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_10a73b4e70cc",
@@ -11219,7 +11181,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_b23cea26bb30",
@@ -11341,7 +11302,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f13b4237bc07",
@@ -11585,7 +11545,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_232ad70370e0",
@@ -11707,7 +11666,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_6fdc186a74a1",
@@ -13163,7 +13121,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_232ad70370e0",
@@ -13285,7 +13242,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_6fdc186a74a1",
@@ -13347,7 +13303,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_b23cea26bb30",
@@ -13469,7 +13424,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_f13b4237bc07",
@@ -13713,7 +13667,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_401530c62b60",
@@ -13835,7 +13788,6 @@
       ],
       "HasDiagrams": true,
       "Topologies": [
-        "CubicQuartic",
         "ThreeCubics"
       ],
       "RepresentativeID": "sm5_10a73b4e70cc",
