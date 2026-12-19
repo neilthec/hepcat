@@ -12,30 +12,6 @@ using value = std::complex<real>;
 constexpr real pi = 3.141592653589793238462643383279502884L;
 constexpr real eps = std::numeric_limits<real>::epsilon();
 
-// Gauss-Legendre on [0,1]. Each callback takes a node and its weight.
-template<class Fn> void quadrature(unsigned n, Fn sample) {
-    if (n < 2 || n > 1024) throw std::invalid_argument("Triangle order must be 2 to 1024");
-    for (unsigned j=0; j<(n+1)/2; ++j) {
-        real x = std::cos(pi*(j+.75L)/(n+.5L)), slope = 0;
-        for (unsigned it=0;; ++it) {
-            if (it == 64) throw std::runtime_error("Gauss-Legendre root did not converge");
-            real a = 1, b = x;
-            for (unsigned k=2; k<=n; ++k) {
-                const real c = ((2*k-1)*x*b-(k-1)*a)/k;
-                a = b;
-                b = c;
-            }
-            slope = n*(a-x*b)/(1-x*x);
-            const real dx = b/slope;
-            x -= dx;
-            if (std::abs(dx) <= 4*eps) break;
-        }
-        const real w = 1/((1-x*x)*slope*slope);
-        sample((1-x)/2, w);
-        if (2*j+1 < n) sample((1+x)/2, w);
-    }
-}
-
 // After setting y=(1-x)u, integrate 1 and u against 1/(1-rho u-i0).
 // Carry |1-rho| separately to resolve the logarithm at threshold.
 void add_slice(triangle_moments& out, real weight, real product, real s,
@@ -67,16 +43,24 @@ triangle_moments integrate_triangle(real s, unsigned order) {
     // at z=root from both sides, with a fifth power at its logarithmic end.
     const real root = s>4 ? std::sqrt((s-4)/s) : 0;
     const real right = s>4 ? (4/s)/(1+root) : 1; // 1-root
-    quadrature(order, [&](real t, real w) {
-        const real t4=t*t*t*t, delta=t*t4, weight=w*5*t4/2;
-        for (bool inside : {false,true}) {
-            if (inside && root==0) continue;
-            const real width = inside ? root : right;
-            const real step = width*delta;
+    detail::quadrature(order, [&](real t, real w) {
+        auto sample=[&](real step,real weight,bool inside,real complement) {
             const real z = inside ? root-step : root+step;
-            const real complement = inside ? right+step : right*(1-delta);
             const real distance = s>=4 ? (s/4)*step*(z+root) : (4-s)/4+(s/4)*z*z;
-            add_slice(out,weight*width,complement*(1+z)/4,s,distance,inside);
+            add_slice(out,weight,complement*(1+z)/4,s,distance,inside);
+        };
+        const real t4=t*t*t*t, delta=t*t4, weight=w*5*t4/2;
+        sample(right*delta,right*weight,false,right*(1-delta));
+        if (root==0) return;
+        // For light flavors the pole and the endpoint approach each
+        // other. Resolve that scale before traversing the long tail.
+        real edge=std::min(root,8*right);
+        sample(edge*delta,edge*weight,true,right+edge*delta);
+        while (edge<root) {
+            const real next=std::min(root,8*edge);
+            const real step=edge+(next-edge)*t;
+            sample(step,(next-edge)*w/2,true,right+step);
+            edge=next;
         }
     });
     return out;

@@ -1,8 +1,9 @@
-// Close a pair of minimal charged spin-one currents in h -> gamma gamma.
+// Close a pair of minimal charged spin-one currents in h -> gamma gamma and Z gamma.
 // The cycle is kept open until the charged spin sums have been taken.
 // No four-point amplitude table or loop form factor enters this file.
 #include "higgs_vector.hpp"
 #include "higgs_triangle.hpp"
+#include "higgs_zgamma_moments.hpp"
 #include "sewing_model.hpp"
 #include "validation_numeric.hpp"
 #include <algorithm>
@@ -22,7 +23,7 @@ using weights = std::array<rational,3>;
 // Units of the charged mass. x,y,z are the three inverse propagators,
 // t=(k,h), u=(ell,a), v=(ell,b) for the transverse photon dyads.
 // All bracket contractions and cancellations here are exact.
-enum variable { X,Y,Z,T,U,V, variables };
+enum variable { X,Y,Z,T,U,V,R, variables };
 using powers = std::array<int,variables>;
 struct polynomial {
     std::map<powers,rational> terms;
@@ -60,6 +61,7 @@ struct polynomial {
 };
 const auto x=polynomial::var(X), y=polynomial::var(Y), z=polynomial::var(Z);
 const auto t=polynomial::var(T), u=polynomial::var(U), v=polynomial::var(V);
+const auto mass2=polynomial::var(R); // second neutral invariant, in charged mass units
 
 // Linear combinations of five *bispinors*. Pair only via
 // (A,B) = tr[A adj(B)]/2. No off-shell polarization spinor is needed.
@@ -79,10 +81,12 @@ wave operator-(wave r) { for (auto& c:r) c=-c; return r; }
 struct spin_frame {
     int ab;
     polynomial grams[5][5];
-    explicit spin_frame(int transverse) : ab(transverse) {
+    explicit spin_frame(int transverse, bool massive=false) : ab(transverse) {
+        const auto r=massive ? mass2 : polynomial{};
         grams[0][0]=x+1;
         grams[0][1]=grams[1][0]=(x+y*rational(-1))*rational(1,2);
-        grams[0][2]=grams[2][0]=(z+x*rational(-1))*rational(1,2);
+        grams[0][2]=grams[2][0]=(z+x*rational(-1)+r*rational(-1))*rational(1,2);
+        grams[2][2]=r;
         grams[0][3]=grams[3][0]=u;
         grams[0][4]=grams[4][0]=v;
         grams[1][2]=grams[2][1]=t;
@@ -156,7 +160,7 @@ polynomial sew(const spin_frame& f, wave A, wave B, const weights& q) {
 // The translations below hold in the regulated integrals. In particular
 // integral x/(y z) = A-t B, since <ell>_(yz) = (k-h) B/2.
 struct integrals {
-    polynomial tadpole,bubble,triangle,moment;
+    polynomial tadpole,bubble,neutral_bubble,triangle,moment;
     rational uv_norm=0;
 };
 integrals reduce(const polynomial& numerator, int ab) {
@@ -165,15 +169,25 @@ integrals reduce(const polynomial& numerator, int ab) {
         const int i=p[X],j=p[Y],l=p[Z];
         const int trans=p[U]+p[V];
         if (trans%2) continue; // odd under transverse reflection
-        powers s{}; s[T]=p[T];
+        powers s{}; s[T]=p[T]; s[R]=p[R];
         if (trans) {
-            if (p[U]!=1 || p[V]!=1 || i+j+l)
+            if (p[U]!=1 || p[V]!=1 || i+j)
                 throw std::logic_error("Unsupported transverse tensor moment");
-            r.moment.add(s,c*ab);
+            // Integral of U V/(X Y) is (a,b) A/2. Shift along the
+            // massless leg and integrate the transverse derivative in D.
+            if (!l) r.moment.add(s,c*ab);
+            else if (l==1) r.tadpole.add(s,c*ab/2);
+            else throw std::logic_error("Unexpected transverse bubble rank");
         } else if (i+j+l==0) {
             r.triangle.add(s,c);
         } else if (i==1 && j+l==0) {
             r.bubble.add(s,c);
+        } else if (j==1 && i+l==0) {
+            r.neutral_bubble.add(s,c);
+        } else if (j==2 && i+l==0) {
+            // Y/(X Z) = A + t B(q^2) after integration.
+            r.tadpole.add(s,c);
+            ++s[T]; r.neutral_bubble.add(s,c);
         } else if (i==2 && j+l==0) {
             r.tadpole.add(s,c);
             ++s[T]; r.bubble.add(s,-c);
@@ -181,13 +195,17 @@ integrals reduce(const polynomial& numerator, int ab) {
             r.tadpole.add(s,c);
         } else if (i==1 && (j==2 || l==2) && j+l==2) {
             // E.g. y/z -> (k+h)^2/z after translation.
-            ++s[T]; r.tadpole.add(s,2*c);
-        } else if ((i==2 && j+l==1) || (i==1 && j==1 && l==1)) {
-            // Shifted numerator differs by a null momentum or by zero.
-            // Only scaleless constants and odd integrals remain.
+            auto st=s; ++st[T]; r.tadpole.add(st,2*c);
+            ++s[R]; r.tadpole.add(s,c);
+        } else if (i+j+l==3 && i<=2 && j<=2 && l<=2) {
+            // X/Z or Z/X leaves q^2 A. X/Y and Y/X differ by
+            // a null shift. XYZ cancels all three inverse propagators.
+            if (j==1 && (i==2 || l==2)) { ++s[R]; r.tadpole.add(s,c); }
         } else throw std::logic_error("Unexpected inverse propagator in the spin-one cycle");
     }
     // D=4-2 epsilon for loop integration. 4I and B have the same pole.
+    if (!r.neutral_bubble.terms.empty())
+        throw std::logic_error("Neutral bubble did not cancel");
     const auto pole=r.moment*rational(1,4)+r.bubble;
     for (const auto& entry:pole.terms) r.uv_norm+=abs(entry.second);
     for (const auto& entry:r.tadpole.terms) r.uv_norm+=abs(entry.second);
@@ -196,20 +214,23 @@ integrals reduce(const polynomial& numerator, int ab) {
     return r;
 }
 
-real coefficient(const polynomial& q,int power) {
-    powers p{}; p[T]=power;
-    const auto i=q.terms.find(p);
-    return i==q.terms.end()?0:static_cast<real>(i->second.get_d());
+real coefficient(const polynomial& q,int power, real r) {
+    real result=0;
+    for (const auto& [p,c] : q.terms)
+        if (p[T]==power) result+=c.get_d()*std::pow(r,p[R]);
+    return result;
 }
 struct projection {
     real scalar, moment, limit, uv_norm;
     complex value;
 };
 projection project(const spin_frame& f, wave A, wave B, const weights& q,
-                   real tau, const triangle_moments& j) {
+                   real tau, const triangle_moments& j, real r2=0) {
     const auto r=reduce(sew(f,A,B,q),f.ab);
     // 4 I - B = -4 t integral(alpha beta/Delta) by integration by
-    // parts on the parameter triangle. C = -integral(1/Delta).
+    // parts on the parameter triangle. For a massive second leg the
+    // extra term is r2 * integral(y-2y^2)/Delta = 0 by folding y
+    // with 1-y after x=(1-y)u. C = -integral(1/Delta).
     // Divide by the transverse tensor t, retaining the polynomial from
     // the actual spin sums. Its high-energy limit follows from
     // J0 -> 0 and t Jxy = (J0-area)/2, where area=1/2.
@@ -217,9 +238,9 @@ projection project(const spin_frame& f, wave A, wave B, const weights& q,
         if (e.first[T]!=1) throw std::logic_error("Unexpected scalar triangle degree");
     for (const auto& e:r.moment.terms)
         if (e.first[T]>1) throw std::logic_error("Unexpected transverse moment degree");
-    const real c=-coefficient(r.triangle,1);
-    const real slope=-coefficient(r.moment,1);
-    const real m=-coefficient(r.moment,0)+slope*tau;
+    const real c=-coefficient(r.triangle,1,r2);
+    const real slope=-coefficient(r.moment,1,r2);
+    const real m=-coefficient(r.moment,0,r2)+slope*tau;
     return {c,m,-slope/4,r.uv_norm.get_d(),c*j.one+m*j.xy};
 }
 
@@ -278,5 +299,46 @@ vector_result higgs_vector(const model& sm,real mh,real mw,unsigned order) {
             eval(aligned,k,b+h),eval(aligned,a+k,h),
             eval(orthogonal,a,b),eval(aligned,b,a),
             plus.uv_norm,plus.scalar,plus.moment,plus.limit};
+}
+
+zgamma_vector_result higgs_zgamma_vector(const model& sm,real mh,real mz,
+                                         real mw,unsigned order) {
+    if (!std::isfinite(mh) || !(mh>mz && mz>mw && mw>0) ||
+        sm.is_feynman() || sm.has_sewing_flags())
+        throw std::invalid_argument("Use the elementary SM with finite mh > mz > mw > 0");
+    const auto prepared=make_sewing_model(sm);
+    const auto& open=prepared.blocks.open_contacts;
+    // With the charged legs ordered W+,W- the massive neutral corner
+    // removes the -1/2 photon conversion. Both orders are required.
+    const auto& w=open.at({"A.+","W+","W-","Z"});
+    if (w!=open.at({"A.-","W+","W-","Z"}))
+        throw std::invalid_argument("Different photon helicity couplings in the open Z pair");
+    const weights q{-2*w[0],-w[1]-w[2],-w[2]-w[1]};
+    const real sw=std::sqrt((1-mw/mz)*(1+mw/mz));
+    const auto p=validation::model_parameters(sm,{{"MW",mw},{"Mh",mh},{"SW",sw}});
+    real ee=0;
+    for (const auto& entry:sm.variables()) if (entry.name=="EE")
+        ee=validation::evaluate_scalar(sm.algebra(),entry.symbol,p).real();
+    if (!(ee>0 && std::isfinite(ee))) throw std::invalid_argument("Invalid electric charge");
+    const real gA=coupling(sm,p,"A.+")*mw/(std::sqrt(2.L)*ee);
+    const real gZ=-coupling(sm,p,"Z")*std::sqrt(2.L)*mw/ee;
+    const real gh=-coupling(sm,p,"h")*mw*sw/ee;
+    const real s=(mh/mw)*(mh/mw), r=(mz/mw)*(mz/mw);
+    const auto integral=integrate_zgamma(s,r,order);
+    triangle_moments j;
+    j.one=integral.one;
+    j.xy=integral.xy;
+    const spin_frame aligned(1,true),orthogonal(0,true);
+    auto eval=[&](const spin_frame& f,wave first,wave second) {
+        return project(f,first,second,q,(s-r)/2,j,r);
+    };
+    const auto plus=eval(aligned,a,b);
+    // k and h span the longitudinal plane. Test both longitudinal
+    // components with a photon momentum substitution before combining.
+    const auto kk=eval(aligned,k,k).value, kh=eval(aligned,k,h).value;
+    const auto ak=eval(aligned,a,k).value, ah=eval(aligned,a,h).value;
+    return {plus.value,gA*gZ*gh*plus.value,eval(aligned,b,a).value,
+            eval(orthogonal,a,b).value,ah-2*r/(s-r)*ak,kh-2*r/(s-r)*kk,
+            kh,plus.uv_norm,plus.scalar,plus.moment,plus.limit};
 }
 } // namespace hepcat::sm_loop

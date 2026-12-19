@@ -1,6 +1,8 @@
-# Higgs decay to two photons in native HEPCAT
+# Loop-induced Standard Model amplitudes in native HEPCAT
 
-This first Standard Model loop example integrates the top and W contributions.
+The Higgs example evaluates the leading one-loop amplitudes for two photons,
+two gluons and a Z with a photon. With no channel it shows the top and W
+contributions to the two-photon amplitude separately.
 It uses the elementary constructive model (model 1) and the two-component
 spinor products. The starting point is the [tree sewing prescription](Cubic-sewing.md).
 The charged fermion links are shared with the [QED loop calculation](QED-one-loop.md).
@@ -14,9 +16,9 @@ installed, run
 ```sh
 b=tests/results/higgs
 cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build "$b" -j2 --target hepcat-sm-loop test_higgs_two_photons
+cmake --build "$b" -j2 --target hepcat-sm-loop test_higgs_two_photons test_higgs_decays test_higgs_zgamma_fermion test_higgs_feynman
 "$b/hepcat-sm-loop" models
-ctest --test-dir "$b" -R '^higgs_two_photons$' --output-on-failure
+ctest --test-dir "$b" -R '^higgs_' --output-on-failure
 ```
 
 The [example program](../../tests/SM-1-loop.cpp) uses stable particles with
@@ -35,7 +37,7 @@ Both calls take the elementary model, Higgs mass, internal mass and
 Gauss-Legendre order (default 48). Supply real positive masses in common
 units. Increase the order to check convergence, especially near a threshold.
 The routines support the minimal spinor structures and the ordered SM
-species in model 1. They implement this decay only. They do not convert
+species in model 1. The two specialized calls above implement the photon decay. They do not convert
 arbitrary HEPCAT tree processes to loop amplitudes.
 
 ## Interpreting the result
@@ -101,3 +103,107 @@ It skips this external library at exact threshold because of its special
 branch there. This is a comparison with another implementation of the
 form factors. The two-tree cut is the independent calculation of the
 absorptive part.
+
+## Summing over flavors and computing widths
+
+Run the same executable from the repository root. The columns are the
+helicity and color sum in GeV², the width in GeV and, when requested, the
+real and imaginary parts of the equal-helicity amplitude in GeV.
+
+```sh
+"$b/hepcat-sm-loop" models aa --amplitude
+"$b/hepcat-sm-loop" models gg --amplitude
+"$b/hepcat-sm-loop" models za --amplitude
+```
+
+The gluon amplitude has the common color delta stripped. The two-body
+phase space includes the identical-particle factor for aa and gg.
+Neither the amplitude nor the squared matrix element includes it.
+A Z with a photon has no such factor. Set the internal widths to zero.
+The amplitude uses the Z vector coupling extracted from the two chiral
+products. The axial part cancels between the two orientations. For W
+loops the additional neutral invariant is kept symbolic through the
+cancellation of poles. The same integral as in the two-photon case now
+has denominator 1 − (mh² xy + mz² y(1−x−y))/m² − i0.
+
+```cpp
+#include "higgs_decay.hpp"
+#include <iostream>
+
+hepcat::model sm("models", 1, "SM");
+hepcat::sm_loop::higgs_inputs p;
+auto result = hepcat::sm_loop::higgs_decay(sm, p, "za");
+for (const auto& [species, term] : result.terms)
+    std::cout << species << ' ' << term << '\n';
+std::cout << result.form_factor << ' ' << result.width << '\n';
+```
+
+The defaults in [higgs_decay.hpp](../../csource/higgs_decay.hpp) are
+fixed numerical examples. The electromagnetic and strong couplings and
+the vev are independent inputs. Set them consistently with the desired
+scheme. The weak angle uses cos θ = mw/mz. Supply the 15 numbers after
+the channel in this order to reproduce a given point.
+
+```text
+mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau
+```
+
+A zero fermion mass eliminates that Yukawa coupling. The example gives
+
+| Decay | Sum in GeV² | Partial width in GeV |
+|---|---:|---:|
+| aa | 0.116762241734 | 9.29164396926e-6 |
+| gg | 2.37577720924 | 1.89058343268e-4 |
+| za | 0.0810520267483 | 6.03490951689e-6 |
+
+These are leading loop-induced rates. They do not include higher-order
+corrections or running masses. The [fermion test](../../tests/checks/higgs-zgamma-fermion.cpp)
+and [decay tests](../../tests/checks/higgs-decays.cpp) compare against
+[Djouadi's functions](https://arxiv.org/abs/hep-ph/0503172). The
+[independent Feynman check](../../tests/checks/higgs-feynman.cpp) integrates
+the projected W, charged scalar and ghost diagram classes in Feynman gauge
+and the reduced fermion integrals on a separate complex contour. See the
+[two-photon](https://arxiv.org/abs/2103.10045) and
+[Z photon](https://arxiv.org/abs/2103.14248) calculations. The test is a
+separate executable. Its code is never linked into the amplitude provider.
+
+## Two-point functions and closed quark cycles
+
+The [fermion vacuum polarization](SM-vacuum.md) returns the UV pole, finite
+part and a zero-momentum difference for each supported current pair.
+
+For scattering, configure the optional tensor library as in the
+[QED instructions](QED-one-loop.md). The same binary128 COLLIER build
+can serve both calculations. This library supplies scalar and tensor
+integrals only. HEPCAT constructs their spinor numerators.
+
+```sh
+cmake -S csource -B "$b" -DHEPCAT_QED_NLO=ON -DCOLLIER_ROOT="$COLLIER_ROOT" \
+      -DHEPCAT_COLLIER_QUAD=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build "$b" -j2 --target hepcat_sm_scattering test_sm_loop_scattering
+ctest --test-dir "$b" -R '^sm_loop_scattering$' --output-on-failure
+```
+
+Set HEPCAT_COLLIER_QUAD to OFF when using standard double COLLIER.
+The [scattering interface](../../csource/sm_scattering.hpp) takes physical
+momenta in the order E, px, py, pz, with two incoming particles first.
+For example, with the elementary model in the variable sm,
+
+```cpp
+hepcat::sm_loop::vector_scattering v(sm,91.188,80.41900244575616);
+hepcat::qed_nlo::event p{{{50,0,0,50},{50,0,0,-50},{50,40,0,30},{50,-40,0,-30}}};
+const auto r=v.evaluate("ggaa",p,1/132.507,.118,{173,4.7,3.5,2.5,1.5,1});
+std::cout << r.averaged << '\n';
+```
+
+This gives 4.31863828494e-5. Use "ggza" with a massive Z in the third
+slot for a Z and a photon. A zero internal mass retains the corresponding
+massless quark in this calculation. Sum the complex flavor amplitudes
+before squaring. Helicity order is lexicographic with minus first and
+longitudinal between minus and plus for a Z. The common color delta is
+removed from the helicity amplitudes. The averaged value includes final
+colors and helicities and divides by the initial multiplicities. Supply
+the phase space, flux and any identical-particle factor separately.
+Only the leading quark loop contribution is computed here. A six-leg
+extension for two gluons and four photons with massive quarks is
+experimental and has not undergone the four-point MadLoop validation.

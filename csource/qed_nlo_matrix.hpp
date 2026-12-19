@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <complex>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,14 @@ namespace hepcat::qed_nlo {
 inline constexpr unsigned max_born_legs = 7;
 inline constexpr unsigned max_real_legs = max_born_legs + 1;
 using event = std::array<std::array<double,4>,max_real_legs>;
+
+// Complex closed charged cycle with unit vector couplings, including
+// the loop measure. Four or six neutral massless external states.
+// Four states also admit massless internal fermions and a single massive
+// external vector with zero-based slot massive and mass mz.
+std::vector<std::complex<double>> vector_cycle(const event& p, unsigned n,
+                                               double mass, bool alternate=false,
+                                               int massive=-1, double mz=0);
 
 // All weights sum final spins and average initial spins (/4). Flux, phase
 // space, cuts and identical-particle factors belong to the integrator.

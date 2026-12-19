@@ -42,15 +42,15 @@ inline double dot(const p4& a,const p4& b) {
 }
 // The Monte Carlo supplies ordinary real, physical momenta. A loose
 // relative tolerance permits rounding after the event generator's boosts.
-void check_event(const std::string& legs,const event& p) {
+void check_event(const std::string& legs,const event& p,int massive=-1,double mass=0) {
     p4 imbalance{};
     const double E=p[0][0]+p[1][0];
     for(unsigned i=0;i<legs.size();i++) {
         const auto& q=p[i];
-        const double m2=legs[i]=='a'?0:1;
+        const double m2=int(i)==massive?mass*mass:(legs[i]=='a'?0:1);
         if(!(q[0]>0 && std::isfinite(q[0])
              && std::abs(dot(q,q)-m2)<=1e-8*E*E))
-            throw std::invalid_argument("Expected physical momenta in units of the electron mass");
+            throw std::invalid_argument("Expected on-shell momenta in the declared mass units");
         for(int j=0;j<4;j++) imbalance[j]+=(i<2?1:-1)*q[j];
     }
     for(double x:imbalance) if(std::abs(x)>1e-8*E)
@@ -437,7 +437,7 @@ struct monomials {
 const monomials index;
 
 // Pack a charged pair of two-component spinors or a neutral insertion
-// into four coefficients. All link factors use m=1. The physical part
+// into four coefficients. Charged external processes use m=1. The physical part
 // of the loop momentum is four dimensional, as in the parameter method.
 namespace fast=qed_nlo;
 using word=fast::wave;
@@ -496,7 +496,7 @@ struct polynomial_trace {
     tensor_value coeff[210];
     unsigned count;
     polynomial_trace(const cycle& plan,const std::vector<const tree*>& blocks,
-                     const std::vector<momentum>& p,unsigned rank)
+                     const std::vector<momentum>& p,unsigned rank,double mass=1)
         : count(index.size[rank]) {
         std::fill_n(coeff,count,tensor_value{});
         std::vector<insertion> ops;
@@ -526,7 +526,7 @@ struct polynomial_trace {
                         const auto x=op.attach(in[j]);
                         const auto y=fast::insert(op.shift,x,dual);
                         for(int a=0;a<2;a++) for(int b=0;b<2;b++)
-                            out[j][a][b]+=x[a][b]+y[a][b];
+                            out[j][a][b]+=mass*x[a][b]+y[a][b];
                         if(j<add) raise_link(out,j,x,dual);
                     }
                 }
@@ -648,7 +648,7 @@ struct tensor {
 
     bool infrared=false;
     std::vector<momentum> offset;
-    tensor(const cycle& plan,const std::vector<const tree*>& blocks,int rank) : d(rank+1) {
+    tensor(const cycle& plan,const std::vector<const tree*>& blocks,int rank,double mass=1) : d(rank+1) {
         const unsigned n=blocks.size();
         momentum shift{};
         for(auto b:blocks) {
@@ -658,7 +658,7 @@ struct tensor {
         std::vector<momentum> p(n);
         std::vector<tensor_value> q,m,s;
         for(unsigned i=0;i<n;i++) {
-            m.emplace_back(plan.links[(i+n-1)%n]==edge::photon?0:1);
+            m.emplace_back(plan.links[(i+n-1)%n]==edge::photon?0:mass*mass);
             if(!i) continue;
             p[i]=offset[i-1];
             for(auto v:p[i]) q.emplace_back(v.real());
@@ -673,7 +673,7 @@ struct tensor {
         // For center-of-mass energy up to one electron mass,
         // D >= 3/4. This is the low-energy region where cancellation
         // in six-photon scattering makes tensor reduction delicate.
-        if(n==6 && rank==6 && std::all_of(s.begin(),s.end(),
+        if(mass==1 && n==6 && rank==6 && std::all_of(s.begin(),s.end(),
                 [](tensor_value x){return std::abs(x)<=1.00000001;})){
             data[0]=subthreshold_hexagon(p);
             return;
@@ -734,9 +734,11 @@ struct loop_integrals {
     std::vector<tensor> integrals;
 
     const bool reroute;
+    const double mass;
     std::vector<unsigned> origins;
 
-    loop_integrals(real charge,bool alternate) : params{1,charge,0,32,1},reroute(alternate) {}
+    loop_integrals(real charge,bool alternate,double m=1)
+        : params{m,charge,0,32,1},reroute(alternate),mass(m) {}
 
     // A cyclic rotation only translates the integration variable. Prefer
     // an origin on an exchanged soft photon, then minimize the product
@@ -823,9 +825,9 @@ struct loop_integrals {
             // rank at most six. Closed odd cycles cancel in the planner.
             if(rank>6) throw std::logic_error("Unsupported QED tensor rank");
             const bool closed=rank==n;
-            if(id==integrals.size()) integrals.emplace_back(c,blocks,rank);
+            if(id==integrals.size()) integrals.emplace_back(c,blocks,rank,mass);
             const auto& t=integrals.at(id++);
-            polynomial_trace poly(c,blocks,t.offset,rank);
+            polynomial_trace poly(c,blocks,t.offset,rank,mass);
             tensor_value finite{},pole{};
             for(unsigned j=0;j<poly.count;j++) {
                 finite+=poly.coeff[j]*t.data[0][j];
@@ -840,6 +842,8 @@ struct loop_integrals {
                 finite-=3.*x;
                 pole-=x;
             } else if(closed && n==4) {
+                // This is the universal local UV term. Its auxiliary
+                // vacuum trace has unit mass, including for massless loops.
                 polynomial_trace zero(c,blocks,std::vector<momentum>(4),2);
                 finite+=(zero.trace()-zero.coeff[0])/6.;
             }
@@ -856,6 +860,64 @@ struct loop_integrals {
 } // namespace hepcat::qed_loop
 
 namespace hepcat::qed_nlo {
+
+namespace {
+std::unique_lock<std::mutex> lock_integrals() {
+    static std::mutex library;
+    std::unique_lock<std::mutex> lock(library);
+    static std::once_flag ready;
+    std::call_once(ready,qed_loop::hepcat_collier_init);
+    return lock;
+}
+} // namespace
+
+// A closed loop has no tree against which to interfere. Expose the
+// complex coefficients so different species can interfere with each
+// other, using the same transverse axes and helicity order for all.
+std::vector<std::complex<double>> vector_cycle(const event& p,unsigned n,
+                                               double mass,bool alternate,int massive,double mz) {
+    namespace q=qed_loop;
+    if ((n!=4 && n!=6) || !std::isfinite(mass) || mass<0 || (mass==0 && n!=4))
+        throw std::invalid_argument("Unsupported vector cycle multiplicity or mass");
+    if (massive< -1 || massive>=int(n) ||
+        (massive>=0 && (n!=4 || !(mz>0 && std::isfinite(mz)))))
+        throw std::invalid_argument("Invalid neutral mass or slot");
+    check_event(std::string(n,'a'),p,massive,mz);
+    auto guard=lock_integrals();
+    q::hepcat_collier_mode(alternate ? 2 : 1);
+    q::loop_integrals integrals(1,alternate,mass);
+    std::vector<q::external> states(n);
+    std::vector<std::complex<double>> out(massive<0 ? (1u<<n) : 3*(1u<<(n-1)));
+    for (unsigned h=0;h<out.size();++h) {
+        unsigned code=h;
+        for (unsigned i=n;i-->0;) {
+            const auto k=incoming(p,i);
+            const bool z=int(i)==massive;
+            const unsigned count=z ? 3 : 2;
+            const int sign=int(2*(code%count)/(count-1))-1;
+            code/=count;
+            auto& st=states[i];
+            st.type=q::leg::photon;
+            auto dir=p[i];
+            const double length=std::hypot(dir[1],dir[2],dir[3]);
+            if (z) {
+                if (length==0) dir[3]=1;
+                dir[0]=length==0 ? 1 : length;
+            }
+            const auto pol=transverse(dir);
+            for (unsigned j=0;j<4;++j) {
+                st.p[j]=k[j];
+                if (sign) st.polarization[j]=q::value(pol[0][j],(i<2?sign:-sign)*pol[1][j])/std::sqrt(2.L);
+                else st.polarization[j]=(j ? dir[j]*p[i][0]/dir[0] : length)/mz;
+            }
+        }
+        const auto result=integrals.calc(states);
+        if (!q::finite(result[0]) || result[1]!=q::value{})
+            throw std::runtime_error("Unresolved closed fermion cycle");
+        out[h]=result[0];
+    }
+    return out;
+}
 
 matrix::matrix(const std::string& path,double alpha)
     : e2_(4*double(qed_loop::pi)*alpha) {
@@ -929,10 +991,7 @@ weight matrix::evaluate_spins(const std::string& legs,const event& p,int spin_ma
             }
         }
     }
-    static std::mutex library;
-    const std::lock_guard<std::mutex> guard(library);
-    static std::once_flag ready;
-    std::call_once(ready,q::hepcat_collier_init);
+    auto guard=lock_integrals();
     // COLLIER stores the selected backend globally. Set it for every
     // event under the same lock as the integrals, including after errors.
     q::hepcat_collier_mode(method==reduction::standard ? 1 : 2);

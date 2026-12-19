@@ -4,8 +4,11 @@
 // tests/results/higgs/hepcat-sm-loop models
 // ctest --test-dir tests/results/higgs -R '^higgs_two_photons$' --output-on-failure
 //
-// Change the three masses below together for a different benchmark.
-// Only the top and W contributions are included. Internal widths vanish.
+// Supply only the models directory for the original top and W calculation.
+// For summed squared amplitudes and widths, append aa, gg or za and optionally
+// mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
+// Zero fermion masses remove the corresponding terms. Internal widths vanish.
+#include "higgs_decay.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "model.hpp"
@@ -17,8 +20,30 @@
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 2) throw std::invalid_argument("Usage: hepcat-sm-loop models");
+        const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
+        if (amplitude) --argc;
+        if (argc != 2 && argc != 3 && argc != 18)
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
+        if (argc>=3) {
+            hepcat::sm_loop::higgs_inputs p;
+            if (argc==18) {
+                int i=3;
+                for (auto field : {&p.mh,&p.mw,&p.mz,&p.vev,&p.alpha,&p.alpha_s,
+                                   &p.mt,&p.mb,&p.mc,&p.ms,&p.mu,&p.md,&p.me,&p.mmu,&p.mtau}) {
+                    std::size_t end;
+                    const std::string token=argv[i++];
+                    *field=std::stold(token,&end);
+                    if (end!=token.size() || !std::isfinite(*field) || *field<0)
+                        throw std::invalid_argument("Bad numeric argument: "+token);
+                }
+            }
+            const auto decay=hepcat::sm_loop::higgs_decay(sm,p,argv[2]);
+            std::cout << std::setprecision(18) << decay.squared << ' ' << decay.width;
+            if (amplitude) std::cout << ' ' << decay.equal_helicity.real() << ' ' << decay.equal_helicity.imag();
+            std::cout << '\n';
+            return 0;
+        }
         const long double mh = 125, mt = 173, mw = 80.4L;
         const unsigned order = 64;
         const auto top = hepcat::sm_loop::higgs_top(sm, mh, mt, order);

@@ -36,11 +36,15 @@ bool bracket(const Algebra& a, Id id, bool square) {
 // A.+ and A.- must be the two minimal emissions of the same charge.
 // The scalar must couple with equal coefficients to <12> and [12].
 // After crossing the scalar acts as the identity on the open spinor ends.
-real read_couplings(const model& sm, real mh, real mt, fermion_result& out) {
-    const auto& f = sm.particle("t");
-    check(f.spin2==1 && f.mass!="0" && f.color>0, "Expected a massive top");
+real read_couplings(const model& sm, const std::string& name, real mh, real mf,
+                    bool gluons, fermion_result& out, bool scalar_vertex=true) {
+    const auto& f = sm.particle(name);
+    check(f.spin2==1 && f.mass!="0" && (f.color==3 || (f.color==1 && !gluons))
+          && f.name==name, "Expected a massive fermion in a supported representation");
     const auto& a = sm.algebra();
-    const auto pars = validation::model_parameters(sm, {{f.mass,mt},{sm.particle("h").mass,mh}});
+    const auto pars = scalar_vertex ?
+        validation::model_parameters(sm, {{f.mass,mf},{sm.particle("h").mass,mh}}) :
+        validation::model_parameters(sm, {});
     auto scalar = [&](Id id) {
         const auto z = validation::evaluate_scalar(a,id,pars);
         check(std::isfinite(z.real()) && z.imag()==0, "Expected real SM couplings");
@@ -52,6 +56,8 @@ real read_couplings(const model& sm, real mh, real mt, fermion_result& out) {
     };
     const real e = parameter("EE");
     check(e>0,"Expected positive electromagnetic coupling");
+    const real g = gluons ? parameter("GG") : e;
+    check(g>0, "Expected a positive gauge coupling");
     const real vev = 2*parameter("MW")*parameter("SW")/e;
     check(vev>0,"Expected positive electroweak scale");
 
@@ -59,27 +65,28 @@ real read_couplings(const model& sm, real mh, real mt, fermion_result& out) {
         const std::vector<std::string> legs{f.name,f.antiname,boson};
         const model_vertex* found = nullptr;
         for (const auto& v : sm.vertices()) if (v.legs==legs) {
-            check(!found && !v.pending_constructive_derivation, "Top cubic is ambiguous or pending");
+            check(!found && !v.pending_constructive_derivation, "Fermion cubic is ambiguous or pending");
             found = &v;
         }
-        check(found, "Missing elementary top coupling");
+        check(found, "Missing elementary fermion coupling");
         return *found;
     };
     for (bool minus : {false,true}) {
-        const auto& v = cubic(minus ? "A.-" : "A.+");
+        const auto& v = cubic(gluons ? (minus ? "G.-" : "G.+") : (minus ? "A.-" : "A.+"));
         const auto& n = a.node(v.expression);
-        check(n.head=="Times" && n.args.size()==2, "Expected minimal photon coupling");
+        check(n.head=="Times" && n.args.size()==2, "Expected minimal vector coupling");
         const int k = bracket(a,n.args[0],minus) ? 1 : 0;
         const auto& x = a.node(n.args[k]);
         check(bracket(a,n.args[1-k],minus) &&
               x.head.substr(x.head.find_last_of(char(96))+1)==(minus ? "xTildeFactor" : "xFactor") &&
               x.args.size()==2 && a.leg(x.args[0])==1 && a.leg(x.args[1])==2,
-              "Unsupported top photon insertion");
-        const real charge = scalar(v.factor)/(std::sqrt(2.L)*e);
+              "Unsupported fermion vector insertion");
+        const real charge = scalar(v.factor)/(std::sqrt(2.L)*g);
         if (!minus) out.charge = charge;
         else check(std::abs(charge-out.charge)<=128*q::eps*std::abs(charge),
                    "Inconsistent helicity couplings");
     }
+    if (!scalar_vertex) return out.charge;
     const auto& h = cubic("h");
     const auto& n = a.node(h.expression);
     check(n.head=="Plus" && n.args.size()==2, "Expected scalar Yukawa coupling");
@@ -88,7 +95,9 @@ real read_couplings(const model& sm, real mh, real mt, fermion_result& out) {
           "Unsupported scalar spinor structure");
     out.yukawa = -scalar(h.factor);
     out.colors = f.color;
-    return out.colors*out.charge*out.charge*out.yukawa*vev/mt;
+    const real color_trace = gluons ? .5L : real(out.colors);
+    out.yukawa_over_sm = out.yukawa*vev/mf;
+    return color_trace*out.charge*out.charge*out.yukawa_over_sm;
 }
 
 // The scalar marks the beginning of a cycle. Only the two photon
@@ -108,8 +117,8 @@ value trace(const momentum& p, const momentum& l, const momentum& r,
 }
 
 // One traversal. k1,k2 are scaled by m_h, so 2 k1.k2 = 1. The three
-// masses in trace() are scaled by m_t. A term with two external momenta
-// carries s=m_h^2/m_t^2, and terms with odd numbers of momenta vanish.
+// masses in trace() are scaled by m_f. A term with two external momenta
+// carries s=m_h^2/m_f^2, and terms with odd numbers of momenta vanish.
 value traversal(const momentum& k1, const momentum& a,
                 const momentum& k2, const momentum& b,
                 const triangle_moments& moments, real& uv) {
@@ -149,13 +158,30 @@ value traversal(const momentum& k1, const momentum& a,
 }
 } // namespace
 
-fermion_result higgs_top(const model& sm, real mh, real mt, unsigned order) {
-    check(!sm.is_feynman(), "Use the elementary constructive model");
-    check(std::isfinite(mh) && mh>0 && std::isfinite(mt) && mt>0, "Expected positive finite masses");
+real minimal_vector_charge(const model& sm, const std::string& name, bool gluons) {
+    check(!sm.is_feynman() && !sm.has_sewing_flags(), "Use the elementary constructive model");
+    fermion_result out;
+    return read_couplings(sm,name,0,0,gluons,out,false);
+}
+
+fermion_result higgs_fermion_couplings(const model& sm, const std::string& name,
+                                       real mh, real mf) {
+    check(!sm.is_feynman() && !sm.has_sewing_flags(), "Use the elementary constructive model");
+    check(std::isfinite(mh) && mh>0 && std::isfinite(mf) && mf>0, "Expected positive finite masses");
     fermion_result out;
     const auto sewing = make_sewing_model(sm);
-    const real weight = read_couplings(sewing.blocks.vertices,mh,mt,out);
-    const auto moments = integrate_triangle((mh/mt)*(mh/mt),order);
+    read_couplings(sewing.blocks.vertices,name,mh,mf,false,out);
+    return out;
+}
+
+fermion_result higgs_fermion(const model& sm, const std::string& name, real mh,
+                             real mf, unsigned order, bool gluons) {
+    check(!sm.is_feynman() && !sm.has_sewing_flags(), "Use the elementary constructive model");
+    check(std::isfinite(mh) && mh>0 && std::isfinite(mf) && mf>0, "Expected positive finite masses");
+    fermion_result out;
+    const auto sewing = make_sewing_model(sm);
+    const real weight = read_couplings(sewing.blocks.vertices,name,mh,mf,gluons,out);
+    const auto moments = integrate_triangle((mh/mf)*(mh/mf),order);
     const momentum k1{.5L,0,0,.5L}, k2{.5L,0,0,-.5L};
     const real h = 1/std::sqrt(2.L);
     const momentum a{0,h,q::I*h,0}, b{0,-h,q::I*h,0};
@@ -176,5 +202,9 @@ fermion_result higgs_top(const model& sm, real mh, real mt, unsigned order) {
     out.ward1 = sew(k1,br);
     out.ward2 = sew(ar,k2);
     return out;
+}
+
+fermion_result higgs_top(const model& sm, real mh, real mt, unsigned order) {
+    return higgs_fermion(sm,"t",mh,mt,order);
 }
 } // namespace hepcat::sm_loop
