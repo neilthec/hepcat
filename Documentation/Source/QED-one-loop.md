@@ -246,8 +246,8 @@ changes of units, scale dependence and a deliberately altered model row.
 The optional `hepcat_qed_nlo` target supplies the same signed integrands to
 MadEvent and to CalcHEP's `n_calchep`. It implements one massive species of
 minimal QED with on-shell mass and charge and both dimensional scales set to
-the mass. The physical order is two incoming particles followed by the two
-outgoing particles. Use one of the following representatives, up to charge
+the mass. The physical order is two incoming particles followed by the
+outgoing particles. At four points use these representatives, up to charge
 conjugation and relabeling.
 
 | Labels | Initial and final states | Order of the reported rate |
@@ -340,7 +340,7 @@ the tree square, `term::virtual_subtracted` gives the finite two-body
 remainder, and `term::two_body` gives their sum. In the four-photon case
 the entire two-body result is the finite loop square.
 
-Use `term::real_subtracted` with an additional photon in slot five.
+Use `term::real_subtracted` with an additional photon after the Born legs.
 Integrate the full labeled phase space. HEPCAT selects the sector where
 this photon is the least energetic final photon for the exact tree.
 The extra multiplicity cancels the additional factorial. The subtraction
@@ -354,7 +354,7 @@ The two-body interpolation is checked on additional angles. The local
 counterterm always uses a directly evaluated Born square.
 
 For individual momenta, `matrix::evaluate` returns Born, finite interference
-and single pole, or the leading loop square in the finite field for four
+and single pole, or the leading loop square in the finite field for four or six
 photons. `matrix::real` returns the exact emitted-photon tree square.
 These lower-level calls take momenta **in units of the lepton mass** and
 include only the initial average and final spin sum. COLLIER has global
@@ -382,3 +382,71 @@ The last three columns give signed differences divided by the quadrature
 sum of the reported Monte Carlo errors. Missing channels, missing samples,
 and nonfinite estimates are errors. A discrepancy larger than five
 combined errors exits with failure for investigation.
+
+### Five- and six-point rates
+
+The Born process now has three or four outgoing particles. The labels
+are in physical order with the two beams first. See the
+[full list and host controls](../../csource/qed_nlo/madevent/README.md).
+For example, to integrate double Compton scattering with all three
+terms in one call to each host, start with small samples.
+
+```sh
+python3 csource/qed_nlo/madevent/run.py --madgraph "$MG5" --library "$lib" \
+  --process eaeaa --terms 4 5 2 --points 32 --iterations 3 \
+  --output tests/results/me-three
+python3 csource/qed_nlo/calchep/run.py --calchep "$CALCHEP" --library "$lib" \
+  --process eaeaa --terms 4 5 2 --calls '1x1 64x4' \
+  --output tests/results/ch-three
+```
+
+Use larger, independent samples for production. Term 4 is the Born
+square plus integrated subtraction, term 5 is the finite interference
+and term 2 includes real emission with the subtraction removed. Add these
+three signed estimates in pb and combine their errors in quadrature.
+The loop usually costs much more per call. Separate the terms with
+`--terms` and use a different budget for each. Terms 4 and 5 correspond
+to `term::born_integrated` and `term::finite_virtual`. The original value
+`term::two_body` remains available for the sum on Born phase space.
+The C interface now expects one four-momentum per Born leg plus the
+extra photon for term 2. The public C++ event has seven slots, so
+recompile the client as well as the library.
+
+For N outgoing particles of total mass M (sum of rest masses), the
+benchmark uses W = max(2.5 m, M + 0.5 m) in the incoming center of mass.
+With two or more charged pairs including the beams, require
+|cos θ| < 0.8 for each outgoing charge. If the Born final state has k
+photons, require at least k photons of energy above 0.1 (W − M) in
+both the Born and real samples. An extra photon is allowed at any energy.
+This is a resolved-photon observable. It overlaps other multiplicities,
+so do not add the different reactions together.
+
+For subtraction, boost the recoil against the tagged photon to rest.
+Rescale all remaining spatial momenta by the same positive factor
+until the on-shell energies sum to W. HEPCAT includes the radial
+phase-space Jacobian, checks the virtual pole at the actual Born
+point and evaluates the real and projected cuts separately. No
+one-angle interpolation is used for multiparticle kinematics.
+The low-energy six-photon result at W = m uses simplex quadrature
+for the tensor moments. It is a leading loop square. Five photons
+give zero by charge conjugation. Neither is a relative NLO calculation.
+
+For an independent check use the
+[fixed-beam MadFKS adapter](../../tests/checks/qed-nlo-native/README.md).
+Collect the corresponding timing rows with its `analysis.py` and compare
+the charged reactions with the same cuts and independent seeds.
+
+```sh
+python3 tests/checks/qed-nlo-higher.py --process eaeaa \
+  --calchep tests/results/ch-three/terms.tsv \
+  --madevent tests/results/me-three/terms.tsv \
+  --madgraph madfks.tsv --percent 1
+```
+
+The program reports the integration CPU seconds and estimates the time for
+a common relative statistical error by inverse-square scaling. The latter
+is a Monte Carlo efficiency estimate. Compilation, event generation,
+numerical rescue rates and grid training can affect extrapolations.
+A [separate check](../../tests/checks/qed-nlo-multi-mg/README.md) inserts
+standalone MadGraph matrices into the same subtraction as HEPCAT. This
+tests matrix elements while the MadFKS run also tests the subtraction.

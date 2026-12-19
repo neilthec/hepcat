@@ -27,14 +27,14 @@ struct Channel {
     std::ifstream card("channel.dat");
     if (!(card >> legs >> mode >> mass >> energy >> inverse_alpha >> angle_cut >> profile) ||
         !std::getline(card >> std::ws, model_dir) ||
-        legs.size() != 4 || legs.find_first_not_of("eEa") != std::string::npos ||
-        mode < 0 || mode > 2 || (mode == 2) != (HEPCAT_QED_LEGS == 5)) {
+        legs.size() < 4 || legs.size() > 6 || legs.find_first_not_of("eEa") != std::string::npos ||
+        mode < 0 || mode > 5 || mode == 3 || legs.size() + (mode == 2) != HEPCAT_QED_LEGS) {
       std::fprintf(stderr, "Invalid channel.dat. Start n_calchep in its own directory.\n");
       std::exit(EXIT_FAILURE);
     }
   }
 
-  char type(std::size_t i) const { return i < 4 ? legs[i] : 'a'; }
+  char type(std::size_t i) const { return i < legs.size() ? legs[i] : 'a'; }
 };
 
 inline const Channel& channel() {
@@ -77,6 +77,12 @@ struct Process {
     std::array<double, 4 * leg_count> physical;
     for (std::size_t i = 0; i < leg_count; ++i)
       std::copy(p[i].begin(), p[i].end(), physical.begin() + 4 * i);
+    struct Counter {
+      unsigned long long evaluations = 0;
+      ~Counter() { std::fprintf(stderr, "HEPCAT evaluations: %llu\n", evaluations); }
+    };
+    static Counter calls;
+    ++calls.evaluations;
     weight = hepcat_nlo_weight(c.mode, physical.data());
     if (!std::isfinite(weight)) {
       std::fprintf(stderr, "HEPCAT failed for %s, mode %d. %s\n", c.legs.c_str(), c.mode, hepcat_nlo_error());

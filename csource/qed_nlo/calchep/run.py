@@ -10,14 +10,14 @@ import re
 import shutil
 import subprocess
 import time
+import sys
+import resource
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-# Use distinct directory names on case-insensitive volumes.
-PROCESSES = {
-    "aaeE": "pair-production", "eEaa": "annihilation", "eaea": "compton",
-    "eeee": "moller", "eEeE": "bhabha", "aaaa": "light-by-light",
-}
+sys.path.insert(0, str(HERE.parent))
+from channels import (PROCESSES, TERM_FIELDS, TERM_NAMES, kinematics, modes, options,
+                      set_matrix, term_row)
 TERMS = ("born", "two-body", "real-minus-subtraction")
 FIELDS = ("process", "mass", "roots", "angle_cut", "profile", "inverse_alpha",
           "born_pb", "born_error_pb", "two_body_pb", "two_body_error_pb",
@@ -56,6 +56,10 @@ def set_once(pattern, replacement, text):
 
 
 def calls(args, mode):
+    if getattr(args, 'calls', None):
+        return args.calls
+    if mode == 5:
+        return "24x1 64x4"
     if args.quick:
         return "1000x3 8000x4"
     if mode == 2:
@@ -74,6 +78,7 @@ def calchep(folder, log_name, commands):
 
 
 def prepare(args, folder, host, legs, mode, roots, cut):
+    set_matrix(args, legs)
     folder.mkdir(parents=True)
     for name in ("models", "tmp", "so_generated", "results"):
         (folder / "aux" / name).mkdir(parents=True)
@@ -93,22 +98,29 @@ def prepare(args, folder, host, legs, mode, roots, cut):
     if args.seed is not None:
         # CalcHEP uses a 48-bit state. Match the Born and two-body
         # streams, and separate radiation and different reactions.
-        stream = 2 * list(PROCESSES).index(legs) + int(mode == 2)
+        stream = 4 * list(PROCESSES).index(legs) + {2: 1, 5: 2}.get(mode, 0)
         state = ((args.seed + stream) % 2**32 << 16) | 0x330E
         text = set_once("^#Random .*", f"#Random {state:012X}", text)
     # CalcHEP writes its default beam settings with only six decimals.
     text = set_once("^#Initial_state .*", "#Initial_state  " + beams, text)
     if mode == 2:
-        # Leg five is the unresolved photon in the HEPCAT sector map.
-        text = set_once("^12 -> 3 , 45", "12 -> 5 , 34", text)
-        text = set_once("^45 -> 4 , 5", "34 -> 3 , 4", text)
+        # Split off the extra photon first, leaving the Born particles
+        # in their stated order. CalcHEP's default starts at leg three.
+        ids = ''.join(str(i) for i in range(3, len(legs)+2))
+        new = ids[-1] + ids[:-1]
+        for j in range(len(ids)-1):
+            parent = ids[j:] if j else "12"
+            target = new[j:] if j else "12"
+            text = set_once(f"^{parent} -> {ids[j]} , {ids[j+1:]}$",
+                            f"{target} -> {new[j]} , {new[j+1:]}", text)
     session.write_text(text)
 
 
-def integrate(folder, uniform=False):
+def integrate(folder, uniform=False, stats=None):
     # CalcHEP 3.9.2's run_vegas command for an adapting grid followed by
     # a frozen grid. Launch directly so callback errors reach the log.
     start = time.monotonic()
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
     if uniform:
         # A sharp angular cut at |cos(theta)| = 0.8 falls exactly on
         # strata of the original two-body grid. Keep that alignment.
@@ -131,24 +143,36 @@ def integrate(folder, uniform=False):
     estimate, error = total/n, math.sqrt(var)/n
     print(f"  {folder.name:24} {estimate:.11g} +/- {error:.4g} pb    "
           f"{count:.0f} evaluations, {time.monotonic()-start:.1f} s", flush=True)
+    if stats is not None:
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+        log = (folder / 'vegas.log').read_text(errors='replace')
+        points = int(re.search(r'HEPCAT evaluations: (\d+)', log)[1])
+        stats.extend((cpu, time.monotonic()-start, points))
     return estimate, error
 
 
-def run(args, hosts, legs):
-    light = legs == "aaaa"
-    roots = args.roots or args.mass * (1.0 if light else 2.5)
-    cut = args.angle_cut if "a" not in legs else 1.0
+def run(args, hosts, legs, writer=None):
+    roots, cut = kinematics(args, legs)
     print(f"{legs}  sqrt(s) = {roots:g} GeV, |cos(theta)| < {cut:g}", flush=True)
-    if roots <= max(sum(legs[i] != "a" for i in pair) * args.mass
-                    for pair in [(0, 1), (2, 3)]):
-        raise ValueError(f"Energy at or below threshold for {legs}")
+    split = getattr(args, 'terms', None)
     results = [(0., 0.)] * len(TERMS)
-    for mode in ([1] if light else [0, 1, 2]):
-        folder = args.output / PROCESSES[legs] / TERMS[mode]
-        prepare(args, folder, hosts[5 if mode == 2 else 4], legs, mode, roots, cut)
+    for mode in modes(args, legs, (0,1,2)):
+        folder = args.output / PROCESSES[legs] / (TERM_NAMES[mode] if split else TERMS[mode])
+        prepare(args, folder, hosts[len(legs) + (mode == 2)], legs, mode, roots, cut)
         if not args.prepare_only:
-            results[mode] = integrate(folder, uniform=(cut == 0.8 and mode != 2))
-    if args.prepare_only:
+            stats = []
+            # Adapting the full VEGAS grid with only a few dozen samples
+            # gives unstable PDFs. Use plain stratification in small pilots.
+            training = calls(args, mode).split("x")[0]
+            flat = ((len(legs) == 4 and cut == 0.8 and mode != 2)
+                    or int(training) < 512 or getattr(args, 'flat', False))
+            rate = integrate(folder, uniform=flat, stats=stats if split else None)
+            if split:
+                writer.writerow(term_row(args, legs, mode, rate, stats))
+            else:
+                results[mode] = rate
+    if args.prepare_only or split:
         return
     # Born is a separate diagnostic. The two-body term includes it.
     value = results[1][0] + results[2][0]
@@ -164,18 +188,26 @@ def main():
     p.add_argument("--library", required=True, type=Path, help="HEPCAT QED NLO shared library")
     p.add_argument("--models", type=Path, default=ROOT / "models")
     p.add_argument("--output", required=True, type=Path, help="New directory for sessions and results")
-    p.add_argument("--process", nargs="+", choices=PROCESSES, default=list(PROCESSES))
+    options(p)
     p.add_argument("--mass", type=float, default=1.0)
-    p.add_argument("--roots", type=float, help="Default is 2.5m, or m for four photons")
+    p.add_argument("--roots", type=float, help="Default is 0.5m above the larger of 2m or the final mass, m for pure photons")
     p.add_argument("--inverse-alpha", type=float, default=137.035999084)
-    p.add_argument("--angle-cut", type=float, default=0.8, help="Cosine acceptance for Moller and Bhabha")
+    p.add_argument("--angle-cut", type=float, default=0.8, help="Cosine acceptance for charged particles in reactions with at least two pairs")
     p.add_argument("--profile", type=float, default=0.5, help="Fraction of maximum photon energy")
     p.add_argument("--seed", type=int, help="Optional 32-bit seed for independent run checks")
+    p.add_argument("--flat", action="store_true", help="Start directly on a frozen grid")
+    p.add_argument("--host-cache", type=Path, help="Directory from --build-only")
+    p.add_argument("--build-only", action="store_true", help="Compile reusable hosts and exit")
     p.add_argument("--prepare-only", action="store_true", help="Build and initialize numerical sessions")
     size = p.add_mutually_exclusive_group()
     size.add_argument("--high-statistics", action="store_true")
     size.add_argument("--quick", action="store_true")
+    size.add_argument("--calls", help='CalcHEP training and production schedule, e.g. "500x2 1000x4"')
     args = p.parse_args()
+    if args.calls and not re.fullmatch(r"[1-9]\d*x[1-9]\d* [1-9]\d*x[1-9]\d*", args.calls):
+        p.error("Expected two sets of calls x iterations")
+    if args.terms and len(set(args.terms)) != len(args.terms):
+        p.error("Duplicate terms")
     if not all(math.isfinite(x) and x > 0 for x in
                [args.mass, args.inverse_alpha, args.angle_cut, args.profile] +
                ([] if args.roots is None else [args.roots])):
@@ -192,18 +224,29 @@ def main():
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
-    hosts = {4: compile_host(args, 4)}
-    if any(legs != "aaaa" for legs in args.process):
-        hosts[5] = compile_host(args, 5)
+    sizes = {len(legs) + (mode == 2) for legs in args.process
+             for mode in modes(args, legs, (0,1,2))}
+    config = f"{args.calchep}\n{args.library}\n"
+    if args.host_cache:
+        if args.build_only or (args.host_cache / 'host.txt').read_text() != config:
+            p.error("Use a host cache built with the same CalcHEP and provider")
+        hosts = {n: (args.host_cache / f"host{n}").resolve(strict=True) for n in sizes}
+    else:
+        hosts = {n: compile_host(args, n) for n in sorted(sizes)}
+        (args.output / 'host.txt').write_text(config)
+    if args.build_only:
+        return
     if args.prepare_only:
         for legs in args.process:
             run(args, hosts, legs)
         return
-    with (args.output / "results.tsv").open("w", newline="") as f:
+    with (args.output / ("terms.tsv" if args.terms else "results.tsv")).open("w", newline="") as f:
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
-        writer.writerow(FIELDS)
+        writer.writerow(TERM_FIELDS if args.terms else FIELDS)
         for legs in args.process:
-            writer.writerow(run(args, hosts, legs))
+            result = run(args, hosts, legs, writer)
+            if result is not None:
+                writer.writerow(result)
             f.flush()
 
 

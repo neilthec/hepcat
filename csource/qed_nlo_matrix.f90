@@ -3,7 +3,7 @@
 subroutine hepcat_collier_init() bind(C)
   use collier
   implicit none
-  call Init_cll(4,4,'')
+  call Init_cll(6,6,'')
   call SwitchOffErrStop_cll()
   call SetMode_cll(1)
   call SetReqAcc_cll(1d-12)

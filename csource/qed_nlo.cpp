@@ -6,6 +6,7 @@
 #include <vector>
 #include <limits>
 #include <cstdio>
+#include <cstdlib>
 namespace hepcat::qed_nlo {
 namespace {
 constexpr double pi=3.14159265358979323846;
@@ -48,7 +49,9 @@ struct integrand::impl {
     mutable matrix amplitudes;
     std::string radiation;
     double E,alpha,delta,p_in,p_out,symmetry;
-    std::array<double,4> m{},charge{};
+    std::array<double,7> m{},charge{};
+    unsigned n,photons=0;
+    double mass_sum=0,threshold=0,dimensional=1;
     bool light;
     diagnostics info;
     std::vector<pair_weight> grid;
@@ -56,23 +59,40 @@ struct integrand::impl {
         cfg(std::move(input)),amplitudes(path,1/cfg.inverse_alpha),radiation(cfg.legs+"a"),
         E(cfg.roots/cfg.mass),alpha(1/cfg.inverse_alpha),light(cfg.legs=="aaaa") {
         const auto& l=cfg.legs;
-        require(l=="aaeE"||l=="eEaa"||l=="eaea"||l=="eeee"||l=="eEeE"||light,
-                "Unknown channel. Use canonical physical leg order");
+        require(l.size()>=4 && l.size()<=6 && l.find_first_not_of("eEa")==std::string::npos,
+                "Expected four to six e, E or a legs");
+        n=unsigned(l.size());
+        light=l.find_first_not_of('a')==std::string::npos;
         require(cfg.mass>0 && std::isfinite(cfg.mass) && E>0 && std::isfinite(E)
                 && alpha>0 && std::isfinite(alpha),"Invalid mass, energy or coupling");
         require(cfg.max_abs_cos>0 && cfg.max_abs_cos<=1 && cfg.profile>0 && cfg.profile<1,
                 "Invalid angular acceptance or subtraction range");
-        for(int i=0;i<4;++i){
+        int total=0;
+        symmetry=1;
+        unsigned counts[3]{};
+        for(unsigned i=0;i<n;++i){
             m[i]=l[i]!='a';
             charge[i]=(l[i]=='e'?-1:l[i]=='E'?1:0)*(i<2?-1:1);
+            total+=int(charge[i]);
+            if(i>=2){
+                mass_sum+=m[i];
+                symmetry/=++counts[l[i]=='a'?0:l[i]=='e'?1:2];
+            }
         }
-        if(l=="eeee"||l=="eEeE")require(cfg.max_abs_cos<1,"Coulomb pole requires an angular cut");
-        if(!m[2]&&!m[3])require(cfg.max_abs_cos==1,"Acceptance applies only to final charged legs");
-        require(E>std::max(m[0]+m[1],m[2]+m[3]),"Below or at threshold");
-        symmetry=l[2]==l[3]?.5:1.;
-        p_in=momentum(E,m[0],m[1]);p_out=momentum(E,m[2],m[3]);
-        delta=cfg.profile*(E*E-sq(m[2]+m[3]))/(2*E);
-        fit();
+        require(total==0,"QED charge imbalance");
+        photons=counts[0];
+        if(m[0]+m[1]==2 && mass_sum>=2)require(cfg.max_abs_cos<1,"Elastic beams need an angular cut");
+        if(!mass_sum)require(cfg.max_abs_cos==1,"Acceptance applies only to final charged legs");
+        require(E>std::max(m[0]+m[1],mass_sum),"Below or at threshold");
+        if(n>4 && photons){
+            require(cfg.photon_fraction>0 && cfg.photon_fraction*photons<1,"Invalid resolved photon energy cut");
+            threshold=cfg.photon_fraction*(E-mass_sum);
+        }
+        dimensional=std::pow(cfg.mass,8-2*int(n));
+        p_in=momentum(E,m[0],m[1]);
+        p_out=momentum(E,m[2],m[3]);
+        delta=cfg.profile*(E*E-sq(mass_sum))/(2*E);
+        if(n==4)fit();
     }
     event point(double z)const{
         double x=p_out*std::sqrt(std::max(0.,1-z*z));
@@ -81,7 +101,7 @@ struct integrand::impl {
     }
     std::pair<double,double> soft(const event& p)const {
         double pole=0,finite=0;
-        for(int i=0;i<4;++i)for(int j=0;j<=i;++j){
+        for(unsigned i=0;i<n;++i)for(unsigned j=0;j<=i;++j){
             if(!charge[i]||!charge[j])continue;
             const double vi=dot3(p[i],p[i])/sq(p[i][0]),vj=dot3(p[j],p[j])/sq(p[j][0]);
             const double ij=dot3(p[i],p[j])/(p[i][0]*p[j][0]);
@@ -121,7 +141,8 @@ struct integrand::impl {
             z[j]=cfg.max_abs_cos*std::cos(pi*(j+.31)/count);
             checks[j]=exact(z[j],&info.pole_error);
         }
-        for(int n=24;n<=384;n*=2){
+        for(int order=24;order<=384;order*=2){
+            const int n=order;
             grid.assign(n,{});
             for(int j=0;j<n;++j){
                 double t=pi*(j+.5)/n;
@@ -144,62 +165,123 @@ struct integrand::impl {
         }
         throw std::runtime_error("Angular interpolation failed validation");
     }
-    bool accept(const event& p)const{
-        for(int i:{2,3})if(m[i] && std::abs(p[i][3])>cfg.max_abs_cos*norm3(p[i]))return false;
-        return true;
+    // Keep the full shape of the recoiling system in its own rest frame.
+    // A common spatial scale puts it back on the Born energy surface.
+    // The Jacobian follows from the radial energy delta function in dPhi.
+    double project(const event& p,event& q) const {
+        const auto& photon=p[n];
+        const double k=photon[0], M=std::sqrt(E*(E-2*k));
+        require(M>mass_sum,"Singular recoil invariant");
+        double r2[7]{},rest[7]{};
+        q[0]=p[0];q[1]=p[1];
+        for(unsigned j=2;j<n;++j){
+            rest[j]=((E-k)*p[j][0]+dot3(photon,p[j]))/M;
+            const double boost=(p[j][0]+rest[j])/(E-k+M);
+            for(int i=1;i<=3;++i)q[j][i]=p[j][i]+photon[i]*boost;
+            r2[j]=dot3(q[j],q[j]);
+        }
+        // The sum is increasing and convex. Newton from the tangent at
+        // one approaches the unique physical solution from above.
+        double lambda=1;
+        for(int iteration=0;;++iteration){
+            double sum=0,slope=0;
+            for(unsigned j=2;j<n;++j){
+                const double energy=std::sqrt(sq(m[j])+sq(lambda)*r2[j]);
+                require(energy>0,"Degenerate recoil momentum");
+                sum+=energy;
+                slope+=lambda*r2[j]/energy;
+            }
+            if(std::abs(sum-E)<2e-15*E)break;
+            require(slope>0 && iteration<20,"Failed recoil projection");
+            lambda+=(E-sum)/slope;
+        }
+        double jac=std::pow(lambda,int(3*(n-2))-5);
+        double before=0,after=0;
+        for(unsigned j=2;j<n;++j){
+            q[j][0]=std::sqrt(sq(m[j])+sq(lambda)*r2[j]);
+            for(int i=1;i<=3;++i)q[j][i]*=lambda;
+            before+=r2[j]/rest[j];
+            after+=r2[j]/q[j][0];
+            jac*=rest[j]/q[j][0];
+        }
+        return jac*before/after;
+    }
+    bool accept(const event& p,bool radiative=false)const{
+        unsigned resolved=0;
+        for(unsigned j=2;j<n+unsigned(radiative);++j){
+            if(m[j]){
+                if(std::abs(p[j][3])>cfg.max_abs_cos*norm3(p[j]))return false;
+            }else if(p[j][0]>=threshold)++resolved;
+        }
+        return resolved>=photons;
     }
     double real_part(const event& p)const{
-        require(!light,"Light by light is loop induced");
-        const double k=p[4][0];
+        require(!light,"Pure photons have no real tree contribution");
+        const double k=p[n][0];
         require(k>0,"Zero or negative real photon energy");
-        // Choose the softest final photon as the radiation coordinate.
-        // Its multiplicity cancels the extra factorial in the real rate.
+        // Integrate the exact tree over the sector in which the last
+        // photon is softest. Its multiplicity cancels the extra factorial.
         bool tagged=true;
-        for(int j:{2,3})if(!m[j] && p[j][0]<k)tagged=false;
-        double r=tagged&&accept(p)?amplitudes.real(radiation,p):0;
+        for(unsigned j=2;j<n;++j)if(!m[j] && p[j][0]<k)tagged=false;
+        double r=tagged&&accept(p,true)?amplitudes.real(radiation,p):0;
         if(k<delta){
-            const double M=std::sqrt(E*(E-2*k));
-            double recoil=momentum(M,m[2],m[3]);
-            double boost=(p[2][0]+std::hypot(m[2],recoil))/(E-k+M);
-            event q=point(0);
-            for(int i=1;i<=3;++i){
-                q[2][i]=p_out*(p[2][i]+p[4][i]*boost)/recoil;
-                q[3][i]=-q[2][i];
-            }
+            event q{};
+            const double jac=project(p,q);
             if(accept(q)){
                 p4 current{};
-                for(int j=0;j<4;++j)if(charge[j]){
-                    double f=charge[j]/(k*q[j][0]-dot3(q[j],p[4]));
+                for(unsigned j=0;j<n;++j)if(charge[j]){
+                    double f=charge[j]/(k*q[j][0]-dot3(q[j],p[n]));
                     for(int i=0;i<4;++i)current[i]+=f*q[j][i];
                 }
-                // The projected Born is evaluated directly. A fitted Born
-                // here would leave a tiny, nonintegrable soft remainder.
                 const double born=amplitudes.born(cfg.legs,q);
-                double jac=(p_out/E)/(recoil/M);
                 r-=4*pi*alpha*born*(dot3(current,current)-sq(current[0]))*jac*(1-k/delta);
             }
         }
-        return symmetry*r/sq(cfg.mass);
+        return symmetry*dimensional*r/sq(cfg.mass);
     }
+    double body(term mode,const event& p)const{
+        if(light && (mode==term::born || mode==term::born_integrated || n==5))return 0;
+        if(mode==term::born || mode==term::born_integrated){
+            double b=amplitudes.born(cfg.legs,p);
+            return mode==term::born?b:b*(1+soft(p).second);
+        }
+        auto w=amplitudes.evaluate(cfg.legs,p);
+        auto [pole,finite]=soft(p);
+        if(!light){
+            double err=std::abs(w.pole-w.born*pole)/std::max(w.born,std::abs(w.finite));
+#ifdef HEPCAT_NLO_REFERENCE
+            if(!(err<1.e-7) && std::getenv("HEPCAT_NLO_MG_RESCUE")){
+                extern weight repeat_madloop(const std::string&,const event&);
+                w=repeat_madloop(cfg.legs,p);
+                err=std::abs(w.pole-w.born*pole)/std::max(w.born,std::abs(w.finite));
+            }
+#endif
+            require(err<1.e-7,"Radiation and virtual infrared poles disagree");
+        }
+        if(mode==term::finite_virtual)return w.finite;
+        return w.finite+w.born*(finite+(mode==term::two_body?1:0));
+    }
+
     double eval(term mode,event p,bool direct)const{
-        require(mode>=term::born&&mode<=term::virtual_subtracted,"Unknown contribution");
-        int n=mode==term::real_subtracted?5:4;
-        for(int i=0;i<n;++i)for(auto& x:p[i]){
+        require(mode>=term::born&&mode<=term::finite_virtual,"Unknown contribution");
+        const unsigned size=n+(mode==term::real_subtracted);
+        for(unsigned i=0;i<size;++i)for(auto& x:p[i]){
             x/=cfg.mass;require(std::isfinite(x),"Nonfinite momentum");
         }
         require(std::abs(p[0][0]+p[1][0]-E)<1.e-7*E && std::abs(p[0][3]-p_in)<1.e-7*E
             && std::abs(p[1][3]+p_in)<1.e-7*E,"Expected fixed CM beams on the z axis");
         p4 balance{};
-        for(int i=0;i<n;++i){
-            const double mass=i==4?0:m[i];
+        for(unsigned i=0;i<size;++i){
+            const double mass=m[i];
             require(p[i][0]>0 && std::abs(sq(p[i][0])-dot3(p[i],p[i])-sq(mass))<1.e-7*sq(E),
                     "Expected on-shell particles with positive energies");
             if(i<2)require(std::hypot(p[i][1],p[i][2])<1.e-7*E,"Non-collinear beam");
             for(int j=0;j<4;++j)balance[j]+=(i<2?1:-1)*p[i][j];
         }
         for(double x:balance)require(std::abs(x)<1.e-7*E,"Momentum conservation failed");
-        if(n==5)return real_part(p);
+        if(size>n)return real_part(p);
         if(!accept(p))return 0;
+        if(n>4 || mode>=term::born_integrated)return symmetry*dimensional*body(mode,p);
         double z=std::clamp(p[2][3]/p_out,-1.,1.);
         auto w=direct?exact(z):interpolate(z);
         return symmetry*(mode==term::born?w.B:mode==term::virtual_subtracted?w.C:w.B+w.C);
@@ -212,6 +294,7 @@ integrand& integrand::operator=(integrand&&) noexcept=default;
 double integrand::operator()(term mode,const event& p) const{return data_->eval(mode,p,false);}
 double integrand::direct_two_body(term mode,const event& p)const{
     require(mode!=term::real_subtracted,"Expected two-body contribution");
+    require(data_->n==4,"Expected exactly four legs");
     return data_->eval(mode,p,true);
 }
 diagnostics integrand::checks()const{return data_->info;}
@@ -219,6 +302,7 @@ diagnostics integrand::checks()const{return data_->info;}
 namespace {
 std::unique_ptr<hepcat::qed_nlo::integrand> active;
 std::string error;
+std::size_t legs_count=0;
 }
 extern "C" const char* hepcat_nlo_error(){return error.c_str();}
 extern "C" int hepcat_nlo_init(const char* path,const char* legs,double mass,double energy,
@@ -227,6 +311,10 @@ extern "C" int hepcat_nlo_init(const char* path,const char* legs,double mass,dou
     active.reset();error.clear();
     try{
         if(!path||!legs)throw std::invalid_argument("Null path or process");
+#ifndef HEPCAT_NLO_REFERENCE
+        if(std::getenv("HEPCAT_NLO_MG"))throw std::invalid_argument("Use the separate validation provider for MadGraph");
+#endif
+        legs_count=std::string(legs).size();
         active.reset(new integrand(path,{legs,mass,energy,inv,angle,profile}));
         auto d=active->checks();
         std::fprintf(stderr,"HEPCAT %s: %d nodes, interpolation %.3g, pole residual %.3g\n",
@@ -239,7 +327,7 @@ extern "C" double hepcat_nlo_weight(int mode,const double* p){
     try{
         if(!active||!p)throw std::invalid_argument("Uninitialized provider or null event");
         event point{};
-        for(int i=0;i<(mode==2?5:4);++i)std::copy_n(p+i*4,4,point[i].begin());
+        for(std::size_t i=0;i<legs_count+(mode==2);++i)std::copy_n(p+i*4,4,point[i].begin());
         const auto w=(*active)(static_cast<term>(mode),point);
         if(std::isfinite(w))return w;
         error="Nonfinite matrix element";

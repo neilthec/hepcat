@@ -21,7 +21,7 @@ output directory for each run. Use `--quick` for a smoke test, or
 `session.dat`. Keep the model directory, linked libraries and CalcHEP
 installation available. Each session runs on one CPU.
 
-The default run covers all six channels. To select a subset, use for
+The default run covers all six four-point channels. To select a subset, use for
 example `--process eeee eEeE`. The first two characters denote the incoming
 particles. The symbols `a`, `e` and `E` denote the photon, electron and positron.
 
@@ -47,7 +47,7 @@ between two- and three-body phase space.
 
 HEPCAT supplies the spin average, symmetry factors and signed integrands.
 CalcHEP supplies the flux, phase space, VEGAS integration and conversion
-to pb. The three-body phase space treats leg five as the radiated photon.
+to pb. In four-point reactions the extra real-emission photon is leg five.
 The two-body Møller and Bhabha runs use a uniform grid at the default cut
 so its edges coincide with stratum boundaries. Other runs adapt the VEGAS
 grid first. The estimates and errors use only the frozen grid.
@@ -60,3 +60,36 @@ added again. For light-by-light the total is the leading one-loop square.
 Errors are statistical. The two signed contributions are for integration
 of the specified inclusive observable. Additional cuts must be implemented
 consistently in both the real and projected subtraction measurements.
+
+## Five- and six-point reactions
+
+The [shared channel and weight guide](../madevent/README.md) lists the
+reactions, fiducial cuts and separate NLO terms. For example, to prepare
+all three higher-multiplicity workers and test one reaction, run
+
+```sh
+runner=csource/qed_nlo/calchep/run.py
+cache=tests/results/ncalchep-workers
+python3 "$runner" --calchep "$CALCHEP" --library "$LIB" \
+  --process eEaaa eEaaaa --terms 4 2 --build-only --output "$cache"
+python3 "$runner" --calchep "$CALCHEP" --library "$LIB" \
+  --host-cache "$cache" --process eEaaa --terms 4 2 --quick \
+  --seed 3451 --output tests/results/ch-light
+python3 "$runner" --calchep "$CALCHEP" --library "$LIB" \
+  --host-cache "$cache" --process eEaaa --terms 5 --calls "1x1 64x4" \
+  --seed 4917 --output tests/results/ch-virtual
+```
+
+Set `LIB` to the built shared library. Each `terms.tsv` contains the
+individual estimates. Sum terms 4, 2 and 5 for this example. These are
+small pilot integrations. Term 5 defaults to four frozen iterations of
+64 requested points unless overridden with `--calls`.
+
+The two groups in `--calls` are training and frozen production, with
+calls per iteration followed by the number of iterations. `--flat` or a
+training request below 512 points per iteration skips training. Actual
+counts depend on VEGAS stratification. The evaluation count includes
+training. The quoted cross section uses only the frozen iterations,
+including the signed real-minus-subtraction weights. CalcHEP emits the
+last photon first in the phase-space decomposition of term 2 and leaves
+the Born particles in their original order.
