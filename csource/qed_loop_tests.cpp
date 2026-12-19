@@ -247,6 +247,33 @@ struct fixture {
     }
 };
 
+// Cross the two charged pairs, reverse selected brackets and use both
+// complementary poles. Compare the exchanged-tree closure with the
+// two-body sum from the other pairing on both sides of the cuts.
+void tree_pairings(const fs::path& source,const model& cubic,const model& catalog) {
+    fixture f;
+    for(const auto name:{"vars3.mdl","func3.mdl","prtcls3.mdl"})
+        fs::copy_file(source/name,f.dir/name);
+    const parameters p{1,.31L,.5L,5,2};
+    const two_point installed(cubic,catalog,p);
+    const std::string prefix="e|E|E|e|-2*EE^2|((<32>*[41]+<42>*[31]+<41>*[32]+<31>*[42])/s34-(";
+    const std::string suffix=")/s24)\n";
+    const auto crossed=f.load(prefix+"<32>*[14]+<34>*[12]+<14>*[32]+<12>*[34]"+suffix);
+    const two_point probe(cubic,crossed,p);
+    for(real s:{-2.L,3.L,6.L}) {
+        const auto expected=installed.evaluate(s,method::dispersion).dimensional;
+        const auto sewn=probe.evaluate(s,method::sewing).dimensional;
+        check(sewn.finite,1,expected.finite,"crossed electron current and photon cycle");
+        check(sewn.on_shell,1,probe.evaluate(s,method::dispersion).dimensional.on_shell,
+              "crossed current with on-shell subtractions");
+    }
+    for(const auto swapped:{"<32>*[14]+<34>*[12]+<14>*[32]+<21>*[34]",
+                            "<32>*[14]+<34>*[12]+<14>*[23]+<12>*[34]"}) {
+        const auto wrong=f.load(prefix+swapped+suffix);
+        reject([&]{two_point test(cubic,wrong,p);},"one misoriented s13 spinor pairing");
+    }
+}
+
 void invalid(const fs::path& source,const model& c,const model& a) {
     const parameters p{1,1,.5L,5,1};
     const two_point loop(c,a,p);
@@ -288,6 +315,7 @@ int main(int argc,char** argv) try {
     threshold_edges(cubic,catalog);
     spin_count(cubic,catalog);
     scales(cubic,catalog);
+    tree_pairings(argv[1],cubic,catalog);
     invalid(argv[1],cubic,catalog);
     std::cout<<"QED two-point tests passed for sewing and dispersion.\n";
     return 0;

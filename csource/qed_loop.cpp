@@ -125,13 +125,13 @@ std::vector<term> terms(const Algebra& a,Id id,const validation::parameters& par
     }
     return {part};
 }
-weights open_current(const model& m,parameters p) {
+std::array<weights,2> open_currents(const model& m,parameters p) {
     const auto& v=row(m,{"e","E","E","e"});
     const auto& a=m.algebra();
     const auto pars=validation::model_parameters(m,{{"Me",p.mass},{"EE",p.charge}});
     const auto overall=evaluate_scalar(a,v.factor,pars);
     require(std::abs(overall.imag())<64*eps,"Invalid exchange normalization");
-    weights channels[2]{};
+    std::array<weights,2> channels{};
     for (auto t:terms(a,v.expression,pars)) {
         if(t.pole==34) t.pole=12;
         if(t.pole==24) t.pole=13;
@@ -149,14 +149,17 @@ weights open_current(const model& m,parameters p) {
         };
         int i=orient(t.angle);
         require(orient(t.square)==3-i,"Unpaired spinor ends");
-        // Undo the exchange sign, then remove the factor -2 from
-        // the photon spinor completeness relation.
+        // Before the forward limit, separate s12 and s13. Undo the
+        // exchange sign and strip -2 from the ordered bracket product.
+        // For s13 the original angle brackets 12,14,32,34 correspond
+        // to external ends (angle,angle), (angle,square),
+        // (square,angle), (square,square) respectively.
         channels[swap][i]+=(swap?0.5L:-0.5L)*overall.real()*t.coefficient;
     }
     for (int i=0;i<4;++i)
         require(std::abs(channels[0][i]-channels[1][i])<=256*eps*std::abs(channels[0][i]),
                 "Exchanging identical charged ends changes the current");
-    return channels[0];
+    return channels;
 }
 
 // The two entries in a column are spin components in 3+1 dimensions.
@@ -178,20 +181,21 @@ real overlap(const map2& x,const map2& y) {
             x.c*std::conj(y.c)+x.d*std::conj(y.d)).real();
 }
 
-// Strip the unit mass or the external momentum insertion. The remaining
-// spinor coefficients multiply the scalar parameter integrals.
+// Close 3,4 of the exchanged (s13) tree. The other ordering would
+// give a closed one-photon current, which vanishes by charge conjugation.
+// After the massive spin sum the inner link is X=m I or X=P_(1-i).
+// Equal ends close the two indices of X. Unlike ends cross the indices
+// with the two antisymmetric spinor pairings. Restoring the stripped 2,
+// the two operations are 2 tr(X) I and -2 adj(X), respectively. Extend
+// these same products away from the pole with no longitudinal additions.
 struct factors { real a=0,b=0,photon=0; };
-factors sew_ends(real coupling) {
+factors sew_ends(const weights& exchange,real coupling) {
     factors out;
-    // Equal chiralities multiply m. Opposite chiralities carry the
-    // momentum map. Project in the rest chart p_0=p_1=1.
     for(int i:{0,1}) {
-        for(int mu=0;mu<4;++mu) {
-            const auto a=insertion(mu,i);
-            const real signed_g=(mu==0 ? coupling : -coupling);
-            out.b+=signed_g*(a*unit*insertion(mu,1-i)).tr().real()/4;
-            out.a+=signed_g*(a*unit*insertion(mu,i)).tr().real()/4;
-        }
+        // Strip m and P_i after closure. In the unit rest chart both
+        // stripped links are I. Average the two equivalent choices of i.
+        out.b+=exchange[2*i+i]*unit.tr().real();
+        out.a-=exchange[2*i+(1-i)]*unit.adj().tr().real()/2;
         // Contract the photon cycle with a null dyad h on both ends.
         // h.h = 0 eliminates all metric terms, h.q = 1. The two
         // momentum links give -x(1-x) and the closed line gives -1.
@@ -341,7 +345,9 @@ namespace detail {
 // Their single infrared poles are kept separately by the tensor backend.
 // The transverse coefficient is already subtracted at zero momentum.
 coefficients massless_photon_insertion(real z) {
-    const auto spin=sew_ends(1);
+    // The NLO kernel factors out the charge and uses the four equal
+    // minimal weights certified by the model check at initialization.
+    const auto spin=sew_ends({1,1,1,1},1);
     return {spin.a*log_moment(field::angle_square,z,0)+5.L,
             spin.b*log_moment(field::like,z,0)-10.L,
             spin.photon*log_moment(field::transverse,z,1)};
@@ -353,11 +359,15 @@ two_point::two_point(const model& cubic,const model& catalog,parameters p): p_(p
             p.charge!=0 && std::isfinite(p.photon_mass) && p.photon_mass>0 &&
             std::isfinite(p.pv_mass) && p.pv_mass>std::max(p.mass,p.photon_mass) &&
             std::isfinite(p.scale) && p.scale>0,"Invalid QED masses, charge or scale");
-    vertex_squared_=cubic_charge_squared(cubic,p);
-    exchange_=open_current(catalog,p);
-    for (real w:exchange_) require(vertex_squared_>0 && std::abs(w-vertex_squared_)<=
-        256*eps*vertex_squared_,"Four-fermion pole and minimal emission couplings disagree");
-    require(std::abs(pair_sum(exchange_,0.63L,0))<256*eps*vertex_squared_,
+    const real coupling=cubic_charge_squared(cubic,p);
+    const auto channels=open_currents(catalog,p);
+    for(const auto& channel:channels) for(real w:channel)
+        require(coupling>0 && std::abs(w-coupling)<=256*eps*coupling,
+                "Four-fermion pole and minimal emission couplings disagree");
+    const auto spin=sew_ends(channels[1],coupling);
+    sewn_={spin.a,spin.b,spin.photon};
+    cut_weights_=channels[0];
+    require(std::abs(pair_sum(cut_weights_,0.63L,0))<256*eps*coupling,
             "Charged-pair cut violates the Ward identity");
 }
 
@@ -365,8 +375,8 @@ coefficients two_point::cut(real s) const {
     require(std::isfinite(s),"Expected a finite invariant");
     const real z=s/sq(p_.mass), l=p_.photon_mass/p_.mass,T=sq(1+l);
     pair_value e{};
-    if(z>T) e=electron_pair(exchange_,l,std::sqrt((z-T)/z));
-    const real photon=z>4?photon_pair(exchange_,std::sqrt((z-4)/z)):0;
+    if(z>T) e=electron_pair(cut_weights_,l,std::sqrt((z-T)/z));
+    const real photon=z>4?photon_pair(cut_weights_,std::sqrt((z-4)/z)):0;
     return {e.a/(16*pi*pi),e.b/(16*pi*pi),photon/(16*pi*pi)};
 }
 
@@ -380,8 +390,7 @@ result two_point::evaluate(real s,method route,spin_scheme scheme) const {
     require(route==method::sewing || route==method::dispersion,"Unknown loop method");
     const bool direct=route==method::sewing;
     const real unit_factor=1/(16*pi*pi);
-    factors spin{};
-    if(direct) spin=sew_ends(vertex_squared_);
+    const factors spin{sewn_[0],sewn_[1],sewn_[2]};
     result res{};
     auto& dim=res.dimensional;
     // Work with invariant ratios z=s/m^2. A' and B' below are z derivatives.
@@ -392,8 +401,8 @@ result two_point::evaluate(real s,method route,spin_scheme scheme) const {
         const real k=photon?1.L/6:(odd?0.5L:1.L);
 
         auto rho=[&](real mass,real v) {
-            if(photon) return photon_pair(exchange_,v);
-            auto pair=electron_pair(exchange_,mass,v);
+            if(photon) return photon_pair(cut_weights_,v);
+            auto pair=electron_pair(cut_weights_,mass,v);
             return odd?pair.a:pair.b;
         };
         const real pole=direct?w*k:rho(l,1);

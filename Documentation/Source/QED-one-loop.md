@@ -189,23 +189,23 @@ The invariant `s` is the signed momentum squared, in mass units squared.
 
 ### What the two-point methods compute
 
-* `method::sewing` checks the two three-point helicities and closes the spinor
-  ends of the minimal charged links. Equal ends give the mass and unlike ends
-  give the momentum insertion. The free inverse relation continues these
-  links away from the pole. Quadrature of scalar parameter integrals is
-  split at the real roots of each denominator.
-* `method::dispersion` separates the two exchange channels in the four-fermion
-  row, including the relative exchange sign. It computes two-body spin sums
-  and evaluates the subtracted dispersion integrals. The leading spectral
-  density fixes the UV pole. The continued phase space and transverse
-  angular average supply the local finite terms. `loop.cut(s)` returns the
-  imaginary parts divided by π before the heavy subtractions.
-* Both routes assume the minimal local interaction and the covariant
-  photon contraction in Feynman gauge. Off-shell electron coefficients are
-  gauge dependent. A physical helicity sum on a forward tree alone cannot
-  supply this choice or the local subtraction. The input reader checks the
-  supported QED spinor structures and the agreement of their couplings. It
-  rejects unrecognized forms, including possible algebraic rearrangements.
+* `method::sewing` closes the four bracket products on the `s13` pole
+  of `e,E,E,e` in model 4. The two marked ends are 3 and 4. An
+  equal-end mass link closes by taking twice its two-component trace.
+  Unlike ends close by taking minus twice the adjugate. The photon
+  two-point function uses the two cubic helicities of model 3 and a null
+  spinor probe. Only the resulting scalar moments are integrated.
+* `method::dispersion` independently uses the other pairing, with the
+  identical-particle sign and crossed labels included. It computes two-body
+  spin sums and integrates the subtracted discontinuities. The leading
+  spectral density fixes the UV pole. `loop.cut(s)` returns the imaginary
+  parts divided by π before heavy subtractions.
+* Both routes use the open tree pairing unchanged off shell. No extra
+  longitudinal product is added. This is a choice for an unconserved
+  current. It agrees with the conventional Feynman-gauge continuation
+  in the comparison. On-shell helicities alone do not select it.
+  Both pairings and both helicity couplings must agree. The reader
+  rejects unsupported spinor products, even some equivalent rewrites.
 
 ### Read the two-point result
 

@@ -7,7 +7,8 @@
 namespace hepcat::qed_loop {
 
 // One massive charged species. All inputs carrying mass dimension use the
-// same units. The covariant photon contraction is in Feynman gauge.
+// same units. Continue the four-fermion tree pairing unchanged between
+// open spinor ends. This fixes a convention for the off-shell electron.
 using real = long double;
 using value = std::complex<real>;
 enum class method { sewing, dispersion };
@@ -57,8 +58,8 @@ class two_point {
     coefficients cut(real p_squared) const;
   private:
     parameters p_;
-    real vertex_squared_;
-    std::array<real,4> exchange_;
+    std::array<real,3> sewn_; // momentum, mass, photon projections
+    std::array<real,4> cut_weights_; // independently opened s12 pairing
 };
 
 } // namespace hepcat::qed_loop
