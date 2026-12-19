@@ -42,6 +42,12 @@ target_link_libraries(hepcat_qed_loop PUBLIC hepcat_reduce)
 add_executable(hepcat-qed-loop ../tests/QED-1-loop.cpp)
 target_link_libraries(hepcat-qed-loop PRIVATE hepcat_qed_loop)
 
+# First SM one-loop example. No external reduction package is required.
+add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp)
+target_link_libraries(hepcat_sm_loop PUBLIC hepcat_reduce)
+add_executable(hepcat-sm-loop ../tests/SM-1-loop.cpp)
+target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_loop)
+
 # Optional one-flavor QED NLO integrands for MadEvent and CalcHEP.
 # The ordinary HEPCAT library remains independent of Fortran and COLLIER.
 option(HEPCAT_QED_NLO "Build the COLLIER-backed QED NLO provider" OFF)
@@ -102,6 +108,9 @@ if(BUILD_TESTING)
     target_link_libraries(test_generation_plan PRIVATE hepcat_reduce)
     set(HEPCAT_TEST_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../models" CACHE PATH "HEPCAT model files for native tests")
     get_filename_component(HEPCAT_MODEL_ROOT "${HEPCAT_TEST_MODELS}" DIRECTORY)
+    add_executable(test_higgs_two_photons ../tests/checks/higgs-two-photons.cpp)
+    target_link_libraries(test_higgs_two_photons PRIVATE hepcat_sm_loop)
+    add_test(NAME higgs_two_photons COMMAND test_higgs_two_photons "${HEPCAT_TEST_MODELS}")
     if(HEPCAT_QED_NLO)
         # Validation only. The production library never needs MG.
         if(UNIX)
