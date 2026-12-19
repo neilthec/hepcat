@@ -207,3 +207,36 @@ the phase space, flux and any identical-particle factor separately.
 Only the leading quark loop contribution is computed here. A six-leg
 extension for two gluons and four photons with massive quarks is
 experimental and has not undergone the four-point MadLoop validation.
+
+## Two massive final particles
+
+The same interface accepts ggzz, ggww and gghh. The output contains
+36 helicities for two massive vectors and four for two scalars. For ggww,
+put W+ before W-. Set the Higgs mass with the fourth constructor argument
+(default 125 GeV). The charged-current calculation uses the three diagonal
+quark doublets with identity mixing. A transition changes both the mass
+in the spin sum and the mass in the argument of the tensor integral.
+For a scalar insertion neither end is flipped. A massless quark has zero
+Yukawa coupling but still contributes to vector processes.
+
+The returned helicities include the coherent Higgs exchange for all three
+channels. The scalar_exchange vector gives just that contribution with the
+same color and phases. Subtract it before squaring to isolate the boxes.
+Do not use a zero-width exchange on its pole. No W or Z decay, parton
+distribution or higher-order correction is implied.
+
+At cos(theta) = 0.6, use outgoing momenta (E, ±0.8p, 0, ±0.6p)
+with E half the partonic energy and p the three-momentum magnitude.
+Using the parameters in the example above gives
+
+| Channel | Energy in GeV | Averaged square |
+| --- | ---: | ---: |
+| ggzz | 250 | 1.99304370262e-4 |
+| ggww | 250 | 1.87900428199e-4 |
+| gghh | 400 | 3.23997976177e-5 |
+
+See the [MadLoop test](../../tests/checks/sm-loop-madloop/README.md)
+to generate independent amplitudes, check fixed helicities and spin sums,
+and isolate the Higgs contribution. See the [CalcHEP and MadEvent
+instructions](SM-loop-hosts.md) to integrate HEPCAT's widths and partonic
+cross sections with both host programs.

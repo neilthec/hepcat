@@ -1,5 +1,5 @@
-// Comparison point from the loop_qcd_qed_sm MadLoop fermion boxes,
-// sqrt(s)=100 GeV, cos(theta)=0.6. No phase-space or symmetry factor.
+// MadLoop, loop_qcd_qed_sm at cos(theta)=0.6. Energies 100, 250 and
+// 400 GeV. No phase-space or symmetry factor. See sm-loop-madloop/README.md.
 #include "sm_scattering.hpp"
 #include <cmath>
 #include <iostream>
@@ -43,6 +43,34 @@ int main(int argc,char** argv) try {
     if (za.helicities.size()!=24) throw std::runtime_error("Missing longitudinal states");
     close(8*std::norm(za.helicities[2]),64*4.85928649312318657e-7);
     close(8*std::norm(za.helicities[3]),64*7.16821933457963273e-12,2.e-6);
+    const auto pair=[&](const std::string& legs,double mass,double e,unsigned spins,
+                        double reference) {
+        const auto q=std::sqrt(e*e-mass*mass);
+        const qed_nlo::event point{{{e,0,0,e},{e,0,0,-e},
+                                   {e,.8*q,0,.6*q},{e,-.8*q,0,-.6*q}}};
+        auto full=weak.evaluate(legs,point,alpha,strong,m);
+        close(full.averaged,reference);
+        if (full.helicities.size()!=spins || full.scalar_exchange.size()!=spins)
+            throw std::runtime_error("Missing helicity or exchange contribution");
+        // Reversing the beam order exchanges the two gluon labels.
+        auto swapped=point;
+        std::swap(swapped[0],swapped[1]);
+        close(weak.evaluate(legs,swapped,alpha,strong,m,true).averaged,reference);
+        return full;
+    };
+    auto zz=pair("ggzz",mz,125,36,1.99304370261698988e-4);
+    double boxes=0;
+    for (unsigned i=0;i<36;++i)
+        boxes+=std::norm(zz.helicities[i]-zz.scalar_exchange[i])/32;
+    close(boxes,2.09846613777769924e-4);
+    auto ww=pair("ggww",mw,125,36,1.87900428198952275e-4);
+    // MadLoop lists W- helicities in reverse order to W+.
+    close(8*std::norm(ww.helicities[2]),64*1.14990846722915030e-5);
+    close(8*std::norm(ww.helicities[0]),64*2.17467347674981683e-4);
+    auto hh=pair("gghh",125,200,4,3.23997976176933418e-5);
+    close(8*std::norm(hh.helicities[1]),5.3209540394907836e-5);
+    if (std::abs(hh.scalar_exchange[1])>1e-14)
+        throw std::runtime_error("Opposite-helicity gluons should not couple to a scalar");
     auto massless=m;
     massless[2]=massless[3]=massless[4]=massless[5]=0;
     const auto light=v.evaluate("ggaa",p,alpha,strong,massless);

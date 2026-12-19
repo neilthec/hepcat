@@ -165,6 +165,9 @@ struct Configuration {
   // Fixed-order integrations can contain negative virtual or subtracted real
   // terms. Require explicit opt-in to keep ordinary squared amplitudes guarded.
   bool signed_weights = false;
+  // A process may provide a color sum for integration without providing
+  // a basis of color flows for exclusive events. Keep this opt-in.
+  bool color_summed_integration = false;
 };
 
 template <class Process>
@@ -270,8 +273,8 @@ public:
     result.nfunc = 0;
     result.varName = interface_names.data();
     result.va = interface_values.data();
-    result.nin = 2;
-    result.nout = static_cast<int>(Process::leg_count) - 2;
+    result.nin = static_cast<int>(Process::incoming_legs().size());
+    result.nout = static_cast<int>(Process::leg_count) - result.nin;
     result.nprc = 1;
     result.pinf = &particle_info;
     result.pinfAux = &particle_aux;
@@ -348,10 +351,12 @@ private:
   }
 
   void validate_configuration() const {
+    const auto incoming = Process::incoming_legs();
     if (config.calchep_directory == nullptr || config.calchep_directory[0] == 0 ||
         config.independent_count < 0 || config.independent_count > static_cast<int>(config.parameters.size()) ||
         config.legs.size() != Process::leg_count ||
-        Process::leg_count < 4 || Process::leg_count > maxNp ||
+        (incoming.size() != 1 && incoming.size() != 2) ||
+        Process::leg_count < incoming.size() + 2 || Process::leg_count > maxNp ||
         config.external_order.size() != Process::leg_count ||
         config.process_parameter_indices.size() != Process::parameter_count) {
       throw std::invalid_argument("Incomplete CalcHEP numerical-process metadata.");
@@ -367,10 +372,8 @@ private:
     for (std::size_t i = 0; i < order.size(); ++i) {
       if (order[i] != i) throw std::invalid_argument("CalcHEP external order is not a permutation.");
     }
-    const auto incoming = Process::incoming_legs();
-    if (!((config.external_order[0] == incoming[0] && config.external_order[1] == incoming[1]) ||
-          (config.external_order[0] == incoming[1] && config.external_order[1] == incoming[0]))) {
-      throw std::invalid_argument("CalcHEP's first two external slots must be the incoming particles.");
+    if (!std::is_permutation(incoming.begin(), incoming.end(), config.external_order.begin())) {
+      throw std::invalid_argument("CalcHEP's first external slots must be the incoming particles.");
     }
     for (std::size_t i = 0; i < config.parameters.size(); ++i) {
       const char* name = config.parameters[i].name;
@@ -393,8 +396,10 @@ private:
       }
     }
     for (const auto& leg : config.legs) {
-      if (!safe_name(leg.name) || leg.states <= 0 || std::abs(leg.color) != 1) {
-        throw std::invalid_argument("Invalid external particle metadata for colorless SPINAS integration.");
+      const bool color_sum = config.color_summed_integration;
+      if (!safe_name(leg.name) || leg.states <= 0 || !leg.color ||
+          (!color_sum && std::abs(leg.color) != 1)) {
+        throw std::invalid_argument("Invalid external particle metadata for numerical integration.");
       }
     }
     for (const auto& denominator : config.denominators) {
@@ -524,7 +529,7 @@ private:
         throw std::invalid_argument("CalcHEP width switches cannot change the supplied SPINAS formula; use its explicit width parameters.");
       }
       if (color_coefficients != nullptr) {
-        throw std::invalid_argument("Color-flow coefficients are unavailable for this colorless export.");
+        throw std::invalid_argument("Color-flow coefficients are unavailable for this export.");
       }
       typename Process::Momenta point;
       for (std::size_t slot = 0; slot < Process::leg_count; ++slot) {

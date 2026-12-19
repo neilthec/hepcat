@@ -42,12 +42,12 @@ inline double dot(const p4& a,const p4& b) {
 }
 // The Monte Carlo supplies ordinary real, physical momenta. A loose
 // relative tolerance permits rounding after the event generator's boosts.
-void check_event(const std::string& legs,const event& p,int massive=-1,double mass=0) {
+void check_event(const std::string& legs,const event& p,unsigned massive=0,double mass=0) {
     p4 imbalance{};
     const double E=p[0][0]+p[1][0];
     for(unsigned i=0;i<legs.size();i++) {
         const auto& q=p[i];
-        const double m2=int(i)==massive?mass*mass:(legs[i]=='a'?0:1);
+        const double m2=(massive&(1u<<i))?mass*mass:(legs[i]=='a'?0:1);
         if(!(q[0]>0 && std::isfinite(q[0])
              && std::abs(dot(q,q)-m2)<=1e-8*E*E))
             throw std::invalid_argument("Expected on-shell momenta in the declared mass units");
@@ -496,7 +496,8 @@ struct polynomial_trace {
     tensor_value coeff[210];
     unsigned count;
     polynomial_trace(const cycle& plan,const std::vector<const tree*>& blocks,
-                     const std::vector<momentum>& p,unsigned rank,double mass=1)
+                     const std::vector<momentum>& p,unsigned rank,double mass=1,
+                     fast::cycle_ports ports={},const std::vector<double>* masses=nullptr)
         : count(index.size[rank]) {
         std::fill_n(coeff,count,tensor_value{});
         std::vector<insertion> ops;
@@ -513,20 +514,29 @@ struct polynomial_trace {
             // Both ends of the photon cut are stored covariantly.
             in[0][seed/2][seed%2]=1;
             unsigned degree=0;
-            for(const auto& op:ops) {
+            for(unsigned step=0;step<ops.size();++step) {
+                const auto& op=ops[step];
                 const unsigned n=index.size[degree];
+                if (ports.left & plan.blocks[step]) {
+                    for (unsigned j=0;j<n;++j) in[j][1]={};
+                } else if (ports.axial & plan.blocks[step]) {
+                    // Weight the two spinor ends before the neutral insertion.
+                    for (unsigned j=0;j<n;++j) for (auto& w:in[j][1]) w=-w;
+                }
                 if(op.to==edge::photon) {
                     for(unsigned j=0;j<n;j++) out[j]=op.attach(in[j]);
                 } else {
+                    const bool scalar=ports.scalar & plan.blocks[step];
+                    const double m=masses ? (*masses)[step] : mass;
                     const bool dual=op.to==edge::backward;
                     const unsigned add=degree<rank?n:index.size[rank-1];
                     if(degree<rank) ++degree;
                     std::fill_n(out,index.size[degree],word{});
                     for(unsigned j=0;j<n;j++) {
-                        const auto x=op.attach(in[j]);
+                        const auto x=scalar ? in[j] : op.attach(in[j]);
                         const auto y=fast::insert(op.shift,x,dual);
                         for(int a=0;a<2;a++) for(int b=0;b<2;b++)
-                            out[j][a][b]+=mass*x[a][b]+y[a][b];
+                            out[j][a][b]+=m*x[a][b]+y[a][b];
                         if(j<add) raise_link(out,j,x,dual);
                     }
                 }
@@ -648,7 +658,8 @@ struct tensor {
 
     bool infrared=false;
     std::vector<momentum> offset;
-    tensor(const cycle& plan,const std::vector<const tree*>& blocks,int rank,double mass=1) : d(rank+1) {
+    tensor(const cycle& plan,const std::vector<const tree*>& blocks,int rank,double mass=1,
+           const std::vector<double>* masses=nullptr) : d(rank+1) {
         const unsigned n=blocks.size();
         momentum shift{};
         for(auto b:blocks) {
@@ -658,7 +669,9 @@ struct tensor {
         std::vector<momentum> p(n);
         std::vector<tensor_value> q,m,s;
         for(unsigned i=0;i<n;i++) {
-            m.emplace_back(plan.links[(i+n-1)%n]==edge::photon?0:mass*mass);
+            const auto previous=(i+n-1)%n;
+            const auto m0=masses ? (*masses)[previous] : mass;
+            m.emplace_back(plan.links[previous]==edge::photon?0:m0*m0);
             if(!i) continue;
             p[i]=offset[i-1];
             for(auto v:p[i]) q.emplace_back(v.real());
@@ -735,6 +748,7 @@ struct loop_integrals {
 
     const bool reroute;
     const double mass;
+    fast::cycle_ports ports{};
     std::vector<unsigned> origins;
 
     loop_integrals(real charge,bool alternate,double m=1)
@@ -825,9 +839,23 @@ struct loop_integrals {
             // rank at most six. Closed odd cycles cancel in the planner.
             if(rank>6) throw std::logic_error("Unsupported QED tensor rank");
             const bool closed=rank==n;
-            if(id==integrals.size()) integrals.emplace_back(c,blocks,rank,mass);
+            std::vector<double> masses;
+            if (ports.change) {
+                // Follow the directed line cyclically starting just
+                // after the first flavor transition, independent of routing.
+                masses.assign(n,mass);
+                unsigned i=0;
+                while (i<n && !(c.blocks[i]&ports.change)) ++i;
+                if (i==n) throw std::logic_error("Missing flavor transition");
+                do {
+                    masses[i]=ports.partner_mass;
+                    i=(i+1)%n;
+                } while (!(c.blocks[i]&ports.left));
+            }
+            const auto* links=masses.empty()?nullptr:&masses;
+            if(id==integrals.size()) integrals.emplace_back(c,blocks,rank,mass,links);
             const auto& t=integrals.at(id++);
-            polynomial_trace poly(c,blocks,t.offset,rank,mass);
+            polynomial_trace poly(c,blocks,t.offset,rank,mass,ports,links);
             tensor_value finite{},pole{};
             for(unsigned j=0;j<poly.count;j++) {
                 finite+=poly.coeff[j]*t.data[0][j];
@@ -844,8 +872,12 @@ struct loop_integrals {
             } else if(closed && n==4) {
                 // This is the universal local UV term. Its auxiliary
                 // vacuum trace has unit mass, including for massless loops.
-                polynomial_trace zero(c,blocks,std::vector<momentum>(4),2);
-                finite+=(zero.trace()-zero.coeff[0])/6.;
+                fast::cycle_ports vacuum{};
+                vacuum.scalar=ports.scalar;
+                polynomial_trace zero(c,blocks,std::vector<momentum>(4),2,1,vacuum);
+                // At leading rank the left pair selects one of the two
+                // ends. Its odd trace cancels against the reversed order.
+                finite+=(zero.trace()-zero.coeff[0])/(ports.left ? 12. : 6.);
             }
             const real factor=sign*(closed?-1.:1.);
             out[0]+=factor*value(finite);
@@ -875,29 +907,42 @@ std::unique_lock<std::mutex> lock_integrals() {
 // complex coefficients so different species can interfere with each
 // other, using the same transverse axes and helicity order for all.
 std::vector<std::complex<double>> vector_cycle(const event& p,unsigned n,
-                                               double mass,bool alternate,int massive,double mz) {
+        double mass,bool alternate,cycle_ports ports,std::vector<std::complex<double>>* scalar_products) {
     namespace q=qed_loop;
+    const auto massive=ports.massive;
+    const auto axial=ports.axial;
+    const auto mz=ports.external_mass;
     if ((n!=4 && n!=6) || !std::isfinite(mass) || mass<0 || (mass==0 && n!=4))
         throw std::invalid_argument("Unsupported vector cycle multiplicity or mass");
-    if (massive< -1 || massive>=int(n) ||
-        (massive>=0 && (n!=4 || !(mz>0 && std::isfinite(mz)))))
+    const auto nz=q::count(massive);
+    if ((ports.scalar && (ports.scalar!=massive || nz!=2 || axial || ports.left)) ||
+        (ports.left && (ports.left!=massive || nz!=2 || axial || q::count(ports.change)!=1 ||
+                        !(ports.change&ports.left) || !std::isfinite(ports.partner_mass) ||
+                        ports.partner_mass<0)) || (ports.change && !ports.left) ||
+        (massive>>n) || nz>2 || (axial && (axial!=massive || nz!=2)) ||
+        (scalar_products && (nz!=2 || n!=4)) ||
+        (massive && (n!=4 || !(mz>0 && std::isfinite(mz)))))
         throw std::invalid_argument("Invalid neutral mass or slot");
     check_event(std::string(n,'a'),p,massive,mz);
     auto guard=lock_integrals();
     q::hepcat_collier_mode(alternate ? 2 : 1);
     q::loop_integrals integrals(1,alternate,mass);
     std::vector<q::external> states(n);
-    std::vector<std::complex<double>> out(massive<0 ? (1u<<n) : 3*(1u<<(n-1)));
+    integrals.ports=ports;
+    std::vector<std::complex<double>> out((1u<<(n-nz))*(ports.scalar?1:nz==2?9:nz==1?3:1));
+    if (scalar_products) scalar_products->resize(out.size());
     for (unsigned h=0;h<out.size();++h) {
         unsigned code=h;
         for (unsigned i=n;i-->0;) {
             const auto k=incoming(p,i);
-            const bool z=int(i)==massive;
+            const bool z=massive&(1u<<i);
+            auto& st=states[i];
+            st.type=q::leg::photon;
+            for (unsigned j=0;j<4;++j) st.p[j]=k[j];
+            if (ports.scalar&(1u<<i)) continue;
             const unsigned count=z ? 3 : 2;
             const int sign=int(2*(code%count)/(count-1))-1;
             code/=count;
-            auto& st=states[i];
-            st.type=q::leg::photon;
             auto dir=p[i];
             const double length=std::hypot(dir[1],dir[2],dir[3]);
             if (z) {
@@ -906,10 +951,22 @@ std::vector<std::complex<double>> vector_cycle(const event& p,unsigned n,
             }
             const auto pol=transverse(dir);
             for (unsigned j=0;j<4;++j) {
-                st.p[j]=k[j];
                 if (sign) st.polarization[j]=q::value(pol[0][j],(i<2?sign:-sign)*pol[1][j])/std::sqrt(2.L);
                 else st.polarization[j]=(j ? dir[j]*p[i][0]/dir[0] : length)/mz;
             }
+        }
+        if (scalar_products) {
+            unsigned g[2]{},z[2]{},gi=0,zi=0;
+            for (unsigned i=0;i<n;++i) {
+                if (massive&(1u<<i)) z[zi++]=i;
+                else g[gi++]=i;
+            }
+            const auto& a=states[g[0]];
+            const auto& b=states[g[1]];
+            const auto tensor=q::dot(a.p,b.p)*q::dot(a.polarization,b.polarization)
+                            - q::dot(a.p,b.polarization)*q::dot(b.p,a.polarization);
+            (*scalar_products)[h]=ports.scalar ? tensor :
+                tensor*q::dot(states[z[0]].polarization,states[z[1]].polarization);
         }
         const auto result=integrals.calc(states);
         if (!q::finite(result[0]) || result[1]!=q::value{})
