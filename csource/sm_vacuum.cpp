@@ -1,4 +1,5 @@
 #include "sm_vacuum.hpp"
+#include "sm_weak_sewing.hpp"
 #include "sm_current.hpp"
 #include "higgs_top.hpp"
 #include "higgs_triangle.hpp"
@@ -120,6 +121,8 @@ const model_particle& weak_fermion(const model& sm, const std::string& name, rea
     return f;
 }
 
+} // namespace
+namespace sewing_detail {
 // The neutrino and W rows use a single chiral product. Check both
 // orientations, including reversed bracket order in the W- row.
 real left_vertex(const model& sm, const model_particle& first, const model_particle& second,
@@ -192,6 +195,10 @@ real weak_trace(real left, real right, bool mass_links) {
     return sum.real();
 }
 
+} // namespace sewing_detail
+using sewing_detail::weak_trace;
+using sewing_detail::left_vertex;
+namespace {
 weak_vacuum_result weak_pair(real m, real n, real s, int colors,
                              real left, real right, vacuum_parameters in, unsigned order) {
     const real a=m*m, b=n*n, threshold=(m+n)*(m+n), low=(m-n)*(m-n);

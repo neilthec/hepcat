@@ -5,6 +5,7 @@
 // ctest --test-dir tests/results/higgs -R '^higgs_two_photons$' --output-on-failure
 //
 // Supply only the models directory for the original top and W calculation.
+// Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
 // Zero fermion masses remove the corresponding terms. Internal widths vanish.
@@ -12,19 +13,51 @@
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "model.hpp"
+#include "sm_ew.hpp"
 
 #include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
+namespace {
+void two_points(const hepcat::model& sm) {
+    using namespace hepcat::sm_loop;
+    const electroweak ew(sm);
+    const auto& p=ew.inputs();
+    const auto d=ew.on_shell();
+    std::cout<<"Sewn electroweak two-point products, on-shell subtractions\n"
+             <<"MW = "<<p.mw<<", MZ = "<<p.mz<<", Mh = "<<p.mh
+             <<", scale = "<<p.scale<<" GeV. Inverse alpha = "<<1/p.alpha<<".\n"
+             <<std::left<<std::setw(21)<<"Counterterm"<<std::right
+             <<std::setw(18)<<"UV pole"<<std::setw(18)<<"IR pole"
+             <<std::setw(18)<<"Finite part"<<'\n'<<std::setprecision(10);
+    auto show=[](const char* label,ew_term a) {
+        std::cout<<std::left<<std::setw(21)<<label<<std::right<<std::setw(18)<<(a.uv+0.L)
+                 <<std::setw(18)<<(a.ir+0.L)<<std::setw(18)<<a.finite.real()<<'\n';
+    };
+    show("t (GeV^3)",d.tadpole);
+    show("MW^2 (GeV^2)",d.mw2); show("MZ^2 (GeV^2)",d.mz2); show("Mh^2 (GeV^2)",d.mh2);
+    show("Z_AA",d.aa); show("Z_AZ",d.az); show("Z_ZA",d.za);
+    show("Z_ZZ",d.zz); show("Z_WW",d.ww); show("Z_hh",d.hh);
+    show("e (relative)",d.charge); show("sin W (relative)",d.sine);
+    show("cos W (relative)",d.cosine); show("v (relative)",d.vev);
+    show("g (relative)",d.weak); show("g' (relative)",d.isospin_y);
+    show("lambda (relative)",d.quartic);
+}
+} // namespace
+
 int main(int argc, char** argv) {
     try {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [ew | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
+        if (argc==3 && std::string(argv[2])=="ew" && !amplitude) {
+            two_points(sm);
+            return 0;
+        }
         if (argc>=3) {
             hepcat::sm_loop::higgs_inputs p;
             if (argc==18) {

@@ -8,6 +8,10 @@ spinor products. The starting point is the [tree sewing prescription](Cubic-sewi
 The charged fermion links are shared with the [QED loop calculation](QED-one-loop.md).
 No complete amplitude table, reference model or external loop package is needed.
 
+For the two-point functions, pole subtractions and coupling shifts, see
+[Electroweak renormalization](SM-ew.md). The native example accepts
+`ew` after the models directory to print the counterterms.
+
 ## Running the example
 
 From the repository root with the [native build prerequisites](../../csource/README.md)

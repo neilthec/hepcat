@@ -10,6 +10,7 @@ available for calculation results.
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
+The [electroweak two-point example](../Documentation/Source/SM-ew.md) computes pole and coupling counterterms from the sewn products.
 The [SM host examples](../Documentation/Source/SM-loop-hosts.md) integrate
 the supported processes in CalcHEP and MadEvent.
 Both guides include the build commands, conventions and validation checks.
