@@ -51,7 +51,8 @@ target_link_libraries(hepcat_loop_sewing PUBLIC hepcat_reduce)
 add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
-    sm_ew_current.cpp sm_three_jet.cpp sm_initial.cpp
+    sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
+    sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
     sm_higgs_formula.cpp sm_boson_formula.cpp)
@@ -160,6 +161,23 @@ if(BUILD_TESTING)
     add_executable(test_sm_transition ../tests/checks/sm-transition.cpp)
     target_link_libraries(test_sm_transition PRIVATE hepcat_sm_loop)
     add_test(NAME sm_transition COMMAND test_sm_transition "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/weak-madloop/virtual.csv")
+    set(EW_MASSIVE_CHECKS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/massive-ew-madloop")
+    add_executable(test_sm_triangle ../tests/checks/sm-triangle.cpp)
+    target_link_libraries(test_sm_triangle PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_triangle COMMAND test_sm_triangle)
+    foreach(channel IN ITEMS massive charged)
+        add_executable(test_sm_${channel}_photon ../tests/checks/sm-${channel}-photon.cpp)
+        target_link_libraries(test_sm_${channel}_photon PRIVATE hepcat_sm_loop)
+        add_test(NAME sm_${channel}_photon COMMAND test_sm_${channel}_photon
+            "${HEPCAT_TEST_MODELS}" "${EW_MASSIVE_CHECKS}/real.csv")
+    endforeach()
+    add_executable(test_sm_massive_current ../tests/checks/sm-massive-current.cpp)
+    target_link_libraries(test_sm_massive_current PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_massive_current COMMAND test_sm_massive_current "${HEPCAT_TEST_MODELS}" "${EW_MASSIVE_CHECKS}")
+    add_test(NAME sm_massive_current_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" massive)
+    add_test(NAME sm_massive_current_export COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm massive.W+.b.t.L.tree latex)
+    set_tests_properties(sm_massive_current_export PROPERTIES PASS_REGULAR_EXPRESSION "EE.*SW")
     add_test(NAME sm_ew_current_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" currents)
     add_executable(test_sm_ew_current ../tests/checks/sm-ew-current.cpp)
     target_link_libraries(test_sm_ew_current PRIVATE hepcat_sm_loop)

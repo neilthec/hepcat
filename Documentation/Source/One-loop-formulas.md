@@ -15,6 +15,8 @@ f="$b/hepcat-loop-formulas"
 "$f" models sm e.L latex
 "$f" models sm Z.b.L.vertex latex
 "$f" models sm W-.ne.e.ct mathematica
+"$f" models sm massive.W+.b.t.R.momentum mathematica > "$b/top.wl"
+"$f" models sm massive.Z.b.b.L.ct latex
 "$f" models sm jets.open latex
 "$f" models sm beam.gq.ii plain
 "$f" models sm hhh.t latex
@@ -30,6 +32,9 @@ The [light-fermion currents](SM-ew-current.md) use separate tree, vertex
 and counterterm expressions. For radiative decay choose `photon.W-.u.d`
 or `photon.Z.e.e` with `.square` for the real matrix element squared and
 `.double`, `.single` or `.finite` for its integrated coefficients.
+For [massive currents](SM-massive-current.md) specify both fermion
+labels and the chiral end. The separate diagonal photon and radiative
+square can also be exported.
 For [three jets](SM-three-jet.md) choose
 `jets.tree`, `jets.open` or `jets.axial`. For [incoming partons](SM-initial.md)
 choose `beam.qq`, `beam.qg`, `beam.gq` or `beam.gg` followed by

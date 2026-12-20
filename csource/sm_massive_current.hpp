@@ -1,0 +1,52 @@
+#pragma once
+#include "sm_massive_photon.hpp"
+#include <optional>
+
+namespace hepcat::sm_loop {
+
+// Two independent spinor ends per chirality. The second coefficient
+// multiplies (p,a) with p the incoming fermion and a the polarization.
+// A Higgs has only the first end. The neutral electromagnetic correction
+// is kept separate, including the two external field subtractions.
+struct massive_end {
+    amp_expression tree,vertex,momentum,counterterm;
+};
+struct massive_current_formula {
+    std::string field,partner,boson;
+    massive_end left,right;
+    std::optional<massive_photon_formula> photon;
+    unsigned fermion_insertions, boson_insertions;
+};
+massive_current_formula sew_massive_current(const model&,const std::string& field,
+                                             const std::string& boson);
+massive_current_formula sew_massive_current(const model&,const std::string& field,
+                                             const std::string& partner,const std::string& boson);
+
+// On-shell spin coefficients and summed interference, including the
+// radiation of a photon. No QCD corrections. Cross the heavier second
+// fermion to the initial state if it can decay to the other two legs.
+struct massive_current_result {
+    struct end { ct_value primary,momentum; };
+    // Parent rest frame, first daughter along +z. Each allowed final
+    // helicity pair selects one parent spin. The common phase of each
+    // row is arbitrary. Interfere the loop with the tree in that row.
+    struct spin {
+        int first,second; // twice fermion helicity, vector helicity unchanged
+        ct_value amplitude;
+        long double weight; // color sum and initial average
+    };
+    end left,right;
+    std::vector<spin> helicities;
+    bool crossed;
+    long double born,double_pole,single_pole,finite;
+    integrated_photon real;
+    long double born_width,inclusive_width;
+};
+
+struct massive_current_options {
+    std::vector<std::string> charge_at_mz; // additional massive fields, e.g. {"b"}
+    long double cutoff_fraction=1;
+};
+massive_current_result evaluate_massive_current(const massive_current_formula&,const model&,
+                                               ew_inputs={},massive_current_options={});
+} // namespace hepcat::sm_loop

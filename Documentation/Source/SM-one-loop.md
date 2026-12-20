@@ -10,6 +10,8 @@ four-gluon example.
 
 For the [electroweak vertex and field corrections](SM-ew-current.md)
 to leptonic and quark decays run `hepcat-sm-loop models currents`.
+For [massive electroweak currents](SM-massive-current.md), including
+top decay and the bottom Yukawa coupling, run `hepcat-sm-loop models massive`.
 The [three-jet calculation](SM-three-jet.md) gives a finite virtual
 interference for a transverse current. Use [massless initial-state
 subtraction](SM-initial.md) when crossing colored legs to the beams.

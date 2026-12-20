@@ -29,6 +29,9 @@
 #include "sm_gluon_box.hpp"
 #include "sm_dipoles.hpp"
 #include "sm_ew_current.hpp"
+#include "sm_massive_current.hpp"
+#include "sm_charged_photon.hpp"
+#include <sstream>
 #include "sm_initial.hpp"
 #include "sm_three_jet.hpp"
 #include <iostream>
@@ -78,6 +81,42 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if(field=="massive") {
+        // All-incoming boson, two particle labels, projection, coefficient.
+        std::istringstream source(part);
+        std::string boson,f,g,projection,name;
+        for (auto* key:{&boson,&f,&g,&projection,&name})
+            if(!std::getline(source,*key,'.') || key->empty())
+                throw std::invalid_argument("Use massive.Z.b.b.L.vertex or massive.W+.b.t.R.momentum");
+        if(!source.eof()) throw std::invalid_argument("Extra massive current selector");
+        if (projection=="decay" || projection=="crossed") {
+            auto emit=[&](const auto& x) {
+                if(name=="born") return print(x.born,fmt);
+                if(name=="square") return print(x.square,fmt);
+                if(name=="single") return print(x.real.single_density,fmt);
+                if(name=="soft") return print(x.real.soft_density,fmt);
+                if(name=="remainder") return print(x.real.remainder_density,fmt);
+                throw std::invalid_argument("Choose born, square, single, soft or remainder");
+            };
+            if(f!=g) return emit(sew_charged_photon(table,f,g,boson,projection=="crossed"));
+            if(projection=="crossed") throw std::invalid_argument("Only charged crossings are supported");
+            return emit(sew_massive_photon(table,f,boson));
+        }
+        const auto x=sew_massive_current(table,f,g,boson);
+        if(projection=="photon" && x.photon) {
+            if(name=="single") return print(x.photon->single_pole,fmt);
+            if(name=="finite") return print(x.photon->finite,fmt);
+            throw std::invalid_argument("Choose single or finite");
+        }
+        if(projection!="L" && projection!="R")
+            throw std::invalid_argument("Choose L, R, decay, crossed or a diagonal photon");
+        const auto& end=projection=="L"?x.left:x.right;
+        if(name=="tree") return print(end.tree,fmt);
+        if(name=="vertex") return print(end.vertex,fmt);
+        if(name=="momentum") return print(end.momentum,fmt);
+        if(name=="ct") return print(end.counterterm,fmt);
+        throw std::invalid_argument("Choose tree, vertex, momentum or ct");
+    }
     if(field=="hhh" || field=="hhhh") {
         const higgs_formula f(table,unsigned(field.size()));
         if(fmt=="cpp" && part.empty()) return f.write_cpp(std::cout);

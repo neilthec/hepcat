@@ -1,3 +1,8 @@
+#include "sm_current_reduction.hpp"
+#include "sm_massive_current.hpp"
+#include "sm_triangle.hpp"
+#include <set>
+#include "sm_charged_photon.hpp"
 #include "sm_ew_current.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "sm_weak_sewing.hpp"
@@ -19,47 +24,7 @@ using V=ct_value;
 const R pi=std::acos(-1.L);
 void check(bool b,const std::string& text) { if (!b) throw std::invalid_argument(text); }
 
-// Three inverse denominators, three squared masses, the invariant,
-// D and (D-2). Only two external directions are available. Negative
-// powers occur only on monomials. Leave D free through integration.
-using powers=std::array<int,9>;
-struct poly {
-    std::map<powers,mpq_class> terms;
-    poly()=default;
-    poly(long x) { if (x) terms[{}]=x; }
-    static poly atom(unsigned i,int n=1) {
-        powers e{}; e[i]=n;
-        poly p; p.terms[e]=1;
-        return p;
-    }
-    void add(const powers& e,const mpq_class& x) {
-        if ((terms[e]+=x)==0) terms.erase(e);
-    }
-    friend poly operator+(poly a,const poly& b) {
-        for (auto& [e,x]:b.terms) a.add(e,x);
-        return a;
-    }
-    friend poly operator-(poly a,const poly& b) {
-        for (auto& [e,x]:b.terms) a.add(e,-x);
-        return a;
-    }
-    friend poly operator*(const poly& a,const poly& b) {
-        poly c;
-        for (auto& [e,x]:a.terms) for (auto& [f,y]:b.terms) {
-            auto h=e;
-            for (unsigned i=0;i<h.size();++i) h[i]+=f[i];
-            c.add(h,x*y);
-        }
-        return c;
-    }
-    friend poly operator/(poly p,long n) {
-        for (auto& [e,x]:p.terms) x/=n;
-        return p;
-    }
-};
-const auto k2=poly::atom(0)+poly::atom(3),m0=poly::atom(3),m1=poly::atom(4);
-const auto m2=poly::atom(8);
-const auto s=poly::atom(5),D=poly::atom(6);
+using namespace current_reduction;
 const auto kp=(k2-m1-poly::atom(1))/2,kq=(k2-m2-poly::atom(2))/2;
 const auto transverse=(k2+4*kp*kq*poly::atom(5,-1))*poly::atom(7,-1);
 
@@ -147,104 +112,6 @@ poly through_vectors(bool massless=false) {
                             +chain(spin(x,a,invx),k,spin(y,z-x,invy));
 }
 
-// Remaining integrals are C(0,0,s), three tadpoles and B_j for j=0,1,2.
-// B_j contains x^j, with x on the second line. Slot 13 has no integral.
-using basis=std::array<poly,14>;
-basis reduce(const poly& numerator) {
-    basis out;
-    auto mass=[](int i){return i==2?m2:i?m1:m0;};
-    auto gap=[](int i,int j)->poly {return i && j && i!=j?s:0;};
-    auto c=[&](int i,int j){return mass(i)+gap(i,j)-mass(j);};
-    for (const auto& [e,w]:numerator.terms) {
-        powers r=e;
-        std::vector<int> den,num;
-        for (int i=0;i<3;++i) {
-            if (!e[i]) den.push_back(i);
-            for (int j=1;j<e[i];++j) num.push_back(i);
-            r[i]=0;
-        }
-        poly p; p.add(r,w);
-        auto add=[&](int pos,const poly& factor=1){out[pos]=out[pos]+p*factor;};
-        if (den.empty()) continue;
-        if (den.size()==3) { add(0); continue; }
-        check(num.size()<=2,"Triangle rank above two after pinching");
-        int i=den[0];
-        if (den.size()==1) {
-            poly v=1;
-            for (int l:num) v=v*c(i,l);
-            if (num.size()==2) {
-                const auto l=num[0],t=num[1];
-                v=v+2*(gap(i,l)+gap(i,t)-gap(l,t))*mass(i)*poly::atom(6,-1);
-            }
-            add(i+1,v);
-            continue;
-        }
-        const auto j=den[1],base=i?10:j==1?4:7;
-        if (num.empty()) { add(base); continue; }
-        const auto l=num.front();
-        const auto h=gap(j,l)-gap(i,j)-gap(i,l),d=c(i,l);
-        if (num.size()==1) {
-            add(j+1);
-            add(base,d);
-            add(base+1,h);
-        } else {
-            check(l==num[1],"Expected one missing denominator");
-            const auto t=gap(i,j),u=mass(j)-mass(i)-t,g=2*gap(i,l);
-            add(j+1,c(j,i)+2*d+2*h);
-            add(base,d*d+g*mass(i));
-            add(base+1,2*d*h+g*u);
-            add(base+2,h*h+g*t);
-            add(13,g*(mass(i)+u/2+t/3));
-        }
-    }
-    return out;
-}
-
-Id insert(Algebra& a,const basis& coefficients,Id u,Id v,Id b,Id invariant) {
-    const auto zero=a.integer(0),dim=a.atom("D");
-    std::array<Id,9> vars{zero,zero,zero,u,v,invariant,dim,a.add({dim,a.integer(-2)}),b};
-    // Combine equal moments and equal masses before building the
-    // expression. D/(D-2) = 1+2/(D-2), also before taking any limits.
-    std::map<Id,poly> by_master;
-    for (unsigned i=0;i<coefficients.size();++i) {
-        Id master=a.integer(1);
-        if (!i) master=a.call("LoopC0",{zero,invariant,zero,u,v,b});
-        if (i>=1 && i<=3) {
-            const auto mass=i==1?u:i==2?v:b;
-            if (mass==zero) continue;
-            master=a.call("LoopTadpole",{mass});
-        }
-        if (i>=4 && i<=12) master=a.call("LoopB"+std::to_string((i-4)%3),
-            {i<10?zero:invariant,i<10?u:v,i<7?v:b});
-        auto& p=by_master[master];
-        for (const auto& [index,w]:coefficients[i].terms) {
-            auto e=index;
-            if ((e[3]>0 && u==zero) || (e[4]>0 && v==zero) || (e[8]>0 && b==zero)) continue;
-            for (unsigned j:{4u,5u,8u}) for (unsigned k=3;k<j;++k)
-                if (vars[k]==vars[j]) { e[k]+=e[j]; e[j]=0; break; }
-            auto coeff=w;
-            while (e[6]>0 && e[7]==-1) {
-                --e[6];
-                auto t=e; t[7]=0;
-                p.add(t,coeff);
-                coeff*=2;
-            }
-            p.add(e,coeff);
-        }
-    }
-    std::vector<Id> sum;
-    for (const auto& [master,p]:by_master) {
-        std::vector<Id> terms;
-        for (const auto& [e,w]:p.terms) {
-            std::vector<Id> factors{a.exact(w)};
-            for (unsigned j=3;j<e.size();++j)
-                if (e[j]) factors.push_back(a.pow(vars[j],e[j]));
-            terms.push_back(a.mul(factors));
-        }
-        if (!terms.empty()) sum.push_back(a.mul({a.add(terms),master}));
-    }
-    return sum.empty()?zero:a.add(sum);
-}
 } // namespace
 
 neutral_formula sew_neutral_current(const model& sm,const std::string& field) {
@@ -462,6 +329,8 @@ struct evaluator {
         if (h=="DeltaLeft") return {V::variation(f.left)};
         if (h=="DeltaRight") return {V::variation(f.right)};
         if (h=="DeltaPartnerLeft" && partner) return {V::variation(partner->left)};
+        if (h=="DeltaPartnerRight" && partner) return {V::variation(partner->right)};
+        if (h=="DeltaHH") return {V::variation(ew.hh)};
         if (h=="DeltaWW") return {V::variation(ew.ww)};
         if (h=="DeltaZZ") return {V::variation(ew.zz)};
         if (h=="DeltaAZ") return {V::variation(ew.az)};
@@ -508,8 +377,18 @@ struct evaluator {
             return {V{{},u,{},u?u*(1+std::log(mu2/u)):0}};
         }
         if (h=="LoopC0") {
-            check(v.size()==6 && scalar(0)==0 && scalar(2)==0,"Expected massless current ends");
-            const R t=scalar(1),u=scalar(3),b=scalar(4),c=scalar(5);
+            check(v.size()==6,"Malformed triangle");
+            const R p=scalar(0),t=scalar(1),q=scalar(2),u=scalar(3),b=scalar(4),c=scalar(5);
+            if (p!=0 || q!=0) {
+                auto soft=[&](R x,R y,R z){
+                    const auto coeff=soft_current_triangle(x,y,z,std::sqrt(mu2));
+                    return term{V{{},{},coeff[0],coeff[1]}};
+                };
+                if (u==0 && b==p && c==q) return soft(b,c,t);
+                if (b==0 && u==p && c==t) return soft(u,c,q);
+                if (c==0 && u==q && b==t) return soft(u,b,p);
+                return {V{{},{},{},finite_triangle(p,t,q,u,b,c)}};
+            }
             // (4 pi)^eps / Gamma(1-eps) stripped. In the second soft
             // triangle Delta=t*y*(1-x). There is no timelike cut there.
             if (u==0 && b==0 && (c==0 || c==t)) {
@@ -669,4 +548,147 @@ charged_result evaluate_charged_current(const charged_formula& formula,const mod
     return {total,v.pole2,born,project(v.pole2),project(total.ir),finite,
             born/(16*pi*in.mw),(born+finite+real.finite)/(16*pi*in.mw),real};
 }
+
+// Finite change from zero momentum to the real part at the Z pole,
+// separately for each requested massive flavor. Use the same two-point
+// moments as the on-shell calculation and keep the UV coefficient fixed.
+namespace {
+void change_charge(const model& sm,ew_inputs in,ew_constants& ew,
+                   const std::vector<std::string>& fields) {
+    if (fields.empty()) return;
+    Algebra ar(&sm.algebra());
+    symbolic::inputs d(sm,ar);
+    validation::parameters pars;
+    for (auto& [key,x]:symbolic::bindings(sm,in)) pars[key]=x;
+    std::set<std::string> unique;
+    for (const auto& name:fields) {
+        const auto& f=sm.particle(name);
+        check(f.name==name && f.spin2==1 && f.mass!="0" && unique.insert(name).second,
+              "Expected distinct charged fermions for the charge subtraction");
+        const R m=pars.at(f.mass).real();
+        check(m>0,"Massless flavors already enter the charge at the Z pole");
+        const auto q=validation::evaluate_scalar(ar,d.coupling(f,f,"A.+").first,pars);
+        auto polarization=[&](R s){
+            auto b=sewing_detail::bubble_moments(m*m,m*m,s,in.scale*in.scale);
+            return (b[1].value.finite-b[2].value.finite).real();
+        };
+        ew.charge.finite+=std::norm(q)*std::abs(f.color)/(4*pi*pi)
+                             *(polarization(in.mz*in.mz)-polarization(0));
+    }
+}
+}
+
+// Resolve the spin sum a second way in the rest frame of the parent.
+// The first fermion travels along +z. Use m/sqrt(E+k) for the small
+// component, so that the massless limit has an exact zero.
+namespace {
+void decay_spins(massive_current_result& x,bool scalar,R colors,R m,R M,R V,R k) {
+    const auto& L=x.left;
+    const auto& Rr=x.right;
+    auto large=[&](R mass){return std::sqrt(std::hypot(mass,k)+k);};
+    const R f=large(m),g=x.crossed?std::sqrt(M):large(M);
+    const R weight=x.crossed?.5L:scalar?colors:colors/3;
+    for (int h:{-1,1}) {
+        const R l=h<0?f:m/f,r=h<0?m/f:f;
+        for (int j:{-1,0,1}) {
+            if (!x.crossed && j==0) continue;
+            const R u=x.crossed?g:j>0?g:M/g;
+            const R v=x.crossed?g:j>0?-M/g:-g;
+            ct_value amp;
+            const auto a=l*u*L.primary,b=r*v*Rr.primary;
+            const auto t=r*u*L.momentum+l*v*Rr.momentum;
+            if (scalar) {
+                if (h==j) amp=r*u*L.primary+l*v*Rr.primary;
+            } else if (x.crossed) {
+                if (j==0) amp=(k*(a+b+M*t)-h*std::hypot(V,k)*(a-b))/V;
+                if (j==h) amp=std::sqrt(2.L)*(a-b);
+            } else {
+                amp=h==j?h*(a-b)-k*t:std::sqrt(2.L)*(a-b);
+            }
+            x.helicities.push_back({h,j,amp,weight});
+        }
+    }
+}
+} // namespace
+
+massive_current_result evaluate_massive_current(const massive_current_formula& f,const model& sm,
+                                               ew_inputs in,massive_current_options options) {
+    const bool scalar=f.boson=="h",neutral=f.field==f.partner;
+    auto ew=electroweak(sm,in).on_shell();
+    change_charge(sm,in,ew,options.charge_at_mz);
+    const fermion_loop matter(sm,in);
+    sm_counterterms::matter shifts;
+    for (const auto& p:sm.particles()) if (p.spin2==1)
+        shifts[p.name]=matter.on_shell(p.name,neutral?fermion_sector::weak:fermion_sector::electroweak);
+    const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
+    const R m=ct.mass(f.field).tree.real(),M=ct.mass(f.partner).tree.real();
+    const R V=scalar?in.mh:neutral?in.mz:in.mw,s=V*V;
+    const bool incoming=M>m+V;
+    check((m>0 || sm.particle(f.field).mass=="0") &&
+          (M>0 || sm.particle(f.partner).mass=="0") && (V>m+M || incoming),
+          "Require an open decay and nonzero charged masses");
+    evaluator eval(s,in.scale,ct,ew,shifts.at(f.field));
+    eval.partner=&shifts.at(f.partner);
+    auto end=[&](const massive_end& x) {
+        auto vertex=eval(x.vertex),momentum=eval(x.momentum);
+        // Pure rational terms from pinched radial integrals carry
+        // the same loop order as the scalar masters.
+        for (auto* v:{&vertex,&momentum}) {
+            v->finite+=v->tree;
+            v->tree=0;
+        }
+        return massive_current_result::end{eval(x.tree)+vertex+eval(x.counterterm),momentum};
+    };
+    massive_current_result out{};
+    out.left=end(f.left);
+    out.right=end(f.right);
+    out.crossed=incoming;
+    const R colors=std::abs(sm.particle(f.field).color);
+    const R c=(m*m+M*M-s)/2,delta=c*c-m*m*M*M;
+    // Positive q is outgoing. Crossing p changes the sign of its spin
+    // sum. Average the parent only, with no final color multiplicity
+    // for the decay of an incoming fermion.
+    for (int eta:{1,-1}) {
+        auto g=(out.left.primary+eta*out.right.primary)/2;
+        auto h=(out.left.momentum+eta*out.right.momentum)/2;
+        const R weight=scalar?2*colors*(s-4*m*m):4*(incoming?.5L:-colors/3);
+        const R b=scalar?1:2*delta/s+3*(c-eta*m*M);
+        const R u=scalar?0:(m+eta*M)*delta/s;
+        const auto projection=2*weight*std::conj(g.tree);
+        out.born+=weight*b*std::norm(g.tree);
+        out.single_pole+=std::real(projection*(b*g.ir+u*h.ir));
+        out.finite+=std::real(projection*(b*g.finite+u*h.finite));
+    }
+    if (neutral) {
+        const auto photon=evaluate_massive_photon(f.photon.value(),sm,in,options.cutoff_fraction);
+        check(std::abs(photon.born-out.born)<1.e-10L*out.born,"Inconsistent Born projection");
+        out.real=photon.real;
+        out.single_pole+=photon.single_pole;
+        out.finite+=photon.finite;
+        // Add the diagonal virtual photon once to the spinor coefficients.
+        const auto& line=photon.vertex;
+        for (auto* e:{&out.left,&out.right}) {
+            const R sign=e==&out.left?1:-1;
+            auto shift=[&](const open_value& x,const open_value& y) {
+                auto val=[&](C open_value::*part) {
+                    return line.loop_factor*(line.primary_coupling*(x.*part)
+                                        +sign*line.axial_coupling*(y.*part));
+                };
+                return ct_value{{},val(&open_value::uv),val(&open_value::single_pole),val(&open_value::finite)};
+            };
+            e->primary=e->primary+shift(line.primary,line.axial);
+            e->momentum=e->momentum+shift(line.momentum,line.axial_momentum);
+        }
+    } else {
+        const auto radiation=sew_charged_photon(sm,f.field,f.partner,f.boson,incoming);
+        out.real=integrate_photon(radiation,sm,in,options.cutoff_fraction);
+    }
+    const R parent=incoming?M:V;
+    decay_spins(out,scalar,colors,m,M,V,std::sqrt(delta)/parent);
+    const R phase=std::sqrt(delta)/(8*pi*parent*parent*parent);
+    out.born_width=phase*out.born;
+    out.inclusive_width=phase*(out.born+out.finite+out.real.finite);
+    return out;
+}
+
 } // namespace hepcat::sm_loop

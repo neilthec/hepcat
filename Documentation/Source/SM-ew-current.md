@@ -63,8 +63,9 @@ Supply the same model at both steps. External fermions must have zero mass.
 Only the top is massive in the comparison. There is no generation mixing.
 Use on-shell parents, real masses, zero widths and the charge prescription
 of [the sewn two-point functions](SM-ew.md). No QCD term is included.
-A massive external fermion would need additional spinor structures and
-different infrared integrals. The evaluator rejects that input.
+For a charged fermion of nonzero mass, use the separate
+[massive electroweak currents](SM-massive-current.md). They retain both
+momentum insertions and the massive soft integral.
 
 ## What is projected?
 

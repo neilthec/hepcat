@@ -1,4 +1,5 @@
 #include "sm_open_line.hpp"
+#include "sm_triangle.hpp"
 #include "loop_sewing.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "sm_current.hpp"
@@ -172,11 +173,29 @@ void transition_moments(std::map<std::string,C>& p,R s,R m,R M,R mu) {
     require(s!=threshold,"Singular pair threshold");
     p["LoopMassLog"]=std::log(mu*mu/(m*M));
     if (s<threshold) {
-        auto b=[&](R u){return (1-u)*M2+u*m2-s*u*(1-u);};
-        p["LoopJ0"]=integral([&](R u){return 1/b(u);});
-        p["LoopJ1"]=integral([&](R u){return u/b(u);});
-        p["LoopLog"]=integral([&](R u){return std::log(mu*mu/b(u));});
-        p["LoopJLog"]=integral([&](R u){return std::log(mu*mu/b(u))/b(u);});
+        // A light charged end can have support on a fraction m²/M²
+        // of the interval. Resolve each endpoint in its own distance,
+        // including the Jacobian, and form b as two positive terms.
+        auto moment=[&](int n) {
+            C total{};
+            for (bool right:{false,true}) {
+                const R a=right?m:M,b=right?M:m;
+                const R r=a*a/(m2+M2+std::abs(s)),l=std::log1p(.5L/r);
+                total+=integral([&](R t) {
+                    const R z=r*std::expm1(l*t),jac=l*(z+r);
+                    const R y=(1-z)*a-z*b,den=y*y+z*(1-z)*(threshold-s);
+                    if (n==0) return jac/den;
+                    if (n==1) return (right?1-z:z)*jac/den;
+                    const R log=std::log(mu*mu/den);
+                    return n==2?jac*log:jac*log/den;
+                });
+            }
+            return total;
+        };
+        p["LoopJ0"]=moment(0);
+        p["LoopJ1"]=moment(1);
+        p["LoopLog"]=moment(2);
+        p["LoopJLog"]=moment(3);
         return;
     }
     const R beta=std::sqrt((1-threshold/s)*(1-(M-m)*(M-m)/s));
@@ -230,6 +249,19 @@ struct evaluate {
     }
 };
 } // namespace
+
+// A photon at the common corner with its two adjacent massive
+// lines on shell gives Delta = r²[(1-t)u + tv - t(1-t)w].
+// The radial integral produces -1/(2 epsilon). Keep the log
+// of the angular polynomial for the finite part.
+std::array<C,2> soft_current_triangle(R u,R v,R w,R mu) {
+    require(u>0 && v>0,"Expected two massive lines at a soft corner");
+    std::map<std::string,C> terms;
+    if (u==v) moments(terms,w,std::sqrt(u),mu);
+    else transition_moments(terms,w,std::sqrt(v),std::sqrt(u),mu);
+    const auto j=terms.at("LoopJ0");
+    return {j/2.L,terms.at("LoopJLog")/2.L};
+}
 
 static open_line sew_line(const model& sm,const std::string& field,const std::string& other,
                           const std::string& current,fermion_sector sector,bool massless) {

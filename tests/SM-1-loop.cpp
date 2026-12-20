@@ -9,6 +9,7 @@
 // Add --list after cycles to print each signed tree product and its links.
 // Append qcd for inclusive bottom and top widths and the four-gluon square.
 // Append currents for virtual electroweak terms and inclusive W and Z widths.
+// Append massive for Z and h decays to bottom quarks and for top decay.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
@@ -20,6 +21,7 @@
 #include "model.hpp"
 #include "sm_ew.hpp"
 #include "sm_ew_current.hpp"
+#include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
 
@@ -187,12 +189,47 @@ void weak_currents(const hepcat::model& sm) {
         row("W+ -> "+f.field+" "+sm.particle(f.partner).antiname,x,std::abs(x.left.uv));
     }
 }
+
+void massive_currents(const hepcat::model& sm) {
+    using namespace hepcat::sm_loop;
+    ew_inputs in;
+    in.masses.fill(0);
+    in.masses[0]=173;
+    in.masses[1]=4.7L;
+    in.mw=80.419L;
+    // The reference subtracts the light charged flavors, including b, at MZ.
+    const massive_current_options options{{"b"}};
+    std::cout<<"Electroweak decays with massive fermions and one inclusive photon\n"
+             <<"mu = MZ = "<<in.mz<<", MW = "<<in.mw<<", MH = "<<in.mh
+             <<", mt = "<<in.masses[0]<<", mb = "<<in.masses[1]<<" GeV\n"
+             <<"1/alpha = "<<1/in.alpha<<", diagonal mixing, no QCD correction\n"
+             <<"Born and loop interferences in GeV^2. Inclusive widths in GeV.\n\n"
+             <<std::left<<std::setw(16)<<"Decay"<<std::right;
+    for (auto name:{"Born","Virtual pole","Virtual finite","Real finite","Net pole","Width"})
+        std::cout<<std::setw(17)<<name;
+    std::cout<<'\n'<<std::setprecision(9);
+    auto decay=[&](const char* label,const massive_current_formula& f) {
+        const auto x=evaluate_massive_current(f,sm,in,options);
+        std::cout<<std::left<<std::setw(16)<<label<<std::right;
+        for (auto y:{x.born,x.single_pole,x.finite,x.real.finite,
+                     x.single_pole+x.real.single_pole,x.inclusive_width})
+            std::cout<<std::setw(17)<<y;
+        std::cout<<'\n';
+    };
+    decay("Z -> b B",sew_massive_current(sm,"b","Z"));
+    decay("h -> b B",sew_massive_current(sm,"b","h"));
+    decay("t -> b W+",sew_massive_current(sm,"b","t","W+"));
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         if (argc>2 && std::string(argv[2])=="cycles") {
             inventory(hepcat::model(argv[1],1,"SM",4),argc,argv);
+            return 0;
+        }
+        if (argc==3 && std::string(argv[2])=="massive") {
+            massive_currents(hepcat::model(argv[1],1,"SM",4));
             return 0;
         }
         if (argc==3 && std::string(argv[2])=="currents") {
@@ -202,7 +239,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);
