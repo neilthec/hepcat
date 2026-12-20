@@ -16,6 +16,37 @@
 #include <string>
 
 namespace hepcat::sm_loop {
+
+ew_inputs model_ew_inputs(const model& sm) {
+    const auto values=validation::model_parameters(sm);
+    auto get=[&](const std::string& key) {
+        const auto it=values.find(key);
+        if (it==values.end() || it->second.imag()!=0 || !std::isfinite(it->second.real()))
+            throw std::invalid_argument("Missing or nonreal model input "+key);
+        return it->second.real();
+    };
+    auto mass=[&](const char* field) {
+        const auto& key=sm.particle(field).mass;
+        const auto value=key=="0"?0.L:get(key);
+        if (value<0) throw std::invalid_argument("Negative mass "+key);
+        return value;
+    };
+    ew_inputs in;
+    in.scale=in.mz=mass("Z");
+    in.mw=mass("W+");
+    in.mh=mass("h");
+    constexpr const char* fields[]={"t","b","c","s","u","d","e","m","l"};
+    for (unsigned i=0;i<in.masses.size();++i) in.masses[i]=mass(fields[i]);
+    for (const auto& p:sm.variables()) if (p.name=="EE") {
+        const auto e=get(sm.algebra().format(p.symbol));
+        if (!(e>0 && in.mz>in.mw && in.mw>0 && in.mh>0))
+            throw std::invalid_argument("Invalid electroweak model inputs");
+        in.alpha=e*e/(4*std::acos(-1.L));
+        return in;
+    }
+    throw std::invalid_argument("Missing model input EE");
+}
+
 namespace {
 using R=long double;
 using C=std::complex<R>;

@@ -362,6 +362,10 @@ soft_integral soft_in_frame(R Y1,R Y2,R cutoff,R mu) {
     return {-norm/2,norm*std::log(cutoff/mu)+extra};
 }
 }
+soft_integral integrated_soft_rapidity(R y1,R y2,R cutoff,R mu) {
+    require(y1>=0 && y2>=0 && std::isfinite(y1+y2) && y1+y2<512,"Invalid rapidities");
+    return soft_in_frame(y1,y2,cutoff,mu);
+}
 soft_integral integrated_soft_pair(R beta,R cutoff,R mu) {
     require(beta>=0 && beta<1,"Invalid pair speed");
     return soft_in_frame(std::atanh(beta),std::atanh(beta),cutoff,mu);

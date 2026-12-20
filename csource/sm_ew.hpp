@@ -19,6 +19,10 @@ struct ew_inputs {
     std::array<long double,9> masses{173,4.7L,1.3L,.095L,.00216L,.0047L,.0005L,.105L,1.777L};
 };
 
+// Read the masses and electric coupling in this model scope. The default
+// dimensional scale is the model Z mass, independent of any running-mass Q.
+ew_inputs model_ew_inputs(const model&);
+
 enum class ew_channel { aa, az, zz, ww, hh };
 enum class ew_sector { bosons, fermions, full };
 

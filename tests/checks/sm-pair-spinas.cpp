@@ -1,0 +1,153 @@
+// Compiled against a fresh generated project by sm-pair-spinas.cmake.
+#include "pair.hpp"
+#ifdef PAIR_NLO
+#include "pair_nlo.hpp"
+#endif
+
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <sstream>
+
+namespace {
+using R=ldouble;
+
+void check(bool ok,const std::string& message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+R compare(R x,R y,const std::string& label,R tolerance=1.e-11L) {
+    const R discrepancy=std::abs(x-y);
+    if (!(discrepancy<=tolerance*std::abs(y)+1.e-20L)) {
+        std::cerr<<std::setprecision(16)<<label<<"  observed "<<x<<"  expected "<<y<<'\n';
+        throw std::runtime_error("Generated matrix element disagreement");
+    }
+    return y?discrepancy/std::abs(y):discrepancy;
+}
+
+template<class F> void events(const std::string& file,int expected,F test) {
+    std::ifstream input(file);
+    std::string line;
+    check(bool(std::getline(input,line)),"Missing "+file);
+    int count=0;
+    while(std::getline(input,line)) {
+        if (line.rfind("et,",0)!=0) continue;
+        auto values=line.substr(3);
+        std::replace(values.begin(),values.end(),',',' ');
+        std::istringstream row(values);
+        count+=test(row,line);
+        check(!row.fail(),"Invalid reference row in "+file);
+    }
+    check(count==expected,"Incomplete comparison with "+file);
+}
+
+void born_point(pair_project::pair& p,R e,R z) {
+    const R b=std::sqrt(e*e/4-p.beam_mass()*p.beam_mass()),q=std::sqrt(e*e/4-p.mass()*p.mass());
+    const R a1[]={e/2,0,0,b},a2[]={e/2,0,0,-b};
+    const R a3[]={e/2,q*std::sqrt(1-z*z),0,q*z},a4[]={e/2,-a3[1],0,-a3[3]};
+    p.set_momenta(a1,a2,a3,a4);
+    compare(p.cosine(),z,"Born scattering angle");
+}
+
+void radiation(pair_project::pair& p,const std::string& file) {
+    R max_error=0,regular=0;
+    events(file,180,[&](auto& row,const std::string& line) {
+        R e,r,c,z,phi,total,initial,final,mixed;
+        row>>e>>r>>c>>z>>phi>>total>>initial>>final>>mixed;
+        const R m=p.mass(),s=e*e,d=r*(s-4*m*m),beta=std::sqrt(1-4*m*m/(s-d));
+        const R x=d*(1-beta*c)/2,y=d*(1+beta*c)/2;
+        const auto v=p.radiation(s,x,y,z,phi);
+        // The independent double-precision result loses digits in a
+        // difference of two invariants when the photon is soft and collinear.
+        const R den=d*(1-std::abs(z))/2;
+        const R tolerance=2.e-10L+std::numeric_limits<double>::epsilon()*s/den;
+        const R error=compare(v.total,total,line,tolerance);
+        max_error=std::max(max_error,error);
+        if (den>s*1.e-5L) regular=std::max(regular,error);
+        compare(v.initial,initial,line,tolerance);
+        compare(v.final,final,line,tolerance);
+        compare(v.interference,mixed,line,tolerance*4);
+        compare(v.total,v.initial+v.final+v.interference,"Coherence");
+
+        // Independent input convention, five on-shell momenta in the
+        // center of mass. The photon is along +z and q has positive px.
+        const R eg=d/(2*e),b=std::sqrt(s/4-p.beam_mass()*p.beam_mass());
+        const R pt=b*std::sqrt(1-z*z);
+        const R a1[]={e/2,pt*std::cos(phi),pt*std::sin(phi),b*z};
+        const R a2[]={e/2,-a1[1],-a1[2],-a1[3]};
+        const R a3[]={((e-eg)-eg*beta*c)/2,std::sqrt((s-d)/4-m*m)*std::sqrt(1-c*c),0,
+                      ((e-eg)*beta*c-eg)/2};
+        const R a4[]={e-eg-a3[0],-a3[1],0,-eg-a3[3]},photon[]={eg,0,0,eg};
+        compare(p.real_amp2(a1,a2,a3,a4,photon),v.total,"Momentum input",1.e-10L);
+        return 1;
+    });
+    std::cout<<"180 coherent MadGraph radiation points, largest relative difference "<<max_error
+             <<", away from soft and collinear limits "<<regular<<'\n';
+}
+} // namespace
+
+int main(int argc,char** argv) try {
+    check(argc==3,"Expected model directory and reference data directory");
+    const auto common=std::string(argv[2])+"/ew-charged-pair-madloop/";
+    R born=0;
+#ifdef PAIR_NLO
+    const hepcat::model sm(argv[1],1,"SM",4);
+    pair_project::nlo p(sm);
+    check(p.beam_mass()==0,"Expected the massless-beam benchmark");
+    R finite=0;
+    events(std::string(argv[2])+"/ew-pair-madloop/virtual.csv",9,[&](auto& row,const auto& line) {
+        R mz,mw,mh,mt,mb,mu,alpha,e,z,b,d,s,f;
+        row>>mz>>mw>>mh>>mt>>mb>>mu>>alpha>>e>>z>>b>>d>>s>>f;
+        if (mu!=mz) return 0;
+        born_point(p,e,z);
+        born=std::max(born,compare(p.amp2(),b,line));
+        const auto v=p.virtual_result();
+        for (int h:{-1,1}) for (int i:{-1,1}) for (int j:{-1,1}) {
+            const auto tree=v.helicity({h,-h,i,j}).coefficient.tree;
+            check(std::abs(tree-p.amp(h,-h,i,j))<1.e-13L,"Signed tree projection");
+        }
+        compare(v.double_pole/4,d,line,2.e-8L);
+        compare(v.single_pole/4,s,line,2.e-8L);
+        finite=std::max(finite,compare(v.finite/4,f,line,2.e-8L));
+        return 1;
+    });
+    std::cout<<"Nine MadLoop virtual interferences, largest finite relative difference "<<finite<<'\n';
+    radiation(p,common+"real.csv");
+
+    auto f=hepcat::sm_loop::sew_massive_pair(sm,"e","t");
+    hepcat::sm_loop::charged_pair_options opt;
+    opt.order=8;
+    auto k=hepcat::sm_loop::integrate_charged_pair(f,sm,250000,pair_project::inputs(),opt);
+    auto r=p.integrate(250000,8);
+    compare(r.interference.finite,k.interference.finite,"Integrated interference",2.e-9L);
+    compare(r.inclusive,k.inclusive,"Inclusive hard coefficient",1.e-10L);
+#else
+    pair_project::pair p;
+    check(p.beam_mass()>0,"The electron mass was dropped");
+    events(common+"physical_born.csv",9,[&](auto& row,const auto& line) {
+        R e,z,b;
+        row>>e>>z>>b;
+        born_point(p,e,z);
+        born=std::max(born,compare(p.amp2(),b,line));
+        return 1;
+    });
+    radiation(p,common+"physical_real.csv");
+
+    // A 53-bit cosine rounds to +/-1 at these angles. Check the
+    // momentum interface against a calculation retaining the sine.
+    const R e=500,s=e*e,eg=40,x=eg*e,pt=std::sqrt(s/4-x/2-p.mass()*p.mass());
+    const R a3[]={(e-eg)/2,pt,0,-eg/2},a4[]={(e-eg)/2,-pt,0,-eg/2},k[]={eg,0,0,eg};
+    const R b=std::sqrt(s/4-p.beam_mass()*p.beam_mass());
+    for (int sign:{-1,1}) {
+        const R sine=2.e-9L,z=sign*std::sqrt(1-sine*sine);
+        const R a1[]={e/2,b*sine,0,b*z},a2[]={e/2,-b*sine,0,-b*z};
+        compare(p.real_amp2(a1,a2,a3,a4,k),p.radiation_at_angle(s,x,x,z,sine,0).total,
+                "Massive collinear limit",1.e-8L);
+    }
+#endif
+    std::cout<<"Nine MadGraph Born points, largest relative difference "<<born<<'\n';
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}

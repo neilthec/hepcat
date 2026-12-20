@@ -1,0 +1,284 @@
+#include "sm_pair_spinas.hpp"
+#include "sm_pair_photon.hpp"
+#include "sm_two_mass_photon.hpp"
+#include "sm_symbolic_inputs.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+
+namespace hepcat::sm_loop {
+namespace {
+using R=long double;
+
+std::ofstream output(const std::filesystem::path& file) {
+    std::ofstream out;
+    out.exceptions(std::ios::badbit|std::ios::failbit);
+    out.open(file);
+    out.imbue(std::locale::classic());
+    out<<std::scientific<<std::setprecision(std::numeric_limits<R>::max_digits10);
+    return out;
+}
+
+void emit_pair(std::ostream& out,const std::string& beam,const std::string& field,
+               const pair_photon_parameters<R>& k,const two_mass_parameters<R>* massive) {
+    out<<R"(#pragma once
+#include "sm_pair_spinas_kernel.hpp"
+
+namespace pair_project {
+)";
+    out<<"inline constexpr char beam[]="<<std::quoted(beam)<<";\n"
+       <<"inline constexpr char field[]="<<std::quoted(field)<<";\n"
+       <<"inline constexpr bool charged="<<(k.beam_charge==0?"false":"true")<<";\n";
+    out<<"using base=hepcat::sm_loop::"<<(massive?"two_mass_spinas":"pair_spinas")<<";\n";
+    out<<R"(
+// Snapshot of the constructive tree coefficients. Only s changes per event.
+class pair : public base {
+  public:
+    pair():base()"<<(massive?"{{0,\n":"{0,\n");
+    auto emit=[&](R x,const char* name){
+        out<<"        ldouble("<<x<<"L), // "<<name<<'\n';
+    };
+    emit(k.m,"mass of the produced fermion");
+    emit(k.mz2,"Z mass squared");
+    emit(k.beam_charge,"incident photon coupling");
+    emit(k.final_charge,"final photon coupling");
+    emit(k.beam_left,"incident left Z coupling");
+    emit(k.beam_right,"incident right Z coupling");
+    emit(k.final_left,"final left Z coupling");
+    emit(k.final_right,"final right Z coupling");
+    emit(k.weight,"final color sum times initial spin average");
+    if (massive) {
+        out<<"    },\n";
+        emit(massive->beam_mass,"incident lepton mass");
+        emit(massive->mh2,"Higgs mass squared");
+        emit(massive->beam_yukawa,"incident Higgs coupling");
+        emit(massive->final_yukawa,"final Higgs coupling");
+    }
+    out<<R"(    }) {}
+};
+} // namespace pair_project
+)";
+}
+
+void emit_nlo(std::ostream& out,const ew_inputs& in) {
+    out<<R"(#pragma once
+#include "pair.hpp"
+#include "sm_charged_pair.hpp"
+#include "model.hpp"
+
+namespace pair_project {
+using namespace hepcat::sm_loop;
+
+inline ew_inputs inputs() {
+    ew_inputs in;
+)";
+    out<<"    in.mz="<<in.mz<<"L;\n    in.mw="<<in.mw<<"L;\n    in.mh="<<in.mh
+       <<"L;\n    in.scale="<<in.scale<<"L;\n    in.alpha="<<in.alpha<<"L;\n    in.masses={";
+    for (auto m:in.masses) out<<"\n        "<<m<<"L,";
+    out<<R"(
+    };
+    return in;
+}
+
+class nlo : public pair {
+    hepcat::model sm_;
+    massive_pair_formula formula_;
+  public:
+    explicit nlo(const hepcat::model& sm)
+        :sm_(sm),formula_(sew_massive_pair(sm_,beam,field)) {}
+
+    // Before averaging the incident spins. Access a specific complex
+    // amplitude with virtual_result().helicity({-1,1,-1,1}).coefficient.
+    massive_pair_result virtual_result(massive_current_options options={}) const {
+        return evaluate_massive_pair(formula_,sm_,s(),cosine(),inputs(),options);
+    }
+    long double virtual_amp2(massive_current_options options={}) const {
+        return virtual_result(options).finite/(charged?4:1);
+    }
+
+    // Natural units. For massless charged beams this is the hard
+    // coefficient in MS-bar, before folding with the lepton distributions.
+    auto integrate(long double energy2,unsigned order=32,long double muF=0,
+                   massive_current_options options={}) const {
+        if constexpr (charged) {
+            charged_pair_options opt;
+            opt.order=order;
+            opt.factorization_scale=muF;
+            opt.current=options;
+            opt.interference=[this,energy2](long double x,long double y,long double z,long double phi) {
+                return radiation(energy2,x,y,z,phi).interference;
+            };
+            return integrate_charged_pair(formula_,sm_,energy2,inputs(),opt);
+        } else {
+            return integrate_massive_pair(formula_,sm_,energy2,inputs(),order,options);
+        }
+    }
+};
+} // namespace pair_project
+)";
+}
+
+void emit_example(std::ostream& out,bool massive) {
+    out<<"#include \"pair.hpp\"\n";
+    if (!massive) out<<R"cpp(#ifdef PAIR_NLO
+#include "pair_nlo.hpp"
+#endif
+)cpp";
+    out<<R"cpp(#include <iomanip>
+#include <iostream>
+
+int main(int argc,char** argv) try {
+)cpp";
+    if (massive) out<<R"cpp(    if (argc>3) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine]]");
+    const ldouble energy=argc>1?std::stold(argv[1]):500;
+    const ldouble z=argc>2?std::stold(argv[2]):0.3L;
+    pair_project::pair process;
+)cpp";
+    else out<<R"cpp(    if (argc>5) throw std::invalid_argument("Usage: pair-run [models [energy_GeV [cosine [order]]]]");
+    const ldouble energy=argc>2?std::stold(argv[2]):500;
+    const ldouble z=argc>3?std::stold(argv[3]):0.3L;
+#ifdef PAIR_NLO
+    pair_project::nlo process(hepcat::model(argc>1?argv[1]:"models",1,"SM",4));
+#else
+    pair_project::pair process;
+#endif
+)cpp";
+    out<<R"cpp(    if (!(energy>0)) throw std::invalid_argument("Expected positive energy");
+    const ldouble s=energy*energy;
+    process.set_kinematics(s,z);
+    const auto x=(s-4*process.mass()*process.mass())/8;
+    const auto photon=process.radiation(s,x,x,0.2L,0.7L);
+    std::cout<<std::setprecision(16)
+             <<"Beam "<<pair_project::beam<<", final pair "<<pair_project::field
+             <<", beam mass "<<process.beam_mass()<<" GeV, final mass "<<process.mass()<<" GeV"
+             <<", energy "<<energy<<" GeV, cos(theta) "<<z<<'\n'
+             <<"Born square                 "<<process.amp2()<<'\n'
+             <<"Real event, x = y = "<<x<<" GeV^2, beam cosine 0.2, azimuth 0.7 rad\n"
+             <<"  Initial emission [GeV^-2] "<<photon.initial<<'\n'
+             <<"  Final emission   [GeV^-2] "<<photon.final<<'\n'
+             <<"  Interference     [GeV^-2] "<<photon.interference<<'\n'
+             <<"  Coherent square  [GeV^-2] "<<photon.total<<'\n';
+)cpp";
+    if (!massive) out<<R"cpp(#ifdef PAIR_NLO
+    const auto loop=process.virtual_result();
+    const long double avg=pair_project::charged?0.25L:1;
+    std::cout<<"Virtual interference (double pole, single pole, finite)\n"
+             <<avg*loop.double_pole<<"  "<<avg*loop.single_pole<<"  "<<avg*loop.finite<<'\n';
+    const auto rate=process.integrate(s,argc>4?std::stoul(argv[4]):32);
+    std::cout<<"Born rate [GeV^-2]          "<<rate.born<<'\n'
+             <<"NLO rate  [GeV^-2]          "<<rate.inclusive<<'\n'
+             <<"Residual double pole        "<<rate.virt.double_pole+rate.real.double_pole<<'\n'
+             <<"Residual single pole        "<<rate.virt.single_pole+rate.real.single_pole<<'\n';
+    if constexpr(pair_project::charged)
+        std::cout<<"MS-bar hard coefficient at muF = sqrt(s), before lepton distributions.\n";
+#else
+)cpp";
+    out<<R"cpp(    std::cout<<"Born and resolved real only. No inclusive NLO rate.\n";
+)cpp";
+    if (!massive) out<<"#endif\n";
+    out<<R"cpp(} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}
+)cpp";
+}
+
+constexpr auto build=R"cmake(cmake_minimum_required(VERSION 3.18)
+project(pair_spinas LANGUAGES CXX)
+set(SPINAS_ROOT "" CACHE PATH "SPINAS source directory")
+set(HEPCAT_ROOT "" CACHE PATH "HEPCAT source directory")
+set(HEPCAT_BUILD "" CACHE PATH "Optional HEPCAT build directory")
+if(NOT EXISTS "${SPINAS_ROOT}/include/spinas.h")
+    message(FATAL_ERROR "Set SPINAS_ROOT to the SPINAS source directory")
+endif()
+if(HEPCAT_BUILD)
+    load_cache("${HEPCAT_BUILD}" READ_WITH_PREFIX hc_ CMAKE_HOME_DIRECTORY)
+    get_filename_component(HEPCAT_ROOT "${hc_CMAKE_HOME_DIRECTORY}/.." ABSOLUTE)
+endif()
+if(NOT EXISTS "${HEPCAT_ROOT}/csource/sm_pair_spinas_kernel.hpp")
+    message(FATAL_ERROR "Set HEPCAT_ROOT or HEPCAT_BUILD to the matching checkout or build")
+endif()
+
+# Compile only the SPINAS core. Keep the spinor and integral precision consistent.
+file(GLOB spinas_sources CONFIGURE_DEPENDS "${SPINAS_ROOT}/source/*.cpp")
+add_library(pair-core STATIC ${spinas_sources})
+target_include_directories(pair-core PUBLIC "${SPINAS_ROOT}/include"
+    "${HEPCAT_ROOT}/csource" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(pair-core PUBLIC WITH_LONG_DOUBLE)
+target_compile_features(pair-core PUBLIC cxx_std_17)
+add_executable(pair-run run.cpp)
+target_link_libraries(pair-run PRIVATE pair-core)
+)cmake";
+
+constexpr auto link_nlo=R"cmake(if(HEPCAT_BUILD)
+    load_cache("${HEPCAT_BUILD}" READ_WITH_PREFIX hc_
+        CMAKE_Fortran_COMPILER HEPCAT_SM_PAIR GMP_INCLUDE_DIR GMPXX_LIBRARY GMP_LIBRARY COLLIER_LIBRARY)
+    if(NOT hc_HEPCAT_SM_PAIR)
+        message(FATAL_ERROR "Build HEPCAT with HEPCAT_SM_PAIR=ON first")
+    endif()
+    set(CMAKE_Fortran_COMPILER "${hc_CMAKE_Fortran_COMPILER}")
+    enable_language(Fortran)
+    find_package(Threads REQUIRED)
+    target_compile_definitions(pair-core PUBLIC PAIR_NLO)
+    target_include_directories(pair-core SYSTEM PUBLIC "${hc_GMP_INCLUDE_DIR}")
+    foreach(name sm_pair sm_loop loop_sewing reduce)
+        find_library(lib_${name} NAMES hepcat_${name} HINTS "${HEPCAT_BUILD}" NO_DEFAULT_PATH REQUIRED)
+        add_library(${name} UNKNOWN IMPORTED)
+        set_target_properties(${name} PROPERTIES IMPORTED_LOCATION "${lib_${name}}")
+        target_link_libraries(pair-core PUBLIC ${name})
+    endforeach()
+    add_library(collier UNKNOWN IMPORTED)
+    set_target_properties(collier PROPERTIES IMPORTED_LOCATION "${hc_COLLIER_LIBRARY}")
+    target_link_libraries(pair-core PUBLIC collier "${hc_GMPXX_LIBRARY}" "${hc_GMP_LIBRARY}"
+        Threads::Threads ${CMAKE_Fortran_IMPLICIT_LINK_LIBRARIES})
+    target_link_directories(pair-core PUBLIC ${CMAKE_Fortran_IMPLICIT_LINK_DIRECTORIES})
+endif()
+)cmake";
+
+// Pick an auxiliary open invariant only to evaluate the input couplings.
+R open_point(const ew_inputs& in) {
+    const R m=*std::max_element(in.masses.begin(),in.masses.end());
+    return 4*m*m+in.mz*in.mz+in.mh*in.mh;
+}
+
+void write_project(const std::string& beam,const std::string& field,
+                   const std::filesystem::path& directory,const ew_inputs& in,
+                   const pair_photon_parameters<R>& k,const two_mass_parameters<R>* massive) {
+    std::filesystem::create_directories(directory);
+    if (massive && std::filesystem::exists(directory/"pair_nlo.hpp"))
+        throw std::runtime_error("Use distinct directories for the two choices of beam mass");
+    auto born=output(directory/"pair.hpp");
+    emit_pair(born,beam,field,k,massive);
+    born.close();
+    if (!massive) {
+        auto loop=output(directory/"pair_nlo.hpp");
+        emit_nlo(loop,in);
+        loop.close();
+    }
+    auto example=output(directory/"run.cpp");
+    emit_example(example,massive);
+    example.close();
+    auto config=output(directory/"CMakeLists.txt");
+    config<<build;
+    if (!massive) config<<link_nlo;
+    config.close();
+}
+} // namespace
+
+void write_pair_spinas(const massive_pair_formula& formula,const model& sm,
+                       const std::filesystem::path& directory,ew_inputs in) {
+    const auto k=make_pair_photon(formula,sm,open_point(in),in);
+    write_project(formula.beam,formula.field,directory,in,k,nullptr);
+}
+
+void write_pair_spinas(const model& sm,const std::string& beam,const std::string& field,
+                       const std::filesystem::path& directory,ew_inputs in) {
+    const auto& m=sm.particle(beam).mass;
+    if (m=="0" || symbolic::bindings(sm,in).at(m)==0)
+        return write_pair_spinas(sew_massive_pair(sm,beam,field),sm,directory,in);
+    const auto k=make_two_mass_photon(sm,beam,field,open_point(in),in);
+    write_project(beam,field,directory,in,k,&k);
+}
+} // namespace hepcat::sm_loop

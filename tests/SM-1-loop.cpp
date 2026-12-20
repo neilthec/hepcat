@@ -11,7 +11,9 @@
 // Append currents for virtual electroweak terms and inclusive W and Z widths.
 // Append four for 17 scattering examples and five inclusive cross sections.
 // Add -DHEPCAT_SM_PAIR=ON -DCOLLIER_ROOT=/path/to/collier for the pairs example.
-// Append pairs for massive fermion production and inclusive neutrino rates.
+// Append pairs for the model-mass calculation or pairs --benchmark for
+// the separate massless-beam MadLoop comparison. To generate SPINAS use
+// pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
 // Append massive for Z and h decays to bottom quarks and for top decay.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
@@ -25,7 +27,9 @@
 #include "sm_ew.hpp"
 #include "sm_ew_current.hpp"
 #include "sm_four_fermion.hpp"
-#include "sm_massive_pair.hpp"
+#include "sm_charged_pair.hpp"
+#include "sm_pair_spinas.hpp"
+#include "sm_pair_radiation.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -234,7 +238,7 @@ void massive_pairs(const hepcat::model& sm) {
     in.masses[0]=173;
     in.mw=80.419L;
     constexpr long double s=500*500, z=.3L;
-    std::cout<<"Electroweak production of massive fermion pairs at 500 GeV\n"
+    std::cout<<"MadLoop comparison with massless incident leptons at 500 GeV\n"
              <<"Zero widths, mt = 173 GeV, mu = MZ. The bottom is massive only in the b B channel.\n"
              <<"\n"<<std::flush;
     bool header=true;
@@ -265,7 +269,6 @@ void massive_pairs(const hepcat::model& sm) {
         }
     }
     std::cout<<"\nInclusive neutrino rates in pb. All final photons included. No QCD.\n"
-             <<"The charged incident pair requires initial radiation and is excluded here.\n"
              <<std::left<<std::setw(18)<<"Channel"<<std::right;
     for(auto text:{"Born","Virtual","Real","Inclusive","Net pole/Born"})
         std::cout<<std::setw(17)<<text;
@@ -281,6 +284,15 @@ void massive_pairs(const hepcat::model& sm) {
         for(auto y:{x.born,x.virt.finite,x.real.finite,x.inclusive})std::cout<<std::setw(17)<<y*389379338.L;
         std::cout<<std::setw(17)<<std::abs(x.virt.single_pole+x.real.single_pole)/x.born<<'\n';
     }
+    in.masses[1]=0;
+    auto rate=integrate_charged_pair(sew_massive_pair(sm,"e","t"),sm,s,in);
+    std::cout<<"\nMassless charged beams, MS-bar hard coefficient in pb, muF = 500 GeV.\n"
+             <<"Real includes radiation from both pairs, interference and beam subtraction.\n"
+             <<std::left<<std::setw(18)<<"e E -> t T"<<std::right;
+    for (auto y:{rate.born,rate.virt.finite,rate.real.finite,rate.inclusive})
+        std::cout<<std::setw(17)<<y*389379338.L;
+    std::cout<<std::setw(17)<<std::max(std::abs(rate.virt.double_pole+rate.real.double_pole),
+                      std::abs(rate.virt.single_pole+rate.real.single_pole))/rate.born<<'\n';
 }
 #endif
 
@@ -346,7 +358,45 @@ int main(int argc, char** argv) {
             inventory(hepcat::model(argv[1],1,"SM",4),argc,argv);
             return 0;
         }
+        if (argc==5 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--spinas") {
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            write_pair_spinas(sm,"e","t",argv[4],model_ew_inputs(sm));
+            std::cout<<"Wrote the model-mass SPINAS project to "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc==5 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--spinas-massless") {
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            ew_inputs in;
+            in.masses.fill(0);
+            in.masses[0]=173;
+            in.mw=80.419L;
+            write_pair_spinas(sew_massive_pair(sm,"e","t"),sm,argv[4],in);
+            std::cout<<"Wrote the charged-pair SPINAS project to "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc==3 && std::string(argv[2])=="pairs") {
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            const auto in=model_ew_inputs(sm);
+            std::cout<<"Model 1, e E -> t T (+ photon), zero widths, mu = MZ = "
+                     <<in.mz<<" GeV\nElectron mass "<<in.masses[6]<<" GeV, top mass "<<in.masses[0]<<" GeV\n"
+                     <<"Integrated real radiation only. The soft pole still requires the massive virtual correction.\n"
+                     <<"All columns after energy are in pb.\n"
+                     <<"   GeV           Born        IR pole        Initial          Final   Interference    Real finite\n";
+            for (int energy:{400,500,750}) {
+                const auto k=make_two_mass_photon(sm,"e","t",energy*energy,in);
+                const auto r=integrate_pair_radiation(k,in.scale,48);
+                std::cout<<std::setw(6)<<energy<<std::setprecision(8);
+                for (auto value:{r.born,r.real.single_pole,r.initial.finite,r.final.finite,
+                                 r.interference.finite,r.real.finite})
+                    std::cout<<std::setw(15)<<value*389379338.L;
+                std::cout<<'\n';
+            }
+            return 0;
+        }
+        if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--benchmark") {
 #ifdef HEPCAT_SM_PAIR
             massive_pairs(hepcat::model(argv[1],1,"SM",4));
             return 0;
@@ -369,7 +419,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);

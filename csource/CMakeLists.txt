@@ -52,7 +52,8 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
-    sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp
+    sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp
+    sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
@@ -80,7 +81,7 @@ if(HEPCAT_QED_NLO OR HEPCAT_SM_PAIR)
     option(HEPCAT_COLLIER_QUAD "Use a COLLIER library compiled with binary128 tensor arithmetic" OFF)
 endif()
 if(HEPCAT_SM_PAIR)
-    add_library(hepcat_sm_pair sm_massive_pair.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+    add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -191,11 +192,32 @@ if(BUILD_TESTING)
     add_executable(test_sm_pair_spin ../tests/checks/sm-pair-spin.cpp)
     target_link_libraries(test_sm_pair_spin PRIVATE hepcat_sm_loop)
     add_test(NAME sm_pair_spin COMMAND test_sm_pair_spin)
+    set(charged_pair_data "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-charged-pair-madloop")
+    add_executable(test_sm_pair_radiation ../tests/checks/sm-pair-radiation.cpp)
+    target_link_libraries(test_sm_pair_radiation PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_pair_radiation COMMAND test_sm_pair_radiation "${HEPCAT_TEST_MODELS}" "${charged_pair_data}")
+    add_executable(test_sm_two_mass_photon ../tests/checks/sm-two-mass-photon.cpp)
+    target_link_libraries(test_sm_two_mass_photon PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_two_mass_photon COMMAND test_sm_two_mass_photon "${HEPCAT_TEST_MODELS}" "${charged_pair_data}")
+    add_test(NAME sm_model_pairs COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs)
+    set_tests_properties(sm_model_pairs PROPERTIES PASS_REGULAR_EXPRESSION "0.584286")
     if(HEPCAT_SM_PAIR)
+        add_executable(test_sm_charged_pair ../tests/checks/sm-charged-pair.cpp)
+        target_link_libraries(test_sm_charged_pair PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_charged_pair COMMAND test_sm_charged_pair "${HEPCAT_TEST_MODELS}" "${charged_pair_data}")
+        add_executable(test_sm_pair_photon ../tests/checks/sm-pair-photon.cpp)
+        target_link_libraries(test_sm_pair_photon PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_pair_photon COMMAND test_sm_pair_photon "${HEPCAT_TEST_MODELS}"
+            "${charged_pair_data}/real.csv")
+        if(SPINAS_ROOT)
+            add_test(NAME sm_pair_spinas COMMAND ${CMAKE_COMMAND}
+                "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-pair-spinas.cmake")
+        endif()
         add_executable(test_sm_pair_integrals ../tests/checks/sm-pair-integrals.cpp)
         target_link_libraries(test_sm_pair_integrals PRIVATE hepcat_sm_pair)
         add_test(NAME sm_pair_integrals COMMAND test_sm_pair_integrals)
-        add_test(NAME sm_pair_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs)
+        add_test(NAME sm_pair_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --benchmark)
         set_tests_properties(sm_pair_example PROPERTIES PASS_REGULAR_EXPRESSION "0.647568")
         add_executable(test_sm_massive_pair ../tests/checks/sm-massive-pair.cpp)
         target_link_libraries(test_sm_massive_pair PRIVATE hepcat_sm_pair)

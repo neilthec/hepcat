@@ -1,4 +1,4 @@
-#include "sm_massive_pair.hpp"
+#include "sm_charged_pair.hpp"
 #include "sm_neutral_exchange.hpp"
 #include "sm_pair_integrals.hpp"
 #include "sm_pair_spin.hpp"
@@ -159,6 +159,21 @@ struct kinematics {
 massive_pair_result evaluate_massive_pair(const massive_pair_formula& f,const model& sm,
                                            R s,R cosine,ew_inputs in,massive_current_options options) {
     return kinematics(f,sm,s,in,options).at(cosine);
+}
+
+void pair_detail::charged_virtual(charged_pair_rate& out,const massive_pair_formula& f,
+                                  const model& sm,R s,ew_inputs in,const charged_pair_options& opt) {
+    kinematics k(f,sm,s,in,opt.current);
+    R born=0;
+    for (const auto& [x,w]:loop_sewing::integral::unit_rule(opt.order)) {
+        const auto z=k.at(2*x-1);
+        const R weight=k.velocity*w/(64*pi*s);
+        born+=weight*z.born;
+        out.virt.double_pole+=weight*z.double_pole;
+        out.virt.single_pole+=weight*z.single_pole;
+        out.virt.finite+=weight*z.finite;
+    }
+    out.born_error=std::abs(out.born-born);
 }
 
 four_fermion_rate integrate_massive_pair(const massive_pair_formula& f,const model& sm,

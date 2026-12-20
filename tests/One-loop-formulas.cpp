@@ -32,7 +32,8 @@
 #include "sm_four_fermion.hpp"
 #include <algorithm>
 #include "sm_massive_current.hpp"
-#include "sm_massive_pair.hpp"
+#include "sm_pair_photon.hpp"
+#include "sm_two_mass_photon.hpp"
 #include "sm_charged_photon.hpp"
 #include <sstream>
 #include "sm_initial.hpp"
@@ -84,6 +85,25 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="radiation" || field=="masslessBeam") {
+        std::istringstream source(part);
+        std::string beam,final,piece;
+        if (!std::getline(source,beam,'.') || !std::getline(source,final,'.') ||
+            !std::getline(source,piece,'.') || !source.eof())
+            throw std::invalid_argument("Use radiation.e.t.interference");
+        auto show=[&](const auto& x) {
+            if (piece=="total") return print(x.total,fmt);
+            if (piece=="initial") return print(x.initial,fmt);
+            if (piece=="final") return print(x.final,fmt);
+            if (piece=="interference") return print(x.interference,fmt);
+            throw std::invalid_argument("Choose initial, final, interference or total");
+        };
+        if (field=="masslessBeam") return show(sew_pair_photon(sew_massive_pair(table,beam,final),table));
+        const auto x=sew_two_mass_photon(table,beam,final);
+        if (piece=="born") return print(x.born,fmt);
+        if (piece=="pole") return print(x.soft_pole,fmt);
+        return show(x.real);
+    }
     if (field=="pair") {
         // Twice the physical helicities, in initial then final order.
         std::istringstream source(part);

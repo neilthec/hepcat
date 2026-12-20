@@ -47,6 +47,8 @@ evaluated_line evaluate_open_line(const open_line&,const model&,long double s,
 // The cutoff-dependent finite term needs the hard real remainder.
 long double soft_pair_weight(long double beta,long double x);
 struct soft_integral { long double single_pole, finite; };
+// Nonnegative rapidities on opposite sides of the photon integration frame.
+soft_integral integrated_soft_rapidity(long double y1,long double y2,long double cutoff,long double mu);
 soft_integral integrated_soft_pair(long double beta,long double cutoff,long double mu);
 
 

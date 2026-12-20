@@ -1,5 +1,10 @@
 # Electroweak production of a massive fermion pair
 
+For model 1 with the electron and top masses from the files, use
+[charged-pair radiation](SM-pair-photon.md) and the
+[SPINAS export](SM-pair-spinas.md). The virtual examples below take
+a separate massless incident limit.
+
 Start with SM model 1 and the names of the incident and outgoing fermions.
 Their antiparticles follow automatically. For example, `"ne","t"` gives
 an electron neutrino and antineutrino producing a top pair.
@@ -57,7 +62,7 @@ needed only to regenerate the [independent reference](../../tests/checks/ew-pair
 cmake -S csource -B "$b" -DHEPCAT_SM_PAIR=ON -DCOLLIER_ROOT="$COLLIER_ROOT"
 cmake --build "$b" -j2 --target hepcat-sm-loop test_sm_massive_pair \
   test_sm_massive_exchange test_sm_pair_integrals test_sm_pair_spin
-"$b/hepcat-sm-loop" models pairs
+"$b/hepcat-sm-loop" models pairs --benchmark
 ctest --test-dir "$b" -R '^sm_(massive_pair|massive_exchange|pair_.*)$' --output-on-failure
 ```
 
@@ -105,9 +110,23 @@ tables average over both incident labels even for neutrinos.
 For neutral beams, `integrate_massive_pair` adds unrestricted final
 radiation using the [massive current](SM-massive-exchange.md). The
 subtraction boundary `opt.cutoff_fraction` moves terms between the soft
-integral and the finite remainder. It imposes no photon cut. Initial
-radiation and initial-final interference are required for charged
-beams, so only the virtual calculation is enabled for them.
+integral and the finite remainder. It imposes no photon cut.
+For charged beams with the explicit massless benchmark inputs, include
+`sm_charged_pair.hpp` and use `integrate_charged_pair(f,sm,s,in)`.
+This combines radiation from both pairs, their interference and the
+two incident collinear counterterms. The result is a partonic coefficient
+in the MS-bar scheme. It requires beam distributions in the same scheme
+to describe a collider. A nonzero electron mass must use the separate
+[model-mass calculation](SM-pair-photon.md).
+
+With the same inputs as the top example, set
+`auto f=sew_massive_pair(sm,"e","t");`. At 500 GeV the massless-beam
+coefficient including the Born term is 0.51153691 pb. The default
+factorization scale is the center-of-mass energy. Set
+`charged_pair_options::factorization_scale` in GeV to change it.
+The returned `real` includes `counterterm` once. Individual pieces
+and the soft-subtracted remainders remain available for
+[comparison with MadGraph and MadLoop](../../tests/checks/ew-charged-pair-madloop/README.md).
 
 For a resolved photon, use
 `massive_pair_radiation(f,sm,s,in,x,y,z,phi)`. Here $x=2p_3\cdot k$,
