@@ -2,7 +2,7 @@
 
 // The spinor current and numerator algebra is shared by the parameter
 // integrator and tensor integrator. No integral backend is required here.
-#include "qed_loop_amplitude.hpp"
+#include "qed_loop_formula.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -284,11 +284,11 @@ struct kernel {
     value local{};
     real scale=0;
     int sign;
-    bool real_invariants=true, above_threshold=false;
+    bool real_invariants=true, above_threshold=false, dyad_basis=false;
     unsigned light=0;
 
     kernel(const cycle& plan,const std::vector<const tree*>& blocks,
-           const parameters& p,real field,int parity)
+           const parameters& p,real field,int parity,const sewn_terms* exact=nullptr)
         :n(unsigned(blocks.size())),offset(n),mass2(n),distances(n*n),sign(parity) {
         const real m=p.mass, mm=m*m;
         const bool closed=std::find(plan.links.begin(),plan.links.end(),edge::photon)
@@ -312,6 +312,15 @@ struct kernel {
         }
         if(real_invariants) for(auto& s:distances) s=s.real();
         light=unsigned(std::min_element(mass2.begin(),mass2.end())-mass2.begin());
+        if (exact) {
+            dyad_basis=true;
+            terms.resize(n/2+1);
+            for (const auto& item:exact->terms)
+                terms.at(item.trace).push_back({item.powers,item.coefficient});
+            local=exact->local;
+            if(n==3) local+=(field-1)*eval(terms[1],{});
+            return;
+        }
         terms=reduce(numerator(plan,blocks,offset,m),n);
         if(n==3) {
             // Delta N = 8 V. Dimensional reduction contributes a finite
@@ -391,6 +400,8 @@ struct kernel {
             throw std::domain_error("Unresolved parameter singularity. Check thresholds and contour.");
         if(!real_invariants && F.real()<=0)
             throw std::domain_error("Complex kinematics outside the positive-real parameter domain");
+        if (dyad_basis) center={center[0]-center[3],-center[1]+I*center[2],
+                                -center[1]-I*center[2],center[0]+center[3]};
         value sum=local;
         value power=1;
         for(unsigned j=2;j<n;++j) power/=F;

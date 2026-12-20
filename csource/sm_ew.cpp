@@ -182,6 +182,11 @@ R vertex(const model& sm,const validation::parameters& p,const std::vector<std::
 constexpr const char* names[]={"t","b","c","s","u","d","e","m","l"};
 } // namespace
 
+std::array<ew_function,4> sewing_detail::bubble_moments(R a,R b,R s,R mu2) {
+    const bubble pair(a,b,s,mu2);
+    return {pair.B[0],pair.B[1],pair.B[2],pair.A};
+}
+
 electroweak::electroweak(const model& sm,ew_inputs inputs):in(inputs) {
     require(!sm.is_feynman() && !sm.has_sewing_flags(),"Use elementary HEPCAT amplitudes");
     for (auto m:{in.mw,in.mz,in.mh,in.scale,in.alpha})

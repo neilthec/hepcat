@@ -59,3 +59,30 @@ function hepcat_collier_tensors(n,r,p,s,m,t,d) result(status) bind(C)
   call GetErrFlag_cll(status)
   call SetDeltaIR_cll(0._rk,0._rk)
 end function
+
+! Scalar masters use the same initialization and precision as tensor integrals.
+! All internal masses are equal and positive, so no IR pole is projected.
+function hepcat_collier_scalar(n,s,m2,val) result(status) bind(C)
+  use iso_c_binding
+  use collier
+  use hepcat_tensor_precision
+  implicit none
+  integer(c_int), value :: n
+  real(c_long_double), intent(in) :: s(n)
+  real(c_long_double), value :: m2
+  real(c_long_double), intent(out) :: val(2)
+  integer(c_int) :: status
+  complex(rk) :: kin(6), masses(0:3), integral
+  masses=cmplx(m2,kind=rk)
+  kin(1:n)=cmplx(s,kind=rk)
+  call SetDeltaIR_cll(0._rk,0._rk)
+  call InitEvent_cll()
+  if (n==3) then
+    call C0_cll(integral,kin(1:3),masses(0:2))
+  else
+    call D0_cll(integral,kin,masses)
+  end if
+  call GetErrFlag_cll(status)
+  val(1)=real(integral,c_long_double)
+  val(2)=real(aimag(integral),c_long_double)
+end function

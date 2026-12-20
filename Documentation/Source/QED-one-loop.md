@@ -1,5 +1,8 @@
 # Massive QED at one loop in C++
 
+For exact expressions before setting numerical inputs, see
+[one-loop formulas and SPINAS export](One-loop-formulas.md).
+
 Use `hepcat::qed_loop::one_loop` for a renormalized one-loop amplitude
 with arbitrary numbers of electron-positron pairs and photons. Use
 `hepcat::qed_loop::two_point` for the electron self-energy and the transverse

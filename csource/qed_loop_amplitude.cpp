@@ -119,7 +119,8 @@ one_loop::one_loop(const model& cubic,const model& catalog,parameters p)
 }
 
 prepared_loop one_loop::assemble(const std::vector<external>& legs,
-                                 const cycle_visitor& visitor) const {
+                                 const cycle_visitor& visitor,
+                                 const std::vector<sewn_terms>* formula) const {
     require(legs.size()>=2 && legs.size()<=std::numeric_limits<mask>::digits,
             "Expected between 2 and 64 external particles");
     std::vector<leg> types;
@@ -149,13 +150,25 @@ prepared_loop one_loop::assemble(const std::vector<external>& legs,
     currents trees(legs,m);
     std::map<real,coefficients> two;
     auto build=[&](const cycle& c) {
+        const auto* exact=formula?&formula->at(out->count):nullptr;
         ++out->count;
         const int sign=fermion_sign(c,types);
         std::vector<const tree*> blocks;
-        for(auto group:c.blocks) blocks.push_back(&trees.get(group));
+        std::vector<tree> roots;
+        if (exact) {
+            // Momenta alone determine the integral. The exact coefficients
+            // already contain every current attached to its boundary.
+            roots.reserve(c.blocks.size());
+            for(auto group:c.blocks) {
+                tree root{block_type(types,group)};
+                for (auto b=group;b;b&=b-1) add(root.p,legs[__builtin_ctzll(b)].p);
+                roots.push_back(root);
+                blocks.push_back(&roots.back());
+            }
+        } else for(auto group:c.blocks) blocks.push_back(&trees.get(group));
         if(c.blocks.size()!=2) {
             out->dim=std::max(out->dim,unsigned(blocks.size()-1));
-            out->integrals.emplace_back(c,blocks,p_,field_,sign);
+            out->integrals.emplace_back(c,blocks,p_,field_,sign,exact);
             return;
         }
         // Renormalized bubble insertions include their exact boundary
@@ -173,7 +186,9 @@ prepared_loop one_loop::assemble(const std::vector<external>& legs,
         const auto& a=blocks[0]->current;
         const auto& b=blocks[1]->current;
         value insertion{};
-        if(blocks[0]->type==leg::photon) {
+        if (exact) {
+            insertion=coef.A*exact->A+coef.B*exact->B+coef.Pi*exact->Pi;
+        } else if(blocks[0]->type==leg::photon) {
             // The tensor already includes the closed charged loop sign.
             insertion=(dot(p,a.photon)*dot(p,b.photon)-s*dot(a.photon,b.photon))*coef.Pi;
         } else {
@@ -192,7 +207,13 @@ prepared_loop one_loop::assemble(const std::vector<external>& legs,
             out->mm=m*m;
         }
     });
+    if(formula && formula->size()!=out->count) throw std::invalid_argument("Unexpected cycle count");
     return prepared_loop(out);
+}
+
+prepared_loop integrate_formula(const one_loop& engine,const std::vector<external>& legs,
+                                const std::vector<sewn_terms>& coefficients) {
+    return engine.assemble(legs,{},&coefficients);
 }
 
 prepared_loop one_loop::prepare(const std::vector<external>& legs) const {

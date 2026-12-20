@@ -57,8 +57,10 @@ class prepared_loop {
 // of numerator polynomials. The cycle reference is valid in the callback.
 using cycle_visitor = std::function<void(const cycle&,const prepared_loop&)>;
 
+struct sewn_terms;
 class one_loop {
   public:
+    const parameters& inputs() const { return p_; }
     one_loop(const model& cubic, const model& catalog, parameters p);
     void visit(const std::vector<external>& legs, const cycle_visitor& visitor) const;
     prepared_loop prepare(const std::vector<external>& legs) const;
@@ -67,8 +69,12 @@ class one_loop {
     value sample(const std::vector<external>& legs,
                  const std::vector<real>& cube, real deformation=0) const;
   private:
+    friend class loop_formula;
+    friend prepared_loop integrate_formula(const one_loop&,const std::vector<external>&,
+                                           const std::vector<sewn_terms>&);
     prepared_loop assemble(const std::vector<external>& legs,
-                           const cycle_visitor& visitor) const;
+                           const cycle_visitor& visitor,
+                           const std::vector<sewn_terms>* formula=nullptr) const;
     parameters p_;
     two_point bubbles_;
     real field_; // on-shell electron field subtraction in units e^2/(16 pi^2)

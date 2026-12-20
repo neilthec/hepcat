@@ -1,5 +1,8 @@
 # Loop-induced Standard Model amplitudes in native HEPCAT
 
+For exact expressions before setting numerical inputs, see
+[one-loop formulas and SPINAS export](One-loop-formulas.md).
+
 The Higgs example evaluates the leading one-loop amplitudes for two photons,
 two gluons and a Z with a photon. With no channel it shows the top and W
 contributions to the two-photon amplitude separately.

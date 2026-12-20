@@ -10,6 +10,9 @@ available for calculation results.
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
+The [one-loop formula examples](../Documentation/Source/One-loop-formulas.md)
+show how to keep the spinor products and scalar integrals symbolic, print
+LaTeX and Mathematica, and generate the supported SPINAS examples.
 The [one-loop sewing generator](../Documentation/Source/SM-one-loop.md#generate-loop-configurations)
 enumerates the allowed cycles, attached trees, momentum routings and signs
 directly from the constructive model. Use it independently of loop integration.

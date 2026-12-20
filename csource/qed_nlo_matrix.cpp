@@ -1,5 +1,6 @@
 #include "qed_nlo_matrix.hpp"
 #include "qed_nlo_matrix_internal.hpp"
+#include "sm_scalar_master.hpp"
 
 #include <mutex>
 
@@ -404,6 +405,7 @@ namespace {
 using tensor_value=std::complex<double>;
 extern "C" void hepcat_collier_init();
 extern "C" void hepcat_collier_mode(int);
+extern "C" int hepcat_collier_scalar(int,const long double*,long double,long double*);
 extern "C" int hepcat_collier_tensors(int,int,tensor_value*,tensor_value*,tensor_value*,tensor_value*,int);
 
 // Symmetric tensor indices ordered by total rank. Multiplying a monomial
@@ -1082,3 +1084,52 @@ weight matrix::evaluate_spins(const std::string& legs,const event& p,int spin_ma
 }
 
 } // namespace hepcat::qed_nlo
+
+namespace hepcat::sm_loop {
+
+std::complex<long double> collier_scalar_master(
+    const std::vector<long double>& invariants, long double m2) {
+    if (invariants.size()!=3 && invariants.size()!=6)
+        throw std::invalid_argument("Supply three C0 or six D0 invariants");
+    if (!std::isfinite(m2) || m2<=0)
+        throw std::invalid_argument("The equal internal squared mass must be positive and finite");
+    unsigned nonzero=0;
+    long double last=0;
+    for (auto s : invariants) {
+        if (!std::isfinite(s)) throw std::invalid_argument("Nonfinite scalar integral invariant");
+        if (s!=0) { ++nonzero; last=s; }
+    }
+
+    // COLLIER excludes these degenerate kinematics. With no invariant the
+    // simplex contributes its volume. With only one nonzero invariant s,
+    // D0 = integral_0^1 t^2 dt / (2 m^4 (1 - x + x t^2)), x = (s+i0)/(4 m^2).
+    if (!nonzero) return invariants.size()==3 ? -0.5L/m2 : 1.L/(6*m2*m2);
+    if (invariants.size()==6 && nonzero==1) {
+        const long double x=last/(4*m2);
+        if (std::abs(x)<0.1L) {
+            long double sum=1.L/6, term=sum;
+            for (unsigned k=0;k<40;++k) {
+                term*=2*(k+1)*x/(2*k+5);
+                if (sum+term==sum) break;
+                sum+=term;
+            }
+            return sum/(m2*m2);
+        }
+        using z=std::complex<long double>;
+        const auto root=std::sqrt(z(x,0.L));
+        return (1.L-std::sqrt(z(1-x,-0.L))*std::asin(root)/root)/(2*x*m2*m2);
+    }
+
+    // Scalar and tensor routines share COLLIER's global state, including
+    // the mode selected by the previous event.
+    auto guard=qed_nlo::lock_integrals();
+    qed_loop::hepcat_collier_mode(1);
+    long double out[2];
+    const int status=qed_loop::hepcat_collier_scalar(
+        int(invariants.size()),invariants.data(),m2,out);
+    if (status<0 || !std::isfinite(out[0]) || !std::isfinite(out[1]))
+        throw std::runtime_error("COLLIER scalar integral failed, status "+std::to_string(status));
+    return {out[0],out[1]};
+}
+
+} // namespace hepcat::sm_loop

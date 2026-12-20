@@ -434,6 +434,9 @@ class formatter {
             return {value.get_str(), order};
         }
         if (!n.compound) {
+            if (n.head == "LoopS") return {"s"};
+            if (tex && n.head == "LoopLambda") return {"\\lambda"};
+            if (tex && n.head == "LoopPV") return {"M"};
             if (tex) {
                 auto text = tex_atom(n.head);
                 const auto order = text.front() == '-' || text.front() == '+' ? negative : atom;
@@ -444,6 +447,42 @@ class formatter {
             const bool signed_literal =
                 !n.head.empty() && (n.head.front() == '-' || n.head.front() == '+');
             return {n.head, signed_literal ? negative : atom};
+        }
+        // Loop moments carry ordered squared invariants and squared masses.
+        // Do not shorten unknown heads, arities or model-scoped symbols.
+        if (tex && n.head=="Log" && n.args.size()==1)
+            return {"\\ln\\left("+render(n.args[0]).text+"\\right)"};
+        if (n.head.rfind("Loop", 0) == 0) {
+            const auto count = n.args.size();
+            std::string name;
+            if (tex && count==1 && (n.head=="LoopTmp" || n.head=="LoopX"))
+                return {std::string(n.head=="LoopX"?"x":"c")+"_{"+render(n.args[0]).text+"}"};
+            if (tex && count==3 && (n.head=="LoopP" || n.head=="LoopPolarization" || n.head=="LoopWave")) {
+                const std::string label=n.head=="LoopWave"?"u":n.head=="LoopP"?"p":"\\varepsilon";
+                return {"("+label+"_{"+render(n.args[0]).text+"})_{"+
+                    render(n.args[1]).text+render(n.args[2]).text+"}"};
+            }
+            if (tex && count==2 && n.head=="LoopSimplex")
+                return {"\\int_{\\Delta_{"+render(n.args[0]).text+"}}\\! [dx]\\,\\left("+
+                        render(n.args[1]).text+"\\right)"};
+            if (count==2 && n.head=="LoopField") name=tex?"\\widehat{\\delta}_2":"Field";
+            if (count==4 && n.head=="LoopRenA") name=tex?"A_{R}":"AR";
+            if (count==4 && n.head=="LoopRenB") name=tex?"B_{R}":"BR";
+            if (count==4 && n.head=="LoopRenPi") name=tex?"\\Pi_{R}":"PiR";
+            if (count == 1 && n.head == "LoopTadpole") name = "A";
+            if (count == 1 && n.head == "LoopRealPart") name = tex ? "\\operatorname{Re}" : "Re";
+            if (count == 3 && (n.head == "LoopB0" || n.head == "LoopB1" || n.head == "LoopB2" ||
+                               n.head == "LoopB0Prime" || n.head == "LoopB1Prime")) {
+                name = "B" + std::string(tex ? "_" : "") + n.head[5];
+                if (n.head.size() > 6) name += tex ? "^{\\prime}" : "'";
+            }
+            if (count == 6 && n.head == "LoopC0") name = tex ? "C_0" : "C0";
+            if (count == 10 && n.head == "LoopD0") name = tex ? "D_0" : "D0";
+            if (!name.empty()) {
+                std::vector<std::string> args;
+                for (Id child : n.args) args.push_back(render(child).text);
+                return {name + (tex ? "\\left(" : "(") + join(args, ",") + (tex ? "\\right)" : ")")};
+            }
         }
         if (tex && (n.head == "Complex" || n.head == "System`Complex") && n.args.size() == 2) {
             const auto real = render(n.args[0]);
