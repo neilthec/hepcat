@@ -16,6 +16,7 @@ struct massive_current_formula {
     massive_end left,right;
     std::optional<massive_photon_formula> photon;
     unsigned fermion_insertions, boson_insertions;
+    bool exchange=false;
 };
 massive_current_formula sew_massive_current(const model&,const std::string& field,
                                              const std::string& boson);
@@ -49,4 +50,14 @@ struct massive_current_options {
 };
 massive_current_result evaluate_massive_current(const massive_current_formula&,const model&,
                                                ew_inputs={},massive_current_options={});
+
+// Transverse neutral exchange. Supply Z or A.+ and the squared invariant
+// independently of the physical internal masses. Return the on-shell
+// fermion pair coupled to a conserved current, including its diagonal
+// photon correction. No propagator, other current or phase-space factor
+// is included. The parent spin average is a projection, not a width.
+massive_current_formula sew_massive_exchange(const model&,const std::string& field,
+                                              const std::string& boson);
+massive_current_result evaluate_massive_exchange(const massive_current_formula&,const model&,
+                                                long double s,ew_inputs={},massive_current_options={});
 } // namespace hepcat::sm_loop

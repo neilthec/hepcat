@@ -10,6 +10,8 @@
 // Append qcd for inclusive bottom and top widths and the four-gluon square.
 // Append currents for virtual electroweak terms and inclusive W and Z widths.
 // Append four for 17 scattering examples and five inclusive cross sections.
+// Add -DHEPCAT_SM_PAIR=ON -DCOLLIER_ROOT=/path/to/collier for the pairs example.
+// Append pairs for massive fermion production and inclusive neutrino rates.
 // Append massive for Z and h decays to bottom quarks and for top decay.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
@@ -23,6 +25,7 @@
 #include "sm_ew.hpp"
 #include "sm_ew_current.hpp"
 #include "sm_four_fermion.hpp"
+#include "sm_massive_pair.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -223,6 +226,64 @@ void massive_currents(const hepcat::model& sm) {
     decay("t -> b W+",sew_massive_current(sm,"b","t","W+"));
 }
 
+#ifdef HEPCAT_SM_PAIR
+void massive_pairs(const hepcat::model& sm) {
+    using namespace hepcat::sm_loop;
+    ew_inputs in;
+    in.masses.fill(0);
+    in.masses[0]=173;
+    in.mw=80.419L;
+    constexpr long double s=500*500, z=.3L;
+    std::cout<<"Electroweak production of massive fermion pairs at 500 GeV\n"
+             <<"Zero widths, mt = 173 GeV, mu = MZ. The bottom is massive only in the b B channel.\n"
+             <<"\n"<<std::flush;
+    bool header=true;
+    for (auto beam:{"ne","e"}) {
+        for (auto field:{"t","b"}) {
+            const bool charged=std::string(beam)=="e",bottom=std::string(field)=="b";
+            if (charged && bottom) continue;
+            in.masses[1]=bottom?4.7L:0;
+            massive_current_options opt;
+            if (bottom) opt.charge_at_mz={"b"};
+            auto f=sew_massive_pair(sm,beam,field);
+            auto x=evaluate_massive_pair(f,sm,s,z,in,opt);
+            if (header) {
+                std::cout<<"Virtual interference at cos(theta) = 0.3, physical spin averages\n\n"
+                         <<std::left<<std::setw(18)<<"Channel"<<std::right;
+                for(auto text:{"Born","Double pole","Single pole","Finite","Max |UV|"})
+                    std::cout<<std::setw(17)<<text;
+                std::cout<<'\n'<<std::setprecision(8);
+                header=false;
+            }
+            long double uv=0;
+            for(const auto& y:x.channels) uv=std::max(uv,std::abs(y.coefficient.uv));
+            std::cout<<std::left<<std::setw(18)<<(charged?"e E -> t T":bottom?"ne Ne -> b B":"ne Ne -> t T")
+                     <<std::right;
+            for (auto y:{x.born,x.double_pole,x.single_pole,x.finite})
+                std::cout<<std::setw(17)<<y*(charged?.25L:1.L);
+            std::cout<<std::setw(17)<<uv<<'\n';
+        }
+    }
+    std::cout<<"\nInclusive neutrino rates in pb. All final photons included. No QCD.\n"
+             <<"The charged incident pair requires initial radiation and is excluded here.\n"
+             <<std::left<<std::setw(18)<<"Channel"<<std::right;
+    for(auto text:{"Born","Virtual","Real","Inclusive","Net pole/Born"})
+        std::cout<<std::setw(17)<<text;
+    std::cout<<'\n';
+    for (auto field:{"t","b"}) {
+        const bool bottom=std::string(field)=="b";
+        in.masses[1]=bottom?4.7L:0;
+        massive_current_options opt;
+        if(bottom) opt.charge_at_mz={"b"};
+        auto f=sew_massive_pair(sm,"ne",field);
+        auto x=integrate_massive_pair(f,sm,s,in,bottom?256:64,opt);
+        std::cout<<std::left<<std::setw(18)<<(bottom?"ne Ne -> b B":"ne Ne -> t T")<<std::right;
+        for(auto y:{x.born,x.virt.finite,x.real.finite,x.inclusive})std::cout<<std::setw(17)<<y*389379338.L;
+        std::cout<<std::setw(17)<<std::abs(x.virt.single_pole+x.real.single_pole)/x.born<<'\n';
+    }
+}
+#endif
+
 void four_fermions(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
     ew_inputs in;
@@ -285,6 +346,14 @@ int main(int argc, char** argv) {
             inventory(hepcat::model(argv[1],1,"SM",4),argc,argv);
             return 0;
         }
+        if (argc==3 && std::string(argv[2])=="pairs") {
+#ifdef HEPCAT_SM_PAIR
+            massive_pairs(hepcat::model(argv[1],1,"SM",4));
+            return 0;
+#else
+            throw std::invalid_argument("Configure with -DHEPCAT_SM_PAIR=ON and -DCOLLIER_ROOT=/path/to/collier");
+#endif
+        }
         if (argc==3 && std::string(argv[2])=="four") {
             four_fermions(hepcat::model(argv[1],1,"SM",4));
             return 0;
@@ -300,7 +369,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);

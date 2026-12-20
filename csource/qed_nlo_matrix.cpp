@@ -1,8 +1,7 @@
 #include "qed_nlo_matrix.hpp"
 #include "qed_nlo_matrix_internal.hpp"
 #include "sm_scalar_master.hpp"
-
-#include <mutex>
+#include "collier_lock.hpp"
 
 namespace hepcat::qed_nlo {
 namespace {
@@ -897,11 +896,7 @@ namespace hepcat::qed_nlo {
 
 namespace {
 std::unique_lock<std::mutex> lock_integrals() {
-    static std::mutex library;
-    std::unique_lock<std::mutex> lock(library);
-    static std::once_flag ready;
-    std::call_once(ready,qed_loop::hepcat_collier_init);
-    return lock;
+    return integrals::lock_collier(qed_loop::hepcat_collier_init);
 }
 } // namespace
 

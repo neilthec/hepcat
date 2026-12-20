@@ -49,6 +49,10 @@ coefficients are \(0.461905386\) and \(-0.00509397967\). These are
 individual pieces of an exchange. Their values depend on the continuation
 and subtraction used for the other pieces.
 
+To include an additional massive field in the charge subtraction at the
+Z pole, pass a list such as `{"b"}` after the inputs to `evaluate_neutral_exchange`.
+Use the same subtraction at the [massive end](SM-massive-exchange.md).
+
 ## Combining the ends
 
 With \(a\) the transverse two-component insertion, the neutral left

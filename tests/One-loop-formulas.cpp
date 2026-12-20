@@ -32,6 +32,7 @@
 #include "sm_four_fermion.hpp"
 #include <algorithm>
 #include "sm_massive_current.hpp"
+#include "sm_massive_pair.hpp"
 #include "sm_charged_photon.hpp"
 #include <sstream>
 #include "sm_initial.hpp"
@@ -83,6 +84,25 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="pair") {
+        // Twice the physical helicities, in initial then final order.
+        std::istringstream source(part);
+        std::string beam,final,spin,piece;
+        if (!std::getline(source,beam,'.') || !std::getline(source,final,'.') ||
+            !std::getline(source,spin,'.') || !std::getline(source,piece,'.') ||
+            !source.eof() || spin.size()!=4 || spin.find_first_not_of("+-")!=std::string::npos)
+            throw std::invalid_argument("Use pair.ne.t.-+-+.loop");
+        std::array<int,4> h;
+        for (unsigned i=0;i<4;++i) h[i]=spin[i]=='+'?1:-1;
+        const auto f=sew_massive_pair(table,beam,final);
+        const auto x=massive_pair_helicity(f,table,h);
+        if (piece=="tree") return print(x.tree,fmt);
+        if (piece=="vertices") return print(x.vertices,fmt);
+        if (piece=="exchange") return print(x.exchange,fmt);
+        if (piece=="boxes") return print(x.boxes,fmt);
+        if (piece=="loop") return print(x.loop,fmt);
+        throw std::invalid_argument("Choose tree, vertices, exchange, boxes or loop");
+    }
     if(field=="four") {
         // Particle fields in physical order, before conjugating 2 and 4.
         std::istringstream source(part);

@@ -1,0 +1,152 @@
+// Contractions test the independent entries of a rank-two integral
+// without using any amplitude. All identities are checked as Laurent series.
+#include "sm_pair_integrals.hpp"
+#include "sm_four_integral.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+using namespace hepcat::sm_loop;
+using R=long double;
+using C=std::complex<R>;
+using L=pair_laurent;
+using list=std::vector<R>;
+R worst=0;
+unsigned checks=0;
+
+L operator+(L a,L b) {
+    return {a.uv+b.uv,a.double_pole+b.double_pole,a.ir+b.ir,a.finite+b.finite};
+}
+L operator*(R x,L a) {
+    return {x*a.uv,x*a.double_pole,x*a.ir,x*a.finite};
+}
+L operator-(L a,L b) { return a+(-1)*b; }
+
+// Multiplying the metric by D must retain the rational remnant.
+L dimension(L x) {
+    return 4*x-L{0,0,2.L*x.double_pole,2.L*(x.uv+x.ir)};
+}
+void compare(const char* test,L a,L b,R typical) {
+    for (auto part:{&L::uv,&L::double_pole,&L::ir,&L::finite}) {
+        const R scale=std::max({typical,std::abs(a.*part),std::abs(b.*part)});
+        const R error=std::abs(a.*part-b.*part)/scale;
+        if (!(error<3.e-9L)) {
+            std::cerr<<test<<" got "<<a.*part<<" expected "<<b.*part
+                     <<" scaled difference "<<error<<'\n';
+            throw std::runtime_error("Inconsistent tensor coefficient");
+        }
+        worst=std::max(worst,error);
+        ++checks;
+    }
+}
+
+void contractions(list s,list m,R mu) {
+    const unsigned n=m.size();
+    const auto f=pair_integrals(s,m,mu);
+    // d[i][j] is (p_i-p_j)^2 in the original routing.
+    R d[4][4]{};
+    for (unsigned i=0;i<n;++i) d[i][(i+1)%n]=d[(i+1)%n][i]=s[i];
+    if (n==4) {
+        d[0][2]=d[2][0]=s[4];
+        d[1][3]=d[3][1]=s[5];
+    }
+    // Cancel each denominator and restore the original loop variable
+    // after translating the first surviving chord to zero.
+    L cut[4]{},linear[4][4]{};
+    for (unsigned i=0;i<n;++i) {
+        std::vector<unsigned> keep;
+        list masses,invariants;
+        for (unsigned j=0;j<n;++j) if (i!=j) {
+            keep.push_back(j);
+            masses.push_back(m[j]);
+        }
+        invariants.push_back(d[keep[0]][keep[1]]);
+        if (n==4) {
+            invariants.push_back(d[keep[1]][keep[2]]);
+            invariants.push_back(d[keep[2]][keep[0]]);
+        }
+        auto g=pair_integrals(invariants,masses,mu);
+        cut[i]=g.scalar;
+        linear[i][keep[0]]=(-1)*g.scalar;
+        for (unsigned j=1;j<keep.size();++j) {
+            linear[i][keep[j]]=g.vector[j-1];
+            linear[i][keep[0]]=linear[i][keep[0]]-g.vector[j-1];
+        }
+    }
+    L trace=dimension(f.metric);
+    const R scale=n==3?1.L:1.e-5L;
+    for (unsigned i=1;i<n;++i) {
+        const R shift=m[i]-m[0]-d[i][0];
+        L v{};
+        L t[4]{};
+        t[i]=2*f.metric;
+        for (unsigned j=1;j<n;++j) {
+            const R twice=d[i][0]+d[j][0]-d[i][j];
+            v=v+twice*f.vector[j-1];
+            trace=trace+(twice/2)*f.tensor[j-1][i-1];
+            for (unsigned k=1;k<n;++k)
+                t[k]=t[k]+twice*f.tensor[j-1][k-1];
+        }
+        // 2 (k,p_i) = d_i - d_0 + m_i^2 - m_0^2 - p_i^2.
+        compare("vector",v,cut[i]-cut[0]+shift*f.scalar,scale);
+        for (unsigned k=1;k<n;++k)
+            compare("tensor",t[k],linear[i][k]-linear[0][k]+shift*f.vector[k-1],scale);
+    }
+    compare("trace",trace,cut[0]+m[0]*f.scalar,scale);
+}
+
+void bubble() {
+    const R mu=91.188L,s=250000,a=29929,b=6467;
+    auto x=pair_integrals({s},{a,b},mu);
+    auto tad=[&](R m){return L{m,0,0,m*(1+std::log(mu*mu/m))};};
+    compare("B1",2*s*x.vector[0],tad(a)-tad(b)+(b-a-s)*x.scalar,s);
+    compare("B11",dimension(x.metric)+s*x.tensor[0][0],tad(b)+a*x.scalar,s);
+    compare("scaleless bubble",pair_integrals({0},{0,0},mu).scalar,{1,0,-1,0},1);
+}
+
+void reject() {
+    auto bad=[](list s,list m,R scale) {
+        try {pair_integrals(s,m,scale);}
+        catch(const std::invalid_argument&) {return;}
+        throw std::runtime_error("Invalid integral accepted");
+    };
+    bad({}, {0},1);
+    bad({1},{0,0,0},1);
+    bad({1},{1,-1},1);
+    bad({std::numeric_limits<R>::infinity()},{1,1},1);
+    bad({1},{1,1},0);
+}
+} // namespace
+
+int main() try {
+    reject();
+    bubble();
+    const R h=173.L*173,w=80.419L*80.419L,z=91.188L*91.188L;
+    for (R mu:{91.188L,182.376L}) {
+        contractions({0,0,250000},{0,0,0},mu);
+        contractions({h,250000,h},{0,h,h},mu);
+        contractions({h,250000,h},{w,0,0},mu);
+        for (R t:{-52000.L,-149000.L}) {
+            for (R v:{0.L,w}) {
+                const auto ref=soft_massless_box(250000,t,v,mu);
+                auto x=pair_integrals({0,0,0,0,250000,t},{0,0,v,0},mu);
+                compare("soft integral",x.scalar,{0,ref[0],ref[1],ref[2]},1.e-10L);
+                contractions({0,0,0,0,250000,t},{0,0,v,0},mu);
+                contractions({0,0,h,h,250000,t},{0,0,v,h},mu);
+            }
+            contractions({0,0,h,h,250000,t},{w,0,w,0},mu);
+            contractions({0,0,h,h,250000,t},{z,0,z,h},mu);
+            auto box=pair_integrals({0,0,0,0,250000,t},{w,0,w,h},mu);
+            compare("finite integral",box.scalar,{0,0,0,finite_massless_box(250000,t,w,w,h)},1.e-10L);
+        }
+    }
+    std::cout<<checks<<" Laurent components checked, largest scaled difference "<<worst<<'\n';
+} catch(const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}

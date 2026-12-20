@@ -12,6 +12,8 @@ For the [electroweak vertex and field corrections](SM-ew-current.md)
 to leptonic and quark decays run `hepcat-sm-loop models currents`.
 For [massive electroweak currents](SM-massive-current.md), including
 top decay and the bottom Yukawa coupling, run `hepcat-sm-loop models massive`.
+For [massive pair production](SM-massive-pair.md) use the symbolic example
+or the optional `hepcat-sm-loop models pairs` numerical target.
 For [electroweak four-fermion scattering](SM-four-fermion.md) and inclusive
 neutrino rates, run `hepcat-sm-loop models four`.
 The [three-jet calculation](SM-three-jet.md) gives a finite virtual

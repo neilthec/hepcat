@@ -193,21 +193,16 @@ struct assemble {
         }
     }
 };
-} // namespace
-
-massive_current_formula sew_massive_current(const model& sm,const std::string& f,
-                                            const std::string& boson) {
-    return sew_massive_current(sm,f,f,boson);
-}
-
-massive_current_formula sew_massive_current(const model& sm,const std::string& field,
-                                            const std::string& partner,const std::string& boson) {
+massive_current_formula make_current(const model& sm,const std::string& field,
+                                     const std::string& partner,const std::string& boson,bool exchange) {
     const auto& f=sm.particle(field);
     const auto& g=sm.particle(partner);
     const bool scalar=boson=="h",neutral=field==partner;
     require(f.name==field && g.name==partner && f.spin2==1 && g.spin2==1 &&
             (f.mass!="0" || g.mass!="0"),"Expected a massive fermion current");
-    require(neutral?(boson=="Z" || scalar):(boson=="W+" || boson=="W-"),
+    const bool electromagnetic=boson=="A.+";
+    require(exchange ? neutral && (boson=="Z" || electromagnetic) :
+            neutral ? (boson=="Z" || scalar) : (boson=="W+" || boson=="W-"),
             "Expected a neutral pair or a charged doublet");
     assemble graph(sm,field,partner,scalar);
     auto& d=graph.d;
@@ -222,7 +217,7 @@ massive_current_formula sew_massive_current(const model& sm,const std::string& f
     const auto tree=coupling(f,g,boson);
     const std::vector<std::string> legs{field,g.antiname,boson};
     auto mass2=[&](const model_particle& x) {
-        return x.name==sm.particle(boson).name?graph.inv:ar.pow(d.mass(x.name),2);
+        return !exchange && x.name==sm.particle(boson).name?graph.inv:ar.pow(d.mass(x.name),2);
     };
     Id charge=zero;
     unsigned nf=0,nv=0;
@@ -274,7 +269,7 @@ massive_current_formula sew_massive_current(const model& sm,const std::string& f
                 center=ar.mul({ar.integer(scalar?2:-2),mass2(xv?x:y),ar.pow(d.v,-1)});
             } else {
                 const int sign=neutral?(second=="W-"?1:-1):((boson=="W-")==(first==field)?1:-1);
-                center=ar.mul({ar.integer(sign),xl||yl?d.e:d.gz});
+                center=ar.mul({ar.integer(sign),xl||yl||electromagnetic?d.e:d.gz});
             }
             ++nv;
             for (int t=0;t<=1;++t) {
@@ -296,14 +291,33 @@ massive_current_formula sew_massive_current(const model& sm,const std::string& f
         const auto a1=ar.atom(j?"DeltaRight":"DeltaLeft");
         const auto a2=scalar?ar.atom(j?"DeltaLeft":"DeltaRight"):
                        neutral?a1:ar.atom(j?"DeltaPartnerRight":"DeltaPartnerLeft");
-        const auto fields=ar.add({a1,a2,ar.atom(scalar?"DeltaHH":neutral?"DeltaZZ":"DeltaWW")});
+        const auto fields=ar.add({a1,a2,ar.atom(scalar?"DeltaHH":electromagnetic?"DeltaAA":
+                                                 neutral?"DeltaZZ":"DeltaWW")});
+        const auto mixed=electromagnetic?coupling(f,f,"Z")[j]:charge;
         const auto ct=ar.add({validation_detail::import_expression(ar,var),
-            ar.mul({tree[j],half,fields}),scalar||!neutral?zero:ar.mul({half,charge,ar.atom("DeltaAZ")})});
+            ar.mul({tree[j],half,fields}),scalar||!neutral?zero:
+            ar.mul({half,mixed,ar.atom(electromagnetic?"DeltaZA":"DeltaAZ")})});
         return massive_end{born,expr(ar.mul({norm,graph.sum[j][0]})),
                           expr(ar.mul({norm,graph.sum[j][1]})),expr(ct)};
     };
     std::optional<massive_photon_formula> photon;
     if (neutral) photon=sew_massive_photon(sm,field,boson);
-    return {field,partner,boson,end(0),end(1),std::move(photon),nf,nv};
+    return {field,partner,boson,end(0),end(1),std::move(photon),nf,nv,exchange};
+}
+} // namespace
+
+massive_current_formula sew_massive_current(const model& sm,const std::string& f,
+                                            const std::string& boson) {
+    return make_current(sm,f,f,boson,false);
+}
+
+massive_current_formula sew_massive_current(const model& sm,const std::string& f,
+                                            const std::string& g,const std::string& boson) {
+    return make_current(sm,f,g,boson,false);
+}
+
+massive_current_formula sew_massive_exchange(const model& sm,const std::string& f,
+                                             const std::string& boson) {
+    return make_current(sm,f,f,boson,true);
 }
 } // namespace hepcat::sm_loop

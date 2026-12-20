@@ -23,6 +23,7 @@ struct massive_photon_formula {
 };
 
 // Diagonal scalar or neutral vector with equal, positive pole masses.
+// Use an explicit invariant for exchange, including A.+.
 // The photon correction already includes both fermion field halves
 // and, for a scalar current, the photon part of the pole mass shift.
 massive_photon_formula sew_massive_photon(const model&,const std::string& field,
@@ -40,4 +41,10 @@ massive_photon_result evaluate_massive_photon(const massive_photon_formula&,cons
 long double radiative_square(const massive_photon_formula&,const model&,ew_inputs,
                              long double s13,long double s23);
 
+// Use the same analytic spin average at any open timelike invariant.
+// The width entries use sqrt(s) in the two-body phase space.
+massive_photon_result evaluate_massive_photon_at(const massive_photon_formula&,const model&,
+                                                  long double s,ew_inputs={},long double cutoff_fraction=1);
+long double radiative_square_at(const massive_photon_formula&,const model&,long double s,
+                                ew_inputs,long double s13,long double s23);
 } // namespace hepcat::sm_loop

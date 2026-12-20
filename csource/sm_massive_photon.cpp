@@ -34,8 +34,8 @@ massive_photon_formula sew_massive_photon(const model& sm,const std::string& fie
                                          const std::string& boson) {
     auto line=sew_open_line(sm,field,boson,fermion_sector::qed);
     const auto& f=sm.particle(field);
-    if ((boson!="Z" && boson!="h") || f.mass=="0")
-        throw std::invalid_argument("Need a massive charged pair from a Z or h");
+    if ((boson!="Z" && boson!="h" && boson!="A.+") || f.mass=="0")
+        throw std::invalid_argument("Need a massive charged pair from a neutral current");
     const auto& parent=sm.particle(boson);
     Algebra a(&sm.algebra());
     auto get=[&](const amp_expression& x){return validation_detail::import_expression(a,x);};
@@ -89,7 +89,10 @@ massive_photon_formula sew_massive_photon(const model& sm,const std::string& fie
 }
 
 R radiative_square(const massive_photon_formula& formula,const model& sm,ew_inputs in,R s13,R s23) {
-    const auto s=parent_square(formula.boson,in);
+    return radiative_square_at(formula,sm,parent_square(formula.boson,in),in,s13,s23);
+}
+
+R radiative_square_at(const massive_photon_formula& formula,const model& sm,R s,ew_inputs in,R s13,R s23) {
     // Only Born couplings are needed here. Avoid computing virtual
     // form factors for each three-body phase-space point.
     Algebra a;
@@ -108,7 +111,11 @@ R radiative_square(const massive_photon_formula& formula,const model& sm,ew_inpu
 
 massive_photon_result evaluate_massive_photon(const massive_photon_formula& formula,const model& sm,
                                                ew_inputs in,R fraction) {
-    const R s=parent_square(formula.boson,in);
+    return evaluate_massive_photon_at(formula,sm,parent_square(formula.boson,in),in,fraction);
+}
+
+massive_photon_result evaluate_massive_photon_at(const massive_photon_formula& formula,const model& sm,
+                                                 R s,ew_inputs in,R fraction) {
     const auto f=evaluate_open_line(formula.vertex,sm,s,in);
     const auto x=decay_projection(f);
     const auto rate=inclusive_pair(formula.vertex,sm,s,in,.118L,fraction);

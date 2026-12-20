@@ -1,0 +1,32 @@
+#pragma once
+#include <array>
+#include <complex>
+#include <vector>
+
+namespace hepcat::sm_loop {
+
+// The common (4 pi)^epsilon / Gamma(1-epsilon) is removed. The UV
+// single pole is separate from the infrared double and single poles.
+struct pair_laurent {
+    std::complex<long double> uv{}, double_pole{}, ir{}, finite{};
+};
+
+// For d_i=(k+p_i)^2-m_i^2 with p_0=0, the coefficients multiply
+// 1, p_i, the metric and p_i p_j. Array index 0 denotes p_1.
+// Both entries of an off-diagonal pair are stored. Sum over all
+// i,j without an extra factor of two. Unused entries stay zero.
+struct pair_tensor {
+    pair_laurent scalar, metric;
+    std::array<pair_laurent,3> vector;
+    std::array<std::array<pair_laurent,3>,3> tensor;
+};
+
+// s_ij=(p_i-p_j)^2. Supply {s01}, {s01,s12,s20} or
+// {s01,s12,s23,s30,s02,s13}, with two, three or four squared
+// masses in cyclic order. mu is the common, unsquared UV and IR scale.
+// No couplings, 1/(16 pi^2) or external spinors are included.
+pair_tensor pair_integrals(const std::vector<long double>& invariants,
+                           const std::vector<long double>& squared_masses,
+                           long double mu);
+
+} // namespace hepcat::sm_loop

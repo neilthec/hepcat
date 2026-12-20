@@ -436,6 +436,7 @@ class formatter {
         if (!n.compound) {
             if (n.head == "LoopS") return {"s"};
             if (n.head == "LoopT") return {"t"};
+            if (n.head == "LoopCosTheta") return {tex?"\\cos(\\theta)":"cos(theta)"};
             if (n.head == "LoopEpsilon") return {tex ? "\\epsilon" : "epsilon"};
             if (tex && n.head.size()==3 && n.head[0]=='s' &&
                 n.head[1]>='1' && n.head[1]<='9' && n.head[2]>='1' && n.head[2]<='9')

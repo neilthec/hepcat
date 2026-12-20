@@ -648,11 +648,16 @@ four_fermion_result evaluate_four_fermion(const four_fermion_formula& formula,co
     return result;
 }
 
+namespace {
+void change_charge(const model&,ew_inputs,ew_constants&,const std::vector<std::string>&);
+}
 neutral_result evaluate_neutral_exchange(const neutral_formula& formula,const model& sm,
-                                         long double s,ew_inputs in) {
+                                         long double s,ew_inputs in,
+                                         const std::vector<std::string>& charge_at_mz) {
     check(std::isfinite(s) && s!=0,"Neutral exchange requires a finite nonzero invariant");
     const auto& f=sm.particle(formula.field);
-    const auto ew=electroweak(sm,in).on_shell();
+    auto ew=electroweak(sm,in).on_shell();
+    change_charge(sm,in,ew,charge_at_mz);
     const fermion_loop matter(sm,in);
     sm_counterterms::matter shifts;
     for (const auto& p:sm.particles()) if (p.spin2==1)
@@ -780,8 +785,8 @@ void decay_spins(massive_current_result& x,bool scalar,R colors,R m,R M,R V,R k)
 }
 } // namespace
 
-massive_current_result evaluate_massive_current(const massive_current_formula& f,const model& sm,
-                                               ew_inputs in,massive_current_options options) {
+static massive_current_result evaluate_pair_current(const massive_current_formula& f,const model& sm,
+                                                    R s,ew_inputs in,massive_current_options options) {
     const bool scalar=f.boson=="h",neutral=f.field==f.partner;
     auto ew=electroweak(sm,in).on_shell();
     change_charge(sm,in,ew,options.charge_at_mz);
@@ -791,7 +796,7 @@ massive_current_result evaluate_massive_current(const massive_current_formula& f
         shifts[p.name]=matter.on_shell(p.name,neutral?fermion_sector::weak:fermion_sector::electroweak);
     const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
     const R m=ct.mass(f.field).tree.real(),M=ct.mass(f.partner).tree.real();
-    const R V=scalar?in.mh:neutral?in.mz:in.mw,s=V*V;
+    const R V=std::sqrt(s);
     const bool incoming=M>m+V;
     check((m>0 || sm.particle(f.field).mass=="0") &&
           (M>0 || sm.particle(f.partner).mass=="0") && (V>m+M || incoming),
@@ -814,6 +819,24 @@ massive_current_result evaluate_massive_current(const massive_current_formula& f
     out.crossed=incoming;
     const R colors=std::abs(sm.particle(f.field).color);
     const R c=(m*m+M*M-s)/2,delta=c*c-m*m*M*M;
+    if (neutral) {
+        // Include the open-line correction once in every helicity.
+        // Neither parent spin averaging nor phase space is needed to
+        // attach this current to the other fermion line.
+        const auto line=evaluate_open_line(f.photon.value().vertex,sm,s,in);
+        for (auto* e:{&out.left,&out.right}) {
+            const R sign=e==&out.left?1:-1;
+            auto shift=[&](const open_value& x,const open_value& y) {
+                auto val=[&](C open_value::*part) {
+                    return line.loop_factor*(line.primary_coupling*(x.*part)
+                                        +sign*line.axial_coupling*(y.*part));
+                };
+                return ct_value{{},val(&open_value::uv),val(&open_value::single_pole),val(&open_value::finite)};
+            };
+            e->primary=e->primary+shift(line.primary,line.axial);
+            e->momentum=e->momentum+shift(line.momentum,line.axial_momentum);
+        }
+    }
     // Positive q is outgoing. Crossing p changes the sign of its spin
     // sum. Average the parent only, with no final color multiplicity
     // for the decay of an incoming fermion.
@@ -828,36 +851,34 @@ massive_current_result evaluate_massive_current(const massive_current_formula& f
         out.single_pole+=std::real(projection*(b*g.ir+u*h.ir));
         out.finite+=std::real(projection*(b*g.finite+u*h.finite));
     }
+    const R parent=incoming?M:V;
+    decay_spins(out,scalar,colors,m,M,V,std::sqrt(delta)/parent);
+    if (f.exchange) return out;
     if (neutral) {
         const auto photon=evaluate_massive_photon(f.photon.value(),sm,in,options.cutoff_fraction);
         check(std::abs(photon.born-out.born)<1.e-10L*out.born,"Inconsistent Born projection");
         out.real=photon.real;
-        out.single_pole+=photon.single_pole;
-        out.finite+=photon.finite;
-        // Add the diagonal virtual photon once to the spinor coefficients.
-        const auto& line=photon.vertex;
-        for (auto* e:{&out.left,&out.right}) {
-            const R sign=e==&out.left?1:-1;
-            auto shift=[&](const open_value& x,const open_value& y) {
-                auto val=[&](C open_value::*part) {
-                    return line.loop_factor*(line.primary_coupling*(x.*part)
-                                        +sign*line.axial_coupling*(y.*part));
-                };
-                return ct_value{{},val(&open_value::uv),val(&open_value::single_pole),val(&open_value::finite)};
-            };
-            e->primary=e->primary+shift(line.primary,line.axial);
-            e->momentum=e->momentum+shift(line.momentum,line.axial_momentum);
-        }
     } else {
         const auto radiation=sew_charged_photon(sm,f.field,f.partner,f.boson,incoming);
         out.real=integrate_photon(radiation,sm,in,options.cutoff_fraction);
     }
-    const R parent=incoming?M:V;
-    decay_spins(out,scalar,colors,m,M,V,std::sqrt(delta)/parent);
     const R phase=std::sqrt(delta)/(8*pi*parent*parent*parent);
     out.born_width=phase*out.born;
     out.inclusive_width=phase*(out.born+out.finite+out.real.finite);
     return out;
+}
+
+massive_current_result evaluate_massive_current(const massive_current_formula& f,const model& sm,
+                                               ew_inputs in,massive_current_options options) {
+    check(!f.exchange,"An exchanged current requires an explicit invariant");
+    const R mass=f.boson=="h"?in.mh:f.field==f.partner?in.mz:in.mw;
+    return evaluate_pair_current(f,sm,mass*mass,in,options);
+}
+
+massive_current_result evaluate_massive_exchange(const massive_current_formula& f,const model& sm,
+                                                R s,ew_inputs in,massive_current_options options) {
+    check(f.exchange && s>0 && std::isfinite(s),"Expected an exchanged current and a timelike invariant");
+    return evaluate_pair_current(f,sm,s,in,options);
 }
 
 } // namespace hepcat::sm_loop

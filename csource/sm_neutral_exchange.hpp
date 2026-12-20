@@ -16,7 +16,8 @@ neutral_formula sew_neutral_exchange(const model&,const std::string& field,
 // renormalized two-point insertion and remaining cycle products before
 // checking UV finiteness. The timelike prescription uses s+i0.
 neutral_result evaluate_neutral_exchange(const neutral_formula&,const model&,
-                                         long double s,ew_inputs={});
+                                         long double s,ew_inputs={},
+                                         const std::vector<std::string>& charge_at_mz={});
 
 // For the charged current only .left and .double_coefficient apply.
 // Use two particle names in the same order as sew_charged_current.
