@@ -27,7 +27,10 @@ calls. The calculations use the constructive models. The signed Feynman
 and MadLoop references occur only in comparison programs.
 
 The [light-fermion currents](SM-ew-current.md) use separate tree, vertex
-and counterterm expressions. For [three jets](SM-three-jet.md) choose
+and counterterm expressions. For radiative decay choose `photon.W-.u.d`
+or `photon.Z.e.e` with `.square` for the real matrix element squared and
+`.double`, `.single` or `.finite` for its integrated coefficients.
+For [three jets](SM-three-jet.md) choose
 `jets.tree`, `jets.open` or `jets.axial`. For [incoming partons](SM-initial.md)
 choose `beam.qq`, `beam.qg`, `beam.gq` or `beam.gg` followed by
 `.ii` or `.if` for local subtraction with an initial or final spectator.

@@ -533,6 +533,90 @@ struct evaluator {
 };
 } // namespace
 
+radiative_formula sew_radiative_current(const model& sm,const std::string& field,
+                                       const std::string& partner,const std::string& boson) {
+    Algebra a(&sm.algebra());
+    symbolic::inputs d(sm,a);
+    const auto& f=sm.particle(field);
+    const auto& g=sm.particle(partner);
+    check(f.name==field && g.name==partner && (boson=="Z" || boson=="W+" || boson=="W-"),
+          "Specify the two particle names and the incoming vector");
+    const auto weak=d.coupling(f,g,boson);
+    const auto zero=a.integer(0);
+    auto charge=[&](const model_particle& leg){
+        const std::vector<std::string> ends{leg.name,leg.antiname,"A.+"};
+        for (const auto& row:sm.vertices())
+            if (row.legs==ends) return d.coupling(leg,leg,"A.+").first;
+        return zero;
+    };
+    // Charge on the fermion line, including e, before conjugating leg 2.
+    const auto q=charge(f),r=charge(g);
+    const auto s=a.atom("LoopS"),x=a.atom("s13"),y=a.atom("s23");
+    auto sq=[&](Id i){return a.pow(i,2);};
+    auto sub=[&](Id i,Id j){return a.add({i,a.mul({a.integer(-1),j})});};
+    const auto weight=a.mul({a.exact(mpq_class(2*std::abs(f.color),3)),
+                             a.add({sq(weak.first),sq(weak.second)})});
+    // Sewing the vector emission subtracts the parent's share of
+    // each daughter end. Combine BEFORE squaring to keep the zero.
+    const auto effective=q==r?q:a.mul({a.add({a.mul({q,y}),a.mul({r,x})}),a.pow(a.add({x,y}),-1)});
+    const auto square=a.mul({a.integer(2),weight,sq(effective),a.pow(x,-1),a.pow(y,-1),
+                             a.add({sq(sub(s,x)),sq(sub(s,y))})});
+    const auto total=a.add({sq(q),sq(r)}),parent=sq(sub(q,r));
+    const auto scale=a.call("Log",{a.mul({a.atom("mu2"),a.pow(s,-1)})});
+    const auto pi2=sq(a.atom("Pi"));
+    const auto normalization=a.mul({s,weight,a.exact(mpq_class(1,8)),a.pow(pi2,-1)});
+    // Put t=x/(x+y). After symmetrizing, the charge weight is
+    // (q^2+r^2)/2 - (q-r)^2 t(1-t). Only the first moment has a
+    // collinear pole. In the second, the soft beta integral gives
+    // -1/eps-4 and the finite angular integral supplies 1/3.
+    const auto single=a.add({a.mul({a.exact(mpq_class(3,2)),total}),parent});
+    const auto finite=a.add({a.mul({total,sub(a.exact(mpq_class(19,4)),
+                                              a.mul({a.exact(mpq_class(1,2)),pi2}))}),
+                             a.mul({a.exact(mpq_class(11,3)),parent})});
+    const auto mass=sm.particle(boson).mass;
+    auto expr=[&](Id x){return amp_expression(a,a.mul({normalization,x}),{"0","0",mass});};
+    return {field,partner,boson,amp_expression(a,square,{"0","0","0",mass}),
+            expr(total),expr(a.add({single,a.mul({scale,total})})),
+            expr(a.add({finite,a.mul({scale,single}),a.mul({a.exact(mpq_class(1,2)),sq(scale),total})}))};
+}
+
+namespace {
+struct radiation_inputs {
+    Algebra a;
+    validation::parameters values;
+    R s;
+    radiation_inputs(const radiative_formula& f,const model& sm,ew_inputs in) {
+        for (const auto& [name,x]:symbolic::bindings(sm,in)) values[name]=x;
+        auto massive=[&](const std::string& name) {
+            const auto& m=sm.particle(name).mass;
+            return m!="0" && values.at(m)!=C{};
+        };
+        check(!massive(f.field) && !massive(f.partner),"Photon emission requires massless daughters");
+        const auto mass=f.boson=="Z"?in.mz:in.mw;
+        s=mass*mass;
+        values["LoopS"]=s;
+        values["mu2"]=in.scale*in.scale;
+    }
+    R operator()(const amp_expression& expr) {
+        auto id=validation_detail::import_expression(a,expr);
+        return validation::evaluate_scalar(a,id,values).real();
+    }
+};
+} // namespace
+
+R radiative_square(const radiative_formula& f,const model& sm,ew_inputs in,R x,R y) {
+    radiation_inputs inputs(f,sm,in);
+    check(x>0 && y>0 && x+y<=inputs.s,"Expected a physical photon point away from collinear ends");
+    inputs.values["s13"]=x;
+    inputs.values["s23"]=y;
+    return inputs(f.square);
+}
+
+integrated_photon integrate_photon(const radiative_formula& f,const model& sm,ew_inputs in) {
+    radiation_inputs inputs(f,sm,in);
+    return {inputs(f.double_pole),inputs(f.single_pole),inputs(f.finite)};
+}
+
 neutral_result evaluate_neutral_current(const neutral_formula& formula,const model& sm,ew_inputs in) {
     const auto& f=sm.particle(formula.field);
     const auto ew=electroweak(sm,in).on_shell();
@@ -548,7 +632,7 @@ neutral_result evaluate_neutral_current(const neutral_formula& formula,const mod
         return neutral_result::end{eval(x.tree)+eval(x.vertex)+eval(x.counterterm),
             eval(x.photon_double).tree,eval(x.photon_single).tree,eval(x.photon_finite).tree};
     };
-    neutral_result out{end(formula.left),end(formula.right),0,0,0,0,0,0};
+    neutral_result out{end(formula.left),end(formula.right),0,0,0,0,0,0,{}};
     const R weight=2*s*std::abs(f.color)/3;
     for (const auto* e:{&out.left,&out.right}) {
         const auto g=std::conj(e->weak.tree);
@@ -556,12 +640,10 @@ neutral_result evaluate_neutral_current(const neutral_formula& formula,const mod
         out.double_pole+=2*weight*std::real(g*e->photon_double);
         out.single_pole+=2*weight*std::real(g*e->photon_single);
         out.finite+=2*weight*std::real(g*(e->weak.finite+e->photon_finite));
-        // Inclusive real + virtual photon correction in units of
-        // charge^2/(16 pi^2) is 3. The double pole has coefficient -2.
-        out.inclusive_width+=weight*std::real(g*(e->weak.tree+2.L*e->weak.finite-1.5L*e->photon_double));
     }
+    out.real=integrate_photon(sew_radiative_current(sm,f.name,f.name,"Z"),sm,in);
     out.born_width=out.born/(16*pi*in.mz);
-    out.inclusive_width/=16*pi*in.mz;
+    out.inclusive_width=(out.born+out.finite+out.real.finite)/(16*pi*in.mz);
     return out;
 }
 
@@ -582,6 +664,9 @@ charged_result evaluate_charged_current(const charged_formula& formula,const mod
     const auto total=eval(formula.tree)+v.value+eval(formula.counterterm);
     const R weight=2*s*std::abs(f.color)/3;
     auto project=[&](C x){return 2*weight*std::real(std::conj(total.tree)*x);};
-    return {total,v.pole2,weight*std::norm(total.tree),project(v.pole2),project(total.ir),project(total.finite)};
+    const auto real=integrate_photon(sew_radiative_current(sm,f.name,formula.partner,formula.boson),sm,in);
+    const R born=weight*std::norm(total.tree),finite=project(total.finite);
+    return {total,v.pole2,born,project(v.pole2),project(total.ir),finite,
+            born/(16*pi*in.mw),(born+finite+real.finite)/(16*pi*in.mw),real};
 }
 } // namespace hepcat::sm_loop

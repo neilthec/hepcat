@@ -435,6 +435,10 @@ class formatter {
         }
         if (!n.compound) {
             if (n.head == "LoopS") return {"s"};
+            if (tex && n.head.size()==3 && n.head[0]=='s' &&
+                n.head[1]>='1' && n.head[1]<='9' && n.head[2]>='1' && n.head[2]<='9')
+                return {"s_{"+n.head.substr(1)+"}"};
+            if (tex && n.head=="mu2") return {"\\mu^{2}"};
             if (tex && n.head == "LoopLambda") return {"\\lambda"};
             if (tex && n.head == "LoopPV") return {"M"};
             if (tex) {
@@ -452,6 +456,8 @@ class formatter {
         // Do not shorten unknown heads, arities or model-scoped symbols.
         if (tex && n.head=="PolyLog" && n.args.size()==2)
             return {"\\operatorname{Li}_{"+render(n.args[0]).text+"}\\left("+render(n.args[1]).text+"\\right)"};
+        if (!tex && n.head=="Log" && n.args.size()==1)
+            return {"log("+render(n.args[0]).text+")"};
         if (tex && n.head=="Log" && n.args.size()==1)
             return {"\\ln\\left("+render(n.args[0]).text+"\\right)"};
         if (n.head.rfind("Loop", 0) == 0) {

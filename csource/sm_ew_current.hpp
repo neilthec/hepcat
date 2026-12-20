@@ -5,6 +5,20 @@
 
 namespace hepcat::sm_loop {
 
+// The real square is unintegrated (s13,s23 positive). The three
+// Laurent coefficients include integration over the full photon
+// phase space and are in the units of the virtual interference.
+struct radiative_formula {
+    std::string field,partner,boson;
+    amp_expression square, double_pole, single_pole, finite;
+};
+struct integrated_photon { long double double_pole,single_pole,finite; };
+radiative_formula sew_radiative_current(const model&,const std::string& field,
+                                       const std::string& partner,const std::string& boson);
+long double radiative_square(const radiative_formula&,const model&,ew_inputs,
+                             long double s13,long double s23);
+integrated_photon integrate_photon(const radiative_formula&,const model&,ew_inputs);
+
 // The two independent transverse chiral spinor ends of an on-shell
 // neutral current. External fermion masses are zero. The partner mass
 // on a charged link is independent. Couplings include the electric charge.
@@ -30,6 +44,7 @@ struct neutral_result {
     end left,right;
     long double born, double_pole, single_pole, finite; // 2 Re(B*V), including couplings
     long double born_width, inclusive_width;
+    integrated_photon real;
 };
 // Zero widths and diagonal mixing. The charge subtraction follows
 // electroweak::on_shell, including its massless-flavor prescription.
@@ -50,6 +65,8 @@ struct charged_result {
     ct_value left;
     std::complex<long double> double_coefficient;
     long double born,double_pole,single_pole,finite;
+    long double born_width,inclusive_width;
+    integrated_photon real;
 };
 charged_result evaluate_charged_current(const charged_formula&,const model&,ew_inputs);
 } // namespace hepcat::sm_loop

@@ -8,7 +8,7 @@
 // Append cycles h A.+ A.- to enumerate a process in all-incoming order.
 // Add --list after cycles to print each signed tree product and its links.
 // Append qcd for inclusive bottom and top widths and the four-gluon square.
-// Append currents for the electroweak virtual corrections to Z and W decays.
+// Append currents for virtual electroweak terms and inclusive W and Z widths.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
@@ -163,17 +163,17 @@ void weak_currents(const hepcat::model& sm) {
     in.masses.fill(0);
     in.masses[0]=173;
     in.mw=80.419L;
-    std::cout<<"Electroweak virtual interference for massless daughters (GeV^2)\n"
+    std::cout<<"Electroweak decay to massless fermions. Born and virtual terms in GeV^2\n"
              <<"MZ = mu = "<<in.mz<<", MW = "<<in.mw<<", MH = "<<in.mh
              <<", mt = "<<in.masses[0]<<", 1/alpha = "<<1/in.alpha<<"\n"
-             <<"Spin average 1/3, final colors summed, no real photons\n\n"
+             <<"Virtual columns exclude real photons. Inclusive widths include real photons.\n\n"
              <<std::left<<std::setw(16)<<"Decay"<<std::right;
-    for (auto label:{"Born","1/eps^2","1/eps","Finite","|UV| (ampl.)"})
+    for (auto label:{"Born","1/eps^2","1/eps","Finite","|UV| (ampl.)","Width (GeV)"})
         std::cout<<std::setw(17)<<label;
     std::cout<<'\n'<<std::setprecision(9);
     auto row=[](const std::string& label,const auto& x,long double uv) {
         std::cout<<std::left<<std::setw(16)<<label<<std::right;
-        for (auto y:{x.born,x.double_pole,x.single_pole,x.finite,uv}) std::cout<<std::setw(17)<<y;
+        for (auto y:{x.born,x.double_pole,x.single_pole,x.finite,uv,x.inclusive_width}) std::cout<<std::setw(17)<<y;
         std::cout<<'\n';
     };
     for (const auto& field:{"ne","e","u","d","b"}) {

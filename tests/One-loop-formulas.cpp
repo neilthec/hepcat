@@ -7,6 +7,7 @@
 // "$f" models qed AAAA cpp > tests/results/qed4.hpp
 // "$f" models sm Z.b.L.vertex latex
 // "$f" models sm W-.ne.e.ct mathematica
+// "$f" models sm photon.W-.u.d.square latex
 // "$f" models sm jets.open latex
 // "$f" models sm beam.gq.ii plain
 // "$f" models sm b.Z.vector latex
@@ -89,6 +90,21 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     if(field=="hAA") {
         const boson_formula f(table,{"h","A.+","A.+"},ew_sector::full,part);
         return print(f.finite(),fmt);
+    }
+    if(field=="photon") {
+        // e.g. photon.W-.ne.e.square or photon.Z.e.e.finite
+        const auto i=part.find('.'),j=part.rfind('.');
+        const auto k=part.find('.',i+1);
+        if(i==std::string::npos || k>=j)
+            throw std::invalid_argument("Use photon.W-.ne.e.square");
+        const auto x=sew_radiative_current(table,part.substr(i+1,k-i-1),
+                                            part.substr(k+1,j-k-1),part.substr(0,i));
+        const auto name=part.substr(j+1);
+        if(name=="square") return print(x.square,fmt);
+        if(name=="double") return print(x.double_pole,fmt);
+        if(name=="single") return print(x.single_pole,fmt);
+        if(name=="finite") return print(x.finite,fmt);
+        throw std::invalid_argument("Choose square, double, single or finite");
     }
     if(field=="jets") {
         const auto x=symbolic_three_jet();
