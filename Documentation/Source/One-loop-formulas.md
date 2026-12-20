@@ -1,6 +1,8 @@
 # From a one-loop spinor product to a formula and numerical code
 
 Choose the process before specifying the external momenta or couplings.
+For the two open currents and the loops joining them, see the
+[four-fermion examples](SM-four-fermion.md#inspect-the-expression).
 Run these examples from the repository root. They need the native build
 prerequisites in the [C++ guide](../../csource/README.md).
 

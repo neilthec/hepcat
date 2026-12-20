@@ -19,6 +19,10 @@ void expect(const std::string& input, const std::string& expected) {
 }
 
 void spinors_and_color() {
+    expect("LoopT","t");
+    expect("LoopEpsilon",R"(\epsilon)");
+    expect("LoopRenAZ[LoopT]",R"(\widehat{\Sigma}_{AZ}\left(t\right))");
+    expect("LoopB00[LoopS,1,2]",R"(B_{00}\left(s,1,2\right))");
     expect(R"(SpinorChain[Spinor["Spin","Angle",1],Spinor["Helicity","Angle",2]])",
            R"(\langle \mathbf{1}2\rangle)");
     expect(R"(SpinorChain[Spinor["Helicity","Square",2],Mom[1],Spinor["Helicity","Angle",3]])",

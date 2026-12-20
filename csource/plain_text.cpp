@@ -435,6 +435,8 @@ class formatter {
         }
         if (!n.compound) {
             if (n.head == "LoopS") return {"s"};
+            if (n.head == "LoopT") return {"t"};
+            if (n.head == "LoopEpsilon") return {tex ? "\\epsilon" : "epsilon"};
             if (tex && n.head.size()==3 && n.head[0]=='s' &&
                 n.head[1]>='1' && n.head[1]<='9' && n.head[2]>='1' && n.head[2]<='9')
                 return {"s_{"+n.head.substr(1)+"}"};
@@ -485,6 +487,10 @@ class formatter {
                 if (n.head.size() > 6) name += tex ? "^{\\prime}" : "'";
             }
             if (count == 4 && n.head == "LoopAxialF") name = tex ? "f" : "AxialF";
+            if (count == 3 && n.head == "LoopB00") name = tex ? "B_{00}" : "B00";
+            if (count == 1 && (n.head=="LoopRenZZ" || n.head=="LoopRenWW" ||
+                               n.head=="LoopRenAZ" || n.head=="LoopRenAA"))
+                name=tex?"\\widehat{\\Sigma}_{"+n.head.substr(7)+"}":"SigmaRen"+n.head.substr(7);
             if (count == 6 && n.head == "LoopC0") name = tex ? "C_0" : "C0";
             if (count == 10 && n.head == "LoopD0") name = tex ? "D_0" : "D0";
             if (!name.empty()) {

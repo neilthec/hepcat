@@ -9,6 +9,7 @@
 // Add --list after cycles to print each signed tree product and its links.
 // Append qcd for inclusive bottom and top widths and the four-gluon square.
 // Append currents for virtual electroweak terms and inclusive W and Z widths.
+// Append four for 17 scattering examples and five inclusive cross sections.
 // Append massive for Z and h decays to bottom quarks and for top decay.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
@@ -21,6 +22,7 @@
 #include "model.hpp"
 #include "sm_ew.hpp"
 #include "sm_ew_current.hpp"
+#include "sm_four_fermion.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -220,12 +222,71 @@ void massive_currents(const hepcat::model& sm) {
     decay("h -> b B",sew_massive_current(sm,"b","h"));
     decay("t -> b W+",sew_massive_current(sm,"b","t","W+"));
 }
+
+void four_fermions(const hepcat::model& sm) {
+    using namespace hepcat::sm_loop;
+    ew_inputs in;
+    in.masses.fill(0);
+    in.masses[0]=173;
+    in.mw=80.419L;
+    const long double s=200*200,t=-.35L*s;
+    std::cout<<"Electroweak four-fermion scattering at 200 GeV and cos(theta) = 0.3\n"
+             <<"All external masses and widths vanish. mt = 173, MW = 80.419, MZ = mu = 91.188 GeV\n"
+             <<"1/alpha = 132.507. Final spins and colors summed. Only charged incident leptons averaged.\n"
+             <<"Virtual interference before adding a photon\n\n"
+             <<std::left<<std::setw(23)<<"Process"<<std::right;
+    for (auto label:{"Born","Double pole","Single pole","Finite","Max |s UV|"})
+        std::cout<<std::setw(17)<<label;
+    std::cout<<'\n'<<std::setprecision(8);
+    auto point=[&](const std::string& name,const four_fermion_formula& f,
+                   long double weight,bool crossed=false) {
+        const auto result=evaluate_four_fermion(f,sm,crossed?t:s,crossed?-s-t:t,in);
+        std::cout<<std::left<<std::setw(23)<<name<<std::right;
+        for (auto x:{result.born,result.double_pole,result.single_pole,result.finite})
+            std::cout<<std::setw(17)<<x*weight;
+        long double uv=0;
+        for (const auto& spin:result.channels) uv=std::max(uv,s*std::abs(spin.coefficient.uv));
+        std::cout<<std::setw(17)<<uv<<'\n';
+    };
+    for (std::string first:{"ne","e"}) {
+        for (std::string second:{"nm","m","u","d","b","ne","e"}) {
+            const auto label=first+" "+sm.particle(first).antiname+" -> "+
+                             second+" "+sm.particle(second).antiname;
+            point(label,sew_four_fermion(sm,first,second),first=="ne"?1:.25L);
+        }
+    }
+    point("ne nm -> ne nm",sew_four_fermion(sm,"ne","nm"),1,true);
+    point("ne E -> nm M",sew_four_fermion(sm,{"ne","e","nm","m"}),.5L);
+    point("ne E -> u D",sew_four_fermion(sm,{"ne","e","u","d"}),.5L);
+
+    std::cout<<"\nTotal cross sections in pb, including unrestricted final photon radiation\n"
+             <<"The virtual and real columns give the separate finite terms.\n\n"
+             <<std::left<<std::setw(23)<<"Process"<<std::right;
+    for (auto label:{"Born","Virtual","Real","Inclusive","Net pole/Born"})
+        std::cout<<std::setw(17)<<label;
+    std::cout<<'\n';
+    for (std::string field:{"nm","m","u","d","b"}) {
+        const auto f=sew_four_fermion(sm,"ne",field);
+        const auto x=integrate_four_fermion(f,sm,s,in,48);
+        std::cout<<std::left<<std::setw(23)<<("ne Ne -> "+field+" "+sm.particle(field).antiname)
+                 <<std::right;
+        for (auto v:{x.born,x.virt.finite,x.real.finite,x.inclusive})
+            std::cout<<std::setw(17)<<v*389379338.L;
+        const auto pole=std::max(std::abs(x.virt.double_pole+x.real.double_pole),
+                                 std::abs(x.virt.single_pole+x.real.single_pole));
+        std::cout<<std::setw(17)<<pole/x.born<<'\n';
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         if (argc>2 && std::string(argv[2])=="cycles") {
             inventory(hepcat::model(argv[1],1,"SM",4),argc,argv);
+            return 0;
+        }
+        if (argc==3 && std::string(argv[2])=="four") {
+            four_fermions(hepcat::model(argv[1],1,"SM",4));
             return 0;
         }
         if (argc==3 && std::string(argv[2])=="massive") {
@@ -239,7 +300,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);

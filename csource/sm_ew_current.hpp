@@ -31,6 +31,7 @@ struct neutral_formula {
     std::string field;
     neutral_end left,right;
     unsigned fermion_insertions,vector_insertions;
+    std::string boson="Z";
 };
 neutral_formula sew_neutral_current(const model&,const std::string& field);
 

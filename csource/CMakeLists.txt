@@ -52,6 +52,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
+    sm_four_fermion.cpp sm_four_integral.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
@@ -162,6 +163,19 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_transition PRIVATE hepcat_sm_loop)
     add_test(NAME sm_transition COMMAND test_sm_transition "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/weak-madloop/virtual.csv")
     set(EW_MASSIVE_CHECKS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/massive-ew-madloop")
+    foreach(four_test IN ITEMS four-fermion neutral-exchange four-integral)
+        string(REPLACE "-" "_" stem "${four_test}")
+        add_executable(test_sm_${stem} ../tests/checks/sm-${four_test}.cpp)
+        target_link_libraries(test_sm_${stem} PRIVATE hepcat_sm_loop)
+    endforeach()
+    add_test(NAME sm_neutral_exchange COMMAND test_sm_neutral_exchange "${HEPCAT_TEST_MODELS}")
+    add_test(NAME sm_four_integral COMMAND test_sm_four_integral)
+    add_test(NAME sm_four_fermion COMMAND test_sm_four_fermion "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-four-madloop")
+    add_test(NAME sm_four_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" four)
+    add_test(NAME sm_four_export COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm four.ne.e.u.d.LL.tree latex)
+    set_tests_properties(sm_four_export PROPERTIES PASS_REGULAR_EXPRESSION "langle")
     add_executable(test_sm_triangle ../tests/checks/sm-triangle.cpp)
     target_link_libraries(test_sm_triangle PRIVATE hepcat_sm_loop)
     add_test(NAME sm_triangle COMMAND test_sm_triangle)

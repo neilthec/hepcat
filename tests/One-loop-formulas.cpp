@@ -29,6 +29,8 @@
 #include "sm_gluon_box.hpp"
 #include "sm_dipoles.hpp"
 #include "sm_ew_current.hpp"
+#include "sm_four_fermion.hpp"
+#include <algorithm>
 #include "sm_massive_current.hpp"
 #include "sm_charged_photon.hpp"
 #include <sstream>
@@ -81,6 +83,40 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if(field=="four") {
+        // Particle fields in physical order, before conjugating 2 and 4.
+        std::istringstream source(part);
+        std::array<std::string,4> legs;
+        for (auto& leg:legs)
+            if(!std::getline(source,leg,'.') || leg.empty())
+                throw std::invalid_argument("Use four.ne.ne.m.m.LL.boxes");
+        std::string spin,piece;
+        if(!std::getline(source,spin,'.') || !std::getline(source,piece,'.') || !source.eof())
+            throw std::invalid_argument("Supply channel and coefficient");
+        const auto f=sew_four_fermion(table,legs);
+        if(spin=="rate") {
+            auto r=sew_final_photon(f,table);
+            if(piece=="born") return print(r.born,fmt);
+            if(piece=="double") return print(r.double_pole,fmt);
+            if(piece=="single") return print(r.single_pole,fmt);
+            if(piece=="real") return print(r.finite,fmt);
+            throw std::invalid_argument("Choose born, double, single or real");
+        }
+        const std::array<std::string,6> labels{"LL","LR","RL","RR","XLR","XRL"};
+        const auto it=std::find(labels.begin(),labels.end(),spin);
+        if(it==labels.end()) throw std::invalid_argument("Choose LL, LR, RL, RR, XLR or XRL");
+        const auto& x=f.channels[it-labels.begin()];
+        if(piece=="tree") return print(x.tree_amplitude(),fmt);
+        if(piece=="loop") return print(x.loop_amplitude(),fmt);
+        if(piece=="spinor") return print(x.spinor,fmt);
+        if(piece=="vertices") return print(x.vertices,fmt);
+        if(piece=="exchange") return print(x.exchange,fmt);
+        if(piece=="boxes") return print(x.boxes,fmt);
+        if(piece=="double") return print(x.photon_double,fmt);
+        if(piece=="single") return print(x.photon_single,fmt);
+        if(piece=="photon") return print(x.photon_finite,fmt);
+        throw std::invalid_argument("Unknown four-fermion term");
+    }
     if(field=="massive") {
         // All-incoming boson, two particle labels, projection, coefficient.
         std::istringstream source(part);

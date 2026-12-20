@@ -10,6 +10,7 @@ available for calculation results.
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
+For two open lines see [electroweak four-fermion scattering](../Documentation/Source/SM-four-fermion.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,
 and checks color interference in a finite gluon loop.

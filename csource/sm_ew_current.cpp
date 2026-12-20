@@ -1,9 +1,12 @@
 #include "sm_current_reduction.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_triangle.hpp"
+#include "sm_four_integral.hpp"
+#include "sm_four_fermion.hpp"
 #include <set>
 #include "sm_charged_photon.hpp"
 #include "sm_ew_current.hpp"
+#include "sm_neutral_exchange.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "sm_weak_sewing.hpp"
 #include "sm_current.hpp"
@@ -115,16 +118,31 @@ poly through_vectors(bool massless=false) {
 } // namespace
 
 neutral_formula sew_neutral_current(const model& sm,const std::string& field) {
+    return sew_neutral_exchange(sm,field,"Z");
+}
+
+neutral_formula sew_neutral_exchange(const model& sm,const std::string& field,
+                                     const std::string& current) {
+    const bool photon=current=="A.+";
+    check(photon || current=="Z","Use Z or A.+ for the neutral current");
     Algebra a(&sm.algebra());
     symbolic::inputs d(sm,a);
     const auto& f=sm.particle(field);
     check(f.spin2==1 && f.name==field,"Supply the fermion, not its conjugate");
-    const std::vector<std::string> legs{field,f.antiname,"Z"};
+    const std::vector<std::string> legs{field,f.antiname,current};
     const auto zero=a.integer(0),inv=a.atom("LoopS"),half=a.exact(mpq_class(1,2));
     auto sq=[&](Id x){return a.pow(x,2);};
-    auto z=d.coupling(f,f,"Z");
-    std::array<Id,2> tree{z.first,z.second},vertex{zero,zero};
+    const auto z=d.coupling(f,f,"Z");
+    const std::vector<std::string> emission{field,f.antiname,"A.+"};
     Id charge=zero;
+    for (const auto& row:sm.vertices())
+        if (row.legs==emission) charge=d.coupling(f,f,"A.+").first;
+    // A neutrino has no photon tree. The charged partner and W pair
+    // still give both proper products and the Z admixture survives.
+    const std::array<Id,2> weak{z.first,z.second},em{charge,charge};
+    const auto& tree=photon?em:weak;
+    const auto& mixed=photon?weak:em;
+    std::array<Id,2> vertex{zero,zero};
     unsigned nf=0,nv=0;
     loop_sewing::planner plan(sm);
     loop_sewing::options options;
@@ -140,19 +158,18 @@ neutral_formula sew_neutral_current(const model& sm,const std::string& field) {
         const auto& t=sm.particle(second);
         if (!r.spin2 || !t.spin2 || !sm.particle(cycle.corners[2].next).spin2)
             return true; // A scalar at a massless external end has zero Yukawa coupling.
-        if (r.mass=="0" && r.spin2==2) {
-            if (r.color==1) charge=d.coupling(f,f,first).first;
-            return true; // strong correction is a different coupling order
-        }
+        // The diagonal photon is evaluated separately. A gluon
+        // between these two ends belongs to a different coupling order.
+        if (r.mass=="0" && r.spin2==2) return true;
         check(second==cycle.corners[2].next,"Unexpected mixed neutral pair");
         bool ff=r.spin2==2;
         const auto& partner=ff?t:r;
         const auto& boson=ff?r:t;
         check(partner.spin2==1 && boson.spin2==2 && boson.mass!="0","Expected a massive link");
-        const auto b=boson.name=="Z"?inv:sq(d.mass(boson.name));
+        const auto b=sq(d.mass(boson.name));
         const auto m=partner.name==field?zero:sq(d.mass(partner.name));
         const auto g=d.coupling(f,partner,ff?plan.conjugate(first):second);
-        const auto inner_z=d.coupling(partner,partner,"Z");
+        const auto center=ff?d.coupling(partner,partner,current):std::pair{zero,zero};
         Id normal,flip=zero;
         if (ff) {
             ++nf;
@@ -161,26 +178,27 @@ neutral_formula sew_neutral_current(const model& sm,const std::string& field) {
         } else {
             ++nv;
             check(second=="W-" || second=="W+","Expected charged vector pair");
-            normal=a.mul({d.gz,a.integer(second=="W-"?1:-1),insert(a,vectors,m,b,b,inv)});
+            normal=a.mul({photon?d.e:d.gz,a.integer(second=="W-"?1:-1),insert(a,vectors,m,b,b,inv)});
         }
         for (int j=0;j<2;++j) {
-            const auto term=ff?a.add({a.mul({j?inner_z.second:inner_z.first,normal}),
-                                      a.mul({j?inner_z.first:inner_z.second,flip})}):normal;
+            const auto term=ff?a.add({a.mul({j?center.second:center.first,normal}),
+                                      a.mul({j?center.first:center.second,flip})}):normal;
             vertex[j]=a.add({vertex[j],a.mul({sq(j?g.second:g.first),term})});
         }
         return true;
     },options);
     check(nf && nv,"Incomplete neutral-current model");
     const auto norm=a.mul({a.exact(mpq_class(1,16)),a.pow(a.atom("Pi"),-2)});
-    auto expr=[&](Id i){return amp_expression(a,i,{"0","0",sm.particle("Z").mass});};
+    auto expr=[&](Id i){return amp_expression(a,i,{"0","0",sm.particle(current).mass});};
     const auto projected=current_projection();
     const auto L=a.atom("LoopTimelikeLog");
     auto end=[&](unsigned j) {
         auto born=expr(tree[j]);
         auto var=symbolic_parameter_variation(sm,legs,born);
         const auto ct=a.add({validation_detail::import_expression(a,var),
-            a.mul({tree[j],a.add({a.atom(j?"DeltaRight":"DeltaLeft"),a.mul({half,a.atom("DeltaZZ")})})}),
-            a.mul({half,charge,a.atom("DeltaAZ")})});
+            a.mul({tree[j],a.add({a.atom(j?"DeltaRight":"DeltaLeft"),
+                                 a.mul({half,a.atom(photon?"DeltaAA":"DeltaZZ")})})}),
+            a.mul({half,mixed[j],a.atom(photon?"DeltaZA":"DeltaAZ")})});
         const auto q=a.mul({norm,sq(charge),tree[j]});
         auto dbl=a.integer(long(projected.double_pole)),single=a.integer(long(projected.single_pole));
         const auto finite=a.integer(long(projected.finite));
@@ -188,11 +206,16 @@ neutral_formula sew_neutral_current(const model& sm,const std::string& field) {
             expr(a.mul({q,dbl})),expr(a.mul({q,a.add({single,a.mul({L,dbl})})})),
             expr(a.mul({q,a.add({finite,a.mul({L,single}),a.mul({half,sq(L),dbl})})}))};
     };
-    return {field,end(0),end(1),nf,nv};
+    return {field,end(0),end(1),nf,nv,current};
 }
 
 charged_formula sew_charged_current(const model& sm,const std::string& field,
                                     const std::string& partner,const std::string& boson) {
+    return sew_charged_exchange(sm,field,partner,boson);
+}
+
+charged_formula sew_charged_exchange(const model& sm,const std::string& field,
+                                     const std::string& partner,const std::string& boson) {
     Algebra a(&sm.algebra());
     symbolic::inputs d(sm,a);
     const auto& f=sm.particle(field);
@@ -205,7 +228,7 @@ charged_formula sew_charged_current(const model& sm,const std::string& field,
     check(weak.second==zero,"Expected a left charged current");
     const auto tree=weak.first;
     const auto norm=a.mul({a.exact(mpq_class(1,16)),a.pow(a.atom("Pi"),-2)});
-    const auto z=a.pow(d.mass("Z"),2);
+    const auto z=a.pow(d.mass("Z"),2),w=a.pow(d.mass(boson),2);
     Id vertex=zero;
     unsigned nf=0,nv=0;
     loop_sewing::planner plan(sm);
@@ -235,7 +258,7 @@ charged_formula sew_charged_current(const model& sm,const std::string& field,
             const auto& leg=at_f?f:g;
             const bool photon=neutral=="A.+";
             // Exchange both null ends to put the massive W on link 2.
-            const auto h=insert(a,photon?va:vv,zero,photon?zero:z,inv,inv);
+            const auto h=insert(a,photon?va:vv,zero,photon?zero:z,w,inv);
             vertex=a.add({vertex,a.mul({h,d.coupling(leg,leg,neutral).first,photon?d.e:d.gz,
                                           a.integer((boson=="W-")==at_f?1:-1)})});
         }
@@ -255,7 +278,7 @@ namespace {
 // Integrate the second simplex parameter analytically. Split on the
 // physical cut before quadrature, retaining the timelike boundary value.
 C triangle(R t,R a,R b,R c) {
-    check(t>0 && a>=0 && b>=0 && ((b==c && a+b>0) || (a==0 && b>0 && c==t)),"Unsupported neutral triangle");
+    check(t!=0 && a>=0 && b>=0 && b==c && a+b>0,"Unsupported neutral triangle");
     std::vector<R> edge{0,1};
     if (b==c && b>0 && t>=4*b) {
         const auto x=2*b/t/(1+std::sqrt(1-4*b/t));
@@ -292,6 +315,29 @@ C triangle(R t,R a,R b,R c) {
     return value;
 }
 
+// Real part of Li2 on the real axis. Reduce to a convergent power
+// series on [0,1/2]. The +i0 discontinuity is added in the triangle.
+R real_dilog(R x) {
+    if (x==1) return pi*pi/6;
+    if (x<-1) {
+        const R l=std::log(-x);
+        return -pi*pi/6-l*l/2-real_dilog(1/x);
+    }
+    if (x<0) {
+        const R l=std::log1p(-x);
+        return -l*l/2-real_dilog(x/(x-1));
+    }
+    if (x>.5L) return pi*pi/6-std::log(x)*std::log(std::abs(1-x))-real_dilog(1-x);
+    R sum=0,power=x;
+    for (int n=1;n<=80;++n) {
+        const R next=sum+power/(n*n);
+        if (next==sum) break;
+        sum=next;
+        power*=x;
+    }
+    return sum;
+}
+
 // A scalar coefficient at order zero can carry two powers of epsilon.
 // Its product with a UV pole contributes to the finite answer.
 struct term {
@@ -305,6 +351,9 @@ struct evaluator {
     const ew_constants& ew;
     const fermion_constants& f;
     const fermion_constants* partner=nullptr;
+    std::map<std::string,ew_term> charged_fields;
+    const electroweak* self=nullptr;
+    R transfer=0;
     std::map<Id,term> values;
     std::map<std::array<Id,3>,std::array<ew_function,4>> pairs;
     evaluator(R s,R scale,const sm_counterterms& c,const ew_constants& e,const fermion_constants& ferm)
@@ -322,8 +371,31 @@ struct evaluator {
         const auto& h=n.head;
         const auto& v=n.args;
         auto scalar=[&](int i){return get(v.at(i)).value.tree.real();};
+        if (h=="LoopT") return {transfer};
+        if (h=="LoopCrossedLog") return {C(std::log(mu2/std::abs(transfer)),transfer>0?pi:0)};
+        if (auto it=charged_fields.find(h);it!=charged_fields.end()) return {V::variation(it->second)};
+        if (self && (h=="LoopRenZZ" || h=="LoopRenAA" || h=="LoopRenAZ" || h=="LoopRenWW")) {
+            const auto kind=h=="LoopRenZZ"?ew_channel::zz:h=="LoopRenAA"?ew_channel::aa:
+                            h=="LoopRenWW"?ew_channel::ww:ew_channel::az;
+            return {V::variation(self->renormalized(kind,scalar(0)).value)};
+        }
+        if (h=="LoopD0") {
+            check(v.size()==10 && scalar(0)==0 && scalar(1)==0 && scalar(2)==0 &&
+                  scalar(3)==0 && scalar(7)==0,"Expected massless external legs and first internal fermion");
+            const auto s=scalar(4),t=scalar(5),u=scalar(6),w=scalar(8),b=scalar(9);
+            if (u==0 || w==0) {
+                check(b==0,"Massive fermion at a singular vector end");
+                const auto k=soft_massless_box(s,t,u+w,std::sqrt(mu2));
+                return {V{{},{},k[1],k[2]},{},{},k[0]};
+            }
+            return {V{{},{},{},finite_massless_box(s,t,u,w,b)}};
+        }
+        if (h=="LoopB00") {
+            const auto z=sewing_detail::bubble_moments(scalar(1),scalar(2),scalar(0),mu2);
+            return {V::variation(z[3].value)/2};
+        }
         if (h=="LoopS") return {invariant};
-        if (h=="LoopTimelikeLog") return {C(std::log(mu2/invariant),pi)};
+        if (h=="LoopTimelikeLog") return {C(std::log(mu2/std::abs(invariant)),invariant>0?pi:0)};
         if (h=="Pi") return {pi};
         if (h=="D") return {4.L,-2.L};
         if (h=="DeltaLeft") return {V::variation(f.left)};
@@ -334,6 +406,8 @@ struct evaluator {
         if (h=="DeltaWW") return {V::variation(ew.ww)};
         if (h=="DeltaZZ") return {V::variation(ew.zz)};
         if (h=="DeltaAZ") return {V::variation(ew.az)};
+        if (h=="DeltaZA") return {V::variation(ew.za)};
+        if (h=="DeltaAA") return {V::variation(ew.aa)};
         if (h=="ModelParameter") {
             const auto& label=a.node(v.at(0)).head;
             const auto name=label.substr(1,label.size()-2);
@@ -389,13 +463,24 @@ struct evaluator {
                 if (c==0 && u==q && b==t) return soft(u,b,p);
                 return {V{{},{},{},finite_triangle(p,t,q,u,b,c)}};
             }
-            // (4 pi)^eps / Gamma(1-eps) stripped. In the second soft
-            // triangle Delta=t*y*(1-x). There is no timelike cut there.
-            if (u==0 && b==0 && (c==0 || c==t)) {
-                const R coeff=c==0?1/t:-.5L/t;
-                const C L(std::log(mu2/t),c==0?pi:0);
-                return {V{{},{},coeff*L,coeff*(L*L/2.L+(c==0?0.L:pi*pi/6))},{},{},coeff};
+            // Remove (4 pi)^eps / Gamma(1-eps). For a massless
+            // photon and fermion opposite a W, Delta=y*(w-t*x).
+            // Integrating y gives an IR pole. A second pole occurs
+            // only on the W shell or if all three lines are massless.
+            if (u==0 && (b==0 || c==0)) {
+                const R w=b+c;
+                check(t!=0 && w>=0,"Singular charged triangle");
+                if (w==0 || w==t) {
+                    const R coeff=w==0?1/t:-.5L/t;
+                    const C L(std::log(mu2/std::abs(t)),w==0 && t>0?pi:0);
+                    return {V{{},{},coeff*L,coeff*(L*L/2.L+(w==0?0.L:pi*pi/6))},{},{},coeff};
+                }
+                const R r=t/w;
+                const C l(r<.5L?std::log1p(-r):std::log(std::abs((w-t)/w)),t>w?-pi:0);
+                const C li(real_dilog(r),t>w?pi*std::log(r):0);
+                return {V{{},{},-l/t,(li+l*(l-std::log(mu2/w)))/t}};
             }
+            if (b!=c) return {V{{},{},{},finite_triangle(0,t,0,u,b,c)}};
             return {V{{},{},{},triangle(t,u,b,c)}};
         }
         if (h=="LoopB0" || h=="LoopB1" || h=="LoopB2") {
@@ -496,7 +581,76 @@ integrated_photon integrate_photon(const radiative_formula& f,const model& sm,ew
     return {inputs(f.double_pole),inputs(f.single_pole),inputs(f.finite)};
 }
 
-neutral_result evaluate_neutral_current(const neutral_formula& formula,const model& sm,ew_inputs in) {
+four_fermion_result evaluate_four_fermion(const four_fermion_formula& formula,const model& sm,
+                                         R s,R t,ew_inputs in) {
+    const R u=-s-t;
+    check(std::isfinite(s) && std::isfinite(t) && std::isfinite(u) &&
+          s!=0 && t!=0 && u!=0 && (int(s>0)+int(t>0)+int(u>0)==1),
+          "Require a physical noncollinear massless scattering point");
+    if (formula.first==formula.first_out) {
+        check(s!=in.mz*in.mz && (formula.first!=formula.second || t!=in.mz*in.mz),
+              "Zero-width neutral resonance");
+        check(!formula.crossed_charged || t!=in.mw*in.mw,"Zero-width crossed charged resonance");
+    } else check(s!=in.mw*in.mw,"Zero-width charged resonance");
+    const electroweak pairs(sm,in);
+    const auto ew=pairs.on_shell();
+    const fermion_loop matter(sm,in);
+    sm_counterterms::matter shifts;
+    for (const auto& p:sm.particles()) if (p.spin2==1)
+        shifts[p.name]=matter.on_shell(p.name,fermion_sector::weak);
+    const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
+    const auto& f=formula.first;
+    const auto& g=formula.second;
+    for (const auto& name:formula.light)
+        check(ct.mass(name).tree==C{},"The external fields and first internal lepton must be massless");
+    evaluator eval(s,in.scale,ct,ew,shifts.at(f));
+    eval.partner=&shifts.at(g);
+    eval.transfer=t;
+    eval.self=&pairs;
+    auto field=[&](const std::string& name) {
+        return matter.on_shell(name,fermion_sector::electroweak).left;
+    };
+    const bool crossed=f==formula.first_out;
+    eval.charged_fields={{"FirstDeltaLeft",field(f)},{"SecondDeltaLeft",field(g)},
+        {"FirstDeltaPartnerLeft",field(crossed?formula.second_out:formula.first_out)},
+        {"SecondDeltaPartnerLeft",field(crossed?formula.first_out:formula.second_out)}};
+    auto loop=[&](const amp_expression& expr) {
+        auto x=eval.get(validation_detail::import_expression(eval.a,expr));
+        x.value.finite+=x.value.tree;
+        x.value.tree=0;
+        return x;
+    };
+    four_fermion_result result{};
+    for (unsigned i=0;i<6;++i) {
+        const auto& formula_i=formula.channels[i];
+        auto& x=result.channels[i];
+        const auto ends=loop(formula_i.vertices),exchange=loop(formula_i.exchange),
+                   linked=loop(formula_i.boxes);
+        x.vertices=ends.value;
+        x.vertices.ir+=eval(formula_i.photon_single).tree;
+        x.vertices.finite+=eval(formula_i.photon_finite).tree;
+        x.exchange=exchange.value;
+        x.boxes=linked.value;
+        x.coefficient=eval(formula_i.tree)+x.vertices+x.exchange+x.boxes;
+        x.pole2=ends.pole2+exchange.pole2+linked.pole2+eval(formula_i.photon_double).tree;
+        const R angle=i>=4?s:i==0 || i==3?u:t;
+        const R weight=4*angle*angle*std::abs(sm.particle(g).color);
+        const auto project=2*weight*std::conj(x.coefficient.tree);
+        x.born=weight*std::norm(x.coefficient.tree);
+        x.double_pole=std::real(project*x.pole2);
+        x.single_pole=std::real(project*x.coefficient.ir);
+        x.finite=std::real(project*x.coefficient.finite);
+        result.born+=x.born;
+        result.double_pole+=x.double_pole;
+        result.single_pole+=x.single_pole;
+        result.finite+=x.finite;
+    }
+    return result;
+}
+
+neutral_result evaluate_neutral_exchange(const neutral_formula& formula,const model& sm,
+                                         long double s,ew_inputs in) {
+    check(std::isfinite(s) && s!=0,"Neutral exchange requires a finite nonzero invariant");
     const auto& f=sm.particle(formula.field);
     const auto ew=electroweak(sm,in).on_shell();
     const fermion_loop matter(sm,in);
@@ -505,13 +659,19 @@ neutral_result evaluate_neutral_current(const neutral_formula& formula,const mod
         shifts[p.name]=matter.on_shell(p.name,fermion_sector::weak);
     const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
     check(ct.mass(f.name).tree==C{},"Neutral current requires a massless external fermion");
-    const R s=in.mz*in.mz;
     evaluator eval(s,in.scale,ct,ew,shifts.at(f.name));
     auto end=[&](const neutral_end& x) {
         return neutral_result::end{eval(x.tree)+eval(x.vertex)+eval(x.counterterm),
             eval(x.photon_double).tree,eval(x.photon_single).tree,eval(x.photon_finite).tree};
     };
-    neutral_result out{end(formula.left),end(formula.right),0,0,0,0,0,0,{}};
+    return {end(formula.left),end(formula.right),0,0,0,0,0,0,{}};
+}
+
+neutral_result evaluate_neutral_current(const neutral_formula& formula,const model& sm,ew_inputs in) {
+    check(formula.boson=="Z","Only an on-shell Z defines this decay");
+    const auto& f=sm.particle(formula.field);
+    const R s=in.mz*in.mz;
+    auto out=evaluate_neutral_exchange(formula,sm,s,in);
     const R weight=2*s*std::abs(f.color)/3;
     for (const auto* e:{&out.left,&out.right}) {
         const auto g=std::conj(e->weak.tree);
@@ -526,7 +686,9 @@ neutral_result evaluate_neutral_current(const neutral_formula& formula,const mod
     return out;
 }
 
-charged_result evaluate_charged_current(const charged_formula& formula,const model& sm,ew_inputs in) {
+charged_result evaluate_charged_exchange(const charged_formula& formula,const model& sm,
+                                         long double s,ew_inputs in) {
+    check(std::isfinite(s) && s!=0,"Charged exchange requires a finite nonzero invariant");
     const auto& f=sm.particle(formula.field);
     const auto ew=electroweak(sm,in).on_shell();
     const fermion_loop matter(sm,in);
@@ -536,16 +698,23 @@ charged_result evaluate_charged_current(const charged_formula& formula,const mod
     const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
     check(ct.mass(f.name).tree==C{} && ct.mass(formula.partner).tree==C{},
           "Charged current requires two massless fermions");
-    const R s=in.mw*in.mw;
     evaluator eval(s,in.scale,ct,ew,shifts.at(f.name));
     eval.partner=&shifts.at(formula.partner);
     const auto v=eval.get(validation_detail::import_expression(eval.a,formula.vertex));
     const auto total=eval(formula.tree)+v.value+eval(formula.counterterm);
+    return {total,v.pole2,0,0,0,0,0,0,{}};
+}
+
+charged_result evaluate_charged_current(const charged_formula& formula,const model& sm,ew_inputs in) {
+    const auto& f=sm.particle(formula.field);
+    const R s=in.mw*in.mw;
+    const auto result=evaluate_charged_exchange(formula,sm,s,in);
+    const auto& total=result.left;
     const R weight=2*s*std::abs(f.color)/3;
     auto project=[&](C x){return 2*weight*std::real(std::conj(total.tree)*x);};
     const auto real=integrate_photon(sew_radiative_current(sm,f.name,formula.partner,formula.boson),sm,in);
     const R born=weight*std::norm(total.tree),finite=project(total.finite);
-    return {total,v.pole2,born,project(v.pole2),project(total.ir),finite,
+    return {total,result.double_coefficient,born,project(result.double_coefficient),project(total.ir),finite,
             born/(16*pi*in.mw),(born+finite+real.finite)/(16*pi*in.mw),real};
 }
 
