@@ -135,7 +135,21 @@ fourCertificates = Table[
  {entry,provenance["Entries"]}];
 check["all notebook products and compact signed model products match their verified pairs",
  Hash[fourCertificates,"SHA256","HexString"] ===
- "4e26aa3f0642f62f6d4071d87972e1ec1429e781ef23d5fe2aee484a9e4e5d8b"];
+ "9d05827a2b5e9a01424d675667c4f1be851ee4536a077fef5dec82eae99f64b9"];
+(* Compare both independent color coefficients of the two-term gluon row
+   with the signed notebook amplitude on the external massless shell. *)
+Module[{legs={"G.+","G.+","G.-","G.-"}, shells, compact, projection},
+ shells=Thread[(Mass/@Range[4])->ConstantArray[0,4]];
+ compact=RetreiveAmplitude[legs,full];
+ check["the stored four-gluon amplitude has complexity two",
+   SpinorExpressionComplexity[compact]===2];
+ projection=ConstructiveDiagrams`Private`colorProjectionData[
+   {{shells,sources["sm73PPMM"]},{shells,compact}}, {}, {8,8,8,8}];
+ check["both four-gluon color coefficients equal the notebook result",
+   AssociationQ[projection] && Length[projection["Basis"]]===2 &&
+   AllTrue[Subtract@@projection["DiagramCoefficients"],
+     TrueQ[ConstructiveDiagrams`Private`colorHandednessFourPointProof[#]["Proved"]]&]]
+];
 Print["SM FACTORIZATION MODEL CHECKS: ",checks,"; FAILURES: ",Length[failures]];
 If[failures==={},Print["HEPCAT_TEST_COMPLETED:sm-factorization-model-tests.wl"],Print[failures]];
 Quit[If[failures==={},0,1]];
