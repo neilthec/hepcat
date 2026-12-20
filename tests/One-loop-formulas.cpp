@@ -5,6 +5,10 @@
 // "$f" models qed F2 latex
 // "$f" models qed eEA mathematica > tests/results/vertex.wl
 // "$f" models qed AAAA cpp > tests/results/qed4.hpp
+// "$f" models sm Z.b.L.vertex latex
+// "$f" models sm W-.ne.e.ct mathematica
+// "$f" models sm jets.open latex
+// "$f" models sm beam.gq.ii plain
 // "$f" models sm b.Z.vector latex
 // "$f" models sm b.t.W+.axialMomentum mathematica
 // "$f" models sm gluon.box latex
@@ -23,6 +27,9 @@
 #include "sm_gluon_loop.hpp"
 #include "sm_gluon_box.hpp"
 #include "sm_dipoles.hpp"
+#include "sm_ew_current.hpp"
+#include "sm_initial.hpp"
+#include "sm_three_jet.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -82,6 +89,54 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     if(field=="hAA") {
         const boson_formula f(table,{"h","A.+","A.+"},ew_sector::full,part);
         return print(f.finite(),fmt);
+    }
+    if(field=="jets") {
+        const auto x=symbolic_three_jet();
+        if(part=="tree") return print(x.tree,fmt);
+        if(part=="open") return print(x.finite_open,fmt);
+        if(part=="axial") return print(x.finite_axial,fmt);
+        throw std::invalid_argument("Specify .tree, .open or .axial");
+    }
+    if(field=="beam") {
+        using namespace initial;
+        const auto sep=part.find('.');
+        const auto type=part.substr(0,sep);
+        const auto piece=sep==std::string::npos?"":part.substr(sep+1);
+        if(type!="qq" && type!="qg" && type!="gq" && type!="gg")
+            throw std::invalid_argument("Specify a beam transition qq, qg, gq or gg");
+        const auto split=type=="qq"?transition::qq:type=="qg"?transition::qg:
+                         type=="gq"?transition::gq:transition::gg;
+        if(piece=="ii") return print(local_formula(topology::initial_initial,split),fmt);
+        if(piece=="if") return print(local_formula(topology::initial_final,split),fmt);
+        const auto k=pdf_formula(split);
+        if(piece=="regular") return print(k.splitting.regular,fmt);
+        if(piece=="plus") return print(k.splitting.plus,fmt);
+        if(piece=="delta") return print(k.splitting.delta,fmt);
+        throw std::invalid_argument("Specify ii, if, regular, plus or delta");
+    }
+    if(field=="Z" || field=="W+" || field=="W-") {
+        const auto first=part.find('.'),last=part.rfind('.');
+        if(first==last || !first)
+            throw std::invalid_argument("Use Z.b.L.vertex or W-.ne.e.vertex");
+        const auto fermion=part.substr(0,first);
+        const auto other=part.substr(first+1,last-first-1),piece=part.substr(last+1);
+        if(field=="Z") {
+            if(other!="L" && other!="R") throw std::invalid_argument("Choose L or R");
+            const auto f=sew_neutral_current(table,fermion);
+            const auto& x=other=="L"?f.left:f.right;
+            if(piece=="tree") return print(x.tree,fmt);
+            if(piece=="vertex") return print(x.vertex,fmt);
+            if(piece=="ct") return print(x.counterterm,fmt);
+            if(piece=="double") return print(x.photon_double,fmt);
+            if(piece=="single") return print(x.photon_single,fmt);
+            if(piece=="photon") return print(x.photon_finite,fmt);
+            throw std::invalid_argument("Choose tree, vertex, ct, double, single or photon");
+        }
+        const auto x=sew_charged_current(table,fermion,other,field);
+        if(piece=="tree") return print(x.tree,fmt);
+        if(piece=="vertex") return print(x.vertex,fmt);
+        if(piece=="ct") return print(x.counterterm,fmt);
+        throw std::invalid_argument("Choose tree, vertex or ct");
     }
     if(field=="gluon") {
         if(part=="box") return print(same_helicity_box().finite,fmt);

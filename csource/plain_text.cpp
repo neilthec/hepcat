@@ -450,6 +450,8 @@ class formatter {
         }
         // Loop moments carry ordered squared invariants and squared masses.
         // Do not shorten unknown heads, arities or model-scoped symbols.
+        if (tex && n.head=="PolyLog" && n.args.size()==2)
+            return {"\\operatorname{Li}_{"+render(n.args[0]).text+"}\\left("+render(n.args[1]).text+"\\right)"};
         if (tex && n.head=="Log" && n.args.size()==1)
             return {"\\ln\\left("+render(n.args[0]).text+"\\right)"};
         if (n.head.rfind("Loop", 0) == 0) {
@@ -476,6 +478,7 @@ class formatter {
                 name = "B" + std::string(tex ? "_" : "") + n.head[5];
                 if (n.head.size() > 6) name += tex ? "^{\\prime}" : "'";
             }
+            if (count == 4 && n.head == "LoopAxialF") name = tex ? "f" : "AxialF";
             if (count == 6 && n.head == "LoopC0") name = tex ? "C_0" : "C0";
             if (count == 10 && n.head == "LoopD0") name = tex ? "D_0" : "D0";
             if (!name.empty()) {

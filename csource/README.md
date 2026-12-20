@@ -13,6 +13,11 @@ currents at one loop](../Documentation/Source/SM-one-loop.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,
 and checks color interference in a finite gluon loop.
+Use [the electroweak current example](../Documentation/Source/SM-ew-current.md)
+for chiral W and Z decays with massless daughters. The [three-jet
+current](../Documentation/Source/SM-three-jet.md) includes the finite strong
+correction. [Initial-state subtraction](../Documentation/Source/SM-initial.md)
+covers crossed massless splittings and the PDF convolution kernels.
 The [one-loop formula examples](../Documentation/Source/One-loop-formulas.md)
 show how to keep the spinor products and scalar integrals symbolic, print
 LaTeX and Mathematica, and generate the supported SPINAS examples.

@@ -13,6 +13,10 @@ f="$b/hepcat-loop-formulas"
 "$f" models qed eEA mathematica > "$b/vertex.wl"
 "$f" models qed AAAA cpp > "$b/qed4.hpp"
 "$f" models sm e.L latex
+"$f" models sm Z.b.L.vertex latex
+"$f" models sm W-.ne.e.ct mathematica
+"$f" models sm jets.open latex
+"$f" models sm beam.gq.ii plain
 "$f" models sm hhh.t latex
 "$f" models sm hhhh.ct mathematica > "$b/counterterm.wl"
 "$f" models sm hhhh cpp > "$b/higgs4.hpp"
@@ -21,6 +25,14 @@ f="$b/hepcat-loop-formulas"
 The [driver](../../tests/One-loop-formulas.cpp) illustrates the library
 calls. The calculations use the constructive models. The signed Feynman
 and MadLoop references occur only in comparison programs.
+
+The [light-fermion currents](SM-ew-current.md) use separate tree, vertex
+and counterterm expressions. For [three jets](SM-three-jet.md) choose
+`jets.tree`, `jets.open` or `jets.axial`. For [incoming partons](SM-initial.md)
+choose `beam.qq`, `beam.qg`, `beam.gq` or `beam.gg` followed by
+`.ii` or `.if` for local subtraction with an initial or final spectator.
+Use `.regular`, `.plus` and `.delta` for the three parts of the splitting
+distribution. A beam label lists the real flavor first.
 
 ## QED with one massive charged species
 

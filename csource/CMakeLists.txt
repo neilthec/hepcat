@@ -51,6 +51,7 @@ target_link_libraries(hepcat_loop_sewing PUBLIC hepcat_reduce)
 add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
+    sm_ew_current.cpp sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
     sm_higgs_formula.cpp sm_boson_formula.cpp)
@@ -159,6 +160,16 @@ if(BUILD_TESTING)
     add_executable(test_sm_transition ../tests/checks/sm-transition.cpp)
     target_link_libraries(test_sm_transition PRIVATE hepcat_sm_loop)
     add_test(NAME sm_transition COMMAND test_sm_transition "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/weak-madloop/virtual.csv")
+    add_test(NAME sm_ew_current_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" currents)
+    add_executable(test_sm_ew_current ../tests/checks/sm-ew-current.cpp)
+    target_link_libraries(test_sm_ew_current PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_ew_current COMMAND test_sm_ew_current "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+    add_executable(test_sm_three_jet ../tests/checks/sm-three-jet.cpp)
+    target_link_libraries(test_sm_three_jet PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_three_jet COMMAND test_sm_three_jet "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/open-madloop/gluon.csv")
+    add_executable(test_sm_initial ../tests/checks/sm-initial.cpp)
+    target_link_libraries(test_sm_initial PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_initial COMMAND test_sm_initial "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/initial-madgraph/real.csv")
     add_executable(test_sm_open_line ../tests/checks/sm-open-line.cpp)
     target_link_libraries(test_sm_open_line PRIVATE hepcat_sm_loop)
     add_test(NAME sm_open_line COMMAND test_sm_open_line "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/open-madloop/virtual.csv")

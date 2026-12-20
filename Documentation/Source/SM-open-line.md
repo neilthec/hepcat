@@ -129,7 +129,10 @@ They omit higher orders, running Yukawa effects and weak radiative corrections.
 The current insertion is a color singlet. The virtual exchange is a
 gluon or a photon. The calculation does not include virtual weak
 exchange between arbitrary fermion lines, arbitrary finite multi-jet
-amplitudes or incoming parton distribution counterterms.
+amplitudes or incoming parton distribution counterterms. Separate
+modules treat [electroweak corrections to light currents](SM-ew-current.md),
+[the three-jet virtual amplitude](SM-three-jet.md) and
+[initial-state subtraction](SM-initial.md).
 
 ## Regression and independent comparisons
 
@@ -149,7 +152,7 @@ the library or example constructor.
 | [Neutral currents](../../tests/checks/open-madloop/) | 30 | Born and full virtual QCD interference |
 | [Charged currents](../../tests/checks/weak-madloop/) | 18 | Born and full virtual QCD interference |
 | [Real neutral](../../tests/checks/open-madloop/) and [charged](../../tests/checks/weak-madloop/) decays | 72 | Real tree square |
-| [Z to a quark pair and a gluon](../../tests/checks/open-madloop/) | 9 | Both virtual poles and cancellation against the integrated insertion |
+| [Z to a quark pair and a gluon](../../tests/checks/open-madloop/) | 9 | Both virtual poles, finite interference and cancellation against the integrated insertion |
 | [Four gluons](../../tests/checks/gluon-madloop/) | 18 | Full color sum of the one-loop square at fixed helicity |
 
 For the massive scalar width the regression independently evaluates

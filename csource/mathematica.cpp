@@ -23,7 +23,7 @@ const names package_names{
 };
 const names system_names{
     "Plus", "Times", "Power", "Rational", "Complex", "I", "Pi", "E", "List", "Rule",
-    "Automatic", "True", "False", "Null", "Abs", "Sqrt", "Exp", "Log", "Sin", "Cos", "Tan",
+    "Automatic", "True", "False", "Null", "Abs", "Sqrt", "Exp", "Log", "PolyLog", "Sin", "Cos", "Tan",
     "ArcSin", "ArcCos", "ArcTan", "Conjugate", "Re", "Im", "KroneckerDelta"
 };
 

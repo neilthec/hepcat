@@ -8,6 +8,12 @@ amplitudes see [open currents and gluons](SM-open-line.md). Run
 `hepcat-sm-loop models qcd` for inclusive widths and a color-summed
 four-gluon example.
 
+For the [electroweak vertex and field corrections](SM-ew-current.md)
+to leptonic and quark decays run `hepcat-sm-loop models currents`.
+The [three-jet calculation](SM-three-jet.md) gives a finite virtual
+interference for a transverse current. Use [massless initial-state
+subtraction](SM-initial.md) when crossing colored legs to the beams.
+
 The Higgs example evaluates the leading one-loop amplitudes for two photons,
 two gluons and a Z with a photon. With no channel it shows the top and W
 contributions to the two-photon amplitude separately.
