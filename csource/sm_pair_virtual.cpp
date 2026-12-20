@@ -114,9 +114,9 @@ pair_virtual_result evaluate_pair_virtual(const two_mass_evaluator& k,R cos,R mu
     return virtual_pair(k,mu).at(cos);
 }
 
-pair_photonic_rate integrate_photonic_pair(const two_mass_evaluator& k,R mu,unsigned order) {
+pair_photonic_rate integrate_photonic_pair(const two_mass_evaluator& k,R mu,unsigned order,R min_pair_mass) {
     pair_detail::require_two_mass(k);
-    const auto photon=integrate_pair_radiation(k,mu,order);
+    const auto photon=integrate_pair_radiation(k,mu,order,min_pair_mass);
     const virtual_pair f(k,mu);
     const R a=std::sqrt(1-4*k.beam_mass*k.beam_mass/k.s);
     const R b=std::sqrt(1-4*k.m*k.m/k.s);
@@ -126,7 +126,10 @@ pair_photonic_rate integrate_photonic_pair(const two_mass_evaluator& k,R mu,unsi
     // Flatten the logs of the relative rapidities near either beam.
     const R u=4*k.beam_mass*k.beam_mass/k.s,v=4*k.m*k.m/k.s;
     const R c=a*b,Y=std::asinh(c/std::sqrt(u+v-u*v));
-    for (auto [t,w]:loop_sewing::integral::unit_rule(order)) {
+    const auto nodes=loop_sewing::integral::unit_rule(order);
+    const unsigned pieces=unsigned(std::ceil(Y/1.5L));
+    for (unsigned j=0;j<pieces;++j) for (auto [u0,w0]:nodes) {
+        const R t=(j+u0)/pieces,w=w0/pieces;
         const R y=Y*(2*t-1),cosine=std::tanh(y)/c;
         if (!(std::abs(cosine)<1))
             throw std::runtime_error("Insufficient angular precision near a beam");

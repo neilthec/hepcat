@@ -236,8 +236,35 @@ void signed_boson_vertices(const hepcat::model& sm,pair_project::photonic_and_cl
     std::cout<<pair_project::field<<" 48 signed two-boson vertex amplitudes checked against HEPCAT.\n";
 }
 
+// The complete electroweak virtual amplitude includes each closed
+// contribution exactly once, as part of the weak correction.
+void ew_virtual(pair_project::photonic_and_closed& p,
+                const hepcat::sm_loop::weak_pair_result& weak,int colors) {
+    const auto photon=p.virtual_result();
+    const auto ew=p.ew_result();
+    compare(ew.born,p.amp2(),"Electroweak Born");
+    compare(ew.virt.finite,photon.virt.finite+weak.loop.finite.real(),"Electroweak interference");
+    long double summed=0;
+    for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+        const std::array<int,4> h{a,b,c,d};
+        const auto v=ew.helicity(h);
+        const auto q=photon.helicity(h);
+        const auto w=weak.helicity(h);
+        compare(v.born,q.born,"Electroweak signed Born");
+        using term=hepcat::sm_loop::pair_virtual_result::spin::correction;
+        for (auto part:{&term::double_pole,&term::single_pole,&term::finite}) {
+            auto ref=q.initial.*part+q.final.*part+q.interference.*part;
+            if (part==&term::single_pole) ref+=w.loop.ir;
+            if (part==&term::finite) ref+=w.loop.finite;
+            check(std::abs(v.loop.*part-ref)<=1.e-11L*std::max(1.e-6L,std::abs(ref)),
+                  "Electroweak signed coefficient");
+        }
+        summed+=2*colors*v.born*v.loop.finite.real()/4;
+    }
+    compare(ew.virt.finite,summed,"Electroweak helicity sum");
+}
+
 // Check the fixed-angle sum independently of the inclusive rate.
-// The closed-fermion correction belongs to both calculations once.
 void combined_weak(const hepcat::model& sm,pair_project::photonic_and_closed& p) {
     using namespace hepcat::sm_loop;
     const weak_pair direct(sm,pair_project::beam,pair_project::field,model_ew_inputs(sm));
@@ -274,9 +301,46 @@ void combined_weak(const hepcat::model& sm,pair_project::photonic_and_closed& p)
             average=average+(2*colors*spin.born/4)*spin.loop;
         }
         weak_equal(generated.loop,average);
+        ew_virtual(p,generated,colors);
     }
-    std::cout<<pair_project::field<<" 48 signed weak amplitudes and three spin averages. "
+    std::cout<<pair_project::field<<" 48 signed weak and electroweak amplitudes and three spin averages. "
              <<"Largest absolute UV residual "<<largest<<'\n';
+}
+
+// Compare the new integrated result to the established photon integral
+// plus one weak correction. The pair-mass cut only acts on real events.
+void ew_rate(const hepcat::model& sm,pair_project::photonic_and_closed& p) {
+    using namespace hepcat::sm_loop;
+    const auto in=model_ew_inputs(sm);
+    const auto k=make_two_mass_photon(sm,pair_project::beam,pair_project::field,500.L*500.L,in);
+    const bool light=2*p.mass()<in.mz;
+    const unsigned order=32;
+    const R cut=light?200:0;
+    if (light) {
+        bool rejected=false;
+        try {p.integrate_ew(k.s,order);} catch (const std::domain_error&) {rejected=true;}
+        check(rejected,"Unrestricted radiative return was accepted");
+    }
+    const auto old_s=p.s(),old_z=p.cosine();
+    const auto rate=p.integrate_ew(k.s,order,cut);
+    compare(p.s(),old_s,"Electroweak integration changed the collision energy");
+    compare(p.cosine(),old_z,"Electroweak integration changed the scattering angle");
+    const auto photon=integrate_photonic_pair(k,in.scale,order,cut);
+    const weak_pair native(sm,pair_project::beam,pair_project::field,in);
+    const auto direct=integrate_pair_nlo(native,k.s,order,cut);
+    compare(rate.weak,direct.weak,"Integrated weak interference");
+    compare(rate.inclusive,direct.inclusive,"Electroweak rate");
+    compare(rate.born,photon.born,"Electroweak Born rate");
+    compare(rate.photonic.finite,photon.virt.finite,"Integrated photon loop");
+    compare(rate.real.finite,photon.real.finite,"Integrated real emission");
+    compare(rate.virt.finite,photon.virt.finite+rate.weak,"Integrated electroweak loop");
+    compare(rate.inclusive,photon.inclusive+rate.weak,"Weak contribution counted once");
+    const auto residual=std::abs(rate.virt.single_pole+rate.real.single_pole)
+                       +std::abs(rate.virt.double_pole+rate.real.double_pole);
+    check(residual<=1.e-9L*rate.born,"Electroweak soft poles failed to cancel");
+    std::cout<<pair_project::field<<" electroweak rate at 500 GeV with minimum mass "<<cut
+             <<" GeV, "<<rate.inclusive*389379338.L<<" pb. Residual pole / Born "
+             <<residual/rate.born<<'\n';
 }
 
 void weak_loop(const hepcat::model& sm,const std::string& references) {
@@ -334,6 +398,7 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
     vertex_projections(sm,p,references,"boson",[&]{return p.boson_vertices();});
     signed_boson_vertices(sm,p);
     combined_weak(sm,p);
+    ew_rate(sm,p);
     R largest=0;
     events(references+"/ew-pair-weak-madloop/combined.csv",21,[&](auto& row,const auto& line) {
         R e,z,mu,born,d,single,f;
@@ -477,7 +542,15 @@ void physical_loop(const char* models,const std::string& references) {
     });
     std::cout<<"21 closed-fermion MadLoop points. Maximum finite difference / Born "<<closed_worst<<'\n';
 
-    R largest=0;
+    std::map<std::pair<R,R>,integrated_photon> matched;
+    events(references+"/ew-pair-weak-madloop/combined.csv",21,[&](auto& row,const auto& line) {
+        R e,z,mu,b,d,pole,f;
+        row>>e>>z>>mu>>b>>d>>pole>>f;
+        compare(mu,p.scale,"Matched MadLoop scale");
+        check(matched.emplace(std::make_pair(e,z),integrated_photon{d,pole,f}).second,line);
+        return 1;
+    });
+    R largest=0,total=0;
     events(references+"/ew-photonic-madloop/neutral_precision.csv",21,
            [&](auto& row,const auto& line) {
         R e,z,mu,b,d,single,f;
@@ -490,8 +563,17 @@ void physical_loop(const char* models,const std::string& references) {
         compare(sample.virt.single_pole,single,line);
         compare(sample.virt.finite,f,line);
         largest=std::max(largest,std::abs(sample.virt.finite-f)/b);
+        const auto& weak=matched.at({e,z});
+        const auto ew=p.ew_result();
+        compare(mu,p.scale,"Photonic MadLoop scale");
+        const R err=std::max({std::abs(ew.virt.double_pole-d-weak.double_pole),
+                              std::abs(ew.virt.single_pole-single-weak.single_pole),
+                              std::abs(ew.virt.finite-f-weak.finite)})/b;
+        check(err<=2.e-9L,line);
+        total=std::max(total,err);
         return 1;
     });
+    std::cout<<"21 combined electroweak MadLoop points. Maximum coefficient difference / Born "<<total<<'\n';
     std::cout<<"21 massive MadLoop points. Maximum finite difference / Born "<<largest<<'\n';
 }
 #endif

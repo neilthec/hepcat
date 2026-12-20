@@ -1,4 +1,5 @@
-#include "sm_pair_weak.hpp"
+#include "sm_pair_nlo.hpp"
+#include "sm_triangle.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_moment_evaluator.hpp"
 #include "sm_symbolic_inputs.hpp"
@@ -67,10 +68,16 @@ weak_pair_result::spin weak_pair_result::helicity(std::array<int,4> h) const {
     return amplitudes[j];
 }
 
-weak_pair_result weak_pair::evaluate(R s,R cosine) const {
+R weak_pair::scale() const {return p->ew.inputs().scale;}
+two_mass_evaluator weak_pair::kinematics(R s) const {
     auto k=p->base;
     k.s=s;
     require_two_mass(k);
+    return k;
+}
+
+weak_pair_result weak_pair::evaluate(R s,R cosine) const {
+    const auto k=kinematics(s);
     if (!(std::abs(cosine)<1)) throw std::invalid_argument("Require an interior polar cosine");
     const auto c=p->factors(s);
     const auto matter=p->closed.evaluate(s,cosine);
@@ -110,6 +117,10 @@ weak_pair_result weak_pair::evaluate(R s,R cosine) const {
 }
 
 ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
+    return evaluate_pair_nlo_expression(formula,sm,in,s,z);
+}
+
+ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
     if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
     Algebra a;
@@ -121,7 +132,22 @@ ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inp
     pars["Pi"]=std::acos(-1.L);
     moment_detail::evaluate reader{a,pars,s,in.scale*in.scale,{},{}};
     std::map<std::vector<R>,pair_tensor> cache;
+    std::map<std::pair<R,R>,std::array<V::number,2>> triangles;
     reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
+        if (head=="LoopPairJ0" || head=="LoopPairJLog" ||
+            head=="LoopPairMassLog" || head=="LoopPairLog") {
+            if (args.size()!=2 || !(args[0]>0))
+                throw std::invalid_argument("Expected a mass and invariant in the photon vertex");
+            const R m=args[0],q=args[1],log=2*std::log(in.scale/m);
+            auto [it,fresh]=triangles.try_emplace(std::make_pair(m,q));
+            if (fresh) it->second=soft_current_triangle(m*m,m*m,q,in.scale);
+            const auto& t=it->second;
+            // These are individual Laurent coefficients. The pole of
+            // this vertex is explicit in the symbolic expression.
+            const V::number x=head=="LoopPairJ0"?2.L*t[0]:head=="LoopPairJLog"?2.L*t[1]:
+                head=="LoopPairLog"?log+2.L+(q-4*m*m)*t[0]:V::number(log);
+            return moment_detail::term{x};
+        }
         const int n=head=="LoopPairB"?2:head=="LoopPairC"?3:4;
         const int split=2+n*(n-1)/2;
         if (int(args.size())!=split+n || args[0]<-1 || args[0]>=n || args[1]<-1 || args[1]>=n ||
@@ -135,12 +161,12 @@ ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inp
                                              {args.begin()+split,args.end()},in.scale);
         const auto& t=it->second;
         const auto& c=i<0?t.metric:i==0?t.scalar:j==0?t.vector.at(i-1):t.tensor.at(i-1).at(j-1);
-        if (c.double_pole!=V::number{}) throw std::domain_error("Unexpected double pole in a weak moment");
+        if (c.double_pole!=V::number{}) throw std::domain_error("Unexpected double pole for massive external pairs");
         return moment_detail::term{c.finite,c.uv,c.ir,0,true};
     };
     const auto v=reader.get(root);
     if (!std::isfinite(std::abs(v.finite)+std::abs(v.uv)+std::abs(v.ir)))
-        throw std::domain_error("Nonfinite weak pair expression");
+        throw std::domain_error("Nonfinite pair expression");
     return {{},v.uv,v.ir,v.finite};
 }
 } // namespace hepcat::sm_loop

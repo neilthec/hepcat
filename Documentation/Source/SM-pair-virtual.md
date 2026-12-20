@@ -139,5 +139,6 @@ the private reference build gave a maximum below $1.35\times10^{-14}$
 over all 126 electron, muon and tau comparisons. The test of the
 generated SPINAS project reads momenta directly and reached
 $2.57\times10^{-14}$ on the 21 electron points with all three neutral
-exchanges. These are pointwise virtual comparisons. The inclusive
-rates are HEPCAT integrations.
+exchanges. These are pointwise virtual comparisons. For separate checks of the
+virtual and real integrals, including a minimum final pair mass, see
+[the electroweak rates](SM-pair-nlo.md).

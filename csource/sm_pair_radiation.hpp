@@ -16,5 +16,5 @@ struct pair_radiation_rate {
 pair_photon_terms<long double> pair_soft_pole(const two_mass_evaluator&,long double cosine);
 // Integrate photon phase space. mu in GeV, output in GeV^-2.
 pair_radiation_rate integrate_pair_radiation(const two_mass_evaluator&,long double mu,
-                                             unsigned order=32);
+                                             unsigned order=32,long double min_pair_mass=0);
 } // namespace hepcat::sm_loop

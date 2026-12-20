@@ -148,6 +148,12 @@ be substituted directly into that integration.
 
 ## Standard Model
 
+For [electroweak pair production](SM-pair-nlo.md) use
+`ewpair.e.t.-+-+.loop` for a signed one-loop amplitude and
+`radiation.e.t.total` for the real photon square. The linked
+[SPINAS project](SM-pair-spinas.md) integrates both contributions
+with the same masses and subtraction convention.
+
 [Open fermion lines](SM-open-line.md) use the same output formats for
 scalar, vector, axial and momentum coefficients. Specify the species,
 optional partner, insertion and coefficient in that order. For instance

@@ -38,5 +38,5 @@ struct pair_photonic_rate {
 pair_virtual_result evaluate_pair_virtual(const two_mass_evaluator&,long double cosine,
                                           long double mu);
 pair_photonic_rate integrate_photonic_pair(const two_mass_evaluator&,long double mu,
-                                          unsigned order=32);
+                                          unsigned order=32,long double min_pair_mass=0);
 } // namespace hepcat::sm_loop

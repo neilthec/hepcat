@@ -35,6 +35,8 @@ class weak_pair {
   public:
     weak_pair(const model&,const std::string& beam,const std::string& field,ew_inputs);
     weak_pair_result evaluate(long double s,long double cosine) const;
+    two_mass_evaluator kinematics(long double s) const;
+    long double scale() const;
     const closed_pair& closed() const;
     const weak_box_pair& boxes() const;
     const weak_vertex_pair& fermion_vertices() const;

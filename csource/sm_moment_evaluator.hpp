@@ -56,6 +56,12 @@ struct evaluate {
         if (h=="LoopS" && !n.compound) return {s};
         if (h=="D" && !n.compound) return {4.L,0,0,-2};
         if (h=="Power" && v.size()==2) {
+            // For massive external lines the explicit photon vertex
+            // poles are infrared. Tensor moments carry their own poles.
+            if (a.node(v.front()).head=="LoopEpsilon") {
+                check(scalar(v.back())==-1,"Expected a single soft pole");
+                return {0,0,1,0,true};
+            }
             const auto base=get(v.front());
             check(!base.loop,"Unexpected power of a loop moment");
             const R n=scalar(v.back());
@@ -64,7 +70,8 @@ struct evaluate {
             const R u=std::pow(base.finite.real(),n);
             return {u,0,0,n*u*base.eps/base.finite};
         }
-        if (h=="LoopPairB" || h=="LoopPairC" || h=="LoopPairD") {
+        if (h=="LoopPairB" || h=="LoopPairC" || h=="LoopPairD" ||
+            h=="LoopPairJ0" || h=="LoopPairJLog" || h=="LoopPairMassLog" || h=="LoopPairLog") {
             check(bool(tensor),"Pair tensor moments need the pair integration library");
             std::vector<R> args;
             for (Id id:v) args.push_back(scalar(id));

@@ -5,7 +5,9 @@ photon. It keeps both fermion masses and uses the electroweak inputs of
 model 1. The exchanged particles have zero widths, and the outgoing
 fermions are stable. The stand-alone build evaluates the Born and
 resolved real matrix elements. Linking the same project to HEPCAT
-adds the photonic virtual correction and the integrated rate. With
+adds the virtual corrections and integrated rates. Use `--ew` for the
+complete electroweak virtual interference at one angle and `--ew-rate`
+for the [electroweak cross section](SM-pair-nlo.md) including real photon emission. With
 `--with-closed` the linked program also evaluates the closed-fermion
 correction to neutral exchange. Use `--weak` for the combined weak
 correction at fixed kinematics, including the closed fermion loops.
@@ -156,6 +158,75 @@ $1.458907\times10^{-9}$ GeV$^{-2}$ with the photonic correction. The
 individual finite terms, $+1.146170\times10^{-9}$ and
 $-1.187821\times10^{-9}$ GeV$^{-2}$ at $\mu=M_Z$, are much larger than
 their sum. This is why it is useful to inspect the correction itself.
+
+## Combine the virtual correction and real emission
+
+Use the project linked to HEPCAT above. The two commands below evaluate
+different quantities for the same beam energy. The last argument of the
+first command is a scattering cosine. The last argument of the second
+command is a quadrature order.
+
+```sh
+"$p/photonic/pair-run" --ew models 500 0.3
+"$p/photonic/pair-run" --ew-rate models 500 32
+```
+
+The first prints the spin-averaged electroweak virtual interference
+$2\operatorname{Re}\overline{B^*V}$ before multiplying by the incident
+flux or phase space. The photon on the open fermion lines contributes
+an infrared pole. The second command integrates over the full angular
+range, combines this virtual correction with the soft subtraction and
+the resolved photon integral, and reports the NLO cross section in pb.
+It also prints the residual poles. No real weak bosons, QCD correction
+or decays of the outgoing fermions are included.
+
+A hard photon can leave the outgoing fermion pair on the $Z$ or Higgs
+pole. With the zero widths used here, the cross section then diverges.
+For a final pair light enough to reach either pole, specify a lower
+bound on the pair invariant mass. For example, in an exported bottom
+project at 500 GeV, run `pair-run --ew-rate models 500 32 200`. This
+selects $\sqrt{(p_b+p_{\bar b})^2}\geq 200$ GeV. It limits the real
+photon energy to $(s-200^2)/(2\sqrt{s})$ in GeV. The program rejects
+an interval that includes a zero-width pole. A minimum of zero uses
+the physical pair threshold. For top production the physical
+threshold already lies above both poles.
+
+```cpp
+#include "pair_closed.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+pair_project::photonic_and_closed process(sm);
+const long double s=500.L*500.L;
+process.set_kinematics(s,0.3L);
+const auto ew=process.ew_result();
+const auto spin=ew.helicity({-1,1,-1,1});
+const auto virtual_amplitude=spin.loop.finite;
+const auto interference=ew.virt.finite;
+const auto rate=process.integrate_ew(s,32);
+const auto cross_section_pb=rate.inclusive*389379338.L;
+```
+
+The returned `spin.loop` is the complex virtual amplitude with
+`double_pole`, `single_pole` and `finite` coefficients. The helicity
+order and phase convention match the symbolic expression from
+`hepcat::sm_loop::sew_pair_nlo(sm,"e","t",{-1,1,-1,1}).loop`.
+The same event can be supplied with `set_momenta`. The linked class
+uses the saved model inputs and the native pair integration library.
+The SPINAS Born and resolved radiation methods remain available for
+individual events.
+
+Use `integrate_ew(s,order,min_pair_mass)` with $s$ in GeV$^2$ and
+`min_pair_mass` in GeV. The C++ rate members have units of GeV$^{-2}$.
+Integration leaves the saved event unchanged. The finite virtual
+correction, `rate.virt.finite`, equals `rate.photonic.finite + rate.weak`.
+The total, `rate.inclusive`, equals
+`rate.born + rate.virt.finite + rate.real.finite`.
+
+The weak contribution already contains the closed-fermion correction.
+Adding `closed_correction(s)` to this rate would count it twice.
+Use the inherited `virtual_result()` and `integrate(s,order)` only
+when the photon contribution is wanted by itself. The separate
+`--with-closed` option remains available to check the partial rate.
 
 ## Add the closed-fermion loops
 
@@ -517,6 +588,13 @@ at three points for both final flavors against a direct evaluation.
 It checks the UV cancellation, compares the constituent amplitudes
 with the individual calls above and reconstructs the complex spin sum
 from the weighted helicity amplitudes.
+
+For the sum of weak and photonic terms, the test reconstructs the
+interference from all 16 complex spin amplitudes and compares the
+top result with the sum of the independent photonic and weak MadLoop
+tables at 21 points. It checks the integrated top and bottom rates at
+500 GeV, verifies the cancellation of the soft poles and tests that an
+unrestricted bottom integral fails at the zero-width poles.
 
 In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation

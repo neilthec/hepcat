@@ -116,15 +116,25 @@ terms pair_soft_pole(const two_mass_evaluator& k,R u) {
     return {i,f,x,i+f+x};
 }
 
-pair_radiation_rate integrate_pair_radiation(const two_mass_evaluator& k,R mu,unsigned order) {
+pair_radiation_rate integrate_pair_radiation(const two_mass_evaluator& k,R mu,unsigned order,R min_pair_mass) {
     if (!(mu>0 && std::isfinite(mu) && order>=8 && order<=256))
         throw std::invalid_argument("Use a positive scale and order between 8 and 256");
-    for (auto pole:{k.mz2,k.mh2}) if (4*sq(k.m)<=pole && pole<=k.s)
+    if (!(min_pair_mass>=0 && sq(min_pair_mass)<k.s))
+        throw std::invalid_argument("Require 0 <= minimum pair mass < collision energy");
+    const R low=std::max(4*sq(k.m),sq(min_pair_mass));
+    for (auto pole:{k.mz2,k.mh2}) if (low<=pole && pole<=k.s)
         throw std::domain_error("Photon integration crosses a zero-width neutral pole");
     const speeds v(k);
     const angular_average average(v.ra,v.a,v.ya);
     const auto nodes=unit_rule(order);
-    const R W=sq(v.b),cut=std::sqrt(k.s)*W/2,flux=v.b/(32*pi*v.a*k.s);
+    // The same endpoint must be used in the integrated soft term and
+    // the resolved remainder. y is the rapidity in the recoiling pair.
+    // Compute the rapidity interval directly for a tight energy veto.
+    const R wmax=(k.s-low)/k.s,cut=std::sqrt(k.s)*wmax/2;
+    const R slow=std::sqrt(1-4*sq(k.m)/low);
+    const R span=slow==0?v.yb:std::log1p((k.s-low)/low)/2+
+        std::log1p((4*sq(k.m)/low)*wmax/((v.b+slow)*(1+slow)));
+    const R flux=v.b/(32*pi*v.a*k.s);
     const R odd=flux*(k.born(1)-k.born(-1))/2;
     pair_radiation_rate out{};
     out.born=flux*(k.born(1)+k.born(-1)+4*k.born(0))/3;
@@ -145,9 +155,9 @@ pair_radiation_rate integrate_pair_radiation(const two_mass_evaluator& k,R mu,un
     // second projection interchanges the emitting and spectator lines.
     auto& d=out.remainder;
     for (auto [t,wt]:nodes) {
-        const R y0=v.yb*t,b=std::tanh(y0),rho=1/sq(std::cosh(y0));
-        const R w=v.rb*std::sinh(v.yb-y0)*std::sinh(v.yb+y0);
-        const R jac=2*v.yb*(v.rb/rho)*b*wt/w, weight=b/(256*pi*pi*pi*v.a*sq(k.s));
+        const R dy=span*(1-t),y0=v.yb-dy,b=std::tanh(y0),rho=1/sq(std::cosh(y0));
+        const R w=v.rb*std::sinh(dy)*std::sinh(v.yb+y0);
+        const R jac=2*span*(v.rb/rho)*b*wt/w, weight=b/(256*pi*pi*pi*v.a*sq(k.s));
         const angular_average recoil(rho,b,y0);
         auto sum=recoil.project([&](R c) {
             const R large=1+b*std::abs(c);

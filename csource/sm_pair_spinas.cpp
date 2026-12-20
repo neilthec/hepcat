@@ -118,6 +118,7 @@ void emit_closed(std::ostream& out,const ew_inputs& in) {
 #include "sm_pair_weak_vertex.hpp"
 #include "sm_pair_boson_vertex.hpp"
 #include "sm_pair_weak.hpp"
+#include "sm_pair_nlo.hpp"
 #include "model.hpp"
 #include <limits>
 
@@ -177,8 +178,21 @@ class photonic_and_closed : public photonic {
     explicit photonic_and_closed(const hepcat::model& sm)
         :sm_(sm),weak_(sm_,beam,field,checked_inputs()) {}
 
-    // Pointwise interference with the tree. Closed fermion loops
-    // already enter this sum, independently of the integrated rate.
+    // Fixed-event virtual amplitude. The weak part already contains
+    // closed fermions, so the only other term is the open-line photon.
+    hepcat::sm_loop::pair_nlo_result ew_result() const {
+        return hepcat::sm_loop::evaluate_pair_nlo(weak_,s(),cosine());
+    }
+
+    // energy2 in GeV^2, min_pair_mass in GeV, rates in GeV^-2.
+    // Integrate the full angular range without changing the saved event.
+    hepcat::sm_loop::pair_nlo_rate integrate_ew(long double energy2,unsigned order=32,
+                                                long double min_pair_mass=0) const {
+        check_energy(energy2);
+        return hepcat::sm_loop::integrate_pair_nlo(weak_,energy2,order,min_pair_mass);
+    }
+
+    // Pointwise weak interference with the tree, including closed fermions.
     hepcat::sm_loop::weak_pair_result weak_result() const {
         return weak_.evaluate(s(),cosine());
     }
@@ -274,15 +288,16 @@ void emit_example(std::ostream& out,bool massive) {
     if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
 #include "pair_closed.hpp"
 #include <optional>
-#include <string>
 #endif
 )cpp";
     else out<<R"cpp(#ifdef PAIR_NLO
 #include "pair_nlo.hpp"
 #endif
 )cpp";
-    out<<R"cpp(#include <iomanip>
+    out<<R"cpp(#include <cmath>
+#include <iomanip>
 #include <iostream>
+#include <string>
 
 int main(int argc,char** argv) try {
 )cpp";
@@ -294,9 +309,13 @@ int main(int argc,char** argv) try {
     const bool bosons=argc>1 && std::string(argv[1])=="--boson-vertices";
     const bool combined=argc>1 && std::string(argv[1])=="--weak";
     const bool weak=combined || boxes || products || vertices || bosons;
-    const bool needs_model=with_closed || weak;
+    const bool ew=argc>1 && std::string(argv[1])=="--ew";
+    const bool rate_ew=argc>1 && std::string(argv[1])=="--ew-rate";
+    const bool needs_model=with_closed || weak || ew || rate_ew;
     const int first=needs_model?3:1;
-    if (weak && (argc<3 || argc>5))
+    if (rate_ew && (argc<3 || argc>6))
+        throw std::invalid_argument("Usage: pair-run --ew-rate models [energy_GeV [order [min_pair_mass_GeV]]]");
+    if ((ew || weak) && (argc<3 || argc>5))
         throw std::invalid_argument(std::string("Usage: pair-run ")+argv[1]+" models [energy_GeV [cosine]]");
     if (with_closed && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
@@ -311,8 +330,44 @@ int main(int argc,char** argv) try {
     if (argc>3) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine]]");
     pair_project::pair process;
 #endif
-    const ldouble energy=argc>first?std::stold(argv[first]):500;
-    const ldouble z=argc>first+1?std::stold(argv[first+1]):0.3L;
+    auto number=[](const char* arg) {
+        std::size_t used=0;
+        const auto x=std::stold(arg,&used);
+        if (arg[used] || !std::isfinite(x)) throw std::invalid_argument("Expected a finite number");
+        return x;
+    };
+    const ldouble energy=argc>first?number(argv[first]):500;
+#ifdef PAIR_PHOTONIC
+    if (rate_ew) {
+        if (!(energy>0)) throw std::invalid_argument("Expected positive energy");
+        const auto n=argc>first+1?number(argv[first+1]):32;
+        if (!(n>=1 && n<=std::numeric_limits<unsigned>::max() && std::floor(n)==n))
+            throw std::invalid_argument("Expected a positive integer quadrature order");
+        const auto cut=argc>first+2?number(argv[first+2]):0;
+        const auto rate=extended->integrate_ew(energy*energy,unsigned(n),cut);
+        const auto residual=rate.virt.single_pole+rate.real.single_pole;
+        std::cout<<std::setprecision(16)
+                 <<"Electroweak NLO, beam "<<pair_project::beam<<", final pair "<<pair_project::field
+                 <<", energy "<<energy<<" GeV, scale "<<extended->scale<<" GeV\n"
+                 <<"Full angular range, order "<<n<<", minimum pair mass "
+                 <<std::max<long double>(2*process.mass(),cut)<<" GeV\n"
+                 <<"Cross sections in pb\n";
+        auto row=[](const char* name,long double value) {
+            constexpr long double pb=389379338.L;
+            std::cout<<std::left<<std::setw(36)<<name<<std::right<<std::setw(23)<<value*pb<<'\n';
+        };
+        row("Born",rate.born);
+        row("Virtual photon, finite",rate.photonic.finite);
+        row("Weak, including closed fermions",rate.weak);
+        row("Real photon, finite",rate.real.finite);
+        row("NLO electroweak",rate.inclusive);
+        row("Residual double pole",rate.virt.double_pole+rate.real.double_pole);
+        row("Residual single pole",residual);
+        std::cout<<"The total includes the Born term once. No QCD or real weak bosons.\n";
+        return 0;
+    }
+#endif
+    const ldouble z=argc>first+1?number(argv[first+1]):0.3L;
 )cpp";
     else out<<R"cpp(    if (argc>5) throw std::invalid_argument("Usage: pair-run [models [energy_GeV [cosine [order]]]]");
     const ldouble energy=argc>2?std::stold(argv[2]):500;
@@ -332,6 +387,17 @@ int main(int argc,char** argv) try {
              <<", energy "<<energy<<" GeV, cos(theta) "<<z<<'\n'
              <<"Born square                 "<<process.amp2()<<'\n';
 #ifdef PAIR_PHOTONIC
+    if (ew) {
+        const auto result=extended->ew_result();
+        std::cout<<"Electroweak virtual interference, scale "<<extended->scale<<" GeV\n"
+                 <<"Virtual photon, finite       "<<result.photonic.virt.finite<<'\n'
+                 <<"Weak, including closed loops "<<result.weak.loop.finite.real()<<'\n'
+                 <<"Double pole                  "<<result.virt.double_pole<<'\n'
+                 <<"Single pole                  "<<result.virt.single_pole<<'\n'
+                 <<"Virtual sum, finite          "<<result.virt.finite<<'\n'
+                 <<"Use --ew-rate for the cross section including real photons.\n";
+        return 0;
+    }
     if (boxes) {
         const auto result=extended->weak_boxes();
         std::cout<<"Weak four-link interference with the Born amplitude\n"
