@@ -14,6 +14,8 @@
 // Append pairs for the model-mass calculation or pairs --benchmark for
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
+// Use pairs --weak-boxes with HEPCAT_SM_PAIR to inspect the massive
+// weak four-link interference separately, before lower-link corrections.
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
@@ -34,6 +36,7 @@
 #include "sm_pair_radiation.hpp"
 #include "sm_pair_virtual.hpp"
 #include "sm_pair_closed.hpp"
+#include "sm_pair_weak_box.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -381,6 +384,29 @@ int main(int argc, char** argv) {
             std::cout<<"Wrote the charged-pair SPINAS project to "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--weak-boxes") {
+#ifdef HEPCAT_SM_PAIR
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            const auto in=model_ew_inputs(sm);
+            const weak_box_pair loop(sm,"e","t",in);
+            std::ostringstream table;
+            table<<"Model 1, e E -> t T at cos(theta) = 0.3. Spin-averaged interference.\n"
+                 <<"Weak four-link terms alone depend on the separation from lower products.\n"
+                 <<"   GeV             Born          Neutral          Charged              Sum\n"
+                 <<std::scientific<<std::setprecision(8);
+            for (int energy:{400,500,750}) {
+                const auto r=loop.evaluate(energy*energy,.3L);
+                table<<std::setw(6)<<energy<<std::setw(17)<<r.born
+                     <<std::setw(17)<<r.neutral.finite.real()<<std::setw(17)<<r.charged.finite.real()
+                     <<std::setw(17)<<r.loop.finite.real()<<'\n';
+            }
+            std::cout<<table.str();
+            return 0;
+#else
+            throw std::invalid_argument("Build with HEPCAT_SM_PAIR=ON for weak box integrals");
+#endif
+        }
         if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--closed") {
             using namespace hepcat::sm_loop;
             const hepcat::model sm(argv[1],1,"SM",4);
@@ -473,7 +499,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --weak-boxes | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);

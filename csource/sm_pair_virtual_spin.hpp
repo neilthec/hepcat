@@ -34,8 +34,8 @@ template<class T> struct external_line {
         bool flips;
         matrix at(int i) const {return flips?x:x.at(i);}
     };
-    T join(const insertion& a,const insertion& b,matrix momentum,T constant) const {
-        const matrix mass{m*constant,0,0,m*constant};
+    T join(const insertion& a,const insertion& b,matrix momentum,T constant,T internal_mass) const {
+        const matrix mass{internal_mass*constant,0,0,internal_mass*constant};
         T total{};
         for (int i:{0,1}) for (int j:{0,1}) {
             const int u=i^a.flips,v=j^b.flips;
@@ -170,18 +170,12 @@ template<class T> struct virtual_spin {
         return r;
     }
 
-    template<class Sink> void sew(connection c,Sink add) const {
-        const auto end=c.crossed?T(-1)*Q:P;
+    // The two open fermion lines are affine in the same loop momentum.
+    // Keep the constant and momentum slots independent until contraction.
+    template<class Term,class Sink>
+    void moments(bool crossed,Term term,Sink add) const {
+        const auto end=crossed?T(-1)*Q:P;
         const std::array<matrix,3> shifts{T(-1)*p,T(-1)*L,end};
-        auto term=[&](T a,matrix x,T b,matrix y) {
-            const auto r=a*p-x;
-            const auto R=c.crossed?b*Q-y:b*P+y;
-            return pair(c.first,[&](const insertion& A,const insertion& B){
-                return pair(c.second,[&](const insertion& C,const insertion& D) {
-                    return initial.join(C,A,r,a)*final.join(c.crossed?B:D,c.crossed?D:B,R,b);
-                });
-            });
-        };
         add(0,0,term(1,{},1,{}));
         add(-1,-1,trace<T>([&](matrix a,matrix b){return term(0,a,0,b);}));
         for (int i=1;i<=3;++i) {
@@ -193,6 +187,25 @@ template<class T> struct virtual_spin {
                 add(i,j,i==j?r:r+term(0,y,0,x));
             }
         }
+    }
+
+    template<class Pair,class Sink>
+    void sew_product(bool crossed,T upper_mass,T lower_mass,Pair join_pair,Sink add) const {
+        moments(crossed,[&](T a,matrix x,T b,matrix y) {
+            const auto r=a*p-x;
+            const auto R=crossed?b*Q-y:b*P+y;
+            return join_pair(0,[&](const insertion& A,const insertion& B){
+                return join_pair(1,[&](const insertion& C,const insertion& D) {
+                    return initial.join(C,A,r,a,upper_mass)*
+                           final.join(crossed?B:D,crossed?D:B,R,b,lower_mass);
+                });
+            });
+        },add);
+    }
+    template<class Sink> void sew(connection c,Sink add) const {
+        sew_product(c.crossed,k.beam_mass,k.m,[&](int i,auto product) {
+            return pair(i?c.second:c.first,product);
+        },add);
     }
 };
 } // namespace hepcat::sm_loop::pair_detail

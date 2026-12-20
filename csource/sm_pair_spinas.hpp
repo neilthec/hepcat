@@ -6,8 +6,9 @@ namespace hepcat::sm_loop {
 
 // Choose the spin sums from the masses in the supplied parameter set.
 // With both masses nonzero, the linked project supplies the photonic
-// correction. Its optional closed-fermion correction requires a matching
-// elementary model. Other electroweak loop corrections are excluded.
+// correction. A matching elementary model enables closed fermion loops
+// and the separate weak four-link diagnostic. Only the photonic and
+// closed fermion terms enter the combined inclusive rate.
 void write_pair_spinas(const model&,const std::string& beam,const std::string& field,
                        const std::filesystem::path& directory,ew_inputs);
 

@@ -141,6 +141,10 @@ int main() try {
             }
             contractions({0,0,h,h,250000,t},{w,0,w,0},mu);
             contractions({0,0,h,h,250000,t},{z,0,z,h},mu);
+            // Both opposite massive links on the open cut. Include
+            // unequal exchanged masses and a nonzero incident mass.
+            contractions({9,9,h,h,250000,t},{w,9,z,h},mu);
+            contractions({9,9,9,9,250000,t},{z,9,z,9},mu);
             auto box=pair_integrals({0,0,0,0,250000,t},{w,0,w,h},mu);
             compare("finite integral",box.scalar,{0,0,0,finite_massless_box(250000,t,w,w,h)},1.e-10L);
         }

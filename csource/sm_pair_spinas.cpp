@@ -114,6 +114,7 @@ void emit_closed(std::ostream& out,const ew_inputs& in) {
     out<<R"cpp(#pragma once
 #include "pair_photonic.hpp"
 #include "sm_pair_closed.hpp"
+#include "sm_pair_weak_box.hpp"
 #include "model.hpp"
 #include <limits>
 
@@ -133,6 +134,7 @@ struct photonic_and_closed_rate {
 class photonic_and_closed : public photonic {
     hepcat::model sm_;
     hepcat::sm_loop::closed_pair closed_;
+    hepcat::sm_loop::weak_box_pair weak_;
 
     hepcat::sm_loop::ew_inputs checked_inputs() const {
         const auto saved=inputs(),current=hepcat::sm_loop::model_ew_inputs(sm_);
@@ -171,7 +173,14 @@ class photonic_and_closed : public photonic {
 
   public:
     explicit photonic_and_closed(const hepcat::model& sm)
-        :sm_(sm),closed_(sm_,beam,field,checked_inputs()) {}
+        :sm_(sm),closed_(sm_,beam,field,checked_inputs()),
+         weak_(sm_,beam,field,inputs()) {}
+
+    // Two massive links joining the open lines. This split is gauge
+    // dependent. Keep this diagnostic out of the inclusive rate.
+    hepcat::sm_loop::weak_box_result weak_boxes() const {
+        return weak_.evaluate(s(),cosine());
+    }
 
     hepcat::sm_loop::closed_pair_result closed_result() const {
         return closed_.evaluate(s(),cosine());
@@ -257,14 +266,18 @@ int main(int argc,char** argv) try {
 )cpp";
     if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
     const bool with_closed=argc>1 && std::string(argv[1])=="--with-closed";
-    const int first=with_closed?3:1;
+    const bool boxes=argc>1 && std::string(argv[1])=="--weak-boxes";
+    const bool needs_model=with_closed || boxes;
+    const int first=needs_model?3:1;
+    if (boxes && (argc<3 || argc>5))
+        throw std::invalid_argument("Usage: pair-run --weak-boxes models [energy_GeV [cosine]]");
     if (with_closed && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
-    if (!with_closed && argc>5)
+    if (!needs_model && argc>5)
         throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine [order [mu_GeV]]]]");
     pair_project::photonic ordinary;
     std::optional<pair_project::photonic_and_closed> extended;
-    if (with_closed) extended.emplace(hepcat::model(argv[2],1,"SM",4));
+    if (needs_model) extended.emplace(hepcat::model(argv[2],1,"SM",4));
     pair_project::photonic& process=extended?*extended:ordinary;
 #else
     constexpr int first=1;
@@ -286,14 +299,25 @@ int main(int argc,char** argv) try {
     out<<R"cpp(    if (!(energy>0)) throw std::invalid_argument("Expected positive energy");
     const ldouble s=energy*energy;
     process.set_kinematics(s,z);
-    const auto x=(s-4*process.mass()*process.mass())/8;
-    const auto photon=process.radiation(s,x,x,0.2L,0.7L);
     std::cout<<std::setprecision(16)
              <<"Beam "<<pair_project::beam<<", final pair "<<pair_project::field
              <<", beam mass "<<process.beam_mass()<<" GeV, final mass "<<process.mass()<<" GeV"
              <<", energy "<<energy<<" GeV, cos(theta) "<<z<<'\n'
-             <<"Born square                 "<<process.amp2()<<'\n'
-             <<"Real event, x = y = "<<x<<" GeV^2, beam cosine 0.2, azimuth 0.7 rad\n"
+             <<"Born square                 "<<process.amp2()<<'\n';
+#ifdef PAIR_PHOTONIC
+    if (boxes) {
+        const auto result=extended->weak_boxes();
+        std::cout<<"Weak four-link interference with the Born amplitude\n"
+                 <<"  Neutral                   "<<result.neutral.finite.real()<<'\n'
+                 <<"  Charged                   "<<result.charged.finite.real()<<'\n'
+                 <<"  Sum                       "<<result.loop.finite.real()<<'\n'
+                 <<"This gauge-dependent diagnostic is excluded from the inclusive rate.\n";
+        return 0;
+    }
+#endif
+    const auto x=(s-4*process.mass()*process.mass())/8;
+    const auto photon=process.radiation(s,x,x,0.2L,0.7L);
+    std::cout<<"Real event, x = y = "<<x<<" GeV^2, beam cosine 0.2, azimuth 0.7 rad\n"
              <<"  Initial emission [GeV^-2] "<<photon.initial<<'\n'
              <<"  Final emission   [GeV^-2] "<<photon.final<<'\n'
              <<"  Interference     [GeV^-2] "<<photon.interference<<'\n'

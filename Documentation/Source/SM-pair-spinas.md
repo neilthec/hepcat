@@ -7,7 +7,8 @@ fermions are stable. The stand-alone build evaluates the Born and
 resolved real matrix elements. Linking the same project to HEPCAT
 adds the photonic virtual correction and the integrated rate. With
 `--with-closed` the linked program also evaluates the closed-fermion
-correction to neutral exchange.
+correction to neutral exchange. Use `--weak-boxes` to examine the weak
+four-link contribution separately at a single angle.
 
 ## Generate and run the example
 
@@ -201,6 +202,44 @@ At 500 GeV with the same inputs, the closed-fermion contribution is
 $+2.481814\times10^{-10}$ GeV$^{-2}$. Adding it to the Born plus
 photonic rate gives $1.707089\times10^{-9}$ GeV$^{-2}$.
 
+## Inspect the weak four-link terms
+
+For the same model and event, join the two fermion lines with two
+massive neutral exchanges or with a charged pair. The charged
+contribution uses the weak partner of each external fermion on its
+internal link. In top production the outgoing line contains a bottom.
+For bottom production it contains a top. This changes both the mass in
+the integral and the spinor contractions.
+
+```sh
+"$p/photonic/pair-run" --weak-boxes models 500 0.3
+```
+
+This command prints the Born square, the neutral and charged
+interferences and their sum for one two-body event. Use the linked
+project above for either the momentum or the invariant input.
+
+```cpp
+#include "pair_closed.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+pair_project::photonic_and_closed process(sm);
+process.set_kinematics(500.L*500.L,0.3L);
+const auto boxes=process.weak_boxes();
+const auto spin=boxes.helicity({-1,1,-1,1});
+const auto amplitude=spin.loop.finite;
+const auto interference=boxes.loop.finite.real();
+```
+
+The signed complex amplitude uses the scattering plane convention
+and the same order of helicities as the photonic term. For either
+`spin` or `boxes`, select `neutral` or `charged` in place of `loop`
+to isolate each contribution. The interference includes the color
+sum, the initial spin average and the full photon, $Z$ and Higgs tree.
+The weak four-link terms alone depend on the gauge decomposition.
+The inclusive rate above excludes them. A physical weak correction
+requires the remaining terms in the same decomposition.
+
 ## Separate massless-beam benchmark
 
 The explicit `--spinas-massless` export uses the inputs of the
@@ -248,6 +287,13 @@ reference](../../tests/checks/ew-photonic-madloop/README.md). It also
 checks the closed-fermion interference directly at the 21 electron points
 in the [MadLoop and on-shell comparison](../../tests/checks/ew-fermion-pair-madloop/README.md).
 See [closed fermions](SM-pair-closed.md) for the symbolic amplitudes.
+
+For the weak four-link terms the test generates both top and bottom
+projects. For each final pair it checks all 16 helicities against the
+direct HEPCAT evaluation at three energies. It then passes momenta to the
+SPINAS projects and compares each interference with [MadLoop](../../tests/checks/ew-weak-box-madloop/README.md)
+at seven angles for each of 400, 500 and 750 GeV.
+
 In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation
 at the same integration order.

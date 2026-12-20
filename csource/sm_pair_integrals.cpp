@@ -10,6 +10,10 @@ extern "C" int hepcat_pair_tensor(int,const long double*,const long double*,
                                   long double,long double*);
 
 namespace hepcat::sm_loop {
+namespace pair_detail {
+void pair_absorptive_cut(pair_tensor&,const std::vector<long double>&,
+                         const std::vector<long double>&);
+}
 
 pair_tensor pair_integrals(const std::vector<long double>& s,
                            const std::vector<long double>& m2,long double mu) {
@@ -47,6 +51,7 @@ pair_tensor pair_integrals(const std::vector<long double>& s,
         for (unsigned j=0;j<=i;++j)
             out.tensor[i][j]=out.tensor[j][i]=entry(slot++);
     }
+    pair_detail::pair_absorptive_cut(out,s,m2);
     return out;
 }
 

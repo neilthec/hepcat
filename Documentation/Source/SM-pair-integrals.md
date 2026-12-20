@@ -77,3 +77,32 @@ At zero momentum with both internal masses zero the bubble has
 The SM and QED interfaces serialize their COLLIER calls. The
 coefficient evaluation restores the previous mode, scales and pole
 constants before returning.
+
+
+## Imaginary part from two-particle phase space
+
+For the invariant list $(a,a,b,b,s,t)$ and squared masses $(U,a,V,b)$,
+take $U,V>0$, a physical scattering angle with $t<0$ and open external
+pairs. When $\sqrt{s}>\sqrt U+\sqrt V$, only the opposite massive links
+can produce an imaginary part. In `pair_integrals` we evaluate it
+directly. This avoids the loss of precision seen when the two fermions
+have very different masses. Other kinematics retain the ordinary
+integral backend.
+
+Set $A=(s-U-V)/2$ and $q^2=(A^2-UV)/s$. Combining the uncut denominators
+with weights $x,1-x$ leaves an angular integral of the inverse square.
+The angular average of its scalar part has denominator
+
+$$
+ \Delta=UV+4q^2\,[xa+(1-x)b-x(1-x)t].
+$$
+
+Thus $\operatorname{Im}D_0=2\pi q/\sqrt{s}\int_0^1 dx/\Delta$.
+The two first angular moments give the vector and rank-two coefficients
+in the same chord basis. We use a series when the weighted spatial
+momentum tends to zero. Each half interval uses a logarithmic change of
+variable at the outer endpoint. Independent quadrature orders must agree
+before accepting the moments. Only the imaginary parts of the finite
+coefficients change. Pole coefficients and real parts are untouched.
+The [massive weak example](SM-pair-weak-box.md) includes a comparison
+with binary128 reference integrals and MadLoop.

@@ -4,6 +4,7 @@
 #include "pair_nlo.hpp"
 #elif defined(PAIR_PHOTONIC)
 #include "pair_closed.hpp"
+#include "sm_pair_spinas.hpp"
 #include "model.hpp"
 #endif
 
@@ -29,14 +30,16 @@ R compare(R x,R y,const std::string& label,R tolerance=1.e-11L) {
     return y?discrepancy/std::abs(y):discrepancy;
 }
 
-template<class F> void events(const std::string& file,int expected,F test) {
+template<class F> void events(const std::string& file,int expected,F test,
+                              const std::string& channel="et") {
     std::ifstream input(file);
     std::string line;
     check(bool(std::getline(input,line)),"Missing "+file);
     int count=0;
+    const auto prefix=channel+",";
     while(std::getline(input,line)) {
-        if (line.rfind("et,",0)!=0) continue;
-        auto values=line.substr(3);
+        if (line.rfind(prefix,0)!=0) continue;
+        auto values=line.substr(prefix.size());
         std::replace(values.begin(),values.end(),',',' ');
         std::istringstream row(values);
         count+=test(row,line);
@@ -89,6 +92,54 @@ void radiation(pair_project::pair& p,const std::string& file) {
              <<", away from soft and collinear limits "<<regular<<'\n';
 }
 #ifdef PAIR_PHOTONIC
+void weak_loop(const hepcat::model& sm,const std::string& references) {
+    using namespace hepcat::sm_loop;
+    const auto in=model_ew_inputs(sm);
+    pair_project::photonic_and_closed p(sm);
+    const weak_box_pair direct(sm,pair_project::beam,pair_project::field,in);
+    const auto process=std::string(pair_project::beam)+pair_project::field;
+    auto check_boxes=[](const auto& x,const auto& y) {
+        compare(x.born,y.born,"Weak four-link Born");
+        auto piece=[](const ct_value& a,const ct_value& b) {
+            for (const auto& pole:{a.uv,a.ir,b.uv,b.ir})
+                check(std::abs(pole)<1.e-14L,"Unexpected weak four-link pole");
+            compare(a.finite.real(),b.finite.real(),"Weak four-link real part");
+            compare(a.finite.imag(),b.finite.imag(),"Weak four-link imaginary part");
+        };
+        piece(x.neutral,y.neutral);
+        piece(x.charged,y.charged);
+        piece(x.loop,y.loop);
+    };
+    for (R z:{-0.64L,0.3L,0.79L}) {
+        const R e=z<0?400:z<0.5L?500:750;
+        p.set_kinematics(e*e,z);
+        const auto generated=p.weak_boxes(),ref=direct.evaluate(e*e,z);
+        compare(generated.born,p.amp2(),"SPINAS weak four-link Born");
+        check_boxes(generated,ref);
+        for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1})
+            check_boxes(generated.helicity({a,b,c,d}),ref.helicity({a,b,c,d}));
+    }
+    for (const std::string part:{"neutral","charged"}) {
+        R worst=0;
+        events(references+"/ew-weak-box-madloop/"+part+".csv",21,
+               [&](auto& row,const auto& line) {
+            R e,z,mu,born,d,single,f;
+            row>>e>>z>>mu>>born>>d>>single>>f;
+            born_point(p,e,z);
+            const auto v=p.weak_boxes();
+            const auto& x=part=="neutral"?v.neutral:v.charged;
+            compare(p.amp2(),born,line);
+            compare(v.born,born,line);
+            check(std::abs(d)+std::abs(single)<1.e-14L*born,"Unexpected MadLoop pole");
+            compare(x.finite.real(),f,line);
+            worst=std::max(worst,std::abs(x.finite.real()-f)/born);
+            return 1;
+        },process);
+        std::cout<<process<<" 21 "<<part<<" weak four-link MadLoop points. Maximum finite difference / Born "
+                 <<worst<<'\n';
+    }
+}
+
 void physical_loop(const char* models,const std::string& references) {
     // The export is a numerical snapshot. Build a separate evaluator
     // directly from the model, changing energy, angle and scale.
@@ -215,7 +266,20 @@ void physical_loop(const char* models,const std::string& references) {
 } // namespace
 
 int main(int argc,char** argv) try {
+#ifdef PAIR_PHOTONIC
+    check(argc==3 || argc==4,"Expected models, references and an optional second project directory");
+    const hepcat::model sm(argv[1],1,"SM",4);
+    if (argc==3) {
+        check(std::string(pair_project::field)=="b","Missing generated bottom project");
+        weak_loop(sm,argv[2]);
+        return 0;
+    }
+    check(std::string(pair_project::field)=="t","Missing generated top project");
+    weak_loop(sm,argv[2]);
+    hepcat::sm_loop::write_pair_spinas(sm,"e","b",argv[3],hepcat::sm_loop::model_ew_inputs(sm));
+#else
     check(argc==3,"Expected model directory and reference data directory");
+#endif
     const auto common=std::string(argv[2])+"/ew-charged-pair-madloop/";
     R born=0;
 #ifdef PAIR_NLO

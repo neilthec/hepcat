@@ -25,6 +25,9 @@ struct pair_tensor {
 // {s01,s12,s23,s30,s02,s13}, with two, three or four squared
 // masses in cyclic order. mu is the common, unsquared UV and IR scale.
 // No couplings, 1/(16 pi^2) or external spinors are included.
+// For two massive opposite links with their adjacent fermions on the
+// matching external mass shells and a spacelike other diagonal, the
+// absorptive moments above threshold come directly from the two-body cut.
 pair_tensor pair_integrals(const std::vector<long double>& invariants,
                            const std::vector<long double>& squared_masses,
                            long double mu);

@@ -14,7 +14,8 @@ For two open lines see [electroweak four-fermion scattering](../Documentation/So
 [massive pair production](../Documentation/Source/SM-massive-pair.md),
 [model-mass radiation](../Documentation/Source/SM-pair-photon.md),
 [virtual photons and inclusive rates](../Documentation/Source/SM-pair-virtual.md),
-[closed fermion loops with both external masses](../Documentation/Source/SM-pair-closed.md) and
+[closed fermion loops with both external masses](../Documentation/Source/SM-pair-closed.md),
+[massive weak exchanges](../Documentation/Source/SM-pair-weak-box.md) and
 [SPINAS output for both beams](../Documentation/Source/SM-pair-spinas.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,

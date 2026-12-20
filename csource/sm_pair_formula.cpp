@@ -2,7 +2,7 @@
 #include "sm_neutral_exchange.hpp"
 #include "sm_pair_spin.hpp"
 #include "sm_symbolic_inputs.hpp"
-#include "loop_sewing.hpp"
+#include "sm_pair_cycles.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -28,23 +28,11 @@ massive_pair_formula sew_massive_pair(const model& sm,const std::string& beam,
         {sew_massive_exchange(sm,field,"A.+"),sew_massive_exchange(sm,field,"Z")},{},{beam}};
     Algebra ar(&sm.algebra());
     symbolic::inputs inputs(sm,ar);
-    loop_sewing::planner plan(sm);
-    loop_sewing::options opt;
-    opt.proper_only=true;
-    auto anti=[&](const std::string& n){return plan.conjugate(n);};
-    plan.for_each_configuration({beam,f.antiname,field,g.antiname},[&](const auto& config) {
-        const auto& c=config.loop.corners;
-        require(c.size()==4 && !config.loop.closed_fermion,"Expected two open lines");
-        const int step=sm.particle(c[0].next).spin2==1?1:3;
-        auto link=[&](unsigned i){return step==1?c[i].next:anti(c[3-i].next);};
-        require(c[step].leaves==2,"Unexpected second fermion pairing");
-        const bool crossed=c[2].leaves==4;
-        const auto& x=sm.particle(link(0));
-        const auto& y=sm.particle(link(2));
-        const auto A=link(3),B=link(1);
+    pair_detail::pair_cycles(sm,f,g,[&](const auto& x,const auto& y,const auto& A,const auto& B,
+                                       const auto& lowerA,const auto& lowerB,bool crossed) {
         const auto& u=sm.particle(A);
         const auto& v=sm.particle(B);
-        if (!u.spin2 || !v.spin2) return true; // vanishing beam Yukawa
+        if (!u.spin2 || !v.spin2) return; // vanishing beam Yukawa
         require(u.spin2==2 && v.spin2==2 && u.color==1 && v.color==1,
                 "Two electroweak vector links required");
         auto weights=[&](const auto& a,const auto& b,const auto& boson) {
@@ -52,7 +40,7 @@ massive_pair_formula sew_massive_pair(const model& sm,const std::string& beam,
             return std::array<Id,2>{g.first,g.second};
         };
         const auto a=weights(f,x,A),b=weights(f,x,B);
-        const auto d=weights(g,y,crossed?B:anti(A)),e=weights(g,y,crossed?A:anti(B));
+        const auto d=weights(g,y,crossed?lowerB:lowerA),e=weights(g,y,crossed?lowerA:lowerB);
         pair_cycle link_pair{A,B,y.name,crossed,{}};
         for (int h:{0,1}) for (int i:{0,1}) for (int j:{0,1}) {
             const auto w=ar.mul({a[h],b[h],d[i],e[j]});
@@ -61,8 +49,7 @@ massive_pair_formula sew_massive_pair(const model& sm,const std::string& beam,
         }
         out.light.push_back(x.name);
         if (!link_pair.weights.empty()) out.cycles.push_back(std::move(link_pair));
-        return true;
-    },opt);
+    });
     require(!out.cycles.empty(),"No connecting cycles found");
     return out;
 }

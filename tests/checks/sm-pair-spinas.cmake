@@ -26,6 +26,15 @@ foreach(mode IN ITEMS physical photonic massless)
     file(APPEND "${src}/CMakeLists.txt"
         "\nadd_executable(verify \"${CMAKE_CURRENT_LIST_DIR}/sm-pair-spinas.cpp\")\n"
         "target_link_libraries(verify PRIVATE pair-core)\n")
+    if(mode STREQUAL "photonic")
+        # The top comparison writes a second project for the opposite
+        # charged-current orientation. Use its headers with the same core.
+        set(bottom "${src}/bottom")
+        file(APPEND "${src}/CMakeLists.txt"
+            "add_executable(verify_bottom EXCLUDE_FROM_ALL \"${CMAKE_CURRENT_LIST_DIR}/sm-pair-spinas.cpp\")\n"
+            "target_include_directories(verify_bottom BEFORE PRIVATE \"${bottom}\")\n"
+            "target_link_libraries(verify_bottom PRIVATE pair-core)\n")
+    endif()
     run_checked("${CMAKE_COMMAND}" -S "${src}" -B "${build}" -DCMAKE_BUILD_TYPE=Release
         "-DSPINAS_ROOT=${SPINAS_ROOT}" "${hepcat}")
     run_checked("${CMAKE_COMMAND}" --build "${build}" --parallel 2)
@@ -38,6 +47,7 @@ foreach(mode IN ITEMS physical photonic massless)
         if(mode STREQUAL "photonic")
             run_checked("${build}/pair-run")
             run_checked("${build}/pair-run" --with-closed "${root}/models" 500 0.3 32)
+            run_checked("${build}/pair-run" --weak-boxes "${root}/models" 500 0.3)
 
             # A spectator mass changes the loop even though the two
             # external spinor lines and all their couplings still agree.
@@ -49,16 +59,24 @@ foreach(mode IN ITEMS physical photonic massless)
             file(READ "${root}/models/vars1.mdl" variables)
             string(REGEX REPLACE "Mm +[|][^|]+[|]" "Mm      |0.11         |" changed "${variables}")
             file(WRITE "${other}/vars1.mdl" "${changed}")
-            execute_process(COMMAND "${build}/pair-run" --with-closed "${other}"
-                RESULT_VARIABLE status ERROR_VARIABLE why)
-            if(status STREQUAL "0" OR NOT why MATCHES "Model inputs differ")
-                message(FATAL_ERROR "Failed to reject a changed spectator mass. ${why}")
-            endif()
+            foreach(option IN ITEMS --with-closed --weak-boxes)
+                execute_process(COMMAND "${build}/pair-run" "${option}" "${other}"
+                    RESULT_VARIABLE status ERROR_VARIABLE why)
+                if(status STREQUAL "0" OR NOT why MATCHES "Model inputs differ")
+                    message(FATAL_ERROR "${option} did not reject a changed spectator mass. ${why}")
+                endif()
+            endforeach()
         else()
             run_checked("${build}/pair-run" 500 0.3)
         endif()
     endif()
-    run_checked("${build}/verify" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
+    if(mode STREQUAL "photonic")
+        run_checked("${build}/verify" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}" "${bottom}")
+        run_checked("${CMAKE_COMMAND}" --build "${build}" --target verify_bottom)
+        run_checked("${build}/verify_bottom" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
+    else()
+        run_checked("${build}/verify" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
+    endif()
 endforeach()
 
 # Preserve failed runs for diagnosis, discard successful generated projects.
