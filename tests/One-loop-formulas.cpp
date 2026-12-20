@@ -11,6 +11,7 @@
 // "$f" models sm closed.e.t.-+-+.loop mathematica > tests/results/closed.wl
 // "$f" models sm ewpair.e.t.-+-+.loop latex > tests/results/ew-virtual.tex
 // "$f" models sm ww.e.-+00.loop mathematica > tests/results/ww.wl
+// "$f" models sm wwcurrent.e.-+00.loop latex > tests/results/current.tex
 // For ewpair choose tree, photonic, weak or loop for a single helicity.
 // "$f" models sm weakpair.e.t.-+-+.loop latex > tests/results/weak-pair.tex
 // For weakpair, replace loop by born, bosonic, external, boxes,
@@ -52,6 +53,7 @@
 #include "sm_pair_weak.hpp"
 #include "sm_pair_nlo.hpp"
 #include "sm_ww_closed.hpp"
+#include "sm_ww_current.hpp"
 #include "sm_charged_photon.hpp"
 #include <sstream>
 #include "sm_initial.hpp"
@@ -103,16 +105,32 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
-    if (field=="ww") {
+    if (field=="ww" || field=="wwcurrent") {
         std::istringstream source(part);
         std::string beam,spin,piece;
         if (!std::getline(source,beam,'.') || !std::getline(source,spin,'.') ||
             !std::getline(source,piece,'.') || !source.eof() || spin.size()!=4 ||
             spin.substr(0,2).find_first_not_of("+-")!=std::string::npos ||
             spin.substr(2).find_first_not_of("+-0")!=std::string::npos)
-            throw std::invalid_argument("Use ww.e.-+00.loop for the closed-fermion correction");
+            throw std::invalid_argument("Use ww.e.-+00.loop or wwcurrent.e.-+00.loop");
         ww_spins h{};
         for (unsigned i=0;i<4;++i) h[i]=(i<2?1:2)*(spin[i]=='+'?1:spin[i]=='-'?-1:0);
+        if (field=="wwcurrent") {
+            const auto v=sew_ww_current(table,beam,h);
+            if (piece=="born") return print(v.born,fmt);
+            if (piece=="exchange") return print(v.exchange,fmt);
+            if (piece=="shifts") return print(v.shifts,fmt);
+            if (piece=="loop") return print(v.loop,fmt);
+            auto show=[&](const auto& sector,const std::string& name){
+                if (piece==name) {print(sector.full,fmt);return true;}
+                if (piece==name+"_dual") {print(sector.projected,fmt);return true;}
+                return false;
+            };
+            if (show(v.fermion,"fermion") || show(v.charged,"charged") ||
+                show(v.neutral,"neutral") || show(v.scalar,"scalar") ||
+                show(v.photon,"photon") || show(v.partner,"partner")) return;
+            throw std::invalid_argument("Choose born, exchange, shifts, loop or a charged-current product");
+        }
         const auto w=sew_ww_closed(table,beam,h);
         if (piece=="born") return print(w.born,fmt);
         if (piece=="triangles") return print(w.triangles,fmt);

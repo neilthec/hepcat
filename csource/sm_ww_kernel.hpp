@@ -32,7 +32,7 @@ template<class T> struct input {
     std::vector<path<T>> paths;
 };
 template<class T,class Get>
-input<T> inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
+input<T> tree_inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
     symbolic::inputs d(sm,a);
     const auto& f=sm.particle(beam);
     if (f.name!=beam || f.spin2!=1 || f.color!=1 || f.mass=="0")
@@ -42,12 +42,17 @@ input<T> inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
     const auto yuk=d.coupling(f,f,"h");
     if (photon.first!=photon.second || yuk.first!=yuk.second)
         throw std::invalid_argument("Expected a vector charge and scalar Yukawa coupling");
-    const auto pi=get(a.atom("Pi"));
-    const auto unit=1/(16*pi*pi);
-    input<T> out{get(d.mass(beam)),get(d.mass("W+")),get(d.mass("Z")),get(d.mass("h")),
+    return {get(d.mass(beam)),get(d.mass("W+")),get(d.mass("Z")),get(d.mass("h")),
         get(a.call("Power",{a.integer(2),a.exact(mpq_class(1,2))})),
         get(d.vector_triplet("A.+")),get(d.vector_triplet("Z")),0,
         get(yuk.first),get(d.vector_higgs("W+")),get(photon.first),get(z.first),get(z.second),{}};
+}
+template<class T,class Get>
+input<T> inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
+    auto out=tree_inputs<T>(sm,beam,a,get);
+    symbolic::inputs d(sm,a);
+    const auto pi=get(a.atom("Pi"));
+    const auto unit=1/(16*pi*pi);
     loop_sewing::planner plan(sm);
     loop_sewing::options opt;
     opt.proper_only=true;

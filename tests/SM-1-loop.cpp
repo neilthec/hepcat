@@ -17,7 +17,8 @@
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
 // Use ww for the closed fermion contribution to W pair production.
-// Use ww --spinas DIR for the linked SPINAS project.
+// Use ww --current for the open charged-current contribution including its poles.
+// Use ww --spinas DIR for the linked SPINAS project with both contributions.
 // Use pairs --ew-rate for the integrated electroweak calculation with one photon.
 // tests/results/higgs/hepcat-sm-loop models pairs --ew-rate
 // Use pairs --weak for the combined virtual weak correction, including
@@ -45,6 +46,7 @@
 #include "sm_pair_spinas.hpp"
 #include "sm_ww_spinas.hpp"
 #include "sm_ww_closed.hpp"
+#include "sm_ww_current.hpp"
 #include "sm_pair_radiation.hpp"
 #include "sm_pair_virtual.hpp"
 #include "sm_pair_closed.hpp"
@@ -388,7 +390,23 @@ int main(int argc, char** argv) {
                 std::cout<<"Wrote the linked W pair SPINAS project to "<<argv[4]<<"\n";
                 return 0;
             }
-            if (argc!=3) throw std::invalid_argument("Use ww or ww --spinas DIR");
+#ifdef HEPCAT_SM_PAIR
+            if (argc==4 && std::string(argv[3])=="--current") {
+                const ww_current process(sm,"e",in);
+                std::cout<<"e- e+ -> W- W+, charged current only, zero widths\n"
+                         <<"Spin averages of 2 B*V before flux. Other virtual terms and real radiation remain.\n"
+                         <<"Energy (GeV)   cos(theta)           Born          UV pole          IR pole"
+                         <<"       Re finite       Im finite\n"<<std::setprecision(9);
+                for (int E:{400,500,750}) for (long double z:{-.64L,.30L,.79L}) {
+                    const auto r=process.evaluate(E*E,z);
+                    std::cout<<std::setw(10)<<E<<std::setw(13)<<z<<std::setw(16)<<r.born
+                             <<std::setw(17)<<r.loop.uv.real()<<std::setw(17)<<r.loop.ir.real()
+                             <<std::setw(17)<<r.loop.finite.real()<<std::setw(16)<<r.loop.finite.imag()<<"\n";
+                }
+                return 0;
+            }
+#endif
+            if (argc!=3) throw std::invalid_argument("Use ww, ww --current or ww --spinas DIR");
 #ifdef HEPCAT_SM_PAIR
             const closed_ww process(sm,"e",in);
             std::cout<<"e- e+ -> W- W+ with model 1 masses, zero widths\n"

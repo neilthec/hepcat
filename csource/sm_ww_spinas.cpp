@@ -56,6 +56,7 @@ void emit(std::ostream& out,const std::string& beam,ew_inputs in,ww_spinas_detai
     out<<R"cpp(#pragma once
 #include "sm_ww_spinas.hpp"
 #include "sm_ww_closed.hpp"
+#include "sm_ww_current.hpp"
 #include "model.hpp"
 #include <spinas.h>
 #include <algorithm>
@@ -114,6 +115,8 @@ class pair : public spinas::process {
     ew_inputs in_;
     closed_ww correction_;
     std::optional<closed_ww_result> loop_;
+    std::optional<ww_current> current_;
+    std::optional<ww_current_result> event_;
     std::array<cdouble,36> born_{};
     long double s_{},z_{};
 
@@ -149,6 +152,7 @@ class pair : public spinas::process {
     void set_kinematics(long double s,long double z) {
         s_=0;
         loop_.reset();
+        event_.reset();
         const auto m=in_.mw;
         if (!(std::isfinite(s) && s>4*m*m && s>4*w.mass*w.mass && std::abs(z)<1
               && s!=in_.mz*in_.mz && s!=in_.mh*in_.mh))
@@ -187,6 +191,7 @@ class pair : public spinas::process {
                      const ldouble r[]) override {
         s_=0;
         loop_.reset();
+        event_.reset();
         for (auto p:{a,b,q,r}) if (!(p[0]>0))
             throw std::invalid_argument("Require future-directed external momenta");
         for (int j=0;j<4;++j)
@@ -225,6 +230,23 @@ class pair : public spinas::process {
     }
     long double virtual_amp2() {return interference().real();}
 
+    // This partial virtual correction has poles. Keep them separate.
+    const ww_current_result& current_result() {
+        require_point();
+        if (!current_) current_.emplace(sm_,beam,in_);
+        if (!event_) event_=current_->evaluate(s_,z_);
+        return *event_;
+    }
+    ct_value current_amp(spin h) {return current_result().helicity(h).loop;}
+    ct_value current_interference() {
+        ct_value sum;
+        for (int i:{-1,1}) for (int j:{-1,1}) for (int l:{-2,0,2}) for (int r:{-2,0,2}) {
+            const spin h{i,j,l,r};
+            sum=sum+ct_value(std::conj(amp(h))/2.L)*current_amp(h);
+        }
+        return sum;
+    }
+
     // Linked HEPCAT angular integral, in GeV^-2. The closed-fermion
     // interference is a correction only. The saved event does not change.
     auto integrate(long double s,unsigned order=32) const {
@@ -240,9 +262,10 @@ constexpr auto example=R"cpp(#include "ww.hpp"
 #include <iomanip>
 int main(int argc,char** argv) try {
     const bool rate=argc>1 && std::string(argv[1])=="--rate";
-    const int first=rate?2:1;
+    const bool current=argc>1 && std::string(argv[1])=="--current";
+    const int first=rate || current?2:1;
     if (argc<=first || argc>first+3)
-        throw std::invalid_argument("Usage: ww-run models [energy_GeV [cosine]]\n"
+        throw std::invalid_argument("Usage: ww-run [--current] models [energy_GeV [cosine]]\n"
                                     "       ww-run --rate models [energy_GeV [order]]");
     auto number=[](const char* arg) {
         std::size_t used=0;
@@ -269,6 +292,20 @@ int main(int argc,char** argv) try {
     const auto z=argc>first+2?number(argv[first+2]):.3L;
     m.set_kinematics(E*E,z);
     const ww_project::spin h{-1,1,0,0};
+    if (current) {
+        const auto a=m.current_amp(h),b=m.current_interference();
+        std::cout<<std::setprecision(16)
+           <<"Open charged current. Includes on-shell shifts. Partial virtual result.\n"
+           <<"Beam "<<ww_project::beam<<", W- W+, energy "<<E<<" GeV, cos(theta) "<<z<<"\n"
+           <<"Born amplitude (-,+,0,0)          "<<m.amp(h)<<"\n"
+           <<"UV pole                           "<<a.uv<<"\n"
+           <<"IR pole                           "<<a.ir<<"\n"
+           <<"Finite part                       "<<a.finite<<"\n"
+           <<"2 B*V, spin-averaged UV pole      "<<b.uv<<"\n"
+           <<"2 B*V, spin-averaged IR pole      "<<b.ir<<"\n"
+           <<"2 B*V, spin-averaged finite part  "<<b.finite<<"\n";
+        return 0;
+    }
     const auto v=m.virtual_amp(h);
     std::cout<<std::setprecision(16)
       <<"Beam "<<ww_project::beam<<", W- W+, energy "<<E<<" GeV, cos(theta) "<<z<<"\n"

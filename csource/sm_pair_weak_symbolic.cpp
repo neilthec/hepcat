@@ -2,7 +2,7 @@
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_photon_algebra.hpp"
 #include "sm_ew_radial.hpp"
-#include "sm_fermion_symbolic.hpp"
+#include "sm_ww_partner.hpp"
 #include "loop_sewing.hpp"
 #include "sewing_model.hpp"
 #include "validation_numeric.hpp"
@@ -12,8 +12,8 @@ namespace {
 using S=photon_detail::scalar;
 using Ch=ew_channel;
 
-// Only the charge subtraction needs a slope, at zero transfer. Retain
-// the linear coefficient there before doing the radial contractions.
+// Differentiate before fixing the transfer at either the charge
+// subtraction point or the pole of an external massive vector.
 struct jet {
     S value,slope;
     friend jet operator+(jet x,jet y) {return {x.value+y.value,x.slope+y.slope};}
@@ -30,21 +30,26 @@ struct exact_rules {
     S a,b,s,D,half;
     jet left,right;
     struct {jet B[3],A;} t;
-    exact_rules(Algebra& ar,S x,S y,S q)
+    bool slope;
+    exact_rules(Algebra& ar,S x,S y,S q,bool differentiate)
         :a(x),b(y),s(q),D(ar,ar.atom("D")),half(ar,ar.exact(mpq_class(1,2))),
-         left{tadpole(ar,x),0},right{tadpole(ar,y),0} {
-        const bool slope=s==0;
-        if (slope && (a==0 || a.get(ar)!=b.get(ar)))
-            throw std::invalid_argument("Expected equal massive links in the charge subtraction");
+         left{tadpole(ar,x),0},right{tadpole(ar,y),0},slope(differentiate) {
+        const std::vector<Id> args{s.get(ar),a.get(ar),b.get(ar)};
         for (int n=0;n<3;++n) {
-            const auto id=ar.call("LoopB"+std::to_string(n),{s.get(ar),a.get(ar),b.get(ar)});
-            t.B[n]={S(ar,id),slope ? 1/((n+2)*(n+3)*a) : S(0)};
+            const auto head="LoopB"+std::to_string(n);
+            t.B[n].value=S(ar,ar.call(head,args));
+            if (slope) {
+                // Keep soft endpoints in the continued integral. Only
+                // the equal, massive zero-transfer slope is elementary.
+                t.B[n].slope=s==0 && !(a==0) && a.get(ar)==b.get(ar)
+                    ? 1/((n+2)*(n+3)*a) : S(ar,ar.call(head+"Prime",args));
+            }
         }
-        // Integral of the one-link moment along the shifted radial pair.
+        // d A0(X)/ds = (x^2-x) B0(X) before the parameter integral.
         t.A={a*t.B[0].value+(b-a-s)*t.B[1].value+s*t.B[2].value+
              half*(a+b)-half*s/3,slope?t.B[2].value-t.B[1].value:S(0)};
     }
-    jet times(jet f) const {return {s*f.value,s==0?f.value:S(0)};}
+    jet times(jet f) const {return {s*f.value,slope?f.value+s*f.slope:S(0)};}
     jet dimension(jet f) const {return D*f;}
     jet average(jet f) const {return (1/D)*f;}
 };
@@ -78,7 +83,8 @@ struct boson_ends {
         c1=get(a.exact(2*(aa[1]+aa[2])));
     }
 
-    jet project(Ch ch,const loop_sewing::species& legs,S s,bool parallel=false) const {
+    jet project(Ch ch,const loop_sewing::species& legs,S s,bool parallel=false,
+                bool slope=false) const {
         using radial=ew_detail::radial<exact_rules>;
         using P=ew_detail::product<S>;
         const S D=get(a.atom("D")),v=get(ends.v);
@@ -96,12 +102,12 @@ struct boson_ends {
                 if (u!=r) throw std::invalid_argument("Unexpected mixed scalar closure");
                 if (u=="h") {
                     if (single) local(get(ends.scalar(4))*tadpole(a,h));
-                    else sum=sum+weight*sq(get(ends.scalar(3)))*radial(a,h,h,s).t.B[0];
+                    else sum=sum+weight*sq(get(ends.scalar(3)))*radial(a,h,h,s,slope).t.B[0];
                 } else {
                     const auto m=sq(get(ends.mass(u))),coupling=get(ends.vector_higgs(u));
                     if (single) local((D-1)*coupling*tadpole(a,m)/v);
                     else {
-                        const radial pair(a,m,m,s);
+                        const radial pair(a,m,m,s,slope);
                         const auto ll=P::symbol(ew_detail::X)-m,rr=P::symbol(ew_detail::Y)-m;
                         const auto lr=pair.half*(0-P::symbol(ew_detail::S)-ll-rr);
                         sum=sum+weight*sq(coupling)*(D*pair.t.B[0]+
@@ -113,7 +119,7 @@ struct boson_ends {
                 if (single) local(coupling*tadpole(a,h)/v);
                 else {
                     const auto m=ch==Ch::ww?w:z;
-                    sum=sum+weight*sq(coupling)*radial(a,m,h,s).close(1+(1/m)*square(el),parallel);
+                    sum=sum+weight*sq(coupling)*radial(a,m,h,s,slope).close(1+(1/m)*square(el),parallel);
                 }
             } else {
                 const S neutral=ch==Ch::aa?e*e:ch==Ch::az?e*g:g*g;
@@ -125,7 +131,7 @@ struct boson_ends {
                     if (u!="W+" && r!="W+") throw std::invalid_argument("Missing charged link");
                     const auto m=sq(get(ends.mass(u=="W+"?r:u)));
                     const S k=ch==Ch::ww?(m==0?e*e:g*g):neutral;
-                    sum=sum+weight*k*cyclic(radial(a,w,m,s),parallel);
+                    sum=sum+weight*k*cyclic(radial(a,w,m,s,slope),parallel);
                 }
             }
             return true;
@@ -133,18 +139,34 @@ struct boson_ends {
         return sum;
     }
 
-    closed_pair_factors<S> factors(S s) const {
-        const loop_sewing::species aa{"A.+","A.-"},az{"A.+","Z"},zz{"Z","Z"},
-                                   ww{"W+","W-"},hh{"h","h"};
-        const S de=real(project(Ch::aa,aa,0).slope)/2+sw/cw*real(project(Ch::az,az,0).value)/z;
-        const S dw=real(project(Ch::ww,ww,w).value),dz=real(project(Ch::zz,zz,z).value);
+    struct variations { S de,ds,dc,dv,dz,dW; };
+    variations on_shell(bool external_w) const {
+        const S de=real(project(Ch::aa,{"A.+","A.-"},0,false,true).slope)/2
+                   +sw/cw*real(project(Ch::az,{"A.+","Z"},0).value)/z;
+        const auto charged=project(Ch::ww,{"W+","W-"},w,false,external_w);
+        const S dw=real(charged.value),dz=real(project(Ch::zz,{"Z","Z"},z).value);
         const S dc=(dw/w-dz/z)/2,ds=-cw*cw*dc/(sw*sw),dv=dw/(2*w)+ds-de;
+        return {de,ds,dc,dv,dz,external_w?-real(charged.slope):S(0)};
+    }
+
+    closed_pair_factors<S> factors(S s) const {
+        const loop_sewing::species aa{"A.+","A.-"},az{"A.+","Z"},zz{"Z","Z"},hh{"h","h"};
+        const auto [de,ds,dc,dv,dz,dW]=on_shell(false);
         return pair_detail::dress(s,z,h,sw/cw,de,ds,dc,dv,dz,
             project(Ch::aa,aa,s).value,project(Ch::az,az,s).value,project(Ch::zz,zz,s).value,
             project(Ch::zz,zz,s,true).value,project(Ch::hh,hh,s).value-real(project(Ch::hh,hh,h).value));
     }
 };
 } // namespace
+
+photon_detail::scalar ww_detail::current_shift(Algebra& a,const model& sm,const std::string& beam) {
+    const auto ct=boson_ends(a,sm).on_shell(true);
+    const auto lepton=sew_fermion(sm,beam,fermion_sector::full);
+    const S residue(a,validation_detail::import_expression(a,lepton.left_ct));
+    // The two ends each carry g and half of each external field shift.
+    // The closed-fermion part of the bosonic shifts belongs to sew_ww_closed.
+    return 2*(ct.de-ct.ds)+ct.dW+residue;
+}
 
 weak_pair_expression sew_pair_weak(const model& sm,const std::string& beam,const std::string& field,
                                    std::array<int,4> helicity) {

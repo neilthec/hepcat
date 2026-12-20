@@ -4,8 +4,9 @@ Use model 1 with the measured inputs stored in the model, diagonal
 quark mixing and zero widths. We treat both W bosons as stable external
 particles. This calculation gives the Born amplitude and the complete
 contribution from **closed fermion loops** and their on-shell
-counterterms. The full electroweak correction also requires loops on the
-open line, bosonic contributions and real photon emission.
+counterterms. The [open charged current](SM-ww-current.md) is available separately.
+The full electroweak correction requires the remaining virtual terms
+and real photon emission.
 
 ## Get the signed expressions
 

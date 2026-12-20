@@ -1,4 +1,4 @@
-# W pair production with a closed fermion loop
+# W pair production with SPINAS
 
 The process is $\ell^-\ell^+\to W^-W^+$, with both final particles on
 shell. We keep the mass of the incident charged lepton. The example uses
@@ -6,12 +6,13 @@ the elementary interactions of model 1, diagonal quark mixing, real pole
 masses and zero widths.
 
 The generated project computes the Born amplitude from SPINAS spinors. It
-links to HEPCAT for the signed contribution from **closed fermion loops**
-and the corresponding on-shell subtractions. This is one contribution to
-the electroweak correction. It excludes bosonic loops, corrections on
-the open lepton line and real photon emission. The fixed-angle results are
-matrix elements before flux and phase space. The optional angular
-integral includes both factors.
+links to HEPCAT for two separate virtual contributions. The default
+returns [closed fermion loops](SM-ww-closed.md) with their counterterms.
+Use `--current` for the [open charged current](SM-ww-current.md),
+including its remaining poles. Neither gives the complete electroweak
+correction. Fixed-angle results are matrix elements before flux and
+phase space. The optional angular integral includes both factors and
+is available only for the finite closed-fermion contribution.
 
 ## Build and run
 
@@ -88,6 +89,31 @@ The program uses the incoming invariant and scattering cosine to
 reconstruct the center-of-mass point with $W^-$ in the $xz$ plane at
 azimuth zero. The returned spins and phases refer to this frame even
 when the supplied event is boosted.
+
+## Open charged current
+
+Use the same generated project. For the open charged current, run
+
+```sh
+"$out/build/ww-run" --current models 500 0.3
+```
+
+With the same event and twice-helicities as above, use these calls in C++.
+
+```cpp
+const auto amplitude=process.current_amp(h);
+const auto spin_average=process.current_interference();
+```
+
+The first call evaluates both ends and the neutrino insertion together
+with the shifts assigned to this exchange. The second forms twice the
+product with the conjugate of each SPINAS tree before summing. Both
+return the UV pole, IR pole and finite part in `.uv`, `.ir` and
+`.finite`. The spin-averaged real coefficients at this point are
+$-0.006691301752$, $0.01699266551$ and $0.1877914050$ respectively.
+The missing virtual contributions and real radiation are needed before
+integrating the correction. To access each piece, call
+`process.current_result().helicity(h)`. A new event clears both caches.
 
 ## Where SPINAS enters
 
