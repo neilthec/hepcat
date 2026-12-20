@@ -1,69 +1,9 @@
 // Independent signed helicity amplitudes, MadLoop interferences, and
 // symbolic replay of the exact massive weak contributions.
-#include "sm_pair_weak_box.hpp"
-#include "sm_pair_integrals.hpp"
-#include "sm_pair_weak_kernel.hpp"
-#include "model.hpp"
+#include "sm-pair-weak-check.hpp"
 
-#include <algorithm>
-#include <fstream>
-#include <iostream>
-#include <iomanip>
-#include <set>
-#include <sstream>
-#include <tuple>
-
-using namespace hepcat;
-using namespace hepcat::sm_loop;
 namespace {
-using R=long double;
-using C=std::complex<R>;
-using spins=std::array<int,4>;
-
-void require(bool ok,const std::string& msg) {
-    if (!ok) throw std::runtime_error(msg);
-}
-
-struct error {
-    R worst{};
-    void add(C x,C ref,R scale,R tol,const std::string& where) {
-        const auto d=std::abs(x-ref)/scale;
-        if (!(scale>0 && d<=tol)) {
-            std::ostringstream why;
-            why<<std::setprecision(15)<<where<<" got "<<x<<" expected "<<ref<<", scaled error "<<d;
-            throw std::runtime_error(why.str());
-        }
-        worst=std::max(worst,d);
-    }
-};
-
-template<class F> void rows(const std::string& file,F read) {
-    std::ifstream in(file);
-    std::string line;
-    require(bool(std::getline(in,line)),"Missing reference "+file);
-    while (std::getline(in,line)) {
-        std::replace(line.begin(),line.end(),',',' ');
-        std::istringstream row(line);
-        read(row,line);
-        require(!row.fail() && (row>>std::ws).eof(),"Malformed row "+line);
-    }
-}
-
-struct samples {
-    const model& sm;
-    ew_inputs in;
-    std::map<std::pair<std::string,R>,weak_box_pair> processes;
-    std::map<std::tuple<std::string,R,R,R>,weak_box_result> seen;
-    explicit samples(const model& table):sm(table),in(model_ew_inputs(sm)) {}
-    const weak_box_result& get(const std::string& field,R m,R E,R z) {
-        const auto key=std::make_tuple(field,m,E,z);
-        if (auto it=seen.find(key);it!=seen.end()) return it->second;
-        auto inputs=in;
-        inputs.masses[6]=m;
-        const auto& proc=processes.try_emplace(std::make_pair(field,m),sm,"e",field,inputs).first->second;
-        return seen.emplace(key,proc.evaluate(E*E,z)).first->second;
-    }
-};
+using samples=weak_samples<weak_box_result>;
 
 void conventional(samples& suite,const std::string& dir) {
     std::set<std::tuple<std::string,R,R,R,spins>> seen;
@@ -160,45 +100,12 @@ void replay(samples& suite) {
             in.masses[6]=m;
             const R E=500,z=.3L;
             const auto x=suite.get(field,m,E,z).helicity(h);
-            Algebra a;
-            validation::parameters values;
-            for (auto [key,v]:symbolic::bindings(sm,in)) values[key]=v;
-            values["LoopS"]=E*E;
-            values["LoopCosTheta"]=z;
-            values["Pi"]=std::acos(-1.L);
-            auto eval=[&](Id id){return validation::evaluate_scalar(a,id,values);};
-            std::map<Id,Id> memo;
-            std::map<std::vector<Id>,pair_tensor> cache;
-            auto bind=[&](auto& self,Id id)->Id {
-                if (memo.count(id)) return memo.at(id);
-                auto n=a.node(id);
-                if (n.head=="LoopPairD") {
-                    require(n.args.size()==12,"Wrong four-link moment");
-                    auto arg=[&](unsigned i){return eval(n.args.at(i)).real();};
-                    const int i=int(arg(0)),k=int(arg(1));
-                    const std::vector<Id> key(n.args.begin()+2,n.args.end());
-                    if (!cache.count(key))
-                        cache[key]=pair_integrals({arg(2),arg(3),arg(4),arg(5),arg(6),arg(7)},
-                                                  {arg(8),arg(9),arg(10),arg(11)},in.scale);
-                    const auto& t=cache.at(key);
-                    const auto& c=i<0?t.metric:i==0?t.scalar:k==0?t.vector.at(i-1):
-                                  t.tensor.at(i-1).at(k-1);
-                    const auto name="weak"+std::to_string(id);
-                    values[name]=c.finite;
-                    return memo[id]=a.atom(name);
-                }
-                if (n.args.empty() || n.head=="ModelParameter") return id;
-                for (auto& child:n.args) child=self(self,child);
-                return memo[id]=a.call(n.head,n.args);
-            };
-            auto check=[&](const amp_expression& e,C ref) {
-                const auto value=eval(bind(bind,validation_detail::import_expression(a,e)));
-                worst.add(value,ref,std::max(1.e-8L,std::abs(ref)),2.e-10L,"Replay "+field);
-            };
-            check(formula.born,x.born);
-            check(formula.neutral,x.neutral.finite);
-            check(formula.charged,x.charged.finite);
-            check(formula.loop,x.loop.finite);
+            replay_moments(sm,in,field,E,z,false,worst,[&](auto check) {
+                check(formula.born,x.born);
+                check(formula.neutral,x.neutral.finite);
+                check(formula.charged,x.charged.finite);
+                check(formula.loop,x.loop.finite);
+            });
         }
     }
     std::cout<<"96 signed symbolic evaluations with varied masses. Max scaled difference "

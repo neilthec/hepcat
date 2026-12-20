@@ -21,18 +21,21 @@ template<class T> struct weak_link {
     T mass2;
     chiral_end<T> upper,lower,div_upper,div_lower;
 
-    template<class Product> T join(Product product) const {
+    template<class Product> T parts(Product product) const {
         using insert=typename external_line<T>::insertion;
         const dyad<T> unit{1,0,0,1};
-        auto flip=[&](chiral_end<T> a,chiral_end<T> b) {
-            return product(insert{unit,{a.l,a.r},true},insert{unit,{b.l,b.r},true});
+        auto flip=[&](chiral_end<T> a,chiral_end<T> b,bool longitudinal) {
+            return product(insert{unit,{a.l,a.r},true},insert{unit,{b.l,b.r},true},longitudinal);
         };
-        if (scalar) return -flip(upper,lower);
+        if (scalar) return -flip(upper,lower,false);
         const auto dual=trace<T>([&](dyad<T> x,dyad<T> y) {
-            return product(insert{x,{upper.l,upper.r},false},insert{y,{lower.l,lower.r},false});
+            return product(insert{x,{upper.l,upper.r},false},insert{y,{lower.l,lower.r},false},false);
         });
         // The momentum flows out of one end and into the other.
-        return dual+flip(div_upper,div_lower)/mass2;
+        return dual+flip(div_upper,div_lower,true)/mass2;
+    }
+    template<class Product> T join(Product product) const {
+        return parts([&](const auto& a,const auto& b,bool){return product(a,b);});
     }
 };
 
@@ -40,6 +43,76 @@ template<class T> struct weak_cycle {
     bool crossed,charged;
     T upper_mass,lower_mass;
     std::array<weak_link<T>,2> links;
+
+    using matrix=dyad<T>;
+    using line=external_line<T>;
+    using insertion=typename line::insertion;
+
+    // Coefficient of det(r)-m^2 on ONE line. Contract the left end first.
+    // If both ends are longitudinal the left remainder still sees the
+    // original right momentum. Only the projected left insertion can
+    // enter the right remainder. This keeps the common term exactly once.
+    static T remainder(const line& f,matrix right,matrix r,T unit,
+                       const insertion& a,const insertion& b,
+                       bool left_q,bool right_q,chiral_end<T> left,chiral_end<T> last) {
+        T value{};
+        if (left_q) {
+            const auto x=right_q?insertion{r-unit*right,{last.l,last.r},false}
+                                :insertion{unit*b.x,{b.g[0],b.g[1]},b.flips};
+            for (int i:{0,1})
+                value=value-(i?left.r:left.l)*x.g[i]*f.sandwich(i,i^x.flips,x.at(i));
+        }
+        if (right_q) for (int i:{0,1}) {
+            const int o=i^a.flips;
+            value=value+unit*a.g[i]*(o?last.r:last.l)*f.sandwich(i,o,a.at(i));
+        }
+        return value;
+    }
+
+    // The two bits select a projected factor or its remainder on each
+    // line. The latter cancels the corresponding denominator exactly.
+    T coefficient(const virtual_spin<T>& spin,unsigned removed,T a,matrix x,T b,matrix y) const {
+        const auto r=a*spin.p-x, R=crossed?b*spin.Q-y:b*spin.P+y;
+        return links[0].parts([&](const insertion& A,const insertion& B,bool q) {
+            return links[1].parts([&](const insertion& C,const insertion& D,bool t) {
+                if (removed && !q && !t) return T{};
+                const T high=removed&1?
+                    remainder(spin.initial,spin.p,r,a,C,A,t,q,links[1].upper,links[0].upper):
+                    spin.initial.join(C,A,r,a,upper_mass);
+                if (high==0) return T{};
+                const auto& left=crossed?B:D;
+                const auto& right=crossed?D:B;
+                const T low=removed&2?
+                    remainder(spin.final,spin.P,R,b,left,right,crossed?q:t,crossed?t:q,
+                              links[!crossed].lower,links[crossed].lower):
+                    spin.final.join(left,right,R,b,lower_mass);
+                return high*low;
+            });
+        });
+    }
+
+    // One order for the tensor coefficients and the exported moments.
+    template<class F>
+    auto integral(const virtual_spin<T>& spin,unsigned removed,F f) const {
+        const auto& k=spin.k;
+        const T s=k.s,a=k.beam_mass*k.beam_mass,b=k.m*k.m;
+        const T A=links[0].mass2,B=links[1].mass2,u=upper_mass*upper_mass,v=lower_mass*lower_mass;
+        switch (removed) {
+        case 0: return f({a,a,b,b,s,spin.transfer(crossed)},{A,u,B,v});
+        case 1: return f({s,b,b},{A,B,v});
+        case 2: return f({a,a,s},{A,u,B});
+        case 3: return f({s},{A,B});
+        default: throw std::logic_error("Invalid fermion denominator mask");
+        }
+    }
+
+    template<class Sink>
+    void restore(const virtual_spin<T>& spin,unsigned removed,Sink add) const {
+        if (links[0].scalar && links[1].scalar) return;
+        spin.moments(crossed,removed,[&](T a,matrix x,T b,matrix y) {
+            return coefficient(spin,removed,a,x,b,y);
+        },add);
+    }
 
     template<class Sink>
     void sew(const virtual_spin<T>& spin,Sink add) const {

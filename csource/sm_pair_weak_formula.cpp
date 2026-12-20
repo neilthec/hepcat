@@ -2,8 +2,10 @@
 #include "sm_pair_weak_kernel.hpp"
 
 namespace hepcat::sm_loop {
-weak_box_expression sew_pair_weak_boxes(const model& sm,const std::string& beam,
-                                        const std::string& field,std::array<int,4> h) {
+namespace {
+template<bool restore>
+auto weak_formula(const model& sm,const std::string& beam,const std::string& field,
+                  std::array<int,4> h) {
     for (int sign:h) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     using S=photon_detail::scalar;
@@ -12,25 +14,52 @@ weak_box_expression sew_pair_weak_boxes(const model& sm,const std::string& beam,
     const auto s=get(a.atom("LoopS")),pi=get(a.atom("Pi"));
     const auto k=photon_detail::inputs(sm,beam,field,a,s,get);
     const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),h);
-    const S n2=k.beam_mass*k.beam_mass,m2=k.m*k.m;
-    S neutral,charged;
+    std::array<S,4> neutral{},charged{},all{};
     for (const auto& c:pair_detail::weak_cycles(sm,beam,field,a,k,get)) {
-        const auto t=spin.transfer(c.crossed);
-        const S u=c.upper_mass*c.upper_mass,v=c.lower_mass*c.lower_mass;
         auto& sum=c.charged?charged:neutral;
-        c.sew(spin,[&](int i,int j,S w) {
-            if (w==0) return;
-            const auto d=a.call("LoopPairD",{a.integer(i),a.integer(j),
-                n2.get(a),n2.get(a),m2.get(a),m2.get(a),s.get(a),t.get(a),
-                c.links[0].mass2.get(a),u.get(a),c.links[1].mass2.get(a),v.get(a)});
-            sum=sum+w*get(d);
-        });
+        for (unsigned mask=0;mask<(restore?4:1);++mask) {
+            c.integral(spin,mask,[&](std::vector<S> q,std::vector<S> masses) {
+                std::vector<Id> args(2);
+                for (auto x:q) args.push_back(x.get(a));
+                for (auto x:masses) args.push_back(x.get(a));
+                const auto head=masses.size()==4?"LoopPairD":masses.size()==3?"LoopPairC":"LoopPairB";
+                auto add=[&](int i,int j,S w) {
+                    if (w==0) return;
+                    args[0]=a.integer(i);
+                    args[1]=a.integer(j);
+                    sum[mask]=sum[mask]+w*get(a.call(head,args));
+                };
+                if (mask) c.restore(spin,mask,add);
+                else c.sew(spin,add);
+            });
+        }
     }
-    neutral=neutral/(16*pi*pi);
-    charged=charged/(16*pi*pi);
+    for (unsigned i=0;i<(restore?4:1);++i) {
+        neutral[i]=neutral[i]/(16*pi*pi);
+        charged[i]=charged[i]/(16*pi*pi);
+        all[i]=neutral[i]+charged[i];
+    }
     const auto& n=sm.particle(beam).mass;
     const auto& m=sm.particle(field).mass;
     auto expr=[&](S x){return amp_expression(a,x.get(a),{n,n,m,m});};
-    return {expr(spin.vertices().tree),expr(neutral),expr(charged),expr(neutral+charged)};
+    const auto born=expr(spin.vertices().tree);
+    if constexpr (restore) {
+        auto pieces=[&](const auto& t) {
+            return weak_pieces<amp_expression>{expr(t[0]),expr(t[1]),expr(t[2]),expr(t[3]),
+                                              expr(t[0]+t[1]+t[2]+t[3])};
+        };
+        return weak_product_expression{born,pieces(neutral),pieces(charged),pieces(all)};
+    } else {
+        return weak_box_expression{born,expr(neutral[0]),expr(charged[0]),expr(all[0])};
+    }
+}
+}
+weak_box_expression sew_pair_weak_boxes(const model& sm,const std::string& beam,
+                                        const std::string& field,std::array<int,4> h) {
+    return weak_formula<false>(sm,beam,field,h);
+}
+weak_product_expression sew_pair_weak_products(const model& sm,const std::string& beam,
+                                               const std::string& field,std::array<int,4> h) {
+    return weak_formula<true>(sm,beam,field,h);
 }
 } // namespace hepcat::sm_loop

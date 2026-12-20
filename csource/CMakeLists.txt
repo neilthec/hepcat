@@ -200,6 +200,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_weak_box_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm weakbox.e.b.-+-+.charged mathematica)
     set_tests_properties(sm_weak_box_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
+    add_test(NAME sm_weak_product_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm weak.e.b.-+-+.both mathematica)
+    set_tests_properties(sm_weak_product_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairB")
     add_test(NAME sm_closed_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm closed.e.t.-+-+.loop mathematica)
     set_tests_properties(sm_closed_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopRealPart")
@@ -228,6 +231,13 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-box-madloop")
         add_test(NAME sm_weak_box_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --weak-boxes)
         set_tests_properties(sm_weak_box_cli PROPERTIES PASS_REGULAR_EXPRESSION "-3.371776")
+        add_executable(test_sm_pair_weak_products ../tests/checks/sm-pair-weak-products.cpp)
+        target_link_libraries(test_sm_pair_weak_products PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_pair_weak_products COMMAND test_sm_pair_weak_products "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-lower-reference"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-lower-madloop")
+        add_test(NAME sm_weak_product_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --weak-products)
+        set_tests_properties(sm_weak_product_cli PROPERTIES PASS_REGULAR_EXPRESSION "1.081601")
         add_executable(test_sm_pair_virtual ../tests/checks/sm-pair-virtual.cpp)
         target_link_libraries(test_sm_pair_virtual PRIVATE hepcat_sm_pair)
         add_test(NAME sm_pair_virtual COMMAND test_sm_pair_virtual "${HEPCAT_TEST_MODELS}"

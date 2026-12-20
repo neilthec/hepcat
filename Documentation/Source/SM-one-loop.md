@@ -17,7 +17,8 @@ For [radiation from two massive pairs](SM-pair-photon.md) run
 [virtual photon and inclusive rate](SM-pair-virtual.md). Use `pairs --spinas DIR` for its
 [SPINAS project](SM-pair-spinas.md). Use `pairs --closed` to include the
 [closed-fermion contribution](SM-pair-closed.md) in the comparison. Use
-`pairs --weak-boxes` to inspect [massive weak exchanges](SM-pair-weak-box.md)
+`pairs --weak-products` for all cancellations or `pairs --weak-boxes` for
+the part with four denominators when inspecting [massive weak exchanges](SM-pair-weak-box.md)
 between the two fermion lines at a fixed angle. The separate
 [virtual example with massless beams](SM-massive-pair.md) uses
 `pairs --benchmark` and requires COLLIER.

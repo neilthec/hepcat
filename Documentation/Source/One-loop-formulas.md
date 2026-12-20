@@ -4,7 +4,10 @@ Choose the process before specifying the external momenta or couplings.
 For both incoming and outgoing masses, see the
 [photonic helicity amplitudes](SM-pair-virtual.md),
 [closed fermion loops](SM-pair-closed.md) and
-[massive weak exchanges](SM-pair-weak-box.md). For massless beams and massive final particles, see
+[massive weak exchanges](SM-pair-weak-box.md). The selector
+`weak.e.t.-+-+.total` retains terms with two, three and four denominators.
+Use `weakbox.e.t.-+-+.loop` for the four-denominator projection alone.
+For massless beams and massive final particles, see
 [the top-pair formulas](SM-massive-pair.md#symbolic-helicity-amplitudes).
 For the two open currents and the loops joining them, see the
 [four-fermion examples](SM-four-fermion.md#inspect-the-expression).

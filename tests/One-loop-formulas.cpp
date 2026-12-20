@@ -9,6 +9,7 @@
 // "$f" models sm W-.ne.e.ct mathematica
 // "$f" models sm photon.W-.u.d.square latex
 // "$f" models sm closed.e.t.-+-+.loop mathematica > tests/results/closed.wl
+// "$f" models sm weak.e.t.-+-+.total mathematica > tests/results/weak.wl
 // "$f" models sm weakbox.e.t.-+-+.loop latex > tests/results/weak-box.tex
 // "$f" models sm jets.open latex
 // "$f" models sm beam.gq.ii plain
@@ -108,7 +109,7 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if (piece=="pole") return print(x.soft_pole,fmt);
         return show(x.real);
     }
-    if (field=="pair" || field=="photonic" || field=="closed" || field=="weakbox") {
+    if (field=="pair" || field=="photonic" || field=="closed" || field=="weakbox" || field=="weak") {
         // Twice the physical helicities, in initial then final order.
         std::istringstream source(part);
         std::string beam,final,spin,piece;
@@ -118,6 +119,18 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
             throw std::invalid_argument("Use pair.ne.t.-+-+.loop");
         std::array<int,4> h;
         for (unsigned i=0;i<4;++i) h[i]=spin[i]=='+'?1:-1;
+        if (field=="weak") {
+            const auto x=sew_pair_weak_products(table,beam,final,h);
+            if (piece=="tree") return print(x.born,fmt);
+            if (piece=="neutral") return print(x.neutral.total,fmt);
+            if (piece=="charged") return print(x.charged.total,fmt);
+            if (piece=="four") return print(x.loop.four,fmt);
+            if (piece=="upper") return print(x.loop.upper,fmt);
+            if (piece=="lower") return print(x.loop.lower,fmt);
+            if (piece=="both") return print(x.loop.both,fmt);
+            if (piece=="total") return print(x.loop.total,fmt);
+            throw std::invalid_argument("Choose tree, neutral, charged, four, upper, lower, both or total");
+        }
         if (field=="weakbox") {
             const auto x=sew_pair_weak_boxes(table,beam,final,h);
             if (piece=="tree") return print(x.born,fmt);

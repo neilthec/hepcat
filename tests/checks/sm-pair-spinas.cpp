@@ -12,6 +12,9 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <set>
+#include <tuple>
 #include <sstream>
 
 namespace {
@@ -92,6 +95,44 @@ void radiation(pair_project::pair& p,const std::string& file) {
              <<", away from soft and collinear limits "<<regular<<'\n';
 }
 #ifdef PAIR_PHOTONIC
+// Compare the signed coefficients before interference. In particular, the
+// absorptive part would disappear from a comparison to a real Born term.
+using weak_samples=std::map<std::pair<R,R>,hepcat::sm_loop::weak_product_result>;
+
+void weak_signed(const weak_samples& samples,const std::string& references,R beam_mass) {
+    for (const std::string part:{"neutral","charged"}) {
+        std::set<std::tuple<R,R,std::array<int,4>>> seen;
+        long double worst=0;
+        events(references+"/ew-weak-lower-reference/reference.csv",48,
+               [&](auto& row,const auto& line) {
+            R m,e,z;
+            std::array<int,4> h;
+            row>>m>>e>>z>>h[0]>>h[1]>>h[2]>>h[3];
+            check(bool(row),"Invalid helicity record "+line);
+            if (m!=beam_mass) return 0;
+            check(seen.emplace(e,z,h).second,"Repeated weak helicity "+line);
+            const auto spin=samples.at({e,z}).helicity(h);
+            const auto& terms=part=="neutral"?spin.neutral:spin.charged;
+            for (const auto* term:{&terms.upper,&terms.lower,&terms.both}) {
+                long double uv,re,im;
+                row>>uv>>re>>im;
+                check(bool(row),"Missing weak coefficient "+line);
+                auto test=[&](auto x,std::complex<long double> ref) {
+                    const auto d=std::abs(x-ref);
+                    check(d<=2.e-9L*std::max(1.e-7L,std::abs(ref)),"Weak coefficient mismatch "+line);
+                    worst=std::max(worst,d);
+                };
+                test(term->uv,{uv,0});
+                test(term->ir,{0,0});
+                test(term->finite,{re,im});
+            }
+            return 1;
+        },part+","+pair_project::field);
+        std::cout<<pair_project::field<<" 48 "<<part<<" signed weak products. "
+                 <<"Largest absolute coefficient difference "<<worst<<'\n';
+    }
+}
+
 void weak_loop(const hepcat::model& sm,const std::string& references) {
     using namespace hepcat::sm_loop;
     const auto in=model_ew_inputs(sm);
@@ -110,15 +151,47 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
         piece(x.charged,y.charged);
         piece(x.loop,y.loop);
     };
+    auto equal=[](const ct_value& a,const ct_value& b,bool real_only=false) {
+        for (auto part:{&ct_value::uv,&ct_value::ir,&ct_value::finite}) {
+            const auto scale=std::max(1.e-6L,std::abs(b.*part));
+            const auto d=(a.*part)-(b.*part);
+            check((real_only?std::abs(d.real()):std::abs(d))<=1.e-11L*scale,
+                  "Weak product sum mismatch");
+        }
+    };
+    auto check_products=[&](const auto& x,const auto& boxes,bool averaged) {
+        compare(x.born,boxes.born,"Weak product Born");
+        auto sector=[&](const weak_product_terms& t,const ct_value& four) {
+            // weak_boxes retains only the real part after interference.
+            equal(t.four,four,averaged);
+            equal(t.total,t.four+t.upper+t.lower+t.both);
+        };
+        sector(x.neutral,boxes.neutral);
+        sector(x.charged,boxes.charged);
+        sector(x.loop,boxes.loop);
+        equal(x.loop.total,x.neutral.total+x.charged.total);
+    };
+    weak_samples samples;
     for (R z:{-0.64L,0.3L,0.79L}) {
         const R e=z<0?400:z<0.5L?500:750;
         p.set_kinematics(e*e,z);
         const auto generated=p.weak_boxes(),ref=direct.evaluate(e*e,z);
         compare(generated.born,p.amp2(),"SPINAS weak four-link Born");
         check_boxes(generated,ref);
-        for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1})
-            check_boxes(generated.helicity({a,b,c,d}),ref.helicity({a,b,c,d}));
+        const auto& products=samples.emplace(std::make_pair(e,z),p.weak_products()).first->second;
+        check_products(products,generated,true);
+        const auto colors=std::abs(sm.particle(pair_project::field).color);
+        ct_value average;
+        for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+            const std::array<int,4> h={a,b,c,d};
+            const auto spin=products.helicity(h);
+            check_boxes(generated.helicity(h),ref.helicity(h));
+            check_products(spin,generated.helicity(h),false);
+            average=average+(2*colors*spin.born/4)*spin.loop.total;
+        }
+        equal(products.loop.total,average);
     }
+    weak_signed(samples,references,p.beam_mass());
     for (const std::string part:{"neutral","charged"}) {
         R worst=0;
         events(references+"/ew-weak-box-madloop/"+part+".csv",21,

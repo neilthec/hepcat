@@ -7,8 +7,9 @@ fermions are stable. The stand-alone build evaluates the Born and
 resolved real matrix elements. Linking the same project to HEPCAT
 adds the photonic virtual correction and the integrated rate. With
 `--with-closed` the linked program also evaluates the closed-fermion
-correction to neutral exchange. Use `--weak-boxes` to examine the weak
-four-link contribution separately at a single angle.
+correction to neutral exchange. Use `--weak-products` to examine weak
+exchange between the two fermion lines at a single angle. To retain only
+the part with all four denominators, use `--weak-boxes`.
 
 ## Generate and run the example
 
@@ -202,7 +203,7 @@ At 500 GeV with the same inputs, the closed-fermion contribution is
 $+2.481814\times10^{-10}$ GeV$^{-2}$. Adding it to the Born plus
 photonic rate gives $1.707089\times10^{-9}$ GeV$^{-2}$.
 
-## Inspect the weak four-link terms
+## Inspect weak exchange between the two fermion lines
 
 For the same model and event, join the two fermion lines with two
 massive neutral exchanges or with a charged pair. The charged
@@ -213,11 +214,19 @@ the integral and the spinor contractions.
 
 ```sh
 "$p/photonic/pair-run" --weak-boxes models 500 0.3
+"$p/photonic/pair-run" --weak-products models 500 0.3
 ```
 
-This command prints the Born square, the neutral and charged
-interferences and their sum for one two-body event. Use the linked
-project above for either the momentum or the invariant input.
+The first command prints the Born square and the neutral and charged
+interferences with all four denominators. The second includes the terms
+that arise when a spinor contraction produces a factor $P^2-m^2$.
+This factor cancels the corresponding internal fermion denominator.
+The program prints the ultraviolet pole coefficient and the finite part
+with neither, either or both fermion denominators canceled. Both commands
+use the scale saved in the export, $\mu=M_Z$ for the default model. Each
+total already includes its four-denominator term.
+
+Use the linked project above with either momenta or invariants.
 
 ```cpp
 #include "pair_closed.hpp"
@@ -226,19 +235,30 @@ hepcat::model sm("models",1,"SM",4);
 pair_project::photonic_and_closed process(sm);
 process.set_kinematics(500.L*500.L,0.3L);
 const auto boxes=process.weak_boxes();
-const auto spin=boxes.helicity({-1,1,-1,1});
-const auto amplitude=spin.loop.finite;
-const auto interference=boxes.loop.finite.real();
+const auto four=boxes.loop.finite.real();
+
+const auto products=process.weak_products();
+const auto spin=products.helicity({-1,1,-1,1});
+const auto pole=spin.loop.total.uv;
+const auto amplitude=spin.loop.total.finite;
+const auto interference=products.loop.total.finite.real();
 ```
 
 The signed complex amplitude uses the scattering plane convention
-and the same order of helicities as the photonic term. For either
-`spin` or `boxes`, select `neutral` or `charged` in place of `loop`
-to isolate each contribution. The interference includes the color
-sum, the initial spin average and the full photon, $Z$ and Higgs tree.
-The weak four-link terms alone depend on the gauge decomposition.
-The inclusive rate above excludes them. A physical weak correction
-requires the remaining terms in the same decomposition.
+and the same order of helicities as the photonic term. Select `neutral`
+or `charged` in place of `loop` to isolate each contribution. For
+`spin` and `products`, replace `total` with `four` to recover the
+four-denominator part, `upper` for cancellation on the incident line,
+`lower` for cancellation on the outgoing line or `both` for cancellation
+on both lines. The interference includes the color sum, the initial
+spin average and the full photon, $Z$ and Higgs tree. The products retain
+the complex coefficients after the spin sum. The interference is the real
+part, as in the example above.
+
+The sewing uses no gauge parameter. The products joining these two lines
+are only part of the weak correction. The remaining contributions and
+counterterms are needed before interpreting the finite part as a physical
+correction. Neither command changes the inclusive rate.
 
 ## Separate massless-beam benchmark
 
@@ -292,7 +312,12 @@ For the weak four-link terms the test generates both top and bottom
 projects. For each final pair it checks all 16 helicities against the
 direct HEPCAT evaluation at three energies. It then passes momenta to the
 SPINAS projects and compares each interference with [MadLoop](../../tests/checks/ew-weak-box-madloop/README.md)
-at seven angles for each of 400, 500 and 750 GeV.
+at seven angles for each of 400, 500 and 750 GeV. The generated projects
+also check the ultraviolet poles and complex finite parts of the three
+terms with canceled denominators against the [independent helicity
+amplitudes](../../tests/checks/ew-weak-lower-reference/reference.csv).
+These checks use the model electron mass, both final flavors, neutral
+and charged exchange, three kinematic points and all 16 helicities.
 
 In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation

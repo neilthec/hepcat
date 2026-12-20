@@ -176,10 +176,14 @@ class photonic_and_closed : public photonic {
         :sm_(sm),closed_(sm_,beam,field,checked_inputs()),
          weak_(sm_,beam,field,inputs()) {}
 
-    // Two massive links joining the open lines. This split is gauge
-    // dependent. Keep this diagnostic out of the inclusive rate.
+    // Keep the four-denominator contribution available separately.
     hepcat::sm_loop::weak_box_result weak_boxes() const {
         return weak_.evaluate(s(),cosine());
+    }
+    // Include the terms from cancelling either or both fermion links.
+    // The weak correction is incomplete, so neither enters the rate.
+    hepcat::sm_loop::weak_product_result weak_products() const {
+        return weak_.products(s(),cosine());
     }
 
     hepcat::sm_loop::closed_pair_result closed_result() const {
@@ -267,10 +271,13 @@ int main(int argc,char** argv) try {
     if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
     const bool with_closed=argc>1 && std::string(argv[1])=="--with-closed";
     const bool boxes=argc>1 && std::string(argv[1])=="--weak-boxes";
-    const bool needs_model=with_closed || boxes;
+    const bool products=argc>1 && std::string(argv[1])=="--weak-products";
+    const bool needs_model=with_closed || boxes || products;
     const int first=needs_model?3:1;
     if (boxes && (argc<3 || argc>5))
         throw std::invalid_argument("Usage: pair-run --weak-boxes models [energy_GeV [cosine]]");
+    if (products && (argc<3 || argc>5))
+        throw std::invalid_argument("Usage: pair-run --weak-products models [energy_GeV [cosine]]");
     if (with_closed && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
     if (!needs_model && argc>5)
@@ -311,7 +318,31 @@ int main(int argc,char** argv) try {
                  <<"  Neutral                   "<<result.neutral.finite.real()<<'\n'
                  <<"  Charged                   "<<result.charged.finite.real()<<'\n'
                  <<"  Sum                       "<<result.loop.finite.real()<<'\n'
-                 <<"This gauge-dependent diagnostic is excluded from the inclusive rate.\n";
+                 <<"The inclusive rate excludes this incomplete weak correction.\n";
+        return 0;
+    }
+    if (products) {
+        const auto result=extended->weak_products();
+        std::cout<<"Weak products joining the two fermion lines, interference with the Born amplitude\n"
+                 <<"Scale "<<extended->scale<<" GeV\n"
+                 <<std::left<<std::setw(30)<<"Fermion links canceled"
+                 <<std::right<<std::setw(25)<<"UV pole"<<std::setw(25)<<"Finite part"<<'\n';
+        auto row=[](const char* name,const hepcat::sm_loop::ct_value& term) {
+            std::cout<<std::left<<std::setw(30)<<name<<std::right
+                     <<std::setw(25)<<term.uv.real()<<std::setw(25)<<term.finite.real()<<'\n';
+        };
+        auto sector=[&](const char* name,const hepcat::sm_loop::weak_product_terms& terms) {
+            std::cout<<name<<'\n';
+            row("  Neither",terms.four);
+            row("  Incoming",terms.upper);
+            row("  Outgoing",terms.lower);
+            row("  Both",terms.both);
+            row("  Total",terms.total);
+        };
+        sector("Neutral",result.neutral);
+        sector("Charged",result.charged);
+        row("Neutral + charged",result.loop.total);
+        std::cout<<"The inclusive rate excludes this incomplete weak correction.\n";
         return 0;
     }
 #endif

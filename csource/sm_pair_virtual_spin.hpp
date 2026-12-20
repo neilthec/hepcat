@@ -173,12 +173,16 @@ template<class T> struct virtual_spin {
     // The two open fermion lines are affine in the same loop momentum.
     // Keep the constant and momentum slots independent until contraction.
     template<class Term,class Sink>
-    void moments(bool crossed,Term term,Sink add) const {
-        const auto end=crossed?T(-1)*Q:P;
-        const std::array<matrix,3> shifts{T(-1)*p,T(-1)*L,end};
+    void moments(bool crossed,unsigned removed,Term term,Sink add) const {
+        // Number the chords of the surviving integral in cyclic order.
+        std::array<matrix,3> shifts;
+        int n=0;
+        if (!(removed&1)) shifts[n++]=T(-1)*p;
+        shifts[n++]=T(-1)*L;
+        if (!(removed&2)) shifts[n++]=crossed?T(-1)*Q:P;
         add(0,0,term(1,{},1,{}));
         add(-1,-1,trace<T>([&](matrix a,matrix b){return term(0,a,0,b);}));
-        for (int i=1;i<=3;++i) {
+        for (int i=1;i<=n;++i) {
             const auto x=shifts[i-1];
             add(i,0,term(0,x,1,{})+term(1,{},0,x));
             for (int j=1;j<=i;++j) {
@@ -191,7 +195,7 @@ template<class T> struct virtual_spin {
 
     template<class Pair,class Sink>
     void sew_product(bool crossed,T upper_mass,T lower_mass,Pair join_pair,Sink add) const {
-        moments(crossed,[&](T a,matrix x,T b,matrix y) {
+        moments(crossed,0,[&](T a,matrix x,T b,matrix y) {
             const auto r=a*p-x;
             const auto R=crossed?b*Q-y:b*P+y;
             return join_pair(0,[&](const insertion& A,const insertion& B){
