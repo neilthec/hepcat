@@ -23,6 +23,9 @@ void spinors_and_color() {
     expect("LoopEpsilon",R"(\epsilon)");
     expect("LoopPairJLog[m,LoopS]",R"(J_{\log}\left(m,s\right))");
     expect("LoopPairB[0,0,LoopS,u,v]",R"(B_{0}\left(s,u,v\right))");
+    expect("LoopPairC[-1,-1,2,w,w,s,u,v,u]",R"(C_{002}\left(w,w,s,u,v,u\right))");
+    expect("LoopPairC[1,1,2,w,w,s,u,v,u]",R"(C_{112}\left(w,w,s,u,v,u\right))");
+    expect("LoopB2Prime[w,u,v]",R"(B_2^{\prime}\left(w,u,v\right))");
     expect("LoopPairC[2,0,s,m,m,u,v,w]",R"(C_{2}\left(s,m,m,u,v,w\right))");
     expect("LoopPairD[-1,-1,a,a,b,b,s,t,0,a,x,b]",R"(D_{00}\left(a,a,b,b,s,t,0,a,x,b\right))");
     expect("LoopPairD[3,1,a,a,b,b,s,t,0,a,x,b]",R"(D_{31}\left(a,a,b,b,s,t,0,a,x,b\right))");

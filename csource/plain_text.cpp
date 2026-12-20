@@ -482,6 +482,17 @@ class formatter {
             if (count==2 && n.head=="LoopPairMassLog") name=tex?"L_{m}":"Lm";
             // Coefficient indices refer to shifts 1,...,N-1. Use the
             // standard 0 for a scalar and 00 for the metric projection.
+            if (count==9 && n.head=="LoopPairC") {
+                mpq_class i,j,k;
+                if (algebra.number(n.args[0],i) && algebra.number(n.args[1],j) && algebra.number(n.args[2],k)
+                    && (k==1 || k==2) && ((i==-1 && j==-1) ||
+                        ((i==1 || i==2) && (j==1 || j==2)))) {
+                    std::string label=(i==-1?"00":i.get_str()+j.get_str())+k.get_str();
+                    std::vector<std::string> args;
+                    for (size_t t=3;t<count;++t) args.push_back(render(n.args[t]).text);
+                    return {(tex?"C_{"+label+"}\\left(":"C"+label+"(")+join(args,",")+(tex?"\\right)":")")};
+                }
+            }
             if ((count==5 && n.head=="LoopPairB") || (count==8 && n.head=="LoopPairC") ||
                 (count==12 && n.head=="LoopPairD")) {
                 const int legs=n.head.back()-'A'+1;
@@ -503,7 +514,7 @@ class formatter {
             if (count == 1 && n.head == "LoopTadpole") name = "A";
             if (count == 1 && n.head == "LoopRealPart") name = tex ? "\\operatorname{Re}" : "Re";
             if (count == 3 && (n.head == "LoopB0" || n.head == "LoopB1" || n.head == "LoopB2" ||
-                               n.head == "LoopB0Prime" || n.head == "LoopB1Prime")) {
+                               n.head == "LoopB0Prime" || n.head == "LoopB1Prime" || n.head == "LoopB2Prime")) {
                 name = "B" + std::string(tex ? "_" : "") + n.head[5];
                 if (n.head.size() > 6) name += tex ? "^{\\prime}" : "'";
             }

@@ -19,6 +19,11 @@ struct pair_tensor {
     pair_laurent scalar, metric;
     std::array<pair_laurent,3> vector;
     std::array<std::array<pair_laurent,3>,3> tensor;
+    // Optional cubic triangle. C_001, C_002 multiply the three
+    // permutations of the metric with a shift. C_111 through C_222
+    // are indexed by the number of occurrences of the second shift.
+    std::array<pair_laurent,2> metric_vector;
+    std::array<pair_laurent,4> cubic;
 };
 
 // s_ij=(p_i-p_j)^2. Supply {s01}, {s01,s12,s20} or
@@ -30,6 +35,6 @@ struct pair_tensor {
 // absorptive moments above threshold come directly from the two-body cut.
 pair_tensor pair_integrals(const std::vector<long double>& invariants,
                            const std::vector<long double>& squared_masses,
-                           long double mu);
+                           long double mu,bool cubic_triangle=false);
 
 } // namespace hepcat::sm_loop

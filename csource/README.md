@@ -21,6 +21,8 @@ For two open lines see [electroweak four-fermion scattering](../Documentation/So
 [the renormalized weak pair amplitude](../Documentation/Source/SM-pair-weak.md),
 [the electroweak cross section with real photons](../Documentation/Source/SM-pair-nlo.md) and
 [SPINAS output for both beams](../Documentation/Source/SM-pair-spinas.md).
+For external W bosons, see [closed fermion loops in W pair production](../Documentation/Source/SM-ww-closed.md)
+and [the generated W pair project](../Documentation/Source/SM-ww-spinas.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,
 and checks color interference in a finite gluon loop.

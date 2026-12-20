@@ -16,6 +16,8 @@
 // Append pairs for the model-mass calculation or pairs --benchmark for
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
+// Use ww for the closed fermion contribution to W pair production.
+// Use ww --spinas DIR for the linked SPINAS project.
 // Use pairs --ew-rate for the integrated electroweak calculation with one photon.
 // tests/results/higgs/hepcat-sm-loop models pairs --ew-rate
 // Use pairs --weak for the combined virtual weak correction, including
@@ -41,6 +43,8 @@
 #include "sm_four_fermion.hpp"
 #include "sm_charged_pair.hpp"
 #include "sm_pair_spinas.hpp"
+#include "sm_ww_spinas.hpp"
+#include "sm_ww_closed.hpp"
 #include "sm_pair_radiation.hpp"
 #include "sm_pair_virtual.hpp"
 #include "sm_pair_closed.hpp"
@@ -375,6 +379,39 @@ void four_fermions(const hepcat::model& sm) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc>2 && std::string(argv[2])=="ww") {
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            const auto in=model_ew_inputs(sm);
+            if (argc==5 && std::string(argv[3])=="--spinas") {
+                write_ww_spinas(sm,"e",argv[4],in);
+                std::cout<<"Wrote the linked W pair SPINAS project to "<<argv[4]<<"\n";
+                return 0;
+            }
+            if (argc!=3) throw std::invalid_argument("Use ww or ww --spinas DIR");
+#ifdef HEPCAT_SM_PAIR
+            const closed_ww process(sm,"e",in);
+            std::cout<<"e- e+ -> W- W+ with model 1 masses, zero widths\n"
+                     <<"Closed fermion contribution only. Spin averages before flux.\n"
+                     <<"Energy (GeV)   cos(theta)       Born square          2 Re(B*V)          2 Im(B*V)\n"
+                     <<std::setprecision(11);
+            for (int E:{400,500,750}) for (long double z:{-.64L,.30L,.79L}) {
+                const auto r=process.evaluate(E*E,z);
+                std::cout<<std::setw(10)<<E<<std::setw(13)<<z<<std::setw(20)<<r.born
+                         <<std::setw(20)<<r.loop.finite.real()<<std::setw(20)<<r.loop.finite.imag()<<"\n";
+            }
+            std::cout<<"\nFull angles, stable W bosons. This is a partial correction.\n"
+                     <<"Energy (GeV)      Born (pb)       Closed fermion (pb)\n";
+            for (int E:{400,500,750}) {
+                const auto r=process.integrate(E*E);
+                std::cout<<std::setw(10)<<E<<std::setw(19)<<389379338.L*r.born
+                         <<std::setw(19)<<389379338.L*r.interference<<"\n";
+            }
+            return 0;
+#else
+            throw std::runtime_error("Configure HEPCAT_SM_PAIR to evaluate W pairs");
+#endif
+        }
         if (argc>2 && std::string(argv[2])=="cycles") {
             inventory(hepcat::model(argv[1],1,"SM",4),argc,argv);
             return 0;

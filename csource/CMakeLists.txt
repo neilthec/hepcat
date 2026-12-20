@@ -53,7 +53,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
     sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp sm_pair_vertex.cpp
-    sm_pair_closed.cpp sm_pair_nlo_formula.cpp sm_pair_weak_symbolic.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp
+    sm_pair_closed.cpp sm_ww_formula.cpp sm_ww_spinas.cpp sm_pair_nlo_formula.cpp sm_pair_weak_symbolic.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp
     sm_pair_boson_vertex_formula.cpp sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
@@ -73,7 +73,7 @@ target_link_libraries(hepcat-sm-current PRIVATE hepcat_sm_loop)
 # Optional one-flavor QED NLO integrands for MadEvent and CalcHEP.
 # The ordinary HEPCAT library remains independent of Fortran and COLLIER.
 option(HEPCAT_QED_NLO "Build the COLLIER-backed QED NLO provider" OFF)
-option(HEPCAT_SM_PAIR "Electroweak production of massive fermion pairs with COLLIER" OFF)
+option(HEPCAT_SM_PAIR "Electroweak production of massive fermion and W pairs with COLLIER" OFF)
 if(HEPCAT_QED_NLO OR HEPCAT_SM_PAIR)
     enable_language(Fortran)
     set(COLLIER_ROOT "" CACHE PATH "COLLIER installation or build directory")
@@ -83,7 +83,7 @@ if(HEPCAT_QED_NLO OR HEPCAT_SM_PAIR)
 endif()
 if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
-        sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+        sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -205,6 +205,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_weak_product_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm weak.e.b.-+-+.both mathematica)
     set_tests_properties(sm_weak_product_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairB")
+    add_test(NAME sm_ww_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm ww.e.-+00.born mathematica)
+    set_tests_properties(sm_ww_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopCosTheta")
     add_test(NAME sm_ew_pair_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm ewpair.e.t.-+-+.photonic mathematica)
     set_tests_properties(sm_ew_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopEpsilon")
@@ -252,6 +255,12 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-lower-madloop")
         add_test(NAME sm_weak_product_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --weak-products)
         set_tests_properties(sm_weak_product_cli PROPERTIES PASS_REGULAR_EXPRESSION "1.081601")
+        add_executable(test_sm_ww_closed ../tests/checks/sm-ww-closed.cpp)
+        target_link_libraries(test_sm_ww_closed PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_ww_closed COMMAND test_sm_ww_closed "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+        add_test(NAME sm_ww_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ww)
+        set_tests_properties(sm_ww_example PROPERTIES PASS_REGULAR_EXPRESSION "0.707772")
         add_executable(test_sm_ew_rates ../tests/checks/sm-ew-rates.cpp)
         target_link_libraries(test_sm_ew_rates PRIVATE hepcat_sm_pair)
         add_test(NAME sm_ew_rates COMMAND test_sm_ew_rates "${HEPCAT_TEST_MODELS}"
@@ -300,6 +309,9 @@ if(BUILD_TESTING)
         add_test(NAME sm_pair_photon COMMAND test_sm_pair_photon "${HEPCAT_TEST_MODELS}"
             "${charged_pair_data}/real.csv")
         if(SPINAS_ROOT)
+            add_test(NAME sm_ww_spinas COMMAND ${CMAKE_COMMAND}
+                "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-ww-spinas.cmake")
             add_test(NAME sm_pair_spinas COMMAND ${CMAKE_COMMAND}
                 "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
                 "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-pair-spinas.cmake")

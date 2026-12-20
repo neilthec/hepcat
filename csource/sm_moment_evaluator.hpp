@@ -101,7 +101,7 @@ struct evaluate {
             const R u=scalar(v[0]);
             return {u?u*(1+std::log(mu2/u)):0,u,0,0,true};
         }
-        if ((h=="LoopB0" || h=="LoopB1" || h=="LoopB2" || h=="LoopB0Prime" || h=="LoopB1Prime") && v.size()==3) {
+        if ((h=="LoopB0" || h=="LoopB1" || h=="LoopB2" || h=="LoopB0Prime" || h=="LoopB1Prime" || h=="LoopB2Prime") && v.size()==3) {
             const unsigned index=h[5]-'0';
             const bool prime=h.size()>6;
             const R x=scalar(v[0]),u=scalar(v[1]),b=scalar(v[2]);

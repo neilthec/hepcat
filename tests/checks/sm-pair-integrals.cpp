@@ -100,6 +100,24 @@ void contractions(list s,list m,R mu) {
     compare("trace",trace,cut[0]+m[0]*f.scalar,scale);
 }
 
+// Contract the cubic triangle with the first shift. The identity
+// 2 k.p1 = D1-D0 + m1^2-m0^2-p1^2 leaves two translated rank-two
+// bubbles and the rank-two triangle. This tests all six new moments.
+void cubic(list s,list m,R mu) {
+    const auto c=pair_integrals(s,m,mu,true);
+    const auto b=pair_integrals({s[2]},{m[0],m[2]},mu);
+    const auto d=pair_integrals({s[1]},{m[1],m[2]},mu);
+    const R a=s[0],p=(s[0]+s[2]-s[1])/2,u=m[1]-m[0]-a;
+    const auto x=c.metric_vector[0],y=c.metric_vector[1];
+    compare("C00i",2*(a*x+p*y),b.metric-d.metric+u*c.metric,std::abs(a));
+    compare("C111",2*(a*c.cubic[0]+p*c.cubic[1]+2*x),
+            u*c.tensor[0][0]-d.tensor[0][0]-2*d.vector[0]-d.scalar,1);
+    compare("C112",2*(a*c.cubic[1]+p*c.cubic[2]+y),
+            u*c.tensor[0][1]+d.tensor[0][0]+d.vector[0],1);
+    compare("C122",2*(a*c.cubic[2]+p*c.cubic[3]),
+            u*c.tensor[1][1]+b.tensor[0][0]-d.tensor[0][0],1);
+}
+
 void bubble() {
     const R mu=91.188L,s=250000,a=29929,b=6467;
     auto x=pair_integrals({s},{a,b},mu);
@@ -128,6 +146,9 @@ int main() try {
     bubble();
     const R h=173.L*173,w=80.419L*80.419L,z=91.188L*91.188L;
     for (R mu:{91.188L,182.376L}) {
+        cubic({-12000,-8000,-9000},{w,z,h},mu);
+        cubic({w,w,250000},{h,25,h},mu);
+        cubic({w,w,562500},{0,1,0},mu);
         contractions({0,0,250000},{0,0,0},mu);
         contractions({h,250000,h},{0,h,h},mu);
         contractions({h,250000,h},{w,0,0},mu);

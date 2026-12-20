@@ -1,7 +1,7 @@
 # Integrating the sewn products for a massive pair
 
 The numerical backend evaluates two-, three- and four-point integrals
-through second order in the loop momentum. It receives invariants and
+through second order in the loop momentum. Triangles also support third order. It receives invariants and
 squared masses. HEPCAT handles the couplings, spin sums, counterterms
 and external helicities separately.
 
@@ -78,6 +78,21 @@ The SM and QED interfaces serialize their COLLIER calls. The
 coefficient evaluation restores the previous mode, scales and pole
 constants before returning.
 
+
+## Cubic triangle moments
+
+Call `pair_integrals({w,w,s},{m2,n2,m2},mu,true)` for three
+momentum insertions as in [W pair production](SM-ww-closed.md).
+Use the same routing as at second order. `cubic[0]` through
+`cubic[3]` give $C_{111}$, $C_{112}$, $C_{122}$ and $C_{222}$,
+respectively. The index counts how often the second shift occurs.
+Use each ordered triple once. The members `metric_vector[0]` and
+`metric_vector[1]` give $C_{001}$ and $C_{002}$. For each, place the free
+shift on each of the three insertions and contract the other two.
+The default two-index calculation does not request these moments.
+The regression contracts one insertion with the first shift and
+uses $2k\cdot p_1=d_1-d_0+m_1^2-m_0^2-p_1^2$ to check the result
+against rank-two triangles and translated bubbles.
 
 ## Imaginary part from two-particle phase space
 

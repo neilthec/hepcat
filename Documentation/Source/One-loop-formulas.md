@@ -148,6 +148,10 @@ be substituted directly into that integration.
 
 ## Standard Model
 
+Use `ww.e.-+00.loop` to obtain the [closed fermion contribution](SM-ww-closed.md)
+to W pair production with two longitudinal W bosons. Use
+`ww.e.-+00.born` for the corresponding signed tree.
+
 For [electroweak pair production](SM-pair-nlo.md) use
 `ewpair.e.t.-+-+.loop` for a signed one-loop amplitude and
 `radiation.e.t.total` for the real photon square. The linked

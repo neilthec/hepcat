@@ -25,21 +25,23 @@ subroutine hepcat_pair_init() bind(C)
   call SetDeltaUV_cll(0._rk)
 end subroutine
 
-function hepcat_pair_tensor(n,inv,m2,mu2,table) result(status) bind(C)
+function hepcat_pair_tensor(n,degree,inv,m2,mu2,table) result(status) bind(C)
   use iso_c_binding
   use collier
   use hepcat_pair_precision
   implicit none
-  integer(c_int), value :: n
+  integer(c_int), value :: n,degree
   real(c_long_double), intent(in) :: inv(n*(n-1)/2), m2(n)
   real(c_long_double), value :: mu2
-  real(c_long_double), intent(out) :: table(2,4,0:10)
+  real(c_long_double), intent(out) :: table(2,4,0:16)
   integer(c_int) :: status
   integer :: mode, error, pass, i, j, at(3)
   real(rk) :: olduv, oldir, duv, dir1, dir2
   real(rk), parameter :: pi=acos(-1._rk), shift=16._rk
   complex(rk) :: s(n*(n-1)/2), masses(0:n-1)
   complex(rk) :: coeff(0:1,0:2,0:2,0:2,0:2), uv(0:1,0:2,0:2,0:2)
+
+  complex(rk) :: tri(0:1,0:3,0:3,0:2), utri(0:1,0:3,0:3)
 
   s=cmplx(inv,kind=rk)
   masses=cmplx(m2,kind=rk)
@@ -62,7 +64,13 @@ function hepcat_pair_tensor(n,inv,m2,mu2,table) result(status) bind(C)
     case(2)
       call B_cll(coeff(:,:,0,0,pass),uv(:,:,0,0),s,masses,2)
     case(3)
-      call C_cll(coeff(:,:,:,0,pass),uv(:,:,:,0),s,masses,2)
+      if (degree==3) then
+        call C_cll(tri(:,:,:,pass),utri,s,masses,3)
+        coeff(:,:,:,0,pass)=tri(:,0:2,0:2,pass)
+        uv(:,:,:,0)=utri(:,0:2,0:2)
+      else
+        call C_cll(coeff(:,:,:,0,pass),uv(:,:,:,0),s,masses,2)
+      end if
     case(4)
       call D_cll(coeff(:,:,:,:,pass),uv,s,masses,2)
     end select
@@ -76,6 +84,14 @@ function hepcat_pair_tensor(n,inv,m2,mu2,table) result(status) bind(C)
   call SetMuUV2_cll(olduv)
   call SetMode_cll(mode)
   if (status/=0) return
+  if (degree==3) then
+    do i=0,1
+      call save_coeff(11+i,utri(1,1-i,i),tri(1,1-i,i,:))
+    end do
+    do i=0,3
+      call save_coeff(13+i,utri(0,3-i,i),tri(0,3-i,i,:))
+    end do
+  end if
   call save_entry(0,0,0,0,0)
   call save_entry(1,1,0,0,0)
   do i=1,n-1
@@ -91,12 +107,17 @@ function hepcat_pair_tensor(n,inv,m2,mu2,table) result(status) bind(C)
 contains
   subroutine save_entry(slot,m,a,b,c)
     integer, intent(in) :: slot,m,a,b,c
+    call save_coeff(slot,uv(m,a,b,c),coeff(m,a,b,c,:))
+  end subroutine
+  subroutine save_coeff(slot,pole,x)
+    integer, intent(in) :: slot
+    complex(rk), intent(in) :: pole,x(0:2)
     complex(rk) :: terms(4)
-    terms(1)=uv(m,a,b,c)
-    terms(2)=(coeff(m,a,b,c,2)-coeff(m,a,b,c,0))/shift
-    terms(3)=(coeff(m,a,b,c,1)-coeff(m,a,b,c,0))/shift
+    terms(1)=pole
+    terms(2)=(x(2)-x(0))/shift
+    terms(3)=(x(1)-x(0))/shift
     ! Gamma(1+eps) Gamma(1-eps) = 1 + eps^2 pi^2/6 + ...
-    terms(4)=coeff(m,a,b,c,0)+(pi*pi/6)*terms(2)
+    terms(4)=x(0)+(pi*pi/6)*terms(2)
     table(1,:,slot)=real(terms,c_long_double)
     table(2,:,slot)=real(aimag(terms),c_long_double)
   end subroutine

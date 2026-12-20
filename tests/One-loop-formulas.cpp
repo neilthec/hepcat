@@ -10,6 +10,7 @@
 // "$f" models sm photon.W-.u.d.square latex
 // "$f" models sm closed.e.t.-+-+.loop mathematica > tests/results/closed.wl
 // "$f" models sm ewpair.e.t.-+-+.loop latex > tests/results/ew-virtual.tex
+// "$f" models sm ww.e.-+00.loop mathematica > tests/results/ww.wl
 // For ewpair choose tree, photonic, weak or loop for a single helicity.
 // "$f" models sm weakpair.e.t.-+-+.loop latex > tests/results/weak-pair.tex
 // For weakpair, replace loop by born, bosonic, external, boxes,
@@ -50,6 +51,7 @@
 #include "sm_pair_boson_vertex.hpp"
 #include "sm_pair_weak.hpp"
 #include "sm_pair_nlo.hpp"
+#include "sm_ww_closed.hpp"
 #include "sm_charged_photon.hpp"
 #include <sstream>
 #include "sm_initial.hpp"
@@ -101,6 +103,23 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="ww") {
+        std::istringstream source(part);
+        std::string beam,spin,piece;
+        if (!std::getline(source,beam,'.') || !std::getline(source,spin,'.') ||
+            !std::getline(source,piece,'.') || !source.eof() || spin.size()!=4 ||
+            spin.substr(0,2).find_first_not_of("+-")!=std::string::npos ||
+            spin.substr(2).find_first_not_of("+-0")!=std::string::npos)
+            throw std::invalid_argument("Use ww.e.-+00.loop for the closed-fermion correction");
+        ww_spins h{};
+        for (unsigned i=0;i<4;++i) h[i]=(i<2?1:2)*(spin[i]=='+'?1:spin[i]=='-'?-1:0);
+        const auto w=sew_ww_closed(table,beam,h);
+        if (piece=="born") return print(w.born,fmt);
+        if (piece=="triangles") return print(w.triangles,fmt);
+        if (piece=="shifts") return print(w.shifts,fmt);
+        if (piece=="loop") return print(w.loop,fmt);
+        throw std::invalid_argument("Choose born, triangles, shifts or loop");
+    }
     if (field=="radiation" || field=="masslessBeam") {
         std::istringstream source(part);
         std::string beam,final,piece;

@@ -1,4 +1,5 @@
 #include "sm_pair_closed.hpp"
+#include "sm_ww_kernel.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_photon_algebra.hpp"
 #include "loop_sewing.hpp"
@@ -133,7 +134,8 @@ struct symbolic_closure {
     symbolic::inputs ends;
     loop_sewing::planner planner;
     S s,w,z,h,sw,cw,unit;
-    S slope,aa,az,zz,parallel,ww_pole,zz_pole,hh,hh_pole;
+    S slope,aa,az,zz,parallel,ww_pole,zz_pole,hh,hh_pole,ww_slope;
+    bool external_w;
 
     S get(Id i) const {return {a,i};}
     S real(S x) const {return get(a.call("LoopRealPart",{x.get(a)}));}
@@ -141,8 +143,8 @@ struct symbolic_closure {
         return get(a.call("LoopB"+std::to_string(n),{x.get(a),m.get(a),r.get(a)}));
     }
 
-    symbolic_closure(Algebra& ar,const model& table,S transfer)
-        :a(ar),sm(table),ends(sm,a),planner(sm),s(transfer) {
+    symbolic_closure(Algebra& ar,const model& table,S transfer,bool on_w=false)
+        :a(ar),sm(table),ends(sm,a),planner(sm),s(transfer),external_w(on_w) {
         const auto mw=get(ends.mass("W+")),mz=get(ends.mass("Z")),mh=get(ends.mass("h"));
         w=mw*mw; z=mz*mz; h=mh*mh;
         sw=get(ends.v)*get(ends.e)/(2*mw);
@@ -200,7 +202,19 @@ struct symbolic_closure {
                 parallel=parallel+along(s);
                 zz_pole=zz_pole+trans(z);
                 break;
-            case Ch::ww: ww_pole=ww_pole+trans(w); break;
+            case Ch::ww:
+                ww_pole=ww_pole+trans(w);
+                if (external_w) {
+                    auto prime=[&](int j) {
+                        return get(a.call("LoopB"+std::to_string(j)+"Prime",
+                                          {w.get(a),u.get(a),v.get(a)}));
+                    };
+                    // Differentiate both the radial moments and the
+                    // explicit transfer in the transverse projection.
+                    ww_slope=ww_slope+(b*m*n-k*u/2)*prime(0)-k*(v-u)*prime(1)/2
+                        +k*(moment(1,w,u,v)-moment(2,w,u,v)+w*(prime(1)-prime(2)));
+                }
+                break;
             default: throw std::logic_error("Invalid vector channel");
             }
             return true;
@@ -214,6 +228,14 @@ struct symbolic_closure {
     }
 };
 } // namespace
+
+photon_detail::scalar ww_detail::symbolic_shifts(Algebra& a,const model& sm,
+                                                const input<S>& k,const point<S>& p) {
+    const symbolic_closure c(a,sm,p.s,true);
+    const S de=c.slope/2,dz=c.real(c.zz_pole),dw=c.real(c.ww_pole);
+    const S ds=-c.cw*c.cw*(dw/c.w-dz/c.z)/(2*c.sw*c.sw);
+    return p.dress(k,de,ds,-c.real(c.ww_slope),c.aa,c.az,c.zz-dz,c.hh-c.real(c.hh_pole));
+}
 
 closed_pair_expression sew_pair_closed(const model& sm,const std::string& beam,
                                        const std::string& field,std::array<int,4> helicity) {
