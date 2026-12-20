@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <type_traits>
 #include <sstream>
 
 namespace {
@@ -144,28 +145,34 @@ void weak_equal(const hepcat::sm_loop::ct_value& a,const hepcat::sm_loop::ct_val
     }
 }
 
-void weak_vertices(const hepcat::model& sm,pair_project::photonic_and_closed& p,
-                   const std::string& references) {
+template<class Evaluate>
+void vertex_projections(const hepcat::model& sm,pair_project::photonic_and_closed& p,
+                        const std::string& references,const std::string& family,Evaluate evaluate) {
     using namespace hepcat::sm_loop;
+    using result=decltype(evaluate());
+    using terms=decltype(result::loop);
     const auto channel=std::string(pair_project::beam)+pair_project::field;
     const auto colors=std::abs(sm.particle(pair_project::field).color);
-    std::map<std::pair<R,R>,weak_vertex_result> samples;
+    std::map<std::pair<R,R>,result> samples;
     auto check_sums=[](const auto& v) {
         for (const auto* t:{&v.incident,&v.outgoing,&v.neutral,&v.charged,&v.loop}) {
-            weak_equal(t->total,t->projected+t->first+t->second+t->both);
+            if constexpr (std::is_same_v<terms,weak_vertex_terms>)
+                weak_equal(t->total,t->projected+t->first+t->second+t->both);
             weak_equal(t->continued,t->total+t->rational);
         }
-        for (auto part:{&weak_vertex_terms::projected,&weak_vertex_terms::first,
-                        &weak_vertex_terms::second,&weak_vertex_terms::both,&weak_vertex_terms::total,
-                        &weak_vertex_terms::rational,&weak_vertex_terms::continued}) {
+        auto check_part=[&](auto part) {
             weak_equal(v.loop.*part,v.incident.*part+v.outgoing.*part);
             weak_equal(v.loop.*part,v.neutral.*part+v.charged.*part);
-        }
+        };
+        for (auto part:{&terms::projected,&terms::total,&terms::rational,&terms::continued})
+            check_part(part);
+        if constexpr (std::is_same_v<terms,weak_vertex_terms>)
+            for (auto part:{&terms::first,&terms::second,&terms::both}) check_part(part);
     };
     for (std::string part:{"neutral","charged"}) {
         std::set<std::pair<R,R>> seen;
         R worst=0;
-        events(references+"/ew-weak-vertex-madloop/averaged.csv",21,
+        events(references+"/ew-"+family+"-vertex-madloop/averaged.csv",21,
                [&](auto& row,const auto& line) {
             R e,z,mu,born,p2,p1,re,im;
             row>>e>>z>>mu>>born>>p2>>p1>>re>>im;
@@ -174,33 +181,59 @@ void weak_vertices(const hepcat::model& sm,pair_project::photonic_and_closed& p,
             const auto key=std::make_pair(e,z);
             if (!samples.count(key)) {
                 born_point(p,e,z);
-                const auto& v=samples.emplace(key,p.weak_vertices()).first->second;
+                const auto& v=samples.emplace(key,evaluate()).first->second;
                 compare(v.born,p.amp2(),"SPINAS weak vertex Born");
                 check_sums(v);
-                ct_value sum;
+                ct_value sum,continued;
                 for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
                     const auto spin=v.helicity({a,b,c,d});
                     check_sums(spin);
-                    sum=sum+(2*colors*spin.born/4)*spin.loop.total;
+                    const auto weight=2*colors*spin.born/4;
+                    sum=sum+weight*spin.loop.total;
+                    continued=continued+weight*spin.loop.continued;
                 }
                 weak_equal(v.loop.total,sum);
+                weak_equal(v.loop.continued,continued);
             }
             const auto& v=samples.at(key);
             compare(v.born,born,line);
-            // The native MadLoop triangle omits the pieces with a
-            // canceled fermion denominator. Compare like projections.
+            // Compare the projection selected by the MadLoop sample.
+            // Neither sample contains the finite angular shift.
             const auto& x=(part=="neutral"?v.neutral:v.charged).projected;
             check(std::abs(p2)+std::abs(x.ir)<1.e-13L*born,"Unexpected vertex IR pole");
             const R error=std::max({std::abs(x.uv.real()-p1),std::abs(x.finite.real()-re),
                                     std::abs(x.finite.imag()-im)})/born;
-            check(error<=2.e-9L,"Weak vertex MadLoop mismatch "+line);
+            check(error<=2.e-9L,family+" vertex MadLoop mismatch "+line);
             worst=std::max(worst,error);
             return 1;
         },part+","+channel);
-        std::cout<<channel<<" 21 "<<part<<" weak vertex MadLoop points. Maximum difference / Born "
+        std::cout<<channel<<" 21 "<<part<<" "<<family<<" vertex MadLoop points. Maximum difference / Born "
                  <<worst<<'\n';
     }
     check(samples.size()==21,"Mismatched weak vertex samples");
+}
+
+// Compare signed amplitudes before the spin sum, including the angular
+// correction that is outside the scope of the MadLoop projection.
+void signed_boson_vertices(const hepcat::model& sm,pair_project::photonic_and_closed& p) {
+    using namespace hepcat::sm_loop;
+    const boson_vertex_pair direct(sm,pair_project::beam,pair_project::field,model_ew_inputs(sm));
+    for (R z:{-0.64L,0.3L,0.79L}) {
+        const R e=z<0?400:z<0.5L?500:750;
+        p.set_kinematics(e*e,z);
+        const auto generated=p.boson_vertices(),native=direct.evaluate(e*e,z);
+        for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+            const std::array<int,4> h={a,b,c,d};
+            const auto spin=generated.helicity(h),ref=native.helicity(h);
+            compare(spin.born,ref.born,"Signed boson vertex Born");
+            weak_equal(spin.initial.neutral.continued,ref.initial.neutral.continued);
+            weak_equal(spin.initial.charged.continued,ref.initial.charged.continued);
+            weak_equal(spin.final.neutral.continued,ref.final.neutral.continued);
+            weak_equal(spin.final.charged.continued,ref.final.charged.continued);
+            weak_equal(spin.loop.continued,ref.loop.continued);
+        }
+    }
+    std::cout<<pair_project::field<<" 48 signed two-boson vertex amplitudes checked against HEPCAT.\n";
 }
 
 void weak_loop(const hepcat::model& sm,const std::string& references) {
@@ -254,7 +287,9 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
         weak_equal(products.loop.total,average);
     }
     weak_signed(samples,references,p.beam_mass());
-    weak_vertices(sm,p,references);
+    vertex_projections(sm,p,references,"weak",[&]{return p.weak_vertices();});
+    vertex_projections(sm,p,references,"boson",[&]{return p.boson_vertices();});
+    signed_boson_vertices(sm,p);
     for (const std::string part:{"neutral","charged"}) {
         R worst=0;
         events(references+"/ew-weak-box-madloop/"+part+".csv",21,

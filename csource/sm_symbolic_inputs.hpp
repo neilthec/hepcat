@@ -39,6 +39,28 @@ struct inputs {
         return normalize_parameter_powers(a,a.mul({a.integer(-1),copy(h.factor)}));
     }
 
+    // Strip the two mass normalizations of the massive spin sums
+    // from the elementary scalar and vector brackets in model 1.
+    Id vector_higgs(const std::string& field) const {
+        const auto& r=field=="Z"?row({"Z","Z","h"}):row({"W+","W-","h"});
+        const auto& product=sm.algebra().node(r.expression);
+        require(product.head=="Times" && product.args.size()==2,"Expected a vector pair");
+        const auto x=bracket(product.args[0]),y=bracket(product.args[1]);
+        require(x[0]==1 && x[1]==2 && y[0]==1 && y[1]==2 && x[2]!=y[2],
+                "Expected one angle and one square bracket");
+        return normalize_parameter_powers(a,a.mul({a.integer(-1),copy(r.factor),a.pow(mass(field),2)}));
+    }
+    Id vector_triplet(const std::string& neutral) const {
+        const auto& r=row({"W+","W-",neutral});
+        const auto& n=sm.algebra().node(r.expression);
+        const bool photon=neutral=="A.+";
+        require(photon?(n.head=="Times" && n.args.size()==2):
+                (neutral=="Z" && n.head=="Plus" && n.args.size()==6),
+                "Expected a minimal three-vector amplitude");
+        return normalize_parameter_powers(a,a.mul({a.integer(photon?1:-2),
+            divide_by_root_two(copy(r.factor)),mass("W+")}));
+    }
+
     std::pair<Id,Id> coupling(const model_particle& from,const model_particle& to,
                               const std::string& end) const {
         require(from.spin2==1 && to.spin2==1,"Expected a fermion at each open end");

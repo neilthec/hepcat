@@ -116,6 +116,7 @@ void emit_closed(std::ostream& out,const ew_inputs& in) {
 #include "sm_pair_closed.hpp"
 #include "sm_pair_weak_box.hpp"
 #include "sm_pair_weak_vertex.hpp"
+#include "sm_pair_boson_vertex.hpp"
 #include "model.hpp"
 #include <limits>
 
@@ -137,6 +138,7 @@ class photonic_and_closed : public photonic {
     hepcat::sm_loop::closed_pair closed_;
     hepcat::sm_loop::weak_box_pair weak_;
     hepcat::sm_loop::weak_vertex_pair vertices_;
+    hepcat::sm_loop::boson_vertex_pair bosons_;
 
     hepcat::sm_loop::ew_inputs checked_inputs() const {
         const auto saved=inputs(),current=hepcat::sm_loop::model_ew_inputs(sm_);
@@ -176,7 +178,8 @@ class photonic_and_closed : public photonic {
   public:
     explicit photonic_and_closed(const hepcat::model& sm)
         :sm_(sm),closed_(sm_,beam,field,checked_inputs()),
-         weak_(sm_,beam,field,inputs()),vertices_(sm_,beam,field,inputs()) {}
+         weak_(sm_,beam,field,inputs()),vertices_(sm_,beam,field,inputs()),
+         bosons_(sm_,beam,field,inputs()) {}
 
     // Keep the four-denominator contribution available separately.
     hepcat::sm_loop::weak_box_result weak_boxes() const {
@@ -192,6 +195,12 @@ class photonic_and_closed : public photonic {
     // unsubtracted amplitudes separate from the inclusive rate.
     hepcat::sm_loop::weak_vertex_result weak_vertices() const {
         return vertices_.evaluate(s(),cosine());
+    }
+
+    // Two massive bosons and one fermion in the loop. The external
+    // fermion pair can attach to either end of the neutral exchange.
+    hepcat::sm_loop::boson_vertex_result boson_vertices() const {
+        return bosons_.evaluate(s(),cosine());
     }
 
     hepcat::sm_loop::closed_pair_result closed_result() const {
@@ -281,9 +290,10 @@ int main(int argc,char** argv) try {
     const bool boxes=argc>1 && std::string(argv[1])=="--weak-boxes";
     const bool products=argc>1 && std::string(argv[1])=="--weak-products";
     const bool vertices=argc>1 && std::string(argv[1])=="--weak-vertices";
-    const bool needs_model=with_closed || boxes || products || vertices;
+    const bool bosons=argc>1 && std::string(argv[1])=="--boson-vertices";
+    const bool needs_model=with_closed || boxes || products || vertices || bosons;
     const int first=needs_model?3:1;
-    if ((boxes || products || vertices) && (argc<3 || argc>5))
+    if ((boxes || products || vertices || bosons) && (argc<3 || argc>5))
         throw std::invalid_argument(std::string("Usage: pair-run ")+argv[1]+" models [energy_GeV [cosine]]");
     if (with_closed && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
@@ -328,18 +338,37 @@ int main(int argc,char** argv) try {
                  <<"The inclusive rate excludes this incomplete weak correction.\n";
         return 0;
     }
-    if (products || vertices) {
-        std::cout<<(vertices?"Weak vertices with one massive boson and two fermions":
-                           "Weak products joining the two fermion lines")
+    if (products || vertices || bosons) {
+        const auto title=bosons?"Weak vertices with two massive bosons and one fermion":
+                         vertices?"Weak vertices with one massive boson and two fermions":
+                                  "Weak products joining the two fermion lines";
+        std::cout<<title
                  <<", interference with the Born amplitude\n"
                  <<"Scale "<<extended->scale<<" GeV\n"
-                 <<std::left<<std::setw(30)<<"Fermion links canceled"
+                 <<std::left<<std::setw(30)<<(bosons?"Contribution":"Fermion links canceled")
                  <<std::right<<std::setw(25)<<"UV pole"<<std::setw(25)<<"Finite part"<<'\n';
         auto row=[](const char* name,const hepcat::sm_loop::ct_value& term) {
             std::cout<<std::left<<std::setw(30)<<name<<std::right
                      <<std::setw(25)<<term.uv.real()<<std::setw(25)<<term.finite.real()<<'\n';
         };
-        if (vertices) {
+        auto vertex_totals=[&](const auto& result) {
+            row("Neutral, both vertices",result.neutral.total);
+            row("Charged, both vertices",result.charged.total);
+            row("Incident + outgoing",result.loop.total);
+            row("Finite angular shift",result.loop.rational);
+            row("Continued numerator",result.loop.continued);
+        };
+        if (bosons) {
+            const auto result=extended->boson_vertices();
+            auto sector=[&](const char* name,const hepcat::sm_loop::boson_vertex_terms& terms) {
+                std::cout<<name<<'\n';
+                row("  Dual projection",terms.projected);
+                row("  Total",terms.total);
+            };
+            sector("Incident vertex",result.incident);
+            sector("Outgoing vertex",result.outgoing);
+            vertex_totals(result);
+        } else if (vertices) {
             const auto result=extended->weak_vertices();
             auto sector=[&](const char* name,const hepcat::sm_loop::weak_vertex_terms& terms) {
                 std::cout<<name<<'\n';
@@ -351,11 +380,7 @@ int main(int argc,char** argv) try {
             };
             sector("Incident vertex",result.incident);
             sector("Outgoing vertex",result.outgoing);
-            row("Neutral, both vertices",result.neutral.total);
-            row("Charged, both vertices",result.charged.total);
-            row("Incident + outgoing",result.loop.total);
-            row("Finite angular shift",result.loop.rational);
-            row("Continued numerator",result.loop.continued);
+            vertex_totals(result);
         } else {
             const auto result=extended->weak_products();
             auto sector=[&](const char* name,const hepcat::sm_loop::weak_product_terms& terms) {

@@ -11,7 +11,8 @@ correction to neutral exchange. Use `--weak-products` to examine weak
 exchange between the two fermion lines at a single angle. To retain only
 the part with all four denominators, use `--weak-boxes`. The option
 `--weak-vertices` examines the weak correction with two internal fermions
-on either line.
+on either line. Use `--boson-vertices` for corrections with two massive
+bosons and one internal fermion.
 
 ## Generate and run the example
 
@@ -322,6 +323,56 @@ const auto latex=exact.outgoing.total.latex();
 const auto mathematica=exact.loop.continued.mathematica();
 ```
 
+## Inspect a vertex with two internal bosons
+
+In a [second set of vertex corrections](SM-pair-boson-vertex.md) the neutral exchange attaches to
+two massive bosons. A single fermion joins their other ends. In top
+production, for example, a bottom quark joins a pair of $W$ bosons on
+the outgoing line. The photon, $Z$ and Higgs can each couple to this
+pair. For neutral bosons the internal fermion has the external flavor.
+
+```sh
+"$p/photonic/pair-run" --boson-vertices models 500 0.3
+```
+
+The incident and outgoing rows show the vertex corrected on each line.
+`Dual projection` keeps the dual dyad sum at each vector exchange and
+includes scalar exchange. `Total` restores the longitudinal products.
+The program prints the UV coefficient and the finite part of the
+interference. The final row includes the finite change from continuing
+the angular contractions. These quantities are still unsubtracted.
+
+With the same linked process and kinematics, read the signed complex
+amplitude or its interference with the tree.
+
+```cpp
+const auto bosons=process.boson_vertices();
+const auto helicity=bosons.helicity({-1,1,-1,1});
+const auto projected=helicity.loop.projected.finite;
+const auto amplitude=helicity.loop.continued.finite;
+const auto pole=helicity.loop.continued.uv;
+const auto real_interference=bosons.loop.continued.finite.real();
+```
+
+Use `incident` and `outgoing` to separate the two lines, or `neutral`
+and `charged` to group the same contributions by internal boson species.
+Each grouping sums to `loop`. The four-dimensional result is `total`.
+Adding the finite `rational` term gives `continued`. These vertex
+corrections stay outside `inclusive()` pending the remaining weak
+contributions and counterterms.
+
+To extract the matching symbolic expression, use the same model.
+
+```cpp
+#include "sm_pair_boson_vertex.hpp"
+#include "model.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+const auto formula=hepcat::sm_loop::sew_pair_boson_vertices(sm,"e","t",{-1,1,-1,1});
+const auto charged_tex=formula.charged.continued.latex();
+const auto total_wl=formula.loop.continued.mathematica();
+```
+
 ## Separate massless-beam benchmark
 
 The explicit `--spinas-massless` export uses the inputs of the
@@ -381,7 +432,7 @@ amplitudes](../../tests/checks/ew-weak-lower-reference/reference.csv).
 These checks use the model electron mass, both final flavors, neutral
 and charged exchange, three kinematic points and all 16 helicities.
 
-For the weak vertices, the test compares each generated project's
+For vertices with two internal fermions, the test compares each generated project's
 three-denominator projection against [MadLoop](../../tests/checks/ew-weak-vertex-madloop/README.md)
 at the same 21 points in each sector. It checks the single pole and both
 parts of the finite product $2\overline{B^*V}$, where $B$ is the tree
@@ -389,6 +440,11 @@ amplitude and $V$ the vertex contribution. Only the real part gives the
 interference in the cross section. For all 16 helicities it also checks
 that the two ways of grouping the terms agree and that the weighted spin
 sum gives the reported interference.
+
+For vertices with two internal bosons, a [separate MadLoop sample](../../tests/checks/ew-boson-vertex-madloop/README.md)
+tests the dual projection at the same 21 points. The generated code
+also compares the signed amplitudes including the angular shift with
+a direct HEPCAT evaluation at three energies and all 16 helicities.
 
 In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation

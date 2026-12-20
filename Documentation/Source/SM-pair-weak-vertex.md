@@ -8,8 +8,8 @@ species, their masses and the three couplings from the elementary cycles
 of model 1. It performs the same construction on both fermion lines.
 
 The result covers triangles with two internal fermions and one massive
-boson, including their reduced integrals. The triangles with two internal
-bosons, the other weak corrections and the counterterms must also be
+boson, including their reduced integrals. The [triangles with two internal
+bosons](SM-pair-boson-vertex.md), the other weak corrections and the counterterms must also be
 included before calculating an electroweak rate. The photonic loop and
 the [terms joining the two lines](SM-pair-weak-box.md) are separate.
 

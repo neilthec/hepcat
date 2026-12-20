@@ -11,6 +11,8 @@
 // Append currents for virtual electroweak terms and inclusive W and Z widths.
 // Append four for 17 scattering examples and five inclusive cross sections.
 // Add -DHEPCAT_SM_PAIR=ON -DCOLLIER_ROOT=/path/to/collier for the pairs example.
+// For bare vertices with one or two massive internal bosons, use
+// pairs --weak-vertices or pairs --boson-vertices, respectively.
 // Append pairs for the model-mass calculation or pairs --benchmark for
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
@@ -40,6 +42,7 @@
 #include "sm_pair_closed.hpp"
 #include "sm_pair_weak_box.hpp"
 #include "sm_pair_weak_vertex.hpp"
+#include "sm_pair_boson_vertex.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -387,32 +390,40 @@ int main(int argc, char** argv) {
             std::cout<<"Wrote the charged-pair SPINAS project to "<<argv[4]<<'\n';
             return 0;
         }
-        if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--weak-vertices") {
+        if (argc==4 && std::string(argv[2])=="pairs" &&
+            (std::string(argv[3])=="--weak-vertices" || std::string(argv[3])=="--boson-vertices")) {
 #ifdef HEPCAT_SM_PAIR
             using namespace hepcat::sm_loop;
             const hepcat::model sm(argv[1],1,"SM",4);
             const auto in=model_ew_inputs(sm);
+            const bool bosons=std::string(argv[3])=="--boson-vertices";
             std::ostringstream report;
             report<<"Model 1 at 500 GeV and cos(theta) = 0.3. Spin-averaged 2 B*V.\n"
-                  <<"Two internal fermions and one massive boson. Bare vertices only.\n"
+                  <<(bosons?"Two massive bosons and one fermion. ":"Two fermions and one massive boson. ")
+                  <<"Bare vertices only.\n"
                   <<" Final                Part              UV            Real       Imaginary\n"
                   <<std::scientific<<std::setprecision(8);
             for (std::string field:{"b","t","m"}) {
-                const auto result=weak_vertex_pair(sm,"e",field,in).evaluate(250000,.3L);
                 auto show=[&](const char* name,const ct_value& v) {
                     report<<std::setw(5)<<field<<std::setw(21)<<name<<std::setw(17)<<v.uv.real()
                           <<std::setw(17)<<v.finite.real()<<std::setw(17)<<v.finite.imag()<<'\n';
                 };
-                const auto& v=result.loop;
-                show("projected neutral",result.neutral.projected);
-                show("projected charged",result.charged.projected);
-                show("projected sum",v.projected);
-                show("left removed",v.first);
-                show("right removed",v.second);
-                show("both removed",v.both);
-                show("total",v.total);
-                show("angular shift",v.rational);
-                show("continued",v.continued);
+                auto display=[&](const auto& result) {
+                    const auto& v=result.loop;
+                    show("projected neutral",result.neutral.projected);
+                    show("projected charged",result.charged.projected);
+                    show("projected sum",v.projected);
+                    if constexpr (std::is_same_v<std::decay_t<decltype(v)>,weak_vertex_terms>) {
+                        show("left removed",v.first);
+                        show("right removed",v.second);
+                        show("both removed",v.both);
+                    }
+                    show("total",v.total);
+                    show("angular shift",v.rational);
+                    show("continued",v.continued);
+                };
+                if (bosons) display(boson_vertex_pair(sm,"e",field,in).evaluate(250000,.3L));
+                else display(weak_vertex_pair(sm,"e",field,in).evaluate(250000,.3L));
             }
             std::cout<<report.str();
             return 0;
@@ -561,7 +572,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --weak-boxes | --weak-products | --weak-vertices | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --weak-boxes | --weak-products | --weak-vertices | --boson-vertices | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);
