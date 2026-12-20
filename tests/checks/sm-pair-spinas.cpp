@@ -3,7 +3,7 @@
 #ifdef PAIR_NLO
 #include "pair_nlo.hpp"
 #elif defined(PAIR_PHOTONIC)
-#include "pair_photonic.hpp"
+#include "pair_closed.hpp"
 #include "model.hpp"
 #endif
 
@@ -95,18 +95,44 @@ void physical_loop(const char* models,const std::string& references) {
     using namespace hepcat::sm_loop;
     const hepcat::model sm(models,1,"SM",4);
     const auto in=model_ew_inputs(sm);
-    pair_project::photonic p;
+    pair_project::photonic_and_closed p(sm);
+    closed_pair closed(sm,"e","t",in);
     compare(p.scale,in.scale,"Default scale");
     auto terms=[](const integrated_photon& a,const integrated_photon& b) {
         compare(a.double_pole,b.double_pole,"Double pole");
         compare(a.single_pole,b.single_pole,"Single pole");
         compare(a.finite,b.finite,"Finite correction");
     };
+    R residual=0;
     for (R z:{-0.64L,0.3L,0.79L}) {
         const R e=z<0?400:z<0.5L?500:750;
         const auto k=make_two_mass_photon(sm,"e","t",e*e,in);
         p.set_kinematics(e*e,z);
         const R mu=z<0?in.scale*2:in.scale;
+        // Compare all signed spin projections and the summed
+        // interferences of the separately requested correction.
+        const auto direct=closed.evaluate(e*e,z),generated=p.closed_result();
+        auto check_closed=[&](const auto& x,const auto& y){
+            compare(x.born,y.born,"Closed-loop Born");
+            auto piece=[&](const ct_value& a,const ct_value& b){
+                // Each subtracted component must be finite in both
+                // evaluations. Test its pole against zero directly.
+                for (const auto& pole:{a.uv,a.ir,b.uv,b.ir}) {
+                    check(std::abs(pole)<1.e-14L,"Uncancelled closed-fermion pole");
+                    residual=std::max(residual,std::abs(pole));
+                }
+                compare(a.finite.real(),b.finite.real(),"Closed-loop finite real part");
+                compare(a.finite.imag(),b.finite.imag(),"Closed-loop finite imaginary part");
+            };
+            piece(x.photon,y.photon);
+            piece(x.mixing,y.mixing);
+            piece(x.weak,y.weak);
+            piece(x.longitudinal,y.longitudinal);
+            piece(x.higgs,y.higgs);
+            piece(x.loop,y.loop);
+        };
+        check_closed(generated,direct);
+        compare(generated.born,p.amp2(),"SPINAS closed-loop Born");
         const auto v=evaluate_pair_virtual(k,z,mu);
         const auto out=p.virtual_result(mu);
         compare(out.born,v.born,"Virtual Born");
@@ -117,6 +143,7 @@ void physical_loop(const char* models,const std::string& references) {
         terms(out.virt,v.virt);
         compare(p.virtual_amp2(mu),v.virt.finite,"Virtual interference");
         for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+            check_closed(generated.helicity({a,b,c,d}),direct.helicity({a,b,c,d}));
             const auto& x=out.helicity({a,b,c,d});
             const auto& y=v.helicity({a,b,c,d});
             compare(x.born,y.born,"Signed helicity Born");
@@ -138,13 +165,34 @@ void physical_loop(const char* models,const std::string& references) {
     const R s=500*500;
     const auto k=make_two_mass_photon(sm,"e","t",s,in);
     const auto ref=integrate_photonic_pair(k,in.scale,32);
-    const auto out=p.integrate(s);
+    const auto rate=p.integrate_photonic_and_closed(s);
+    const auto correction=closed.integrate(s);
+    compare(rate.closed,correction,"Integrated closed fermions");
+    compare(p.closed_correction(s),correction,"Closed fermions only");
+    compare(rate.inclusive(),ref.inclusive+correction,"Born counted exactly once");
+    const auto& out=rate.photonic;
     compare(out.born,ref.born,"Integrated Born");
     compare(out.inclusive,ref.inclusive,"Integrated photonic rate");
     terms(out.virt,ref.virt);
     terms(out.real,ref.real);
     compare(p.s(),750*750,"Integration changed the two-body event");
-    std::cout<<"Massive photonic coefficients and rate agree with direct HEPCAT\n";
+    std::cout<<"Photonic and closed-fermion coefficients and rates agree with direct HEPCAT\n"
+             <<"Largest residual closed-fermion pole "<<residual<<'\n';
+
+    R closed_worst=0;
+    events(references+"/ew-fermion-pair-madloop/neutral.csv",21,
+           [&](auto& row,const auto& line) {
+        R e,z,mu,b,d,u,f,ctu,ctf,pole,finite;
+        row>>e>>z>>mu>>b>>d>>u>>f>>ctu>>ctf>>pole>>finite;
+        born_point(p,e,z);
+        const auto v=p.closed_result();
+        compare(p.amp2(),b,line);
+        compare(v.born,b,line);
+        compare(v.loop.finite.real(),finite,line);
+        closed_worst=std::max(closed_worst,std::abs(v.loop.finite.real()-finite)/b);
+        return 1;
+    });
+    std::cout<<"21 closed-fermion MadLoop points. Maximum finite difference / Born "<<closed_worst<<'\n';
 
     R largest=0;
     events(references+"/ew-photonic-madloop/neutral_precision.csv",21,

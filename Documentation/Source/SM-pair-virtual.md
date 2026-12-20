@@ -7,7 +7,9 @@ mass, the weak chiral couplings, the Yukawa couplings and the final
 color multiplicity come from the elementary model. Keep the widths
 zero. This calculation includes the on-shell photonic corrections to
 the external fields and masses. It holds the electric charge fixed.
-Vacuum polarization, purely weak loops and QCD are separate.
+For the [closed fermion loops](SM-pair-closed.md), including fermionic
+vacuum polarization, use `pairs --closed`. Purely weak bosonic loops
+and QCD are separate.
 
 ## Get a formula
 

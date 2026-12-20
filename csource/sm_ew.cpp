@@ -118,14 +118,14 @@ struct root {
 // first tadpole moment. The same integrals serve every open pairing.
 struct bubble {
     F B[3], A;
-    bubble(R a,R b,R s,R mu2) {
+    bubble(R a,R b,R s,R mu2,bool slopes=true) {
         const R sum=std::sqrt(a)+std::sqrt(b);
         const R diff=std::sqrt(a)-std::sqrt(b);
         const R threshold=sum*sum;
         const bool soft=(a==0 || b==0) && s==a+b && s>0;
         if (s==0 && a==0 && b==0)
             throw std::domain_error("Scaleless bubble has no finite zero-momentum slope");
-        if (s==threshold && a*b!=0)
+        if (slopes && s==threshold && a*b!=0)
             throw std::domain_error("Undefined slope at the two-mass branch point");
         const R disc=(s-threshold)*(s-diff*diff);
         const R h=b-a-s;
@@ -162,6 +162,7 @@ struct bubble {
                 dimag=pi*(std::pow(l,int(n+1))*(1-l)+std::pow(u,int(n+1))*(1-u))/d.real();
             }
             f.value.finite={delta,imag};
+            if (!slopes) continue;
             if (soft) {
                 // At the charged pole X=w*x^2 (or w*(1-x)^2).
                 // Integrate at nonzero epsilon BEFORE expanding.
@@ -540,7 +541,14 @@ T electroweak::one_point(ew_sector which) const {
     return loop*t;
 }
 
-ew_self_energy electroweak::fermion(ew_channel channel,R s) const {
+ew_projection electroweak::fermion_values(ew_channel channel,R s) const {
+    require(std::isfinite(s),"Nonfinite invariant");
+    require(channel>=ew_channel::aa && channel<=ew_channel::hh,"Invalid EW channel");
+    const auto x=fermion(channel,s,false);
+    return {x.transverse.value,x.parallel.value};
+}
+
+ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes) const {
     const R mu2=sq(in.scale);
     ew_self_energy out{};
     // Project the actual two-component spin closures onto a null dyad
@@ -558,7 +566,7 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s) const {
             out.transverse.slope=out.transverse.slope+T{k/6,-k/6,0};
             return;
         }
-        const auto t=bubble(a,b,s,mu2);
+        const auto t=bubble(a,b,s,mu2,slopes);
         const F along=(u*m*n)*t.B[0]-(k/2)*(a*t.B[0]+(b-a)*t.B[1]);
         out.parallel=out.parallel+along;
         out.transverse=out.transverse+along+k*times_s(s,t.B[1]-t.B[2]);
@@ -574,7 +582,7 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s) const {
             // (4a-s)B has a finite derivative there.
             F f{};
             if (s==4*a) f.value={1,0,2+std::log(mu2/a)};
-            else f=bubble(a,a,s,mu2).B[0];
+            else f=bubble(a,a,s,mu2,slopes).B[0];
             out.transverse=out.transverse-(2*nc*sq(m/v)*loop)*
                 (2*tad(a,mu2)+(4*a)*f-times_s(s,f));
         } else pair(m,n,nc,l,r,l2,r2);

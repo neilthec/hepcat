@@ -102,6 +102,92 @@ class photonic : public pair {
 )cpp";
 }
 
+void emit_inputs(std::ostream& out,const ew_inputs& in) {
+    out<<"inline hepcat::sm_loop::ew_inputs inputs() {\n    hepcat::sm_loop::ew_inputs in;\n";
+    out<<"    in.mz="<<in.mz<<"L;\n    in.mw="<<in.mw<<"L;\n    in.mh="<<in.mh
+       <<"L;\n    in.scale="<<in.scale<<"L;\n    in.alpha="<<in.alpha<<"L;\n    in.masses={";
+    for (auto m:in.masses) out<<"\n        "<<m<<"L,";
+    out<<"\n    };\n    return in;\n}\n";
+}
+
+void emit_closed(std::ostream& out,const ew_inputs& in) {
+    out<<R"cpp(#pragma once
+#include "pair_photonic.hpp"
+#include "sm_pair_closed.hpp"
+#include "model.hpp"
+#include <limits>
+
+namespace pair_project {
+
+)cpp";
+    emit_inputs(out,in);
+    out<<R"cpp(
+// Fixed-order sum of the two corrections. The photonic rate already
+// contains the Born term and the real photon integral.
+struct photonic_and_closed_rate {
+    hepcat::sm_loop::pair_photonic_rate photonic;
+    long double closed;
+    long double inclusive() const {return photonic.inclusive+closed;}
+};
+
+class photonic_and_closed : public photonic {
+    hepcat::model sm_;
+    hepcat::sm_loop::closed_pair closed_;
+
+    hepcat::sm_loop::ew_inputs checked_inputs() const {
+        const auto saved=inputs(),current=hepcat::sm_loop::model_ew_inputs(sm_);
+        auto match=[](long double x,long double y) {
+            // Allow round-off when the two builds have different precision.
+            constexpr auto tolerance=64*std::numeric_limits<double>::epsilon();
+            if (!std::isfinite(x) || !std::isfinite(y) ||
+                std::abs(x-y)>tolerance*std::max(std::abs(x),std::abs(y)))
+                throw std::invalid_argument("Model inputs differ from the saved SPINAS project. Regenerate the export.");
+        };
+        match(saved.alpha,current.alpha);
+        match(saved.mz,current.mz);
+        match(saved.mw,current.mw);
+        match(saved.mh,current.mh);
+        for (unsigned i=0;i<saved.masses.size();++i) match(saved.masses[i],current.masses[i]);
+
+        // Validate the tree ends separately, since a model row can change
+        // even when the numerical input table is unchanged.
+        const auto s0=4*(p_.m*p_.m+p_.beam_mass*p_.beam_mass)+p_.mh2+p_.mz2;
+        const auto k=hepcat::sm_loop::make_two_mass_photon(sm_,beam,field,s0,saved);
+        match(p_.m,k.m);
+        match(p_.beam_mass,k.beam_mass);
+        match(p_.mz2,k.mz2);
+        match(p_.mh2,k.mh2);
+        match(p_.beam_charge,k.beam_charge);
+        match(p_.final_charge,k.final_charge);
+        match(p_.beam_left,k.beam_left);
+        match(p_.beam_right,k.beam_right);
+        match(p_.final_left,k.final_left);
+        match(p_.final_right,k.final_right);
+        match(p_.beam_yukawa,k.beam_yukawa);
+        match(p_.final_yukawa,k.final_yukawa);
+        match(p_.weight,k.weight);
+        return saved;
+    }
+
+  public:
+    explicit photonic_and_closed(const hepcat::model& sm)
+        :sm_(sm),closed_(sm_,beam,field,checked_inputs()) {}
+
+    hepcat::sm_loop::closed_pair_result closed_result() const {
+        return closed_.evaluate(s(),cosine());
+    }
+    long double closed_correction(long double energy2) const {
+        return closed_.integrate(energy2);
+    }
+    photonic_and_closed_rate integrate_photonic_and_closed(long double energy2,
+                                                           unsigned order=32) const {
+        return {integrate(energy2,order),closed_correction(energy2)};
+    }
+};
+} // namespace pair_project
+)cpp";
+}
+
 void emit_nlo(std::ostream& out,const ew_inputs& in) {
     out<<R"(#pragma once
 #include "pair.hpp"
@@ -111,17 +197,9 @@ void emit_nlo(std::ostream& out,const ew_inputs& in) {
 namespace pair_project {
 using namespace hepcat::sm_loop;
 
-inline ew_inputs inputs() {
-    ew_inputs in;
 )";
-    out<<"    in.mz="<<in.mz<<"L;\n    in.mw="<<in.mw<<"L;\n    in.mh="<<in.mh
-       <<"L;\n    in.scale="<<in.scale<<"L;\n    in.alpha="<<in.alpha<<"L;\n    in.masses={";
-    for (auto m:in.masses) out<<"\n        "<<m<<"L,";
+    emit_inputs(out,in);
     out<<R"(
-    };
-    return in;
-}
-
 class nlo : public pair {
     hepcat::model sm_;
     massive_pair_formula formula_;
@@ -163,7 +241,9 @@ class nlo : public pair {
 void emit_example(std::ostream& out,bool massive) {
     out<<"#include \"pair.hpp\"\n";
     if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
-#include "pair_photonic.hpp"
+#include "pair_closed.hpp"
+#include <optional>
+#include <string>
 #endif
 )cpp";
     else out<<R"cpp(#ifdef PAIR_NLO
@@ -175,15 +255,24 @@ void emit_example(std::ostream& out,bool massive) {
 
 int main(int argc,char** argv) try {
 )cpp";
-    if (massive) out<<R"cpp(    const ldouble energy=argc>1?std::stold(argv[1]):500;
-    const ldouble z=argc>2?std::stold(argv[2]):0.3L;
-#ifdef PAIR_PHOTONIC
-    if (argc>5) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine [order [mu_GeV]]]]");
-    pair_project::photonic process;
+    if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
+    const bool with_closed=argc>1 && std::string(argv[1])=="--with-closed";
+    const int first=with_closed?3:1;
+    if (with_closed && (argc<3 || argc>6))
+        throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
+    if (!with_closed && argc>5)
+        throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine [order [mu_GeV]]]]");
+    pair_project::photonic ordinary;
+    std::optional<pair_project::photonic_and_closed> extended;
+    if (with_closed) extended.emplace(hepcat::model(argv[2],1,"SM",4));
+    pair_project::photonic& process=extended?*extended:ordinary;
 #else
+    constexpr int first=1;
     if (argc>3) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine]]");
     pair_project::pair process;
 #endif
+    const ldouble energy=argc>first?std::stold(argv[first]):500;
+    const ldouble z=argc>first+1?std::stold(argv[first+1]):0.3L;
 )cpp";
     else out<<R"cpp(    if (argc>5) throw std::invalid_argument("Usage: pair-run [models [energy_GeV [cosine [order]]]]");
     const ldouble energy=argc>2?std::stold(argv[2]):500;
@@ -211,18 +300,28 @@ int main(int argc,char** argv) try {
              <<"  Coherent square  [GeV^-2] "<<photon.total<<'\n';
 )cpp";
     if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
-    const auto mu=argc>4?std::stold(argv[4]):process.scale;
+    const auto mu=argc>first+3?std::stold(argv[first+3]):process.scale;
+    const auto order=argc>first+2?std::stoul(argv[first+2]):32;
     const auto loop=process.virtual_result(mu);
     std::cout<<"Photonic correction to the photon, Z and Higgs tree, mu = "<<mu<<" GeV\n"
-             <<"Weak loops and vacuum polarization excluded.\n"
-             <<"Virtual interference (soft pole, finite)\n"
+             <<"Photonic virtual interference (soft pole, finite)\n"
              <<loop.virt.single_pole<<"  "<<loop.virt.finite<<'\n';
-    const auto rate=process.integrate(s,argc>3?std::stoul(argv[3]):32,mu);
+    const auto sum=extended?extended->integrate_photonic_and_closed(s,order):
+        pair_project::photonic_and_closed_rate{process.integrate(s,order,mu),0};
+    const auto& rate=sum.photonic;
     std::cout<<"Born rate [GeV^-2]            "<<rate.born<<'\n'
              <<"Virtual finite [GeV^-2]       "<<rate.virt.finite<<'\n'
              <<"Real finite [GeV^-2]          "<<rate.real.finite<<'\n'
              <<"Born + photonic [GeV^-2]      "<<rate.inclusive<<'\n'
              <<"Residual soft pole [GeV^-2]   "<<rate.virt.single_pole+rate.real.single_pole<<'\n';
+    if (extended) {
+        std::cout<<"Closed-fermion interference   "<<extended->closed_result().loop.finite.real()<<'\n'
+                 <<"Closed-fermion rate [GeV^-2]  "<<sum.closed<<'\n'
+                 <<"Born + photonic + closed fermions [GeV^-2]  "<<sum.inclusive()<<'\n'
+                 <<"Only the photonic and closed-fermion corrections are included.\n";
+    } else {
+        std::cout<<"Weak loops and vacuum polarization excluded.\n";
+    }
 #else
 )cpp";
     else out<<R"cpp(#ifdef PAIR_NLO
@@ -320,6 +419,11 @@ void write_project(const std::string& beam,const std::string& field,
     if (massive) emit_photonic(loop,in);
     else emit_nlo(loop,in);
     loop.close();
+    if (massive) {
+        auto closed=output(directory/"pair_closed.hpp");
+        emit_closed(closed,in);
+        closed.close();
+    }
     auto example=output(directory/"run.cpp");
     emit_example(example,massive);
     example.close();

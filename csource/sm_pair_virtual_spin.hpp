@@ -103,6 +103,9 @@ template<class T> struct virtual_spin {
     struct projection {
         T tree;
         std::array<T,5> first,second;
+        // Transverse projections. The mixed current is normalized with
+        // the Z denominator and includes both assignments of the ends.
+        T photon,mixing,weak;
     };
     projection vertices() const {
         const T vi=(k.beam_left+k.beam_right)/2,ai=(k.beam_left-k.beam_right)/2;
@@ -114,8 +117,11 @@ template<class T> struct virtual_spin {
             return trace<T>([&](matrix X,matrix Y){return initial.vector(X,a)*final.vector(Y,b);})
                 -initial.vector(unit,a)*final.vector(unit,b);
         };
-        const T vv=(g+d*vi*vf)*contract(false,false),va=d*vi*af*contract(false,true);
-        const T av=d*ai*vf*contract(true,false),aa=d*ai*af*contract(true,true);
+        const T v0=contract(false,false),v1=contract(false,true);
+        const T v2=contract(true,false),v3=contract(true,true);
+        const T vv=(g+d*vi*vf)*v0,va=d*vi*af*v1;
+        const T av=d*ai*vf*v2,aa=d*ai*af*v3;
+        const T mix=d*(k.beam_charge*(vf*v0+af*v1)+k.final_charge*(vi*v0+ai*v2));
         const T S=-k.beam_yukawa*k.final_yukawa*initial.scalar(false)*final.scalar(false)/(k.s-k.mh2);
         // The complete longitudinal part after subtracting the time
         // projection is regular at s=MZ^2. Each divergence is a mass
@@ -126,7 +132,8 @@ template<class T> struct virtual_spin {
                                                   +d*vi*af*final.vector(a,true));
         const T moment2=final.scalar(false)*((g+d*vi*vf)*initial.vector(b,false)
                                                   +d*ai*vf*initial.vector(b,true));
-        return {vv+va+av+aa+S+D,{vv+va,av+aa,moment1,S,D},{vv+av,va+aa,moment2,S,D}};
+        return {vv+va+av+aa+S+D,{vv+va,av+aa,moment1,S,D},{vv+av,va+aa,moment2,S,D},
+                g*v0,mix,d*vi*vf*v0+va+av+aa};
     }
 
     T mass2(exchange e) const {

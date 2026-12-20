@@ -37,6 +37,23 @@ foreach(mode IN ITEMS physical photonic massless)
         endif()
         if(mode STREQUAL "photonic")
             run_checked("${build}/pair-run")
+            run_checked("${build}/pair-run" --with-closed "${root}/models" 500 0.3 32)
+
+            # A spectator mass changes the loop even though the two
+            # external spinor lines and all their couplings still agree.
+            set(other "${src}/different-model")
+            file(MAKE_DIRECTORY "${other}")
+            foreach(file IN ITEMS prtcls1.mdl func1.mdl amps1.mdl extlib1.mdl)
+                configure_file("${root}/models/${file}" "${other}/${file}" COPYONLY)
+            endforeach()
+            file(READ "${root}/models/vars1.mdl" variables)
+            string(REGEX REPLACE "Mm +[|][^|]+[|]" "Mm      |0.11         |" changed "${variables}")
+            file(WRITE "${other}/vars1.mdl" "${changed}")
+            execute_process(COMMAND "${build}/pair-run" --with-closed "${other}"
+                RESULT_VARIABLE status ERROR_VARIABLE why)
+            if(status STREQUAL "0" OR NOT why MATCHES "Model inputs differ")
+                message(FATAL_ERROR "Failed to reject a changed spectator mass. ${why}")
+            endif()
         else()
             run_checked("${build}/pair-run" 500 0.3)
         endif()

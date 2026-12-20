@@ -1,5 +1,6 @@
 #pragma once
 #include "sm_pair_spin.hpp"
+#include "sm_two_mass_photon_kernel.hpp"
 #include "sm_symbolic_inputs.hpp"
 
 namespace hepcat::sm_loop {
@@ -10,6 +11,30 @@ template<class C> C pair_photon_element(const dyad<C>& m,int i,int j) {
 }
 
 namespace photon_detail {
+// Obtain masses, charge signs, chiral coefficients and Higgs couplings
+// directly from the elementary ends. No higher entries are required.
+template<class T,class Convert>
+two_mass_parameters<T> inputs(const model& sm,const std::string& beam,
+                               const std::string& field,Algebra& a,T s,Convert get) {
+    const auto& f=sm.particle(beam);
+    const auto& g=sm.particle(field);
+    if (!(f.name==beam && field==g.name && beam!=field && f.spin2==1 && g.spin2==1 &&
+          f.color==1 && f.mass!="0" && g.mass!="0"))
+        throw std::invalid_argument("Expected a massive lepton beam and distinct massive charged pair");
+    symbolic::inputs ends(sm,a);
+    const auto b=ends.coupling(f,f,"Z"),v=ends.coupling(g,g,"Z");
+    const auto u=ends.coupling(f,f,"A.+"),w=ends.coupling(g,g,"A.+");
+    const auto h=ends.coupling(f,f,"h"),y=ends.coupling(g,g,"h");
+    if (u.first!=u.second || w.first!=w.second || h.first!=h.second || y.first!=y.second)
+        throw std::invalid_argument("Expected a vector electric coupling and scalar Higgs coupling");
+    const T z=get(ends.mass("Z")),mh=get(ends.mass("h"));
+    const T weight=get(a.exact(mpq_class(std::abs(g.color),4)));
+    return {{s,get(ends.mass(field)),z*z,get(u.first),get(w.first),get(b.first),get(b.second),
+             get(v.first),get(v.second),weight},
+            get(ends.mass(beam)),mh*mh,get(h.first),get(y.first)};
+}
+
+
 // Exact scalar nodes let the numerical and symbolic projections use
 // identical two-component sewing. Unattached integers are basis entries.
 struct scalar {

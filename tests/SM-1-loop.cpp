@@ -14,6 +14,8 @@
 // Append pairs for the model-mass calculation or pairs --benchmark for
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
+// Use pairs --closed for the closed-fermion contribution and the partial
+// sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
@@ -31,6 +33,7 @@
 #include "sm_pair_spinas.hpp"
 #include "sm_pair_radiation.hpp"
 #include "sm_pair_virtual.hpp"
+#include "sm_pair_closed.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -40,6 +43,7 @@
 #include <map>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace {
@@ -377,6 +381,40 @@ int main(int argc, char** argv) {
             std::cout<<"Wrote the charged-pair SPINAS project to "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--closed") {
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            const auto in=model_ew_inputs(sm);
+            const closed_pair loop(sm,"e","t",in);
+            std::ostringstream table;
+            table<<"Model 1, e E -> t T, closed fermion loops with on-shell charge and masses.\n"
+                     <<"Cross sections in pb. Other weak loops and QCD are excluded.\n"
+                     <<"   GeV          Born        Closed";
+#ifdef HEPCAT_SM_PAIR
+            table<<"      Photonic       Partial sum";
+#endif
+            table<<'\n';
+            for (int e:{400,500,750}) {
+                const auto k=make_two_mass_photon(sm,"e","t",e*e,in);
+                const auto closed=loop.integrate(k.s);
+                constexpr long double pb=389379338.L;
+                table<<std::setprecision(9)<<std::setw(6)<<e;
+#ifdef HEPCAT_SM_PAIR
+                const auto r=integrate_photonic_pair(k,in.scale);
+                const auto born=r.born;
+#else
+                const auto born=loop.born_rate(k.s);
+#endif
+                table<<std::setw(14)<<born*pb<<std::setw(14)<<closed*pb;
+#ifdef HEPCAT_SM_PAIR
+                table<<std::setw(14)<<(r.inclusive-born)*pb
+                     <<std::setw(18)<<(r.inclusive+closed)*pb;
+#endif
+                table<<'\n';
+            }
+            std::cout<<table.str();
+            return 0;
+        }
         if (argc==3 && std::string(argv[2])=="pairs") {
             using namespace hepcat::sm_loop;
             const hepcat::model sm(argv[1],1,"SM",4);
@@ -435,7 +473,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);

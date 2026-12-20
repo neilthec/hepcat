@@ -53,7 +53,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
     sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp sm_pair_vertex.cpp
-    sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
+    sm_pair_closed.cpp sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
@@ -192,6 +192,16 @@ if(BUILD_TESTING)
     add_test(NAME sm_photonic_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm photonic.e.t.-+-+.loop mathematica)
     set_tests_properties(sm_photonic_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
+    add_executable(test_sm_pair_closed ../tests/checks/sm-pair-closed.cpp)
+    target_link_libraries(test_sm_pair_closed PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_pair_closed COMMAND test_sm_pair_closed "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-closed-pair-reference"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-fermion-pair-madloop")
+    add_test(NAME sm_closed_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm closed.e.t.-+-+.loop mathematica)
+    set_tests_properties(sm_closed_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopRealPart")
+    add_test(NAME sm_closed_rate COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --closed)
+    set_tests_properties(sm_closed_rate PROPERTIES PASS_REGULAR_EXPRESSION "0.0966367")
     add_executable(test_sm_pair_vertex ../tests/checks/sm-pair-vertex.cpp)
     target_link_libraries(test_sm_pair_vertex PRIVATE hepcat_sm_loop)
     add_test(NAME sm_pair_vertex COMMAND test_sm_pair_vertex "${HEPCAT_TEST_MODELS}")

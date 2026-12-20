@@ -5,7 +5,9 @@ photon. It keeps both fermion masses and uses the electroweak inputs of
 model 1. The exchanged particles have zero widths, and the outgoing
 fermions are stable. The stand-alone build evaluates the Born and
 resolved real matrix elements. Linking the same project to HEPCAT
-adds the photonic virtual correction and the integrated rate.
+adds the photonic virtual correction and the integrated rate. With
+`--with-closed` the linked program also evaluates the closed-fermion
+correction to neutral exchange.
 
 ## Generate and run the example
 
@@ -148,6 +150,57 @@ individual finite terms, $+1.146170\times10^{-9}$ and
 $-1.187821\times10^{-9}$ GeV$^{-2}$ at $\mu=M_Z$, are much larger than
 their sum. This is why it is useful to inspect the correction itself.
 
+## Add the closed-fermion loops
+
+A closed charged-fermion pair can dress the photon exchange, mix the
+photon and $Z$, or contribute to the $Z$ and Higgs exchanges. The
+neutral weak terms also receive neutrino contributions. Use the same
+linked project to include these terms and their on-shell subtractions.
+
+```sh
+"$p/photonic/pair-run" --with-closed models 500 0.3 32
+```
+
+The extra argument `models` identifies the directory containing the SM
+elementary interactions. The program checks the electroweak inputs, all
+nine charged-fermion masses, the two external pairs' couplings and the
+color and spin weight against the saved export. Even changing the mass
+of a fermion absent from the external state can change a closed loop.
+Regenerate the project if the inputs have changed. The combined
+calculation uses the saved scale and the same masses on both sides.
+
+```cpp
+#include "pair_closed.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+pair_project::photonic_and_closed process(sm);
+const long double s=500*500;
+process.set_kinematics(s,0.3L);
+
+const auto closed=process.closed_result();
+const auto spin=closed.helicity({-1,1,-1,1});
+const auto rate=process.integrate_photonic_and_closed(s,32);
+const auto sigma=rate.inclusive();
+```
+
+`spin.loop.finite` is the complex closed-fermion amplitude for these
+helicities. `closed.loop.finite.real()` gives its spin-averaged
+interference with the Born amplitude. Both results expose `photon`,
+`mixing`, `weak`, `longitudinal` and `higgs` contributions separately.
+For the integrated correction alone use `process.closed_correction(s)`.
+
+The combined rate is `rate.photonic.inclusive + rate.closed` in
+GeV$^{-2}$. Only the first term contains the Born rate. At this order the
+two loop corrections each interfere with the same Born amplitude. There
+is no product of two one-loop terms. The calculation covers the photonic
+and closed-fermion sectors. Other weak corrections and QCD are outside
+its scope. The inherited `process.integrate(s,order)` still gives the
+Born plus photonic result by itself.
+
+At 500 GeV with the same inputs, the closed-fermion contribution is
+$+2.481814\times10^{-10}$ GeV$^{-2}$. Adding it to the Born plus
+photonic rate gives $1.707089\times10^{-9}$ GeV$^{-2}$.
+
 ## Separate massless-beam benchmark
 
 The explicit `--spinas-massless` export uses the inputs of the
@@ -186,9 +239,15 @@ The test builds the stand-alone and linked massive projects and the
 linked massless benchmark. It compares the Born and coherent real squares
 with independent MadGraph samples. At physical masses, the signed virtual
 coefficients and integrated rate are checked against a separate HEPCAT
-evaluation that reads the model directly. The generated momentum interface
+evaluation that reads the model directly. This includes the signed
+closed-fermion amplitudes for all 16 helicities, the combined rate and
+a check that changing a spectator mass causes the program to reject
+the model. The generated momentum interface
 also compares 21 Born and virtual interferences to the [massive MadLoop
-reference](../../tests/checks/ew-photonic-madloop/README.md). In the
-massless benchmark, the virtual interferences are checked against MadLoop
+reference](../../tests/checks/ew-photonic-madloop/README.md). It also
+checks the closed-fermion interference directly at the 21 electron points
+in the [MadLoop and on-shell comparison](../../tests/checks/ew-fermion-pair-madloop/README.md).
+See [closed fermions](SM-pair-closed.md) for the symbolic amplitudes.
+In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation
 at the same integration order.

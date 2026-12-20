@@ -15,7 +15,8 @@ top decay and the bottom Yukawa coupling, run `hepcat-sm-loop models massive`.
 For [radiation from two massive pairs](SM-pair-photon.md) run
 `hepcat-sm-loop models pairs`. With `HEPCAT_SM_PAIR` enabled this includes the
 [virtual photon and inclusive rate](SM-pair-virtual.md). Use `pairs --spinas DIR` for its
-[SPINAS project](SM-pair-spinas.md). The separate
+[SPINAS project](SM-pair-spinas.md). Use `pairs --closed` to include the
+[closed-fermion contribution](SM-pair-closed.md) in the comparison. The separate
 [virtual example with massless beams](SM-massive-pair.md) uses
 `pairs --benchmark` and requires COLLIER.
 For [electroweak four-fermion scattering](SM-four-fermion.md) and inclusive
