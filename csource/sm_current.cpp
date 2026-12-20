@@ -87,6 +87,8 @@ current_terms vertex(real l,real pi2) {
 }
 } // namespace
 
+current_terms current_projection() { return vertex(0,0); }
+
 current_terms massless_vertex(real log_ratio) {
     if (!std::isfinite(log_ratio)) throw std::invalid_argument("Invalid scale logarithm");
     const real pi=std::acos(-1.L);

@@ -114,6 +114,16 @@ be substituted directly into that integration.
 
 ## Standard Model
 
+[Open fermion lines](SM-open-line.md) use the same output formats for
+scalar, vector, axial and momentum coefficients. Specify the species,
+optional partner, insertion and coefficient in that order. For instance
+`b.Z.vector`, `b.h.scalar` and `b.t.W+.axialMomentum` select finite
+coefficients. `b.Z.pole` selects the single infrared pole. Use
+`real.vector` for the real spin sum, `gluon.beta0` for the coupling
+coefficient, `gluon.split` for the local gluon kernel and `gluon.box`
+for the equal-helicity primitive. The open-line example evaluates the
+same symbolic coefficients to obtain inclusive widths.
+
 Link `hepcat_sm_loop`. Start with model 1 and diagonal quark mixing.
 The three APIs below serve different purposes.
 

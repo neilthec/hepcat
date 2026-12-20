@@ -7,6 +7,7 @@
 // Supply only the models directory for the original top and W calculation.
 // Append cycles h A.+ A.- to enumerate a process in all-incoming order.
 // Add --list after cycles to print each signed tree product and its links.
+// Append qcd for inclusive bottom and top widths and the four-gluon square.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
@@ -17,6 +18,8 @@
 #include "loop_sewing.hpp"
 #include "model.hpp"
 #include "sm_ew.hpp"
+#include "sm_open_line.hpp"
+#include "sm_gluon_loop.hpp"
 
 #include <array>
 #include <cmath>
@@ -125,6 +128,32 @@ void two_points(const hepcat::model& sm) {
     show("g (relative)",d.weak); show("g' (relative)",d.isospin_y);
     show("lambda (relative)",d.quartic);
 }
+
+void qcd_examples(const hepcat::model& sm) {
+    using namespace hepcat::sm_loop;
+    ew_inputs in;
+    constexpr long double alpha_s=.118L;
+    auto report=[](const char* name,const pair_rate& p) {
+        std::cout<<"\n"<<name<<"\n  Born width      "<<p.born_width<<" GeV"
+                 <<"\n  Inclusive width "<<p.width<<" GeV"
+                 <<"\n  Ratio           "<<p.width/p.born_width
+                 <<"\n  Virtual "<<p.virtual_finite<<"   Soft "<<p.soft_finite
+                 <<"   Real minus soft "<<p.real_remainder<<'\n';
+    };
+    std::cout<<std::setprecision(10)
+             <<"QCD corrections at fixed alpha_s = "<<alpha_s<<" with pole masses\n"
+             <<"Scale = parent mass. Finite coefficients multiply C_F alpha_s/(2 pi).\n";
+    in.scale=in.mh;
+    report("h -> b B (+ gluon)",inclusive_pair(sew_open_line(sm,"b","h"),sm,in.mh*in.mh,in,alpha_s));
+    in.scale=in.mz;
+    report("Z -> b B (+ gluon)",inclusive_pair(sew_open_line(sm,"b","Z"),sm,in.mz*in.mz,in,alpha_s));
+    in.scale=in.masses[0];
+    const auto current=sew_open_line(sm,"b","t","W+");
+    report("t -> b W+ (+ gluon)",inclusive_transition(current,sm,in.mw*in.mw,true,in,alpha_s));
+    const auto g=sew_gluon_scattering(sm,6);
+    std::cout<<"\nFour positive-helicity gluons, all incoming, six massless quarks\n"
+             <<"  Color-summed one-loop square "<<g.square(alpha_s)<<"\n";
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -136,8 +165,12 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
+        if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
+            qcd_examples(sm);
+            return 0;
+        }
         if (argc==3 && std::string(argv[2])=="ew" && !amplitude) {
             two_points(sm);
             return 0;

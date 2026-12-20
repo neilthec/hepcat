@@ -5,6 +5,9 @@
 // "$f" models qed F2 latex
 // "$f" models qed eEA mathematica > tests/results/vertex.wl
 // "$f" models qed AAAA cpp > tests/results/qed4.hpp
+// "$f" models sm b.Z.vector latex
+// "$f" models sm b.t.W+.axialMomentum mathematica
+// "$f" models sm gluon.box latex
 // "$f" models sm t.mass latex
 // "$f" models sm hhh.t latex
 // "$f" models sm hhhh.ct mathematica > tests/results/counterterm.wl
@@ -15,6 +18,11 @@
 #include "sm_boson_formula.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
+#include "sm_open_line.hpp"
+#include "sm_real_pair.hpp"
+#include "sm_gluon_loop.hpp"
+#include "sm_gluon_box.hpp"
+#include "sm_dipoles.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -74,6 +82,32 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     if(field=="hAA") {
         const boson_formula f(table,{"h","A.+","A.+"},ew_sector::full,part);
         return print(f.finite(),fmt);
+    }
+    if(field=="gluon") {
+        if(part=="box") return print(same_helicity_box().finite,fmt);
+        if(part=="beta0") return print(symbolic_gluon_cut(table).beta0,fmt);
+        if(part=="split") return print(dipoles::local_formula(dipoles::splitting::gg),fmt);
+        throw std::invalid_argument("Specify .box, .beta0 or .split");
+    }
+    if(field=="real") {
+        const auto spin=symbolic_real_pair();
+        if(part=="vector") return print(spin.vector,fmt);
+        if(part=="axial") return print(spin.axial,fmt);
+        if(part=="scalar") return print(spin.scalar,fmt);
+        throw std::invalid_argument("Specify .vector, .axial or .scalar");
+    }
+    const auto split=part.rfind('.');
+    if(split!=std::string::npos) {
+        const auto insertion=part.substr(0,split),coefficient=part.substr(split+1);
+        const auto sep=insertion.find('.');
+        const auto line=sep==std::string::npos?sew_open_line(table,field,insertion):
+            sew_open_line(table,field,insertion.substr(0,sep),insertion.substr(sep+1));
+        if(coefficient=="pole") return print(line.primary.single_pole,fmt);
+        if(coefficient=="axial") return print(line.axial.finite,fmt);
+        if(coefficient=="momentum") return print(line.momentum.finite,fmt);
+        if(coefficient=="axialMomentum") return print(line.axial_momentum.finite,fmt);
+        if(coefficient==(line.scalar?"scalar":"vector")) return print(line.primary.finite,fmt);
+        throw std::invalid_argument("Unknown open-line coefficient");
     }
     const auto f=sew_fermion(table,field);
     if(part=="mass") return print(f.mass_ct,fmt);

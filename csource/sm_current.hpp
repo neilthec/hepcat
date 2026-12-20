@@ -13,6 +13,9 @@ struct inclusive_current {
     long double real_remainder, born, squared, width;
 };
 
+// Coefficients of the two-component cut before the scale factor.
+current_terms current_projection();
+
 // Timelike virtual interference. log_ratio is log(mu^2/s).
 current_terms massless_vertex(long double log_ratio);
 

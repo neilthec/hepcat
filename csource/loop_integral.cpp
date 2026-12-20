@@ -63,6 +63,11 @@ std::vector<std::pair<real,real>> gauss(unsigned n) {
 }
 } // namespace
 
+std::vector<std::pair<real,real>> unit_rule(unsigned order) {
+    require(order>=2 && order<=1024,"Unsupported quadrature order");
+    return gauss(order);
+}
+
 dyad momentum(complex e,complex x,complex y,complex z) {
     return {e-z,-x+I*y,-x-I*y,e+z};
 }

@@ -10,6 +10,9 @@ available for calculation results.
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
+The [open-line example](../Documentation/Source/SM-open-line.md) derives
+the neutral and charged current QCD corrections, includes real radiation,
+and checks color interference in a finite gluon loop.
 The [one-loop formula examples](../Documentation/Source/One-loop-formulas.md)
 show how to keep the spinor products and scalar integrals symbolic, print
 LaTeX and Mathematica, and generate the supported SPINAS examples.

@@ -3,6 +3,11 @@
 For exact expressions before setting numerical inputs, see
 [one-loop formulas and SPINAS export](One-loop-formulas.md).
 
+For symbolic open fermion lines, infrared subtraction and finite gluon
+amplitudes see [open currents and gluons](SM-open-line.md). Run
+`hepcat-sm-loop models qcd` for inclusive widths and a color-summed
+four-gluon example.
+
 The Higgs example evaluates the leading one-loop amplitudes for two photons,
 two gluons and a Z with a photon. With no channel it shows the top and W
 contributions to the two-photon amplitude separately.

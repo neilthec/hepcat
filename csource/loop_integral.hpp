@@ -4,10 +4,13 @@
 #include <functional>
 #include <map>
 #include <vector>
+#include <utility>
 
 namespace hepcat::loop_sewing::integral {
 using real = long double;
 using complex = std::complex<real>;
+// Gauss-Legendre nodes and weights on the unit interval.
+std::vector<std::pair<real,real>> unit_rule(unsigned order);
 // Entries of a two-component momentum or polarization dyad, row-major.
 using dyad = std::array<complex,4>;
 dyad momentum(complex energy,complex px,complex py,complex pz);
