@@ -2,7 +2,10 @@
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "higgs_zgamma_fermion.hpp"
+#include "loop_sewing.hpp"
 #include <cmath>
+#include <map>
+#include <set>
 #include <stdexcept>
 
 namespace hepcat::sm_loop {
@@ -19,18 +22,52 @@ decay_result higgs_decay(const model& sm, const higgs_inputs& p,
             throw std::invalid_argument("Expected positive finite mass, vev and coupling");
     if (p.order<2 || p.order>1024 || sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Use elementary SM and order 2 to 1024");
+    // The integrated kernels already sum both charged orientations. The
+    // spin-one kernel also includes the regular two-link product. Group the
+    // generated cycles before calling either kernel, once per species.
+    const loop_sewing::species legs={"h",za?"Z":gg?"G.+":"A.+",gg?"G.+":"A.+"};
+    std::map<std::string,std::set<std::string>> triangles;
+    bool contact=false;
+    loop_sewing::options opt;
+    opt.proper_only=true;
+    loop_sewing::planner(sm).for_each_cycle(legs,[&](const loop_sewing::cycle& c) {
+        const auto& links=c.corners;
+        const auto& flow=links.front().next;
+        const auto& f=sm.particle(flow);
+        for (const auto& corner:links) if (corner.next!=flow)
+            throw std::invalid_argument("Unsupported mixed Higgs loop");
+        if (c.symmetry_divisor!=1 || (!c.closed_fermion && (gg || f.name!="W+")))
+            throw std::invalid_argument("Unsupported Higgs loop");
+        if (links.size()==3) {
+            if (!triangles[f.name].insert(flow).second)
+                throw std::logic_error("Duplicate Higgs triangle");
+        } else if (links.size()==2 && links.front().leaves==1 && f.name=="W+" && !contact)
+            contact=true;
+        else throw std::invalid_argument("Unexpected Higgs contact product");
+        return true;
+    },opt);
+    for (const auto& [name,flows]:triangles) if (flows.size()!=2)
+        throw std::invalid_argument("Missing conjugate Higgs triangle for "+name);
+    const bool vector=triangles.erase("W+")!=0;
+    if (vector!=contact || vector==gg)
+        throw std::invalid_argument("Incomplete charged-vector Higgs sewing");
+
     decay_result out;
     const std::pair<const char*,real> flavors[] = {
         {"t",p.mt},{"b",p.mb},{"c",p.mc},{"s",p.ms},{"u",p.mu},{"d",p.md},
         {"e",p.me},{"m",p.mmu},{"l",p.mtau}
     };
     for (const auto& [f,m] : flavors) {
-        if (!m || (gg && sm.particle(f).color==1)) continue;
+        if (!triangles.erase(f) || !m) continue;
         if (za) out.terms.emplace_back(f,higgs_zgamma_fermion(sm,f,p.mh,p.mz,p.mw,m,p.order).weighted);
         else out.terms.emplace_back(f,higgs_fermion(sm,f,p.mh,m,p.order,gg).weighted);
     }
-    if (za) out.terms.emplace_back("W",higgs_zgamma_vector(sm,p.mh,p.mz,p.mw,p.order).weighted);
-    else if (!gg) out.terms.emplace_back("W",higgs_vector(sm,p.mh,p.mw,p.order).weighted);
+    if (!triangles.empty())
+        throw std::invalid_argument("Missing Higgs input mass for "+triangles.begin()->first);
+    if (vector) {
+        if (za) out.terms.emplace_back("W",higgs_zgamma_vector(sm,p.mh,p.mz,p.mw,p.order).weighted);
+        else out.terms.emplace_back("W",higgs_vector(sm,p.mh,p.mw,p.order).weighted);
+    }
     // Coherent sum before taking the absolute square. The two equal
     // helicities are distinct states. There are eight diagonal colors.
     for (const auto& term:out.terms) out.form_factor += term.second;

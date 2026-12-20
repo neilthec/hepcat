@@ -5,6 +5,8 @@
 // ctest --test-dir tests/results/higgs -R '^higgs_two_photons$' --output-on-failure
 //
 // Supply only the models directory for the original top and W calculation.
+// Append cycles h A.+ A.- to enumerate a process in all-incoming order.
+// Add --list after cycles to print each signed tree product and its links.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
@@ -12,15 +14,93 @@
 #include "higgs_decay.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
+#include "loop_sewing.hpp"
 #include "model.hpp"
 #include "sm_ew.hpp"
 
+#include <array>
 #include <cmath>
+#include <map>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
 namespace {
+void inventory(const hepcat::model& sm, int argc, char** argv) {
+    using namespace hepcat::loop_sewing;
+    options opt;
+    bool list=false;
+    species legs;
+    for (int i=3; i<argc; ++i) {
+        const std::string arg=argv[i];
+        if (arg=="--list") list=true;
+        else if (arg=="--proper") opt.proper_only=true;
+        else if (arg=="--external") opt.amputate_external=false;
+        else if (arg=="--one-point") opt.include_one_point_insertions=true;
+        else legs.push_back(arg);
+    }
+    if (legs.empty()) throw std::invalid_argument("Supply external particles after cycles");
+    std::cout<<"All incoming";
+    for (const auto& field:legs) std::cout<<' '<<field;
+    std::cout<<"\nLoop configurations before spin and color contractions\n";
+
+    // The .+ member of an internal polarization pair denotes the whole
+    // species. Keep helicity suffixes on the actual external states.
+    auto internal=[&](const std::string& field) {
+        const auto& f=sm.particle(field);
+        if (f.spin2==2 && f.mass=="0" && field.size()>2 && field.substr(field.size()-2)==".+")
+            return field.substr(0,field.size()-2);
+        return field;
+    };
+    auto print_current=[&](const current* branch) {
+        std::cout<<' '<<(branch->terms.empty()?branch->field:internal(branch->field))<<'(';
+        bool comma=false;
+        for (unsigned i=0; i<legs.size(); ++i) {
+            if (branch->leaves & (mask{1}<<i)) {
+                if (comma) std::cout<<',';
+                std::cout<<i+1;
+                comma=true;
+            }
+        }
+        std::cout<<')';
+    };
+    std::map<std::size_t,std::array<mpz_class,3>> bins;
+    planner(sm).for_each_configuration(legs,[&](const configuration& term) {
+        const auto& loop=term.loop;
+        auto& bin=bins[loop.corners.size()];
+        ++bin[0];
+        if (loop.symmetry_divisor==2) ++bin[1];
+        if (loop.closed_fermion) ++bin[2];
+        if (list) {
+            std::cout<<(term.sign()<0 ? "-1" : "+1");
+            if (loop.symmetry_divisor==2) std::cout<<"/2";
+            std::cout<<"  "<<internal(loop.corners.back().next);
+            for (const auto& c:loop.corners) {
+                std::cout<<" [";
+                for (const auto* arm:c.attachment.children) print_current(arm);
+                std::cout<<" ] -> "<<internal(c.next);
+            }
+            std::cout<<'\n';
+            for (const auto& [root,product]:term.branches) {
+                std::cout<<"   ";
+                print_current(root);
+                std::cout<<" <-";
+                for (const auto* arm:product->children) print_current(arm);
+                std::cout<<'\n';
+            }
+        }
+        return true;
+    },opt);
+    std::cout<<"Links     Configurations     Half weight     Closed fermion loop\n";
+    mpz_class total=0;
+    for (const auto& [length,b]:bins) {
+        std::cout<<std::setw(5)<<length<<std::setw(19)<<b[0]<<std::setw(16)<<b[1]
+                 <<std::setw(24)<<b[2]<<'\n';
+        total+=b[0];
+    }
+    std::cout<<"Total  "<<total<<'\n';
+}
+
 void two_points(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
     const electroweak ew(sm);
@@ -49,10 +129,14 @@ void two_points(const hepcat::model& sm) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc>2 && std::string(argv[2])=="cycles") {
+            inventory(hepcat::model(argv[1],1,"SM",4),argc,argv);
+            return 0;
+        }
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [ew | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="ew" && !amplitude) {
             two_points(sm);

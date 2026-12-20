@@ -10,6 +10,9 @@ available for calculation results.
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
+The [one-loop sewing generator](../Documentation/Source/SM-one-loop.md#generate-loop-configurations)
+enumerates the allowed cycles, attached trees, momentum routings and signs
+directly from the constructive model. Use it independently of loop integration.
 The [electroweak two-point example](../Documentation/Source/SM-ew.md) computes pole and coupling counterterms from the sewn products.
 The [SM host examples](../Documentation/Source/SM-loop-hosts.md) integrate
 the supported processes in CalcHEP and MadEvent.

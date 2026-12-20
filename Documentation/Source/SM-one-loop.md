@@ -12,6 +12,110 @@ For the two-point functions, pole subtractions and coupling shifts, see
 [Electroweak renormalization](SM-ew.md). The native example accepts
 `ew` after the models directory to print the counterterms.
 
+## Generate loop configurations
+
+For any ordered set of incoming physical particles, HEPCAT can generate
+the connected one-loop products of the constructive model. To try it, build
+the example from the repository root.
+
+```sh
+b=tests/results/higgs
+cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build "$b" -j2 --target hepcat-sm-loop test_loop_sewing test_loop_qed_projection
+"$b/hepcat-sm-loop" models cycles --list e E
+"$b/hepcat-sm-loop" models cycles --list W+ W-
+"$b/hepcat-sm-loop" models cycles --list h A.+ A.+
+"$b/hepcat-sm-loop" models cycles u U d D G.+ A.-
+ctest --test-dir "$b" -R '^loop_(sewing.*|qed_projection)$' --output-on-failure
+```
+
+The first command with `cycles` finds four contributions to the electron
+two-point amplitude. The electron can be paired with a photon, a Z or a
+Higgs. With a W the internal fermion must instead be an electron neutrino.
+For W+ W- the result contains six fermion doublets, the three pairs
+W and photon, W and Z, W and Higgs, and four one-link products. Closing
+the photon, Z or Higgs on itself gives a factor of 1/2. Closing opposite
+W charges gives a factor of 1.
+The Higgs example finds two triangles per charged fermion, both orientations
+of the W triangle and a two-link W loop with both photons on the same local
+product. The last example counts 15,464 products, so we omit `--list`.
+
+Each printed row begins with its signed symmetry factor. Square brackets
+enclose the trees attached at one position on the loop. The name between
+brackets is the species entering the next position. Parentheses identify
+external labels starting at 1. An internal A or G carries the open spin
+indices. Only the external particles have assigned helicities.
+The two right-hand columns of counts are subsets of the total.
+
+By default the generator omits a one-point insertion on a tree and, above
+two points, a two-point insertion on an external leg. Use `--one-point` and
+`--external` respectively to include them. An actual one- or two-point
+function is kept. With `--proper` each attached tree is a single external
+leg. A local four-point product still admits **two** such legs at one corner.
+
+### Using the C++ generator
+
+Include [loop_sewing.hpp](../../csource/loop_sewing.hpp) and link
+`hepcat_loop_sewing`. A single planner can be reused for many processes.
+
+```cpp
+hepcat::model sm("models", 1, "SM", 4);
+hepcat::loop_sewing::planner generate(sm);
+generate.for_each_configuration({"e","E","A.+"}, [](const auto& term) {
+    const auto& c = term.loop;
+    std::cout << term.sign() << "/" << c.symmetry_divisor;
+    for (const auto& corner : c.corners) std::cout << " " << corner.next;
+    std::cout << '\n';
+    return true;
+});
+```
+
+The planner accepts either an elementary model or the result of
+`make_sewing_model`. To include a complete tree catalog use
+`make_sewing_model(sm, catalog)`. The elementary SM input alone is
+sufficient. Feynman models are rejected. The current implementation uses
+cubic and quartic products, oriented fermion bilinears and up to 64 labelled
+external legs. The number of configurations can grow factorially.
+
+* Use `for_each_cycle` to keep sums over attached trees factored. A current
+  is shared by its set of labels and its open species. A pair of external
+  fermions can supply several different species. Each term of the current
+  links to its child currents and to the original constructive rows or
+  local products in `generate.blocks()`.
+* Use `for_each_configuration` to choose one term on each branch. Evaluate
+  `branches` in reverse order. Order the lines by external fermion label. The
+  parity of the resulting list of antifermion labels gives `exchange_sign`.
+  The method `sign()` includes
+  one further minus sign for a closed fermion loop. Divide by
+  `loop.symmetry_divisor` once. A kernel that already sums these products
+  must account for each sign, orientation and symmetry just once.
+* The first corner contains external label 0 in C++. Bit i of `leaves`
+  corresponds to input i. If the initial momentum is ℓ, the link leaving
+  each corner carries ℓ plus the incoming momenta selected by its `shift`
+  mask. The final mask is zero. For an internal polarization pair the code
+  uses the particle table's first name as the species key, even when that
+  name ends in .+. External leaves retain their requested helicity.
+  Match a branch to a port with `generate.internal_field(name)`. For the
+  other end of a link use `generate.conjugate(name)`. These functions
+  identify polarization partners without confusing opposite W charges.
+* The callbacks borrow the data during the call. Return true to continue
+  or false to stop. The traversal returns false on early exit.
+
+These are configurations **before** spin and color contraction, charge
+conjugation cancellations and loop integration. An allowed configuration
+can contribute zero. In particular a closed loop with an odd number of
+corners cannot in general be dropped in the SM. The Higgs decay and
+electroweak two-point calculations use the generated products with their
+respective integration routines. The inventory alone does not give a
+renormalized amplitude for an arbitrary process.
+
+An [independent test](../../tests/checks/loop-inventory/README.md) opens
+a marked tree and counts its closures. The test compares the multiplicities
+by loop length, the symmetry factors and the number of closed fermion loops.
+A [second test](../../tests/checks/loop-qed-projection.cpp) compares the
+cycles and signed multiplicities with the QED generator through six points,
+after applying charge conjugation for a purely electromagnetic fermion loop.
+
 ## Running the example
 
 From the repository root with the [native build prerequisites](../../csource/README.md)

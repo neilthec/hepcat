@@ -2,6 +2,7 @@
 
 #include <array>
 #include <complex>
+#include <vector>
 
 namespace hepcat {
 class model;
@@ -56,11 +57,24 @@ class electroweak {
     ew_function renormalized(ew_channel,long double s,ew_sector=ew_sector::full) const;
   private:
     ew_inputs in;
-    long double e{}, v{}, sw{}, cw{}, g{}, gz{}, hhh{}, hhhh{};
+    long double e{}, v{}, sw{}, cw{};
     std::array<long double,2> local_pair{}; // trace and crossed dyads, per order
-    std::array<long double,6> charged{};
-    std::array<long double,3> neutral{};
-    std::array<long double,9> charge{}, vector_z{}, axial_z{};
+    // Store only the integrated kernel's inputs after enumerating the cycles.
+    struct boson_product {
+        enum kind { scalar, trace, mixed, vectors, local_scalar, local_trace, local_vector };
+        kind contraction;
+        long double coefficient, a, b=0; // squared link masses
+    };
+    struct fermion_product {
+        long double colors, m, n=0; // includes symmetry weight, masses unsquared
+        long double l=0, r=0, l2=0, r2=0;
+    };
+    struct insertion {
+        std::vector<boson_product> bosons;
+        std::vector<fermion_product> fermions;
+    };
+    std::array<insertion,5> two;
+    insertion one;
     ew_self_energy boson(ew_channel,long double) const;
     ew_self_energy fermion(ew_channel,long double) const;
 };

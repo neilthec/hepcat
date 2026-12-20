@@ -4,6 +4,7 @@
 #include "sm_ew.hpp"
 #include "sm_weak_sewing.hpp"
 #include "sewing_model.hpp"
+#include "loop_sewing.hpp"
 #include "validation_numeric.hpp"
 #include "higgs_zgamma_fermion.hpp"
 #include "higgs_top.hpp"
@@ -210,32 +211,121 @@ electroweak::electroweak(const model& sm,ew_inputs inputs):in(inputs) {
     e=vertex(sm,p,{"W+","W-","A.+"})*in.mw/std::sqrt(2.L);
     same(e,ee);
     same(vertex(sm,p,{"W+","W-","A.-"})*in.mw/std::sqrt(2.L),ee);
-    gz=-vertex(sm,p,{"W+","W-","Z"})*in.mw*std::sqrt(2.L);
+    const R gz=-vertex(sm,p,{"W+","W-","Z"})*in.mw*std::sqrt(2.L);
     same(gz,e*cw/sw);
-    g=std::hypot(e,gz);
+    const R g=std::hypot(e,gz);
     v=-2/vertex(sm,p,{"W+","W-","h"});
     same(v,2*in.mw/g);
     same(-2/vertex(sm,p,{"Z","Z","h"}),v);
-    hhh=-vertex(sm,p,{"h","h","h"});
-    hhhh=-vertex(sm,p,{"h","h","h","h"});
+    const R hhh=-vertex(sm,p,{"h","h","h"});
+    const R hhhh=-vertex(sm,p,{"h","h","h","h"});
     same(hhh,3*sq(in.mh)/v);
     same(hhhh,hhh/v);
     const vacuum_parameters weak{in.scale,in.alpha,0,in.mz,in.mw};
-    const char* neutrino[]={"ne","nm","nl"};
-    for (int i=0;i<6;++i) {
-        const auto& d=sm.particle(names[i<3?2*i+1:i+3]);
-        const auto& u=sm.particle(i<3?names[2*i]:neutrino[i-3]);
-        charged[i]=sewing_detail::left_vertex(sm,d,u,"W+",weak);
-        same(sewing_detail::left_vertex(sm,u,d,"W-",weak),charged[i]);
-        if (i>=3) neutral[i-3]=sewing_detail::left_vertex(sm,u,u,"Z",weak);
-    }
+    struct charged_data { R mass, q, left, right; };
+    std::map<std::string,charged_data> charged;
     for (int i=0;i<9;++i) {
         require(in.masses[i]>=0 && std::isfinite(in.masses[i]),"Invalid charged fermion mass");
         const auto f=neutral_current(sm,names[i],in.mz,in.mw);
-        charge[i]=f.charge; vector_z[i]=f.vector_charge; axial_z[i]=f.axial_charge;
+        charged[names[i]]={in.masses[i],f.charge,f.vector_charge+f.axial_charge,
+                           f.vector_charge-f.axial_charge};
         if (in.masses[i])
             same(higgs_fermion_couplings(sm,names[i],in.mh,in.masses[i]).yukawa_over_sm,1);
     }
+
+    // Request the open ends only. Every internal species, flavor partner,
+    // loop length and symmetry factor comes from the same tree products
+    // used by the higher-point planner. Compile once for all values of s.
+    const loop_sewing::planner builder(prepared);
+    using Ch=ew_channel;
+    using B=boson_product;
+    const R w=sq(in.mw),z=sq(in.mz),h=sq(in.mh);
+    auto mass=[&](const model_particle& f) {
+        return f.mass=="0" ? R(0) : charged.at(f.name).mass;
+    };
+    auto vector_mass=[&](const model_particle& f) {
+        require(f.name=="W+" || f.name=="Z" || f.name=="A.+","Unsupported EW vector");
+        return f.name=="W+" ? w : f.name=="Z" ? z : R(0);
+    };
+    auto prepare=[&](Ch ch,const std::vector<std::string>& ends) {
+        const bool single=ends.size()==1;
+        auto& out=single ? one : two.at(static_cast<unsigned>(ch));
+        builder.for_each_cycle(ends,[&](const loop_sewing::cycle& c) {
+            const bool local=c.corners.size()==1;
+            require(local || (!single && c.corners.size()==2),"Unexpected EW loop length");
+            const R weight=1.L/c.symmetry_divisor;
+            const auto& link=c.corners.back().next;
+            const auto& a=sm.particle(link);
+            const auto& b=sm.particle(c.corners.front().next);
+            if (c.closed_fermion) {
+                require(a.color==b.color && single==local,"Invalid closed EW matter line");
+                const R colors=weight*a.color;
+                // The closed-loop sign is already in the spin traces below.
+                if (ch==Ch::ww) {
+                    // At the first corner W+ meets the down-type particle
+                    // and up-type antiparticle, in either traversal direction.
+                    const auto& d=link==a.name?a:b;
+                    const auto& u=link==a.name?b:a;
+                    const R l=sewing_detail::left_vertex(sm,d,u,"W+",weak);
+                    same(sewing_detail::left_vertex(sm,u,d,"W-",weak),l);
+                    out.fermions.push_back({colors,mass(d),mass(u),l,0,l,0});
+                } else {
+                    require(a.name==b.name,"Unsupported flavor-changing neutral current");
+                    if (ch==Ch::hh) out.fermions.push_back({colors,mass(a)});
+                    else if (a.mass=="0") {
+                        require(ch==Ch::zz,"Unexpected neutral massless current");
+                        const R l=sewing_detail::left_vertex(sm,a,a,"Z",weak);
+                        out.fermions.push_back({colors,0,0,l,0,l,0});
+                    } else {
+                        const auto f=charged.at(a.name);
+                        out.fermions.push_back({colors,f.mass,f.mass,
+                            ch==Ch::zz?f.left:f.q,ch==Ch::zz?f.right:f.q,
+                            ch==Ch::aa?f.q:f.left,ch==Ch::aa?f.q:f.right});
+                    }
+                }
+            } else if (ch==Ch::hh) {
+                require(a.name==b.name,"Unsupported mixed Higgs closure");
+                if (a.name=="h") {
+                    if (local) out.bosons.push_back({B::local_scalar,weight*(single?hhh:hhhh),h});
+                    else out.bosons.push_back({B::scalar,weight*sq(hhh),h,h});
+                } else {
+                    const R m2=vector_mass(a);
+                    require(m2!=0,"Expected a massive Higgs coupling");
+                    if (local) out.bosons.push_back({B::local_trace,weight*2*m2/(single?v:sq(v)),m2});
+                    else out.bosons.push_back({B::trace,weight*sq(2*m2/v),m2,m2});
+                }
+            } else if (a.name=="h" || b.name=="h") {
+                require(ch==Ch::ww || ch==Ch::zz,"Unexpected Higgs coupling");
+                if (local) out.bosons.push_back({B::local_scalar,weight*2*(ch==Ch::ww?w:z)/sq(v),h});
+                else {
+                    const R m2=vector_mass(a.name=="h"?b:a);
+                    out.bosons.push_back({B::mixed,weight*sq(2*m2/v),m2,h});
+                }
+            } else {
+                const R ma=vector_mass(a),mb=vector_mass(b);
+                const R neutral=ch==Ch::aa?sq(e):ch==Ch::az?e*gz:sq(gz);
+                if (local) {
+                    // Two orders for the neutral pair. For four charged
+                    // ends the two neutral exchanges feed a single order.
+                    const R k=ch!=Ch::ww ? 2*neutral :
+                              a.name=="W+" ? sq(e)+sq(gz) : 2*(a.name=="Z"?sq(gz):sq(e));
+                    out.bosons.push_back({B::local_vector,weight*k,ma});
+                } else {
+                    require(a.name=="W+" || b.name=="W+","Expected a charged vector link");
+                    const R second=a.name=="W+"?mb:ma; // massless link last for the soft limit
+                    const R k=ch==Ch::ww ? (second==0?sq(e):sq(gz)) : neutral;
+                    out.bosons.push_back({B::vectors,weight*k,w,second});
+                }
+            }
+            return true;
+        });
+    };
+    prepare(Ch::aa,{"A.+","A.-"});
+    prepare(Ch::az,{"A.+","Z"});
+    prepare(Ch::zz,{"Z","Z"});
+    prepare(Ch::ww,{"W+","W-"});
+    prepare(Ch::hh,{"h","h"});
+    prepare(Ch::hh,{"h"});
 }
 
 namespace {
@@ -345,45 +435,56 @@ F cyclic(const closure& z,bool parallel) {
 } // namespace
 
 ew_self_energy electroweak::boson(ew_channel channel,R s) const {
-    const R w=sq(in.mw),z=sq(in.mz),h=sq(in.mh),mu2=sq(in.scale);
+    const R mu2=sq(in.scale);
+    using B=boson_product;
     ew_self_energy result{};
-    if (channel==ew_channel::hh) {
-        auto f=.5L*sq(hhh)*bubble(h,h,s,mu2).B[0]+(.5L*hhhh)*tad(h,mu2);
-        for (const R a:{w,w,z}) {
-            const closure pair(a,a,s,mu2);
-            const auto ll=x-a,rr=y-a,lr=.5L*(pp-ll-rr);
+    for (const auto& term:two.at(static_cast<unsigned>(channel)).bosons) {
+        const auto [kind,k,a,b]=term;
+        F across{},along{};
+        switch (kind) {
+        case B::local_scalar:
+            across=tad(a,mu2);
+            if (channel!=ew_channel::hh) along=across;
+            break;
+        case B::local_trace: {
+            const auto f=tad(a,mu2);
+            across=dim(f)-f;
+            break;
+        }
+        case B::local_vector: {
+            // Trace minus the projection on the external dyad, averaged
+            // over the radial angle. A scaleless photon closure vanishes.
+            const auto f=tad(a,mu2);
+            across=along=local_pair[0]*(dim(f)-f)+local_pair[1]*(f-average(f));
+            break;
+        }
+        case B::scalar:
+            across=bubble(a,b,s,mu2).B[0];
+            break;
+        case B::trace: {
             // Two scalar ends measure the trace of the two spin sums.
-            const auto both=dim(pair.t.B[0])+pair.close((1/a)*(ll+rr)
-                                              +(1/sq(a))*square(lr),false);
-            f=f+(.5L*sq(2*a/v))*both+(a/sq(v))*(dim(pair.left)-pair.left);
+            const closure pair(a,b,s,mu2);
+            const auto ll=x-a,rr=y-b,lr=.5L*(pp-ll-rr);
+            across=dim(pair.t.B[0])+pair.close((1/a)*ll+(1/b)*rr
+                                               +(1/(a*b))*square(lr),false);
+            break;
         }
-        result.transverse=loop*f;
-        return result;
-    }
-    auto join=[&](R a,R b,R weight) {
-        const closure pair(a,b,s,mu2);
-        // Each end contributes one ordering of the local open pair.
-        // Trace minus the projection on e, averaged over the radial angle.
-        auto local=[&](F f){
-            return local_pair[0]*(dim(f)-f)+local_pair[1]*(f-average(f));
-        };
-        const auto contact=local(pair.left)+local(pair.right);
-        for (bool along:{false,true}) {
-            auto& r=along?result.parallel:result.transverse;
-            r=r+weight*(cyclic(pair,along)+contact);
+        case B::mixed: {
+            const closure pair(a,b,s,mu2);
+            const auto contraction=1+(1/a)*square(el);
+            across=pair.close(contraction,false);
+            along=pair.close(contraction,true);
+            break;
         }
-    };
-    if (channel==ew_channel::ww) {
-        join(w,z,sq(gz));
-        join(w,0,sq(e));
-    } else join(w,w,channel==ew_channel::aa?sq(e):channel==ew_channel::az?e*gz:sq(gz));
-    if (channel==ew_channel::ww || channel==ew_channel::zz) {
-        const R a=channel==ew_channel::ww?w:z;
-        const closure pair(a,h,s,mu2);
-        for (bool along:{false,true}) {
-            auto& r=along?result.parallel:result.transverse;
-            r=r+sq(2*a/v)*pair.close(1+(1/a)*square(el),along)+(a/sq(v))*pair.right;
+        case B::vectors: {
+            const closure pair(a,b,s,mu2);
+            across=cyclic(pair,false);
+            along=cyclic(pair,true);
+            break;
         }
+        }
+        result.transverse=result.transverse+k*across;
+        result.parallel=result.parallel+k*along;
     }
     return {loop*result.transverse,loop*result.parallel};
 }
@@ -391,17 +492,14 @@ ew_self_energy electroweak::boson(ew_channel channel,R s) const {
 T electroweak::one_point(ew_sector which) const {
     require(which>=ew_sector::bosons && which<=ew_sector::full,"Invalid EW sector");
     T t{};
-    const R mu2=sq(in.scale),h=sq(in.mh),w=sq(in.mw),z=sq(in.mz);
-    if (which!=ew_sector::fermions) {
-        t=(hhh/2)*tad(h,mu2).value;
-        for (R a:{w,w,z}) {
-            const auto f=tad(a,mu2);
-            t=t+(a/v)*(dim(f)-f).value;
-        }
+    const R mu2=sq(in.scale);
+    if (which!=ew_sector::fermions) for (const auto& term:one.bosons) {
+        const auto f=tad(term.a,mu2);
+        t=t+term.coefficient*(term.contraction==boson_product::local_trace ? dim(f)-f : f).value;
     }
-    if (which!=ew_sector::bosons) for (int i=0;i<9;++i) {
-        const R a=sq(in.masses[i]);
-        t=t-((i<6?12:4)*a/v)*tad(a,mu2).value;
+    if (which!=ew_sector::bosons) for (const auto& term:one.fermions) {
+        const R a=sq(term.m);
+        t=t-(4*term.colors*a/v)*tad(a,mu2).value;
     }
     return loop*t;
 }
@@ -412,7 +510,7 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s) const {
     // Project the actual two-component spin closures onto a null dyad
     // and an equal-end mass product. Polarization of the quadratic trace
     // supplies an ordered mixed pair, with no second AZ copy.
-    auto pair=[&](R m,R n,int nc,R l,R r,R l2,R r2) {
+    auto pair=[&](R m,R n,R nc,R l,R r,R l2,R r2) {
         const R a=m*m,b=n*n,weight=nc*sq(e)*loop;
         auto trace=[&](bool mass) {
             using sewing_detail::weak_trace;
@@ -429,17 +527,9 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s) const {
         out.parallel=out.parallel+along;
         out.transverse=out.transverse+along+k*times_s(s,t.B[1]-t.B[2]);
     };
-    if (channel==ew_channel::ww) {
-        for (int i=0;i<6;++i)
-            pair(in.masses[i<3?2*i+1:i+3],i<3?in.masses[2*i]:0,i<3?3:1,
-                 charged[i],0,charged[i],0);
-        return out;
-    }
-    if (channel==ew_channel::zz)
-        for (R l:neutral) pair(0,0,1,l,0,l,0);
-    for (int i=0;i<9;++i) {
-        const int nc=i<6?3:1;
-        const R m=in.masses[i],a=m*m;
+    for (const auto& term:two.at(static_cast<unsigned>(channel)).fermions) {
+        const auto [nc,m,n,l,r,l2,r2]=term;
+        const R a=m*m;
         if (channel==ew_channel::hh) {
             // Close like and unlike ends: m^2 + (L,L+P) in physical
             // signature. Preserve both terms cancelling one pole.
@@ -451,11 +541,7 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s) const {
             else f=bubble(a,a,s,mu2).B[0];
             out.transverse=out.transverse-(2*nc*sq(m/v)*loop)*
                 (2*tad(a,mu2)+(4*a)*f-times_s(s,f));
-        } else {
-            const R q=charge[i],l=vector_z[i]+axial_z[i],r=vector_z[i]-axial_z[i];
-            const bool z1=channel==ew_channel::zz,z2=channel!=ew_channel::aa;
-            pair(m,m,nc,z1?l:q,z1?r:q,z2?l:q,z2?r:q);
-        }
+        } else pair(m,n,nc,l,r,l2,r2);
     }
     return out;
 }
@@ -488,9 +574,12 @@ ew_constants electroweak::on_shell(ew_sector which) const {
     d.charge=(-.5L)*d.aa+(sw/(2*cw))*d.za;
     // For massless charged species a Thomson charge is undefined.
     // Trade just those zero-momentum slopes for Re Pi(MZ^2).
-    if (which!=ew_sector::bosons) for (int i=0;i<9;++i) if (!in.masses[i]) {
-        const R f=(i<6?3:1)*sq(charge[i])*sq(e)*loop*2/3;
-        d.charge=d.charge+T{0,f,f*(std::log(sq(in.scale)/z)+5.L/3)};
+    if (which!=ew_sector::bosons) {
+        for (const auto& term:two.at(static_cast<unsigned>(ew_channel::aa)).fermions) {
+            if (term.m) continue;
+            const R f=term.colors*sq(term.l)*sq(e)*loop*2/3;
+            d.charge=d.charge+T{0,f,f*(std::log(sq(in.scale)/z)+5.L/3)};
+        }
     }
     d.weak=d.charge-d.sine;
     d.isospin_y=d.charge-d.cosine;
