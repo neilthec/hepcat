@@ -15,8 +15,8 @@ ctest --test-dir "$b" -R '^sm_(four_(integral|fermion|example|export)|neutral_ex
 
 ## From spinors to a cross section
 
-Include `sm_four_fermion.hpp` and link `hepcat_sm_loop`. For example,
-annihilate an electron neutrino and antineutrino into a muon pair.
+Include `model.hpp` and `sm_four_fermion.hpp` and link `hepcat_sm_loop`.
+For example, annihilate an electron neutrino and antineutrino into a muon pair.
 
 ```cpp
 using namespace hepcat;
