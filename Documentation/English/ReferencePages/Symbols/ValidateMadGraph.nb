@@ -242,10 +242,14 @@ validation compiles without the default Release optimization flags in a \
 separate build-madgraph-validation directory. This reduces compiler work on \
 long expressions and leaves the normal simulation build untouched. The \
 exported amplitude is the same."}], "Notes"],
-  Cell[TextData[{"For independent references with at least ten external legs, \
-HEPCAT uses the native MadGraph exporter to split long amplitude sums into \
-shorter accumulations when the installed exporter supports splitting. The \
-split retains the same diagrams, coefficients and helicities."}], "Notes"],
+  Cell[TextData[{"A single long sum can take much longer to compile than to \
+evaluate. For eight or nine colorless external particles, HEPCAT asks \
+MadGraph to split a signed sum of at least 4096 amplitudes into groups of \
+128. Smaller sums and processes with colored external particles keep the \
+usual MadGraph settings at these multiplicities. Starting at ten external \
+particles, HEPCAT requests splitting for all processes. This uses the native \
+MadGraph exporter when available and preserves the diagrams, coefficients and \
+helicities."}], "Notes"],
   Cell[TextData[{Cell[BoxData[RowBox[{"\"TimeConstraint\"", " ", "->", " ",
          "600"}]], "InlineFormula"], " bounds generation and compilation of \
 the MadGraph reference. HEPCAT's C++ export and build, and the evaluation of \

@@ -317,6 +317,65 @@ end program
             native.get_JAMP_lines = lambda amplitudes: None
             self.assertEqual(builder.reference_jamp_split(self.config, 10), 0)
 
+    def test_colorless_reference_requires_exporter_support_and_respects_overrides(self):
+        native = SimpleNamespace(get_JAMP_lines=lambda col_amps, split=-1: None)
+        exporter = SimpleNamespace(ProcessExporterFortran=native)
+        with patch.dict(sys.modules, {"madgraph.iolibs.export_v4": exporter}):
+            for legs in (7, 8, 9, 10):
+                for singlets in (False, True):
+                    self.assertEqual(builder.reference_jamp_split(self.config, legs, colorless=singlets),
+                                     128 if legs >= 10 or (singlets and legs >= 8) else 0)
+            for value in (0, None, 32):
+                data = dict(self.config, JampSplit=value)
+                self.assertEqual(builder.reference_jamp_split(data, 8, colorless=True), value or 0)
+            native.get_JAMP_lines = lambda amplitudes, split=-1: None
+            self.assertEqual(builder.reference_jamp_split(self.config, 9, colorless=True), 0)
+            native.get_JAMP_lines = lambda col_amps: None
+            self.assertEqual(builder.reference_jamp_split(self.config, 8, colorless=True), 0)
+
+    def test_automatic_split_scopes_native_options_to_one_large_signed_sum(self):
+        package = self.directory / "madgraph" / "iolibs"
+        package.mkdir(parents=True)
+        (package.parent / "__init__.py").touch()
+        (package / "__init__.py").touch()
+        (package / "export_v4.py").write_text("""class ProcessExporterFortran:
+    def get_JAMP_lines(self, col_amps, split=-1):
+        if self.cmd_options.get('fail'):
+            raise ValueError('export failed')
+        return [split, self.cmd_options['jamp_optim']]
+""")
+        executable = self.directory / "bin" / "mg5_aMC"
+        executable.write_text("""import json, sys
+from pathlib import Path
+from types import SimpleNamespace
+from madgraph.iolibs.export_v4 import ProcessExporterFortran
+native = ProcessExporterFortran()
+options = native.cmd_options = {'jamp_optim': True}
+rows = [[(((-1)**i, 1, False, 0), i) for i in range(1, 4097)]]
+matrix = SimpleNamespace(get_color_amplitudes=lambda: rows)
+call = native.get_JAMP_lines
+calls = [call([rows[0][:-1]]), call(rows), call(matrix), call(rows, 17), call(rows * 2)]
+rows[0][0] = ((1, 2, False, 0), 1)
+calls.append(call(rows))
+rows[0][0] = ((1, 1, False, 0), 1)
+options['fail'] = True
+try:
+    call(rows)
+except ValueError:
+    calls.append(native.cmd_options is options and options['jamp_optim'])
+Path(sys.argv[-1]).write_text(json.dumps(calls))
+""")
+        output = self.directory / "output"
+        output.mkdir()
+        result = output / "results.json"
+        command, _ = builder.madgraph_generation_command(
+            self.directory, output, result, 128, large_sums_only=True)
+        subprocess.run(command, check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(result.read_text()),
+                         [[-1, True], [128, False], [128, False], [17, True],
+                          [-1, True], [-1, True], True])
+        self.assertEqual((output / "native-jamp-bootstrap.terms").read_text().split(), ["4096", "4096"])
+
     def test_unselected_jamp_split_keeps_native_cli_and_writes_no_bootstrap(self):
         output = self.directory / "output"
         output.mkdir()

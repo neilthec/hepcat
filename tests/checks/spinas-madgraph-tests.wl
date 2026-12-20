@@ -50,7 +50,8 @@ If[smgPython39 === "",
   smgCheck["MadGraph can use the Python 3.9 interpreter specified by its launcher",
     ConstructiveDiagrams`Private`spinasMadGraphPython[DirectoryName[smgBin]] === smgPython39]
 ];
-smgModel = ReadModel[FileNameJoin[{smgRoot, "models"}], 4];
+(* This export fixture uses only the four helicity assignments of e E A A. *)
+smgModel = ReadModel[FileNameJoin[{smgRoot, "models"}], 4, "MaximumMultiplicity" -> 4];
 smgModelBefore = smgModel;
 smgGlobalsBefore = {OwnValues[Global`Me], OwnValues[Global`EE]};
 smgSpinas = Replace[Environment["HEPCAT_SPINAS_DIRECTORY"],

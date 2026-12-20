@@ -686,27 +686,27 @@ def jamp_split_setting(value):
     return value
 
 
-def reference_jamp_split(data, external_count):
+def reference_jamp_split(data, external_count, *, colorless=False):
     """Bound large Fortran accumulations if the native exporter supports it."""
-    if "JampSplit" in data or external_count < 10:
+    if "JampSplit" in data or external_count < (8 if colorless else 10):
         return jamp_split_setting(data.get("JampSplit"))
     # The selected MadGraph installation has already been loaded by read_model.
-    # Ten external legs can produce tens of thousands of terms in one sum.
     try:
         from madgraph.iolibs.export_v4 import ProcessExporterFortran
         parameters = inspect.signature(ProcessExporterFortran.get_JAMP_lines).parameters
     except (ImportError, AttributeError, TypeError, ValueError):
         return 0
+    if external_count < 10 and "col_amps" not in parameters:
+        return 0
     return 128 if "split" in parameters else 0
 
 
-def madgraph_generation_command(root, output, command_file, split=0):
+def madgraph_generation_command(root, output, command_file, split=0, *, large_sums_only=False):
     """Use native MG unchanged unless bounded JAMP statements were requested.
 
-    The private bootstrap changes only the default split argument of MG's own
-    exporter. All graph, amplitude, color-coefficient and helicity definitions
-    remain native. Neither the installed MG files nor the generated matrix
-    formula is rewritten by this helper.
+    For eight and nine colorless legs inspect the actual sum before choosing
+    formatting. All graph, coefficient and helicity definitions remain native.
+    Neither the installed files nor the generated matrix is rewritten.
     """
     split = jamp_split_setting(split)
     metadata = {"JampSplit": split, "JampAccumulationPolicy": "NativeDefault",
@@ -728,6 +728,7 @@ from madgraph.iolibs import export_v4
 
 original = export_v4.ProcessExporterFortran.get_JAMP_lines
 signature = inspect.signature(original)
+minimum = MINIMUM_LITERAL
 if "split" not in signature.parameters:
     raise RuntimeError("The selected MadGraph exporter lacks its native JAMP split argument.")
 
@@ -735,16 +736,45 @@ if "split" not in signature.parameters:
 def bounded_jamp(self, *args, **kwargs):
     bound = signature.bind(self, *args, **kwargs)
     selected = bound.arguments.get("split", signature.parameters["split"].default)
-    if selected <= 0:
-        bound.arguments["split"] = SPLIT_LITERAL
-    return original(*bound.args, **bound.kwargs)
+    if selected > 0:
+        return original(self, *args, **kwargs)
+    bound.arguments["split"] = SPLIT_LITERAL
+    if not minimum:
+        return original(*bound.args, **bound.kwargs)
+
+    # Only ordinary signed, single-color sums qualify. Leave smaller sums,
+    # nontrivial color weights and unknown exporter interfaces untouched.
+    rows = bound.arguments.get("col_amps")
+    if hasattr(rows, "get_color_amplitudes"):
+        rows = rows.get_color_amplitudes()
+    options = getattr(self, "cmd_options", None)
+    if (not isinstance(options, dict) or not isinstance(rows, list) or len(rows) != 1
+            or not isinstance(rows[0], list) or len(rows[0]) < minimum
+            or any(not isinstance(term, (tuple, list)) or len(term) != 2
+                   or term[0] not in ((1, 1, False, 0), (-1, 1, False, 0))
+                   for term in rows[0])):
+        return original(self, *args, **kwargs)
+    # The native color optimizer would merge the partial sums again.
+    # Scope the option to this call, even if export raises an exception.
+    try:
+        self.cmd_options = dict(options, jamp_optim=False)
+        result = original(*bound.args, **bound.kwargs)
+    finally:
+        self.cmd_options = options
+    with Path(__file__).with_suffix(".terms").open("a") as receipt:
+        print(len(rows[0]), file=receipt)
+    return result
 
 export_v4.ProcessExporterFortran.get_JAMP_lines = bounded_jamp
 executable = root / "bin" / "mg5_aMC"
 sys.argv[0] = str(executable)
 runpy.run_path(str(executable), run_name="__main__")
 """.replace("ROOT_LITERAL", repr(str(root.resolve()))).replace("SPLIT_LITERAL", str(split))
+    minimum = 4096 if large_sums_only else 0
+    source = source.replace("MINIMUM_LITERAL", str(minimum))
     bootstrap = output / "native-jamp-bootstrap.py"
+    if minimum:
+        bootstrap.with_suffix(".terms").write_text("")
     bootstrap.write_text(source)
     metadata.update({
         "JampAccumulationPolicy": "Native exporter split argument with color-code optimization disabled; diagrams, coefficients and helicities unchanged.",
@@ -829,13 +859,14 @@ def build_reference(data, output):
     compiler = find_compiler(data.get("FortranCompiler"))
     with (output / "model.log").open("w") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         model, model_path, restriction, model_reader, card_module = read_model(root, data["MadGraphModel"])
-        jamp_split = reference_jamp_split(data, len(pdgs))
+        colorless = True
         names = []
         for slot, pdg in enumerate(pdgs):
             if pdg not in model["particle_dict"]:
                 raise ValidationSetupError("The MadGraph model has no particle with PDG " + str(pdg))
             particle = model["particle_dict"][pdg]
             if abs(particle.get("color")) != 1:
+                colorless = False
                 representations = data.get("ColorRepresentations", [])
                 if not data.get("FullColor") or len(representations) != len(pdgs):
                     raise ValidationSetupError("Colored external particles require a certified coherent HEPCAT color amplitude.")
@@ -845,6 +876,8 @@ def build_reference(data, output):
             if not re.fullmatch(r"[A-Za-z0-9_~+.\-]+", name):
                 raise ValidationSetupError("Unsupported MadGraph command particle name: " + name)
             names.append(name)
+        jamp_split = reference_jamp_split(data, len(pdgs), colorless=colorless)
+        large_sums_only = bool(jamp_split and len(pdgs) < 10 and "JampSplit" not in data)
         allowed = allowed_particle_types(data.get("AllowedParticlePDGs", []), pdgs)
         excluded = reference_particle_exclusions(model, allowed)
         used, rules, declared_widths = validation_zero_width_inputs(model, used, rules, name_map)
@@ -862,16 +895,22 @@ def build_reference(data, output):
         "set notification_center False --no_save", "set fortran_compiler " + compiler + " --no_save",
         "import model " + private_spec,
         "generate " + generation_process + " " + " ".join(name + "<=" + str(value) for name, value in sorted(orders.items())),
-        "output standalone process" + (" --jamp_optim=False" if jamp_split else ""), "quit", ""]))
+        "output standalone process" + (" --jamp_optim=False" if jamp_split and not large_sums_only else ""), "quit", ""]))
     environment = dict(os.environ)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     # The Python hash order can change MadGraph's summation order between
     # builds. Keep it reproducible independently of the phase-space seed.
     environment.setdefault("PYTHONHASHSEED", "0")
     environment["PATH"] = str(Path(compiler).parent) + os.pathsep + environment.get("PATH", "")
-    generation_command, generation_metadata = madgraph_generation_command(root, output, command_file, jamp_split)
+    generation_command, generation_metadata = madgraph_generation_command(
+        root, output, command_file, jamp_split, large_sums_only=large_sums_only)
     run_logged(generation_command, output,
                output / "generate.log", deadline, environment)
+    if large_sums_only:
+        sizes = (output / "native-jamp-bootstrap.terms").read_text().split()
+        generation_metadata["JampSplitTerms"] = list(map(int, sizes))
+        if not sizes:
+            generation_metadata.update(JampSplit=0, JampAccumulationPolicy="NativeDefault")
     process_root = output / "process"
     matrices = sorted((process_root / "SubProcesses").glob("P*/matrix.f"))
     if len(matrices) != 1:
