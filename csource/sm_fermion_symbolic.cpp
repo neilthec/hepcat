@@ -1,4 +1,5 @@
 #include "sm_fermion_symbolic.hpp"
+#include "sm_moment_evaluator.hpp"
 #include "loop_sewing.hpp"
 #include "sm_weak_sewing.hpp"
 #include "validation_numeric.hpp"
@@ -217,88 +218,6 @@ fermion_pencil assemble(const model& sm,const std::string& name,sector which) {
             make(real(a.add({on[1].value,correction})))};
 }
 
-// Evaluate only after assembling a complete symbolic coefficient. The
-// Laurent product must retain epsilon times either pole. In particular
-// D B_0 contributes a finite -2 at a nonzero scale.
-struct term {
-    C finite{};
-    R uv=0,ir=0,eps=0;
-    bool loop=false;
-};
-term sum(term a,term b) {
-    return {a.finite+b.finite,a.uv+b.uv,a.ir+b.ir,a.eps+b.eps,a.loop||b.loop};
-}
-term multiply(term a,term b) {
-    check(!a.loop || !b.loop,"Product exceeds one-loop order");
-    return {a.finite*b.finite+a.eps*(b.uv+b.ir)+b.eps*(a.uv+a.ir),
-            a.uv*b.finite.real()+b.uv*a.finite.real(),a.ir*b.finite.real()+b.ir*a.finite.real(),
-            a.eps*b.finite.real()+b.eps*a.finite.real(),a.loop||b.loop};
-}
-
-struct evaluate {
-    const Algebra& a;
-    const validation::parameters& pars;
-    R s,mu2;
-    std::map<Id,term> cache;
-    std::map<std::array<Id,3>,std::array<ew_function,4>> pairs;
-
-    term get(Id i) {
-        const auto it=cache.find(i);
-        if (it!=cache.end()) return it->second;
-        return cache.emplace(i,visit(i)).first->second;
-    }
-    R scalar(Id i) {
-        const auto t=get(i);
-        check(!t.loop && !t.eps && t.finite.imag()==0,"Expected a real scalar input");
-        return t.finite.real();
-    }
-    term visit(Id i) {
-        const auto& n=a.node(i);
-        const auto& h=n.head;
-        const auto& v=n.args;
-        if (h=="LoopS" && !n.compound) return {s};
-        if (h=="D" && !n.compound) return {4.L,0,0,-2};
-        if (h=="Plus") {
-            term result{};
-            for (Id k:v) result=sum(result,get(k));
-            return result;
-        }
-        if (h=="Times") {
-            // A massless residue has zero coefficient multiplying the
-            // singular derivative of the scaleless pair. Eliminate it first.
-            for (Id k:v) if (a.node(k).head=="ModelParameter" || a.node(k).head=="Power")
-                if (scalar(k)==0) return {};
-            term result{1.L};
-            for (Id k:v) result=multiply(result,get(k));
-            return result;
-        }
-        if (h=="LoopRealPart" && v.size()==1) {
-            auto x=get(v[0]);
-            x.finite=x.finite.real();
-            return x;
-        }
-        if (h=="LoopTadpole" && v.size()==1) {
-            const R u=scalar(v[0]);
-            return {u?u*(1+std::log(mu2/u)):0,u,0,0,true};
-        }
-        if ((h=="LoopB0" || h=="LoopB1" || h=="LoopB0Prime" || h=="LoopB1Prime") && v.size()==3) {
-            const unsigned index=h[5]-'0';
-            const bool prime=h.size()>6;
-            const R x=scalar(v[0]),u=scalar(v[1]),b=scalar(v[2]);
-            if (!x && !u && !b) {
-                check(!prime,"Undefined scaleless slope");
-                const R pole=1.L/(index+1);
-                return {0.L,pole,-pole,0,true};
-            }
-            auto [result,fresh]=pairs.try_emplace(std::array<Id,3>{v[0],v[1],v[2]});
-            if (fresh) result->second=sewing_detail::bubble_moments(u,b,x,mu2);
-            const auto& p=result->second[index];
-            const auto& t=prime?p.slope:p.value;
-            return {t.finite,t.uv,t.ir,0,true};
-        }
-        return {validation::evaluate_scalar(a,i,pars)};
-    }
-};
 } // namespace
 
 fermion_pencil sew_fermion(const model& sm,const std::string& field,sector which) {
@@ -320,12 +239,14 @@ ew_term evaluate_fermion(const amp_expression& expression,const model& sm,R s,
         check(std::isfinite(in.masses[i]) && in.masses[i]>=0,"Invalid fermion mass");
         p[sm.particle(names[i]).mass]=in.masses[i];
     }
-    const auto parameters=validation::model_parameters(sm,p);
+    auto parameters=validation::model_parameters(sm,p);
+    parameters["LoopS"]=s;
     Algebra a;
     const Id root=validation_detail::import_expression(a,expression);
-    const auto v=evaluate{a,parameters,s,in.scale*in.scale,{},{}}.get(root);
-    check(std::isfinite(v.uv) && std::isfinite(v.ir) && std::isfinite(v.finite.real()) &&
+    const auto v=moment_detail::evaluate{a,parameters,s,in.scale*in.scale,{},{}}.get(root);
+    check(std::isfinite(v.uv.real()) && std::isfinite(v.ir.real()) &&
+          v.uv.imag()==0 && v.ir.imag()==0 && std::isfinite(v.finite.real()) &&
           std::isfinite(v.finite.imag()),"Nonfinite fermion coefficient");
-    return {v.uv,v.ir,v.finite};
+    return {v.uv.real(),v.ir.real(),v.finite};
 }
 } // namespace hepcat::sm_loop

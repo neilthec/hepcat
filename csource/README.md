@@ -17,7 +17,8 @@ For two open lines see [electroweak four-fermion scattering](../Documentation/So
 [closed fermion loops with both external masses](../Documentation/Source/SM-pair-closed.md),
 [massive weak exchanges including canceled denominators](../Documentation/Source/SM-pair-weak-box.md),
 [weak vertices with two internal fermions](../Documentation/Source/SM-pair-weak-vertex.md),
-[weak vertices with two internal bosons](../Documentation/Source/SM-pair-boson-vertex.md) and
+[weak vertices with two internal bosons](../Documentation/Source/SM-pair-boson-vertex.md),
+[the renormalized weak pair amplitude](../Documentation/Source/SM-pair-weak.md) and
 [SPINAS output for both beams](../Documentation/Source/SM-pair-spinas.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,

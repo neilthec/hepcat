@@ -1,0 +1,146 @@
+#include "sm_pair_weak.hpp"
+#include "sm_pair_dressing.hpp"
+#include "sm_moment_evaluator.hpp"
+#include "sm_symbolic_inputs.hpp"
+#include "sm_pair_integrals.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace hepcat::sm_loop {
+namespace {
+using R=long double;
+using V=ct_value;
+using Ch=ew_channel;
+using namespace pair_detail;
+
+R open_scale(const ew_inputs& in) {
+    const R m=std::max({in.mz,in.mh,*std::max_element(in.masses.begin(),in.masses.end())});
+    return 9*m*m;
+}
+end_shift<V> shifts(const fermion_loop& f,const std::string& name) {
+    const auto z=f.on_shell(name,fermion_sector::weak);
+    return {V::variation(z.left),V::variation(z.right),V::variation(z.mass)};
+}
+}
+struct weak_pair::data {
+    two_mass_evaluator base;
+    closed_pair closed;
+    weak_box_pair box;
+    weak_vertex_pair fv;
+    boson_vertex_pair bv;
+    electroweak ew;
+    ew_constants ct;
+    end_shift<V> initial,final;
+    data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
+        :base(make_two_mass_photon(sm,beam,field,open_scale(in),in)),
+         closed(sm,beam,field,in),box(sm,beam,field,in),fv(sm,beam,field,in),
+         bv(sm,beam,field,in),ew(sm,in),ct(ew.on_shell(ew_sector::bosons)) {
+        const fermion_loop f(sm,in);
+        initial=shifts(f,beam);
+        final=shifts(f,field);
+    }
+    closed_pair_factors<V> factors(R s) const {
+        const auto& in=ew.inputs();
+        const R c=in.mw/in.mz,tw=std::sqrt((1-c)*(1+c))/c;
+        auto value=[&](Ch ch){return ew.self_energy(ch,s,ew_sector::bosons);};
+        auto d=[](ew_term t){return V::variation(t);};
+        const auto zz=value(Ch::zz);
+        return dress(s,base.mz2,base.mh2,tw,d(ct.charge),d(ct.sine),d(ct.cosine),
+            d(ct.vev),d(ct.mz2),d(value(Ch::aa).transverse.value),d(value(Ch::az).transverse.value),
+            d(zz.transverse.value),d(zz.parallel.value),d(value(Ch::hh).transverse.value)-d(ct.mh2));
+    }
+};
+
+weak_pair::weak_pair(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
+    :p(std::make_shared<data>(sm,beam,field,in)) {}
+const closed_pair& weak_pair::closed() const {return p->closed;}
+const weak_box_pair& weak_pair::boxes() const {return p->box;}
+const weak_vertex_pair& weak_pair::fermion_vertices() const {return p->fv;}
+const boson_vertex_pair& weak_pair::boson_vertices() const {return p->bv;}
+
+weak_pair_result::spin weak_pair_result::helicity(std::array<int,4> h) const {
+    unsigned j=0;
+    for (int sign:h) {
+        if (sign!=1 && sign!=-1) throw std::invalid_argument("Expected twice-helicities +1 or -1");
+        j=2*j+(sign>0);
+    }
+    return amplitudes[j];
+}
+
+weak_pair_result weak_pair::evaluate(R s,R cosine) const {
+    auto k=p->base;
+    k.s=s;
+    require_two_mass(k);
+    if (!(std::abs(cosine)<1)) throw std::invalid_argument("Require an interior polar cosine");
+    const auto c=p->factors(s);
+    const auto matter=p->closed.evaluate(s,cosine);
+    const auto box=p->box.products(s,cosine);
+    const auto fv=p->fv.evaluate(s,cosine);
+    const auto bv=p->bv.evaluate(s,cosine);
+    weak_pair_result result{};
+    using part=weak_pair_result::spin;
+    for (unsigned i=0;i<16;++i) {
+        std::array<int,4> h;
+        for (unsigned j=0;j<4;++j) h[j]=i&(8>>j)?1:-1;
+        const virtual_spin<R> state(k,cosine,h);
+        auto& v=result.amplitudes[i];
+        v.born=matter.amplitudes[i].born;
+        v.closed=matter.amplitudes[i].loop;
+        v.boxes=box.amplitudes[i].loop.total;
+        v.fermion_vertex=fv.amplitudes[i].loop.continued;
+        v.boson_vertex=bv.amplitudes[i].loop.continued;
+        const auto x=project(c,state.vertices());
+        v.bosonic=x.photon+x.mixing+x.weak+x.longitudinal+x.higgs;
+        v.external=external_ends(state,p->initial,p->final);
+        v.loop=v.bosonic+v.external+v.fermion_vertex+v.boson_vertex+v.boxes+v.closed;
+        // Check each complex amplitude before spin sums. Keep the raw
+        // remainder even when it lies within numerical precision.
+        R size=0;
+        for (const V& part:{v.bosonic,v.external,v.fermion_vertex,v.boson_vertex,v.boxes,v.closed})
+            size+=std::abs(part.uv);
+        if (!(std::isfinite(v.born) && std::isfinite(std::abs(v.loop.finite)) &&
+              std::abs(v.loop.uv)+std::abs(v.loop.ir)<=1.e-10L*std::max(1.L,size)))
+            throw std::runtime_error("Nonfinite or uncanceled pole in a weak pair helicity");
+        result.born+=k.weight*v.born*v.born;
+        for (auto member:{&part::bosonic,&part::external,&part::fermion_vertex,&part::boson_vertex,
+                         &part::boxes,&part::closed,&part::loop})
+            result.*member=result.*member+(2*k.weight*v.born)*(v.*member);
+    }
+    return result;
+}
+
+ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
+    if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
+        throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
+    Algebra a;
+    const auto root=validation_detail::import_expression(a,formula);
+    validation::parameters pars;
+    for (const auto& [key,x]:symbolic::bindings(sm,in)) pars[key]=x;
+    pars["LoopS"]=s;
+    pars["LoopCosTheta"]=z;
+    pars["Pi"]=std::acos(-1.L);
+    moment_detail::evaluate reader{a,pars,s,in.scale*in.scale,{},{}};
+    std::map<std::vector<R>,pair_tensor> cache;
+    reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
+        const int n=head=="LoopPairB"?2:head=="LoopPairC"?3:4;
+        const int split=2+n*(n-1)/2;
+        if (int(args.size())!=split+n || args[0]<-1 || args[0]>=n || args[1]<-1 || args[1]>=n ||
+            args[0]!=std::floor(args[0]) || args[1]!=std::floor(args[1]) ||
+            ((args[0]<0)!=(args[1]<0)) || (args[0]==0 && args[1]!=0))
+            throw std::invalid_argument("Malformed tensor moment");
+        const int i=int(args[0]),j=int(args[1]);
+        const std::vector<R> key(args.begin()+2,args.end());
+        auto [it,fresh]=cache.try_emplace(key);
+        if (fresh) it->second=pair_integrals({args.begin()+2,args.begin()+split},
+                                             {args.begin()+split,args.end()},in.scale);
+        const auto& t=it->second;
+        const auto& c=i<0?t.metric:i==0?t.scalar:j==0?t.vector.at(i-1):t.tensor.at(i-1).at(j-1);
+        if (c.double_pole!=V::number{}) throw std::domain_error("Unexpected double pole in a weak moment");
+        return moment_detail::term{c.finite,c.uv,c.ir,0,true};
+    };
+    const auto v=reader.get(root);
+    if (!std::isfinite(std::abs(v.finite)+std::abs(v.uv)+std::abs(v.ir)))
+        throw std::domain_error("Nonfinite weak pair expression");
+    return {{},v.uv,v.ir,v.finite};
+}
+} // namespace hepcat::sm_loop

@@ -7,7 +7,9 @@ fermions are stable. The stand-alone build evaluates the Born and
 resolved real matrix elements. Linking the same project to HEPCAT
 adds the photonic virtual correction and the integrated rate. With
 `--with-closed` the linked program also evaluates the closed-fermion
-correction to neutral exchange. Use `--weak-products` to examine weak
+correction to neutral exchange. Use `--weak` for the combined weak
+correction at fixed kinematics, including the closed fermion loops.
+Use `--weak-products` to examine weak
 exchange between the two fermion lines at a single angle. To retain only
 the part with all four denominators, use `--weak-boxes`. The option
 `--weak-vertices` examines the weak correction with two internal fermions
@@ -206,6 +208,71 @@ At 500 GeV with the same inputs, the closed-fermion contribution is
 $+2.481814\times10^{-10}$ GeV$^{-2}$. Adding it to the Born plus
 photonic rate gives $1.707089\times10^{-9}$ GeV$^{-2}$.
 
+## Inspect the combined weak correction
+
+Use the linked project at a single center-of-mass energy and angle.
+
+```sh
+"$p/photonic/pair-run" --weak models 500 0.3
+```
+
+The program evaluates the [weak correction](SM-pair-weak.md) with the
+masses and scale from the export. Each row shows a contribution to
+$2\operatorname{Re}\overline{B^*V}$, where $B$ is the coherent photon,
+$Z$ and Higgs tree amplitude. The bar averages the incident spins and
+sums the final spins and colors. The program gives the UV coefficient
+and the finite part separately so you can inspect the cancellation in
+the sum. The Born square is printed separately.
+
+| Member | Contribution |
+| --- | --- |
+| `bosonic` | Bosonic two-point products and associated parameter shifts |
+| `external` | Weak external field corrections and mass shifts in the Yukawa couplings |
+| `boxes` | Two massive weak exchanges between the lines, including canceled denominators |
+| `fermion_vertex` | Vertices with two internal fermions, including the angular shift |
+| `boson_vertex` | Vertices with two internal bosons, including the angular shift |
+| `closed` | Closed fermion loops and their subtractions |
+| `loop` | Sum of these six contributions |
+
+Use the same SPINAS object to read a specific helicity amplitude.
+
+```cpp
+#include "pair_closed.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+pair_project::photonic_and_closed process(sm);
+process.set_kinematics(500.L*500.L,0.3L);
+const auto weak=process.weak_result();
+const auto spin=weak.helicity({-1,1,-1,1});
+const auto amplitude=spin.loop.finite;
+const auto pole=spin.loop.uv;
+const auto interference=weak.loop.finite.real();
+```
+
+The four signs specify twice the helicities of the incoming fermion,
+incoming antifermion, outgoing fermion and outgoing antifermion. For
+example, `spin.boxes.finite` is a signed complex amplitude before
+interference. You can also use `set_momenta` with a two-body event.
+To obtain the same helicity expression symbolically, use the model
+directly in HEPCAT.
+
+```cpp
+#include "model.hpp"
+#include "sm_pair_weak.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+const auto exact=hepcat::sm_loop::sew_pair_weak(sm,"e","t",{-1,1,-1,1});
+const auto latex=exact.loop.latex();
+const auto mathematica=exact.loop.mathematica();
+```
+
+The weak sum already includes `closed_result()` once. Adding this
+interference to another virtual correction that contains the same
+closed loops would double count them. The `--weak` command has no
+flux factor, phase-space integration, real emission or QCD correction.
+It leaves `integrate_photonic_and_closed` unchanged. The next three
+sections show how to examine individual terms of the same weak sum.
+
 ## Inspect weak exchange between the two fermion lines
 
 For the same model and event, join the two fermion lines with two
@@ -259,9 +326,9 @@ the complex coefficients after the spin sum. The interference is the real
 part, as in the example above.
 
 The sewing uses no gauge parameter. The products joining these two lines
-are only part of the weak correction. The remaining contributions and
-counterterms are needed before interpreting the finite part as a physical
-correction. Neither command changes the inclusive rate.
+enter the combined weak correction together with the vertices,
+two-point products and counterterms. Neither command changes the
+inclusive rate.
 
 ## Inspect a weak vertex on either fermion line
 
@@ -306,9 +373,9 @@ only the massive boson denominator remains. The member `total` includes
 all four terms with the four-dimensional numerator. The last two rows
 show the [finite change from continuing the angular contractions](SM-pair-weak-vertex.md)
 and the sum including this change, called `rational` and `continued` in C++.
-External spinors remain two-component throughout. The other weak
-vertices, two-point corrections and counterterms are still needed.
-The program keeps these bare coefficients separate from the inclusive rate.
+External spinors remain two-component throughout. The combined weak
+correction uses the continued numerator. The program keeps these
+bare coefficients separate from the inclusive rate.
 
 To inspect the formula with the same helicities and masses before
 numerical evaluation, use the symbolic HEPCAT interface.
@@ -357,9 +424,8 @@ const auto real_interference=bosons.loop.continued.finite.real();
 Use `incident` and `outgoing` to separate the two lines, or `neutral`
 and `charged` to group the same contributions by internal boson species.
 Each grouping sums to `loop`. The four-dimensional result is `total`.
-Adding the finite `rational` term gives `continued`. These vertex
-corrections stay outside `inclusive()` pending the remaining weak
-contributions and counterterms.
+Adding the finite `rational` term gives `continued`. This is the
+contribution entering `weak_result()`. It stays outside `inclusive()`.
 
 To extract the matching symbolic expression, use the same model.
 
@@ -445,6 +511,12 @@ For vertices with two internal bosons, a [separate MadLoop sample](../../tests/c
 tests the dual projection at the same 21 points. The generated code
 also compares the signed amplitudes including the angular shift with
 a direct HEPCAT evaluation at three energies and all 16 helicities.
+
+For the combined weak correction the test checks all 16 signed helicities
+at three points for both final flavors against a direct evaluation.
+It checks the UV cancellation, compares the constituent amplitudes
+with the individual calls above and reconstructs the complex spin sum
+from the weighted helicity amplitudes.
 
 In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation

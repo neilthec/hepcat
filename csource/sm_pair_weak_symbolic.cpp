@@ -1,0 +1,179 @@
+#include "sm_pair_weak.hpp"
+#include "sm_pair_dressing.hpp"
+#include "sm_pair_photon_algebra.hpp"
+#include "sm_ew_radial.hpp"
+#include "sm_fermion_symbolic.hpp"
+#include "loop_sewing.hpp"
+#include "sewing_model.hpp"
+#include "validation_numeric.hpp"
+
+namespace hepcat::sm_loop {
+namespace {
+using S=photon_detail::scalar;
+using Ch=ew_channel;
+
+// Only the charge subtraction needs a slope, at zero transfer. Retain
+// the linear coefficient there before doing the radial contractions.
+struct jet {
+    S value,slope;
+    friend jet operator+(jet x,jet y) {return {x.value+y.value,x.slope+y.slope};}
+    friend jet operator-(jet x,jet y) {return {x.value-y.value,x.slope-y.slope};}
+    friend jet operator*(S x,jet y) {return {x*y.value,x*y.slope};}
+};
+S tadpole(Algebra& a,S x) {
+    return x==0 ? S(0) : S(a,a.call("LoopTadpole",{x.get(a)}));
+}
+
+struct exact_rules {
+    using coefficient=S;
+    using term=jet;
+    S a,b,s,D,half;
+    jet left,right;
+    struct {jet B[3],A;} t;
+    exact_rules(Algebra& ar,S x,S y,S q)
+        :a(x),b(y),s(q),D(ar,ar.atom("D")),half(ar,ar.exact(mpq_class(1,2))),
+         left{tadpole(ar,x),0},right{tadpole(ar,y),0} {
+        const bool slope=s==0;
+        if (slope && (a==0 || a.get(ar)!=b.get(ar)))
+            throw std::invalid_argument("Expected equal massive links in the charge subtraction");
+        for (int n=0;n<3;++n) {
+            const auto id=ar.call("LoopB"+std::to_string(n),{s.get(ar),a.get(ar),b.get(ar)});
+            t.B[n]={S(ar,id),slope ? 1/((n+2)*(n+3)*a) : S(0)};
+        }
+        // Integral of the one-link moment along the shifted radial pair.
+        t.A={a*t.B[0].value+(b-a-s)*t.B[1].value+s*t.B[2].value+
+             half*(a+b)-half*s/3,slope?t.B[2].value-t.B[1].value:S(0)};
+    }
+    jet times(jet f) const {return {s*f.value,s==0?f.value:S(0)};}
+    jet dimension(jet f) const {return D*f;}
+    jet average(jet f) const {return (1/D)*f;}
+};
+
+struct boson_ends {
+    Algebra& a;
+    const model& sm;
+    symbolic::inputs ends;
+    sewing_model prepared;
+    loop_sewing::planner plan;
+    S w,z,h,e,g,sw,cw,unit,c0,c1;
+    S get(Id id) const {return {a,id};}
+    S real(S x) const {return get(a.call("LoopRealPart",{x.get(a)}));}
+    S sq(S x) const {return x*x;}
+
+    boson_ends(Algebra& ar,const model& table)
+        :a(ar),sm(table),ends(sm,a),prepared(make_sewing_model(sm)),plan(prepared) {
+        const auto mw=get(ends.mass("W+")),mz=get(ends.mass("Z"));
+        w=sq(mw); z=sq(mz); h=sq(get(ends.mass("h")));
+        e=get(ends.vector_triplet("A.+")); g=get(ends.vector_triplet("Z"));
+        sw=get(ends.v)*get(ends.e)/(2*mw);
+        cw=mw/mz;
+        unit=1/(16*sq(get(a.atom("Pi"))));
+        const auto& open=prepared.blocks.open_contacts;
+        const auto& aa=open.at({"A.+","A.-","W+","W-"});
+        const auto& az=open.at({"A.+","W+","W-","Z"});
+        if (2*aa[0]!=-az[0] || 2*(aa[1]+aa[2])!=-az[1]-az[2] ||
+            az!=open.at({"A.-","W+","W-","Z"}))
+            throw std::invalid_argument("Inconsistent neutral open pairings");
+        c0=get(a.exact(2*aa[0]));
+        c1=get(a.exact(2*(aa[1]+aa[2])));
+    }
+
+    jet project(Ch ch,const loop_sewing::species& legs,S s,bool parallel=false) const {
+        using radial=ew_detail::radial<exact_rules>;
+        using P=ew_detail::product<S>;
+        const S D=get(a.atom("D")),v=get(ends.v);
+        const P el=P::symbol(ew_detail::EL);
+        jet sum{};
+        plan.for_each_cycle(legs,[&](const loop_sewing::cycle& c) {
+            if (c.closed_fermion) return true;
+            const auto& u=sm.particle(c.corners.back().next).name;
+            const auto& r=sm.particle(c.corners.front().next).name;
+            const S weight=unit*get(a.exact(mpq_class(1,c.symmetry_divisor)));
+            auto local=[&](S x){sum=sum+jet{weight*x,0};};
+            const bool single=c.corners.size()==1;
+            if (!single && c.corners.size()!=2) throw std::logic_error("Invalid two-end product");
+            if (ch==Ch::hh) {
+                if (u!=r) throw std::invalid_argument("Unexpected mixed scalar closure");
+                if (u=="h") {
+                    if (single) local(get(ends.scalar(4))*tadpole(a,h));
+                    else sum=sum+weight*sq(get(ends.scalar(3)))*radial(a,h,h,s).t.B[0];
+                } else {
+                    const auto m=sq(get(ends.mass(u))),coupling=get(ends.vector_higgs(u));
+                    if (single) local((D-1)*coupling*tadpole(a,m)/v);
+                    else {
+                        const radial pair(a,m,m,s);
+                        const auto ll=P::symbol(ew_detail::X)-m,rr=P::symbol(ew_detail::Y)-m;
+                        const auto lr=pair.half*(0-P::symbol(ew_detail::S)-ll-rr);
+                        sum=sum+weight*sq(coupling)*(D*pair.t.B[0]+
+                            pair.close((1/m)*(ll+rr)+(1/(m*m))*square(lr),false));
+                    }
+                }
+            } else if (u=="h" || r=="h") {
+                const auto coupling=get(ends.vector_higgs(ch==Ch::ww?"W+":"Z"));
+                if (single) local(coupling*tadpole(a,h)/v);
+                else {
+                    const auto m=ch==Ch::ww?w:z;
+                    sum=sum+weight*sq(coupling)*radial(a,m,h,s).close(1+(1/m)*square(el),parallel);
+                }
+            } else {
+                const S neutral=ch==Ch::aa?e*e:ch==Ch::az?e*g:g*g;
+                if (single) {
+                    const auto m=sq(get(ends.mass(u)));
+                    const S k=ch!=Ch::ww?2*neutral:u=="W+"?e*e+g*g:2*(u=="Z"?g*g:e*e);
+                    local(k*(c0*(D-1)+c1*(1-1/D))*tadpole(a,m));
+                } else {
+                    if (u!="W+" && r!="W+") throw std::invalid_argument("Missing charged link");
+                    const auto m=sq(get(ends.mass(u=="W+"?r:u)));
+                    const S k=ch==Ch::ww?(m==0?e*e:g*g):neutral;
+                    sum=sum+weight*k*cyclic(radial(a,w,m,s),parallel);
+                }
+            }
+            return true;
+        });
+        return sum;
+    }
+
+    closed_pair_factors<S> factors(S s) const {
+        const loop_sewing::species aa{"A.+","A.-"},az{"A.+","Z"},zz{"Z","Z"},
+                                   ww{"W+","W-"},hh{"h","h"};
+        const S de=real(project(Ch::aa,aa,0).slope)/2+sw/cw*real(project(Ch::az,az,0).value)/z;
+        const S dw=real(project(Ch::ww,ww,w).value),dz=real(project(Ch::zz,zz,z).value);
+        const S dc=(dw/w-dz/z)/2,ds=-cw*cw*dc/(sw*sw),dv=dw/(2*w)+ds-de;
+        return pair_detail::dress(s,z,h,sw/cw,de,ds,dc,dv,dz,
+            project(Ch::aa,aa,s).value,project(Ch::az,az,s).value,project(Ch::zz,zz,s).value,
+            project(Ch::zz,zz,s,true).value,project(Ch::hh,hh,s).value-real(project(Ch::hh,hh,h).value));
+    }
+};
+} // namespace
+
+weak_pair_expression sew_pair_weak(const model& sm,const std::string& beam,const std::string& field,
+                                   std::array<int,4> helicity) {
+    for (int sign:helicity) if (sign!=1 && sign!=-1)
+        throw std::invalid_argument("Expected twice-helicities +1 or -1");
+    Algebra a(&sm.algebra());
+    auto get=[&](Id i){return S(a,i);};
+    auto read=[&](const amp_expression& x){return get(validation_detail::import_expression(a,x));};
+    auto shifts=[&](const std::string& f) {
+        const auto ct=sew_fermion(sm,f,fermion_sector::weak);
+        return pair_detail::end_shift<S>{read(ct.left_ct),read(ct.right_ct),read(ct.mass_ct)};
+    };
+    const S s=get(a.atom("LoopS"));
+    const auto k=photon_detail::inputs(sm,beam,field,a,s,get);
+    const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),helicity);
+    const auto p=spin.vertices();
+    const auto pieces=pair_detail::project(boson_ends(a,sm).factors(s),p);
+    const S bos=pieces.photon+pieces.mixing+pieces.weak+pieces.longitudinal+pieces.higgs;
+    const S ext=pair_detail::external_ends(spin,shifts(beam),shifts(field));
+    const S box=read(sew_pair_weak_products(sm,beam,field,helicity).loop.total);
+    const S fv=read(sew_pair_weak_vertices(sm,beam,field,helicity).loop.continued);
+    const S bv=read(sew_pair_boson_vertices(sm,beam,field,helicity).loop.continued);
+    const S closed=read(sew_pair_closed(sm,beam,field,helicity).loop);
+    auto expr=[&](S x){
+        const auto& n=sm.particle(beam).mass;
+        const auto& m=sm.particle(field).mass;
+        return amp_expression(a,x.get(a),{n,n,m,m});
+    };
+    return {expr(p.tree),expr(bos),expr(ext),expr(box),expr(fv),expr(bv),expr(closed),
+            expr(bos+ext+box+fv+bv+closed)};
+}
+} // namespace hepcat::sm_loop

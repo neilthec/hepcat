@@ -16,7 +16,9 @@
 // Append pairs for the model-mass calculation or pairs --benchmark for
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
-// Use pairs --weak-vertices for vertex corrections with two internal fermions.
+// Use pairs --weak for the combined virtual weak correction, including
+// closed fermion loops. Evaluate e E -> t T, b B and m M at fixed angle.
+// tests/results/higgs/hepcat-sm-loop models pairs --weak
 // Use pairs --weak-products to include both cancellations and report the UV pole.
 // Use pairs --weak-boxes with HEPCAT_SM_PAIR to inspect the massive
 // weak four-link interference separately, before lower-link corrections.
@@ -43,6 +45,7 @@
 #include "sm_pair_weak_box.hpp"
 #include "sm_pair_weak_vertex.hpp"
 #include "sm_pair_boson_vertex.hpp"
+#include "sm_pair_weak.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -390,6 +393,52 @@ int main(int argc, char** argv) {
             std::cout<<"Wrote the charged-pair SPINAS project to "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--weak") {
+#ifdef HEPCAT_SM_PAIR
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            const auto in=model_ew_inputs(sm);
+            std::ostringstream report;
+            report<<"Model 1 at 500 GeV, cos(theta) = 0.3, scale = "<<in.scale<<" GeV\n"
+                  <<"Combined weak correction, including closed fermion loops once.\n"
+                  <<"Spin-averaged 2 B*V. The interference is the real part.\n"
+                  <<"No photonic corrections on open lines, real emission or QCD.\n"
+                  <<std::scientific<<std::setprecision(8);
+            for (std::string field:{"t","b","m"}) {
+                const auto x=weak_pair(sm,"e",field,in).evaluate(500.L*500.L,.3L);
+                report<<"\ne E -> "<<field<<" "<<sm.particle(field).antiname
+                      <<", Born square = "<<x.born<<'\n'
+                      <<std::left<<std::setw(26)<<"Contribution"<<std::right
+                      <<std::setw(17)<<"UV pole"<<std::setw(17)<<"Real"
+                      <<std::setw(17)<<"Imaginary"<<'\n';
+                auto row=[&](const char* name,const ct_value& v) {
+                    report<<std::left<<std::setw(26)<<name<<std::right<<std::setw(17)<<v.uv.real()
+                          <<std::setw(17)<<v.finite.real()<<std::setw(17)<<v.finite.imag()<<'\n';
+                };
+                row("Bosonic two-point + shifts",x.bosonic);
+                row("External fields + masses",x.external);
+                row("Two weak exchanges",x.boxes);
+                row("Two-fermion vertices",x.fermion_vertex);
+                row("Two-boson vertices",x.boson_vertex);
+                row("Closed fermion loops",x.closed);
+                row("Combined weak",x.loop);
+                long double uv=0,ir=0;
+                for (const auto& spin:x.amplitudes) {
+                    const auto& v=spin.loop;
+                    if (!std::isfinite(std::abs(v.uv)) || !std::isfinite(std::abs(v.ir)) ||
+                        !std::isfinite(std::abs(v.finite)))
+                        throw std::runtime_error("Nonfinite weak correction for final field "+field);
+                    uv=std::max(uv,std::abs(v.uv));
+                    ir=std::max(ir,std::abs(v.ir));
+                }
+                report<<"Over all 16 helicities, max |UV| = "<<uv<<", max |IR| = "<<ir<<'\n';
+            }
+            std::cout<<report.str();
+            return 0;
+#else
+            throw std::invalid_argument("Build with HEPCAT_SM_PAIR=ON for the combined weak correction");
+#endif
+        }
         if (argc==4 && std::string(argv[2])=="pairs" &&
             (std::string(argv[3])=="--weak-vertices" || std::string(argv[3])=="--boson-vertices")) {
 #ifdef HEPCAT_SM_PAIR
@@ -572,7 +621,7 @@ int main(int argc, char** argv) {
         const bool amplitude = argc>2 && std::string(argv[argc-1])=="--amplitude";
         if (amplitude) --argc;
         if (argc != 2 && argc != 3 && argc != 18)
-            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --weak-boxes | --weak-products | --weak-vertices | --boson-vertices | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
+            throw std::invalid_argument("Usage: hepcat-sm-loop models [cycles [--list] [--proper] [--external] [--one-point] particles... | ew | currents | massive | four | pairs [--benchmark | --closed | --weak | --weak-boxes | --weak-products | --weak-vertices | --boson-vertices | --spinas DIR | --spinas-massless DIR] | qcd | aa|gg|za [mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau] [--amplitude]]");
         const hepcat::model sm(argv[1], 1, "SM");
         if (argc==3 && std::string(argv[2])=="qcd" && !amplitude) {
             qcd_examples(sm);

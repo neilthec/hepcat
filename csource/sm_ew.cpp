@@ -2,6 +2,7 @@
 // rules or stored self-energy coefficients enter the construction.
 #include "higgs_triangle.hpp"
 #include "sm_ew.hpp"
+#include "sm_ew_radial.hpp"
 #include "sm_weak_sewing.hpp"
 #include "sewing_model.hpp"
 #include "loop_sewing.hpp"
@@ -60,9 +61,14 @@ void require(bool b,const char* text) {
 T operator+(T x,T y) {return {x.uv+y.uv,x.ir+y.ir,x.finite+y.finite};}
 T operator*(R x,T y) {return {x*y.uv,x*y.ir,x*y.finite};}
 T operator-(T x,T y) {return x+(-1)*y;}
+} // namespace
+
+// Arithmetic for the common radial contractions, also found by ADL.
 F operator+(F x,F y) {return {x.value+y.value,x.slope+y.slope};}
 F operator*(R x,F y) {return {x*y.value,x*y.slope};}
 F operator-(F x,F y) {return x+(-1)*y;}
+
+namespace {
 T real_part(T x) {return {x.uv,x.ir,x.finite.real()};}
 // A closed metric contraction is D=4-2 eps. The evanescent part
 // must act before the UV and IR coefficients are removed.
@@ -366,35 +372,12 @@ electroweak::electroweak(const model& sm,ew_inputs inputs):in(inputs) {
 }
 
 namespace {
-// Scalar products mean half the trace against the adjugate. P+L+R=0.
-// X and Y are the two radial denominators. Keeping them as variables
-// preserves the one-link and local remainders of the contractions.
-enum slot { X,Y,S,EP,EL,nslots }; // S=s, EP=(e,P), EL=(e,L), (e,e)=1
-using power=std::array<int,nslots>;
-struct product {
-    std::map<power,R> terms;
-    product(R c=0) { if (c) terms[{}]=c; }
-    static product symbol(slot i) {
-        power p{}; p[i]=1;
-        product a; a.terms[p]=1; return a;
-    }
-    friend product operator+(product a,const product& b) {
-        for (const auto& [p,c]:b.terms) a.terms[p]+=c;
-        return a;
-    }
-    friend product operator*(const product& a,const product& b) {
-        product out;
-        for (const auto& [p,c]:a.terms) for (const auto& [q,d]:b.terms) {
-            power r{};
-            for (int i=0;i<nslots;++i) r[i]=p[i]+q[i];
-            out.terms[r]+=c*d;
-        }
-        return out;
-    }
-    friend product operator-(const product& a,const product& b) {return a+(-1)*b;}
-};
-product square(const product& p) { return p*p; }
-F average(F f) {
+using product=ew_detail::product<R>;
+using ew_detail::X;
+using ew_detail::Y;
+using ew_detail::S;
+using ew_detail::EL;
+F angular_average(F f) {
     // 1/(4-2 eps) on a one-link integral.
     auto u=.25L*f;
     u.value.finite+=f.value.uv/8;
@@ -404,71 +387,24 @@ F average(F f) {
 
 // After the shift L=q-xP the only radial moments needed are 1 and
 // (e,q)^2. Closing a single link instead uses (e,q)^2 -> -mass^2/D.
-struct closure {
+struct numeric_rules {
+    using coefficient=R;
+    using term=F;
+    static constexpr R half=.5L;
+    F dimension(F f) const {return dim(f);}
+    F times(F f) const {return times_s(s,f);}
+    F average(F f) const {return angular_average(f);}
     R a,b,s;
     F left,right;
     bubble t;
-    closure(R a,R b,R s,R mu2):a(a),b(b),s(s),left(tad(a,mu2)),right(tad(b,mu2)),
+    numeric_rules(R a,R b,R s,R mu2):a(a),b(b),s(s),left(tad(a,mu2)),right(tad(b,mu2)),
                                  t(a,b,s,mu2) {}
-    F moment(power n,bool parallel) const {
-        const int k=n[EL],r=n[EP];
-        if (n[X] && n[Y]) return {}; // no scale survives
-        if (!parallel && r) return {};
-        require(!((k+r)!=0 && (k+r)!=2),"Expected a pair of external ends");
-        auto pp=[&](F f){return parallel ? (-1)*times_s(s,f) : F{};};
-        F f;
-        if (!n[X] && !n[Y]) {
-            if (k==2) f=(-.5L)*t.A+pp(t.B[2]);
-            else if (k==1) f=(-1)*pp(t.B[1]);
-            else f=r ? pp(t.B[0]) : t.B[0];
-        } else {
-            const bool x=n[X]!=0;
-            f=(-1)*(x ? right : left);
-            const int degree=n[X]+n[Y];
-            require(degree==1 || (degree==2 && k==0),"Unexpected pinched moment");
-            if (degree==2) f=(x?a-b:b-a)*f-times_s(s,f);
-            if (k==2) f=(x ? pp(f) : F{})-(x?b:a)*average(f);
-            else if (k==1) f=x ? (-1)*pp(f) : F{};
-            else if (r) f=pp(f);
-        }
-        for (int i=0;i<n[S];++i) f=times_s(s,f);
-        return f;
-    }
-    F close(const product& p,bool parallel) const {
-        F f{};
-        for (const auto& [n,c]:p.terms) if (c) f=f+c*moment(n,parallel);
-        return f;
-    }
 };
+using closure=ew_detail::radial<numeric_rules>;
 
 const auto x=product::symbol(X),y=product::symbol(Y),pp=0-product::symbol(S);
-const auto ep=product::symbol(EP),el=product::symbol(EL),er=0-ep-el;
+const auto el=product::symbol(EL);
 
-// Sew two cyclic products of three open dyads. On the pole the two
-// symmetric spin indices retain the traceless part of the matrix in
-// its rest frame. After reducing the determinant there, this acts on
-// a test dyad u as u-L(L,u)/m^2. Rotation to the radial contour changes
-// the minus to a plus. For the photon use the open tree pairing itself.
-// No polarization state is assigned to a loop momentum.
-F cyclic(const closure& z,bool parallel) {
-    const auto ll=x-z.a,rr=y-z.b;
-    const auto pl=.5L*(rr-ll-pp),pr=0-pp-pl;
-    // N(u,v)=(e,L-R)(u,v)+(e,u)(P-L,v)+(e,v)(R-P,u).
-    const auto d=el-er,f=ep-el,h=er-ep;
-    auto out=dim(z.close(square(d),parallel))+
-        z.close(2*pp+ll+rr-2*(pl+pr)+2*(d*f+d*h+f*h),parallel);
-    // The first spin insertion gives
-    // N(L,v)=(P^2-R^2)(e,v)+(e,R)(R,v)-(e,P)(P,v).
-    auto single=[&](const product& rr,const product& er,const product& pr) {
-        return square(pp-rr)+(2*pp-rr)*square(er)
-              +(2*rr-pp)*square(ep)-2*pr*er*ep;
-    };
-    if (z.a) out=out+(1/z.a)*z.close(single(rr,er,pr),parallel);
-    if (z.b) out=out+(1/z.b)*z.close(single(ll,el,pl),parallel);
-    if (z.a && z.b)
-        out=out+(1/(z.a*z.b))*z.close(square(pp*er-pr*ep),parallel);
-    return out;
-}
 } // namespace
 
 ew_self_energy electroweak::boson(ew_channel channel,R s) const {
@@ -492,7 +428,7 @@ ew_self_energy electroweak::boson(ew_channel channel,R s) const {
             // Trace minus the projection on the external dyad, averaged
             // over the radial angle. A scaleless photon closure vanishes.
             const auto f=tad(a,mu2);
-            across=along=local_pair[0]*(dim(f)-f)+local_pair[1]*(f-average(f));
+            across=along=local_pair[0]*(dim(f)-f)+local_pair[1]*(f-angular_average(f));
             break;
         }
         case B::scalar:

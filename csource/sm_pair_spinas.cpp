@@ -117,6 +117,7 @@ void emit_closed(std::ostream& out,const ew_inputs& in) {
 #include "sm_pair_weak_box.hpp"
 #include "sm_pair_weak_vertex.hpp"
 #include "sm_pair_boson_vertex.hpp"
+#include "sm_pair_weak.hpp"
 #include "model.hpp"
 #include <limits>
 
@@ -135,10 +136,7 @@ struct photonic_and_closed_rate {
 
 class photonic_and_closed : public photonic {
     hepcat::model sm_;
-    hepcat::sm_loop::closed_pair closed_;
-    hepcat::sm_loop::weak_box_pair weak_;
-    hepcat::sm_loop::weak_vertex_pair vertices_;
-    hepcat::sm_loop::boson_vertex_pair bosons_;
+    hepcat::sm_loop::weak_pair weak_;
 
     hepcat::sm_loop::ew_inputs checked_inputs() const {
         const auto saved=inputs(),current=hepcat::sm_loop::model_ew_inputs(sm_);
@@ -177,37 +175,40 @@ class photonic_and_closed : public photonic {
 
   public:
     explicit photonic_and_closed(const hepcat::model& sm)
-        :sm_(sm),closed_(sm_,beam,field,checked_inputs()),
-         weak_(sm_,beam,field,inputs()),vertices_(sm_,beam,field,inputs()),
-         bosons_(sm_,beam,field,inputs()) {}
+        :sm_(sm),weak_(sm_,beam,field,checked_inputs()) {}
+
+    // Pointwise interference with the tree. Closed fermion loops
+    // already enter this sum, independently of the integrated rate.
+    hepcat::sm_loop::weak_pair_result weak_result() const {
+        return weak_.evaluate(s(),cosine());
+    }
 
     // Keep the four-denominator contribution available separately.
     hepcat::sm_loop::weak_box_result weak_boxes() const {
-        return weak_.evaluate(s(),cosine());
+        return weak_.boxes().evaluate(s(),cosine());
     }
-    // Include the terms from cancelling either or both fermion links.
-    // The weak correction is incomplete, so neither enters the rate.
+    // Include terms from canceling either or both fermion links.
     hepcat::sm_loop::weak_product_result weak_products() const {
-        return weak_.products(s(),cosine());
+        return weak_.boxes().products(s(),cosine());
     }
 
     // One massive boson and two fermions in the loop. Keep these
     // unsubtracted amplitudes separate from the inclusive rate.
     hepcat::sm_loop::weak_vertex_result weak_vertices() const {
-        return vertices_.evaluate(s(),cosine());
+        return weak_.fermion_vertices().evaluate(s(),cosine());
     }
 
     // Two massive bosons and one fermion in the loop. The external
     // fermion pair can attach to either end of the neutral exchange.
     hepcat::sm_loop::boson_vertex_result boson_vertices() const {
-        return bosons_.evaluate(s(),cosine());
+        return weak_.boson_vertices().evaluate(s(),cosine());
     }
 
     hepcat::sm_loop::closed_pair_result closed_result() const {
-        return closed_.evaluate(s(),cosine());
+        return weak_.closed().evaluate(s(),cosine());
     }
     long double closed_correction(long double energy2) const {
-        return closed_.integrate(energy2);
+        return weak_.closed().integrate(energy2);
     }
     photonic_and_closed_rate integrate_photonic_and_closed(long double energy2,
                                                            unsigned order=32) const {
@@ -291,9 +292,11 @@ int main(int argc,char** argv) try {
     const bool products=argc>1 && std::string(argv[1])=="--weak-products";
     const bool vertices=argc>1 && std::string(argv[1])=="--weak-vertices";
     const bool bosons=argc>1 && std::string(argv[1])=="--boson-vertices";
-    const bool needs_model=with_closed || boxes || products || vertices || bosons;
+    const bool combined=argc>1 && std::string(argv[1])=="--weak";
+    const bool weak=combined || boxes || products || vertices || bosons;
+    const bool needs_model=with_closed || weak;
     const int first=needs_model?3:1;
-    if ((boxes || products || vertices || bosons) && (argc<3 || argc>5))
+    if (weak && (argc<3 || argc>5))
         throw std::invalid_argument(std::string("Usage: pair-run ")+argv[1]+" models [energy_GeV [cosine]]");
     if (with_closed && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
@@ -338,19 +341,34 @@ int main(int argc,char** argv) try {
                  <<"The inclusive rate excludes this incomplete weak correction.\n";
         return 0;
     }
-    if (products || vertices || bosons) {
-        const auto title=bosons?"Weak vertices with two massive bosons and one fermion":
+    if (combined || products || vertices || bosons) {
+        const auto title=combined?"Combined weak correction":
+                         bosons?"Weak vertices with two massive bosons and one fermion":
                          vertices?"Weak vertices with one massive boson and two fermions":
                                   "Weak products joining the two fermion lines";
         std::cout<<title
                  <<", interference with the Born amplitude\n"
                  <<"Scale "<<extended->scale<<" GeV\n"
-                 <<std::left<<std::setw(30)<<(bosons?"Contribution":"Fermion links canceled")
+                 <<std::left<<std::setw(30)<<(combined || bosons?"Contribution":"Fermion links canceled")
                  <<std::right<<std::setw(25)<<"UV pole"<<std::setw(25)<<"Finite part"<<'\n';
         auto row=[](const char* name,const hepcat::sm_loop::ct_value& term) {
             std::cout<<std::left<<std::setw(30)<<name<<std::right
                      <<std::setw(25)<<term.uv.real()<<std::setw(25)<<term.finite.real()<<'\n';
         };
+        if (combined) {
+            const auto result=extended->weak_result();
+            row("Bosonic two-point + shifts",result.bosonic);
+            row("External fields and masses",result.external);
+            row("Two weak exchanges",result.boxes);
+            row("Two-fermion vertices",result.fermion_vertex);
+            row("Two-boson vertices",result.boson_vertex);
+            row("Closed fermion loops",result.closed);
+            row("Combined weak",result.loop);
+            std::cout<<"IR pole of the sum          "<<result.loop.ir.real()<<'\n'
+                     <<"Fixed-angle interference, including closed fermion loops once.\n"
+                     <<"No real radiation, phase-space integration or QCD corrections.\n";
+            return 0;
+        }
         auto vertex_totals=[&](const auto& result) {
             row("Neutral, both vertices",result.neutral.total);
             row("Charged, both vertices",result.charged.total);

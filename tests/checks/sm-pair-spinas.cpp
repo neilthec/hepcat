@@ -236,6 +236,49 @@ void signed_boson_vertices(const hepcat::model& sm,pair_project::photonic_and_cl
     std::cout<<pair_project::field<<" 48 signed two-boson vertex amplitudes checked against HEPCAT.\n";
 }
 
+// Check the fixed-angle sum independently of the inclusive rate.
+// The closed-fermion correction belongs to both calculations once.
+void combined_weak(const hepcat::model& sm,pair_project::photonic_and_closed& p) {
+    using namespace hepcat::sm_loop;
+    const weak_pair direct(sm,pair_project::beam,pair_project::field,model_ew_inputs(sm));
+    const auto colors=std::abs(sm.particle(pair_project::field).color);
+    R largest=0;
+    for (R z:{-0.64L,0.3L,0.79L}) {
+        const R e=z<0?400:z<0.5L?500:750;
+        p.set_kinematics(e*e,z);
+        const auto generated=p.weak_result(),native=direct.evaluate(e*e,z);
+        const auto boxes=p.weak_products();
+        const auto fermions=p.weak_vertices();
+        const auto bosons=p.boson_vertices();
+        const auto closed=p.closed_result();
+        compare(generated.born,p.amp2(),"SPINAS weak Born");
+        weak_equal(generated.loop,native.loop);
+        weak_equal(generated.closed,closed.loop,true);
+        ct_value average;
+        for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+            const std::array<int,4> h={a,b,c,d};
+            const auto spin=generated.helicity(h),ref=native.helicity(h);
+            compare(spin.born,ref.born,"Signed weak Born");
+            weak_equal(spin.loop,ref.loop);
+            weak_equal(spin.bosonic,ref.bosonic);
+            weak_equal(spin.external,ref.external);
+            weak_equal(spin.boxes,boxes.helicity(h).loop.total);
+            weak_equal(spin.fermion_vertex,fermions.helicity(h).loop.continued);
+            weak_equal(spin.boson_vertex,bosons.helicity(h).loop.continued);
+            weak_equal(spin.closed,closed.helicity(h).loop);
+            const auto sum=spin.bosonic+spin.external+spin.boxes+spin.fermion_vertex
+                          +spin.boson_vertex+spin.closed;
+            weak_equal(spin.loop,sum);
+            check(std::abs(spin.loop.uv)<=1.e-10L,"Uncanceled UV pole in weak amplitude");
+            largest=std::max(largest,std::abs(spin.loop.uv));
+            average=average+(2*colors*spin.born/4)*spin.loop;
+        }
+        weak_equal(generated.loop,average);
+    }
+    std::cout<<pair_project::field<<" 48 signed weak amplitudes and three spin averages. "
+             <<"Largest absolute UV residual "<<largest<<'\n';
+}
+
 void weak_loop(const hepcat::model& sm,const std::string& references) {
     using namespace hepcat::sm_loop;
     const auto in=model_ew_inputs(sm);
@@ -290,6 +333,24 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
     vertex_projections(sm,p,references,"weak",[&]{return p.weak_vertices();});
     vertex_projections(sm,p,references,"boson",[&]{return p.boson_vertices();});
     signed_boson_vertices(sm,p);
+    combined_weak(sm,p);
+    R largest=0;
+    events(references+"/ew-pair-weak-madloop/combined.csv",21,[&](auto& row,const auto& line) {
+        R e,z,mu,born,d,single,f;
+        row>>e>>z>>mu>>born>>d>>single>>f;
+        born_point(p,e,z);
+        const auto w=p.weak_result();
+        compare(w.born,born,line);
+        compare(p.amp2(),born,line);
+        check(std::abs(mu-hepcat::sm_loop::model_ew_inputs(sm).scale)<1.e-10L && std::abs(d)<1.e-14L &&
+              std::abs(w.loop.uv+w.loop.ir-single)<2.e-10L*born,"Combined weak scale or pole");
+        const R diff=std::abs(w.loop.finite.real()-f)/born;
+        check(diff<=2.e-9L,line);
+        largest=std::max(largest,diff);
+        return 1;
+    },process);
+    std::cout<<process<<" 21 combined weak MadLoop points including closed loops. "
+             <<"Maximum finite difference / Born "<<largest<<'\n';
     for (const std::string part:{"neutral","charged"}) {
         R worst=0;
         events(references+"/ew-weak-box-madloop/"+part+".csv",21,
