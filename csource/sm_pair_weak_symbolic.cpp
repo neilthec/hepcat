@@ -2,7 +2,7 @@
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_photon_algebra.hpp"
 #include "sm_ew_radial.hpp"
-#include "sm_ww_partner.hpp"
+#include "sm_ww_neutral_kernel.hpp"
 #include "loop_sewing.hpp"
 #include "sewing_model.hpp"
 #include "validation_numeric.hpp"
@@ -158,6 +158,18 @@ struct boson_ends {
     }
 };
 } // namespace
+
+ww_detail::neutral_shifts<S> ww_detail::neutral_variations(Algebra& a,const model& sm,
+                                                            const std::string& beam,S s) {
+    const boson_ends b(a,sm);
+    const auto ct=b.on_shell(true);
+    const auto lepton=sew_fermion(sm,beam,fermion_sector::full);
+    auto read=[&](const amp_expression& x){return S(a,validation_detail::import_expression(a,x));};
+    return {ct.de,ct.ds,ct.dW,b.project(Ch::aa,{"A.+","A.-"},s).value,
+            b.project(Ch::az,{"A.+","Z"},s).value,b.project(Ch::zz,{"Z","Z"},s).value-ct.dz,
+            b.project(Ch::hh,{"h","h"},s).value-b.real(b.project(Ch::hh,{"h","h"},b.h).value),
+            read(lepton.left_ct),read(lepton.right_ct),read(lepton.mass_ct)};
+}
 
 photon_detail::scalar ww_detail::current_shift(Algebra& a,const model& sm,const std::string& beam) {
     const auto ct=boson_ends(a,sm).on_shell(true);

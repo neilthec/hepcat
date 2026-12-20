@@ -6,10 +6,12 @@ the elementary interactions of model 1, diagonal quark mixing, real pole
 masses and zero widths.
 
 The generated project computes the Born amplitude from SPINAS spinors. It
-links to HEPCAT for two separate virtual contributions. The default
+links to HEPCAT for three separate virtual contributions. The default
 returns [closed fermion loops](SM-ww-closed.md) with their counterterms.
 Use `--current` for the [open charged current](SM-ww-current.md),
-including its remaining poles. Neither gives the complete electroweak
+and `--neutral` for the [incoming neutral vertex and shifts](SM-ww-neutral.md).
+The two open currents retain their poles. We still need the other
+virtual contributions and real radiation for the electroweak
 correction. Fixed-angle results are matrix elements before flux and
 phase space. The optional angular integral includes both factors and
 is available only for the finite closed-fermion contribution.
@@ -113,7 +115,33 @@ return the UV pole, IR pole and finite part in `.uv`, `.ir` and
 $-0.006691301752$, $0.01699266551$ and $0.1877914050$ respectively.
 The missing virtual contributions and real radiation are needed before
 integrating the correction. To access each piece, call
-`process.current_result().helicity(h)`. A new event clears both caches.
+`process.current_result().helicity(h)`.
+
+## Incoming neutral vertex
+
+Run the linked example with the same inputs.
+
+```sh
+"$out/build/ww-run" --neutral models 500 0.3
+```
+
+For a fixed spin and for the spin average, respectively, use
+
+```cpp
+const auto neutral=process.neutral_amp(h);
+const auto average=process.neutral_interference();
+```
+
+The neutral correction includes the incident lepton end, the bosonic
+two-point insertions and the shifts assigned to photon, Z and Higgs
+exchange. At this point the spin-averaged interference has UV coefficient
+$-0.00849127342$, IR coefficient $-0.0117752016+0.00144328573i$ and
+finite part $-0.141488483-0.0175473141i$. Use
+`process.neutral_result().helicity(h)` for individual terms. Setting
+a new event invalidates all saved spin amplitudes. The
+[neutral test](../../tests/checks/sm-ww-neutral.cpp) checks the generated
+client at all 324 electron-beam spins and compares the complex
+interference projections with MadLoop.
 
 ## Where SPINAS enters
 

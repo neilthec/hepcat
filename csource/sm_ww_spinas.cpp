@@ -56,7 +56,7 @@ void emit(std::ostream& out,const std::string& beam,ew_inputs in,ww_spinas_detai
     out<<R"cpp(#pragma once
 #include "sm_ww_spinas.hpp"
 #include "sm_ww_closed.hpp"
-#include "sm_ww_current.hpp"
+#include "sm_ww_neutral.hpp"
 #include "model.hpp"
 #include <spinas.h>
 #include <algorithm>
@@ -117,6 +117,8 @@ class pair : public spinas::process {
     std::optional<closed_ww_result> loop_;
     std::optional<ww_current> current_;
     std::optional<ww_current_result> event_;
+    std::optional<ww_neutral> neutral_;
+    std::optional<ww_neutral_result> neutral_event_;
     std::array<cdouble,36> born_{};
     long double s_{},z_{};
 
@@ -153,6 +155,7 @@ class pair : public spinas::process {
         s_=0;
         loop_.reset();
         event_.reset();
+        neutral_event_.reset();
         const auto m=in_.mw;
         if (!(std::isfinite(s) && s>4*m*m && s>4*w.mass*w.mass && std::abs(z)<1
               && s!=in_.mz*in_.mz && s!=in_.mh*in_.mh))
@@ -192,6 +195,7 @@ class pair : public spinas::process {
         s_=0;
         loop_.reset();
         event_.reset();
+        neutral_event_.reset();
         for (auto p:{a,b,q,r}) if (!(p[0]>0))
             throw std::invalid_argument("Require future-directed external momenta");
         for (int j=0;j<4;++j)
@@ -238,15 +242,28 @@ class pair : public spinas::process {
         return *event_;
     }
     ct_value current_amp(spin h) {return current_result().helicity(h).loop;}
-    ct_value current_interference() {
+    const ww_neutral_result& neutral_result() {
+        require_point();
+        if (!neutral_) neutral_.emplace(sm_,beam,in_);
+        if (!neutral_event_) neutral_event_=neutral_->evaluate(s_,z_);
+        return *neutral_event_;
+    }
+    ct_value neutral_amp(spin h) {return neutral_result().helicity(h).loop;}
+
+    ct_value current_interference() {return interfere(current_result());}
+    ct_value neutral_interference() {return interfere(neutral_result());}
+
+  private:
+    template<class Event> ct_value interfere(const Event& event) {
         ct_value sum;
         for (int i:{-1,1}) for (int j:{-1,1}) for (int l:{-2,0,2}) for (int r:{-2,0,2}) {
             const spin h{i,j,l,r};
-            sum=sum+ct_value(std::conj(amp(h))/2.L)*current_amp(h);
+            sum=sum+ct_value(std::conj(amp(h))/2.L)*event.helicity(h).loop;
         }
         return sum;
     }
 
+  public:
     // Linked HEPCAT angular integral, in GeV^-2. The closed-fermion
     // interference is a correction only. The saved event does not change.
     auto integrate(long double s,unsigned order=32) const {
@@ -263,9 +280,10 @@ constexpr auto example=R"cpp(#include "ww.hpp"
 int main(int argc,char** argv) try {
     const bool rate=argc>1 && std::string(argv[1])=="--rate";
     const bool current=argc>1 && std::string(argv[1])=="--current";
-    const int first=rate || current?2:1;
+    const bool neutral=argc>1 && std::string(argv[1])=="--neutral";
+    const int first=rate || current || neutral?2:1;
     if (argc<=first || argc>first+3)
-        throw std::invalid_argument("Usage: ww-run [--current] models [energy_GeV [cosine]]\n"
+        throw std::invalid_argument("Usage: ww-run [--current|--neutral] models [energy_GeV [cosine]]\n"
                                     "       ww-run --rate models [energy_GeV [order]]");
     auto number=[](const char* arg) {
         std::size_t used=0;
@@ -292,10 +310,11 @@ int main(int argc,char** argv) try {
     const auto z=argc>first+2?number(argv[first+2]):.3L;
     m.set_kinematics(E*E,z);
     const ww_project::spin h{-1,1,0,0};
-    if (current) {
-        const auto a=m.current_amp(h),b=m.current_interference();
+    if (current || neutral) {
+        const auto a=current?m.current_amp(h):m.neutral_amp(h);
+        const auto b=current?m.current_interference():m.neutral_interference();
         std::cout<<std::setprecision(16)
-           <<"Open charged current. Includes on-shell shifts. Partial virtual result.\n"
+           <<(current?"Open charged current":"Incoming neutral end")<<". Includes on-shell shifts. Partial virtual result.\n"
            <<"Beam "<<ww_project::beam<<", W- W+, energy "<<E<<" GeV, cos(theta) "<<z<<"\n"
            <<"Born amplitude (-,+,0,0)          "<<m.amp(h)<<"\n"
            <<"UV pole                           "<<a.uv<<"\n"

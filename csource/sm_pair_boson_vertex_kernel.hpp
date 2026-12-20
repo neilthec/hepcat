@@ -144,8 +144,10 @@ template<class T> struct boson_path {
     // Rebase on the first surviving denominator. With F absent the
     // origin is q or p, including for the one-denominator integral.
     template<class Sink> T sew(const spin& v,Sink add) const {
+        return sew(v,exchange(v),add);
+    }
+    template<class Sink> T sew(const spin& v,const source& src,Sink add) const {
         const mat q=incident?v.p-v.L:v.Q,p=incident?v.p:v.P;
-        const auto src=exchange(v);
         auto moments=[&](bool dual,unsigned mask) {
             const mat origin=mask&1?(mask&2?p:q):mat{};
             mat shifts[2];
@@ -198,13 +200,15 @@ template<class T> struct boson_path {
 // neutral exchanges only if the ordered internal particles agree.
 template<class T,class Convert>
 std::vector<boson_path<T>> boson_paths(const model& sm,const std::string& beam,
-        const std::string& field,Algebra& a,Convert get) {
+        const std::string& field,Algebra& a,Convert get,
+        vertex_scope scope=vertex_scope::both_weak) {
     symbolic::inputs ends(sm,a);
     loop_sewing::planner plan(sm);
     loop_sewing::options opt;
     opt.proper_only=true;
     std::vector<boson_path<T>> result;
     for (bool incident:{true,false}) {
+        if (!incident && scope==vertex_scope::incoming_electroweak) break;
         const auto& f=sm.particle(incident?beam:field);
         std::map<std::array<std::string,3>,unsigned> index;
         for (std::string middle:{"A.+","Z","h"}) {

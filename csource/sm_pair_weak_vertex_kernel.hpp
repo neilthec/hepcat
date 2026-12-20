@@ -58,7 +58,7 @@ template<class T> struct vertex_path {
     // The two links give r or adj(r) for opposite spinors and m for
     // like spinors. Keep their affine slots independent until integration.
     T coefficient(const line& f,const center& c,unsigned removed,
-                  T a,mat r,T b,mat t) const {
+                  T a,mat r,T b,mat t,bool projected=false) const {
         using insert=typename line::insertion;
         const mat unit{1,0,0,1};
         const mat ma=(a*mass)*unit,mb=(b*mass)*unit;
@@ -111,6 +111,7 @@ template<class T> struct vertex_path {
         const T dual=trace<T>([&](mat x,mat y) {
             return pair({x,{outer.l,outer.r},false},{y,{outer.l,outer.r},false},false);
         });
+        if (projected || boson2==0) return dual;
         return dual+pair({unit,{left.l,left.r},true},{unit,{right.l,right.r},true},true)/boson2;
     }
 
@@ -127,7 +128,7 @@ template<class T> struct vertex_path {
         T sum{};
         for (int i:{0,1}) for (int j:{0,1}) {
             // A scalar outer end interchanges the two spinors.
-            const T flip=scalar?-g(i)*g(1-j):
+            const T flip=scalar?-g(i)*g(1-j):boson2==0?T{}:
                 (i?left.r:left.l)*(j?right.l:right.r)/boson2;
             const auto single=i==j?c.vector[1-i].adj():(-c.scalar[1-i])*unit;
             sum=sum+flip*f.sandwich(i,j,single)/2;
@@ -148,11 +149,15 @@ template<class T> struct vertex_path {
     // surviving chord is relabeled 1. The last product has no chord.
     template<class Sink>
     T sew(const spin& v,Sink add) const {
+        return sew(v,exchange(v),false,add);
+    }
+
+    template<class Sink>
+    T sew(const spin& v,const center& c,bool projected,Sink add) const {
         const line& f=incident?v.initial:v.final;
         const mat q=incident?v.p-v.L:v.Q,p=incident?v.p:v.P;
-        const auto c=exchange(v);
         auto term=[&](unsigned mask,T a,mat x,T b,mat y) {
-            return coefficient(f,c,mask,a,a*q-x,b,b*p-y);
+            return coefficient(f,c,mask,a,a*q-x,b,b*p-y,projected);
         };
         add(0,0,0,term(0,1,{},1,{}));
         add(0,-1,-1,trace<T>([&](mat x,mat y){return term(0,0,x,0,y);}));
@@ -166,6 +171,10 @@ template<class T> struct vertex_path {
                 add(0,i,j,i==j?d:d+term(0,0,y,0,x));
             }
         }
+        if (projected) return T{};
+        // A massless vector has only the dual spin contraction. Its
+        // dimensional angular term still multiplies the UV residue.
+        if (boson2==0) return angular_shift(f,c,q,p);
         add(1,0,0,term(1,0,{},1,{}));
         add(1,1,0,term(1,0,{},0,chord[1]));
         add(2,0,0,term(2,1,{},0,{}));
@@ -179,13 +188,15 @@ template<class T> struct vertex_path {
 // Z and Higgs at the center share one set of integral coefficients.
 template<class T,class Convert>
 std::vector<vertex_path<T>> vertex_paths(const model& sm,const std::string& beam,
-        const std::string& field,Algebra& a,Convert get) {
+        const std::string& field,Algebra& a,Convert get,
+        vertex_scope scope=vertex_scope::both_weak) {
     symbolic::inputs ends(sm,a);
     loop_sewing::planner plan(sm);
     loop_sewing::options opt;
     opt.proper_only=true;
     std::vector<vertex_path<T>> paths;
     for (bool incident:{true,false}) {
+        if (!incident && scope==vertex_scope::incoming_electroweak) break;
         const auto& f=sm.particle(incident?beam:field);
         std::map<std::pair<std::string,std::string>,unsigned> index;
         for (std::string boson:{"A.+","Z","h"}) {
@@ -193,7 +204,10 @@ std::vector<vertex_path<T>> vertex_paths(const model& sm,const std::string& beam
             plan.for_each_cycle(legs,[&](const auto& cycle) {
                 const auto& edge=cycle.corners.at(0).next;
                 const auto& X=sm.particle(edge);
-                if (X.spin2==1 || X.color!=1 || X.mass=="0") return true;
+                if (X.spin2==1 || X.color!=1 ||
+                    (X.mass=="0" && scope==vertex_scope::both_weak)) return true;
+                if (X.mass=="0" && (X.spin2!=2 || X.name!=sm.particle("A.+").name))
+                    throw std::invalid_argument("Expected a massless photon on the open lepton line");
                 const auto& l=sm.particle(cycle.corners.at(2).next);
                 const auto& r=sm.particle(cycle.corners.at(1).next);
                 if (cycle.corners.size()!=3 || l.spin2!=1 || l.name!=r.name ||

@@ -1,35 +1,11 @@
 #include "sm_ww_current_kernel.hpp"
-#include "sm_pair_integrals.hpp"
+#include "sm_ww_tensors.hpp"
 
 namespace hepcat::sm_loop {
 namespace {
 using R=long double;
 using V=ct_value;
 using namespace ww_detail;
-
-// All 36 spin choices use the same tensor integrals. Cache the
-// coefficients, not the spin amplitudes, for the life of one event.
-struct tensors {
-    R scale;
-    std::map<std::pair<std::vector<R>,std::vector<R>>,pair_tensor> cache;
-    V operator()(const routing<R>& route,int mask,int i,int j) {
-        const auto& t=*route.integral(mask,[&](std::vector<R> s,std::vector<R> m){
-            auto [it,fresh]=cache.try_emplace(std::make_pair(s,m));
-            auto& v=it->second;
-            if (fresh) {
-                if (m.size()>1) v=pair_integrals(s,m,scale);
-                else if (m[0]>0) {
-                    v.scalar.uv=m[0];
-                    v.scalar.finite=m[0]*(1+std::log(scale*scale/m[0]));
-                }
-            }
-            return &v;
-        });
-        const auto& x=i<0?t.metric:i==0?t.scalar:j==0?t.vector[i-1]:t.tensor[i-1][j-1];
-        if (x.double_pole!=V::number{}) throw std::domain_error("Unexpected charged-current double pole");
-        return {{},x.uv,x.ir,x.finite};
-    }
-};
 
 } // namespace
 
@@ -76,7 +52,12 @@ ww_current_result ww_current::evaluate(R s,R z) const {
     const R t=transfer(s,z,k.mass,k.mw);
     const auto partner=partner_factor(p->lepton,p->name,t);
     const auto dual=projected_partner_factor(p->sm,p->in,p->name,t);
-    tensors cache{p->in.scale,{}};
+    ww_tensors cache{p->in.scale,{}};
+    auto moment=[&](const routing<R>& route,int mask,int i,int j) {
+        return route.integral(mask,[&](std::vector<R> inv,std::vector<R> m){
+            return cache(inv,m,i,j);
+        });
+    };
     const R norm=1/(16*std::acos(-1.L)*std::acos(-1.L));
     ww_current_result result{};
     for (int i:{-1,1}) for (int j:{-1,1}) for (int l:{-2,0,2}) for (int r:{-2,0,2}) {
@@ -87,7 +68,7 @@ ww_current_result ww_current::evaluate(R s,R z) const {
         o.exchange=v.nu;
         o.partner={v.nu*dual,v.nu*partner};
         o.shifts=v.nu*p->shift;
-        ww_detail::sew<R,V>(o,k,v,z,h,p->paths,norm,std::ref(cache),
+        ww_detail::sew<R,V>(o,k,v,z,h,p->paths,norm,moment,
                             [](R x){return V{{},{},{},x};});
         result.born+=v.born*v.born/4;
         auto collect=[&](V& dest,V x){

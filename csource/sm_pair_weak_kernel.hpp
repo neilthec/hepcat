@@ -5,6 +5,10 @@
 
 namespace hepcat::sm_loop::pair_detail {
 
+// Two fermion pairs have two open ends and handle photons separately.
+// A general neutral source may instead supply just one corrected end.
+enum class vertex_scope { both_weak, incoming_electroweak };
+
 // The two chiral coefficients multiply the left and right spinor
 // products. A mass identity gives the divergence at an oriented end.
 // Terms proportional to the inverse of an adjacent link belong to

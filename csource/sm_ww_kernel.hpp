@@ -91,7 +91,7 @@ input<T> inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
 template<class T> struct point {
     using mat=dyad<T>;
     T s,scalar,photon,z,nu,higgs,born;
-    mat Q,R,K,X,Y,A,Z;
+    mat Q,R,K,X,Y,A,Z,J;
     static T dot(mat a,mat b) {return (a.a*b.d+a.d*b.a-a.b*b.c-a.c*b.b)/2;}
     point(const input<T>& d,T transfer,T cosine,ww_spins h):s(transfer) {
         using std::sqrt;
@@ -115,7 +115,7 @@ template<class T> struct point {
             return 2*mat{value({0,0,0,1}),-value({0,0,1,0}),
                          -value({0,1,0,0}),value({1,0,0,0})};
         };
-        const mat J=dot(X,Y)*(Q-R)+2*dot(R,X)*Y-2*dot(Q,Y)*X;
+        J=dot(X,Y)*(Q-R)+2*dot(R,X)*Y-2*dot(Q,Y)*X;
         const T z2=d.mz*d.mz;
         A=source(d.charge,d.charge);
         Z=source(d.left,d.right);
@@ -136,11 +136,12 @@ template<class T> struct point {
     // its two ends and the two-point product. ZWW and the incident
     // Z end contain opposite powers of the cosine of the weak angle.
     template<class V>
-    V dress(const input<T>& d,V de,V ds,V external,V aa,V az,V zz,V hh) const {
+    V dress(const input<T>& d,V de,V ds,V external,V aa,V az,V zz,V hh,bool neutral_only=false) const {
         const T z2=d.mz*d.mz;
         const T mixed_a=photon*(d.gz/d.e)*s/(s-z2);
         const T mixed_z=z*(d.e/d.gz);
-        return external*born+2*de*photon+2*(de-ds)*(z+nu+higgs)
+        const T weak=z+higgs+(neutral_only?T{}:nu);
+        return external*(photon+weak)+2*de*photon+2*(de-ds)*weak
             -2*(d.e/d.gz)*ds*mixed_a-aa*photon/s-az*(mixed_a+mixed_z)/s
             -zz*z/(s-z2)-hh*higgs/(s-d.mh*d.mh);
     }

@@ -4,78 +4,19 @@
 #ifdef CHECK_WW_SPINAS
 #include "ww.hpp"
 #endif
-#include <algorithm>
-#include <fstream>
-#include <iomanip>
-#include <iostream>
-#include <map>
-#include <set>
-#include <sstream>
-#include <tuple>
+#include "sm-ww-grid.hpp"
 
 namespace {
-using namespace hepcat;
-using namespace hepcat::sm_loop;
-using R=long double;
-using C=ct_value::number;
-using event=std::tuple<char,int,R>;
+using namespace ww_checks;
 using terms=ww_current_terms<ct_value>;
 const std::map<std::string,ww_vertex<ct_value> terms::*> members{
     {"fermion",&terms::fermion},{"charged",&terms::charged},{"neutral",&terms::neutral},
     {"scalar",&terms::scalar},{"photon",&terms::photon},{"self",&terms::partner}
 };
-void require(bool ok,const std::string& note) {if (!ok) throw std::runtime_error(note);}
-struct errors {
-    R max{};
-    void compare(C x,C y,const std::string& context,R unit=1,R tol=5.e-11L) {
-        const R d=std::abs(x-y)/unit;
-        if (!(unit>0 && d<tol)) {
-            std::ostringstream line;
-            line<<std::setprecision(17)<<context<<" got "<<x<<" expected "<<y<<" difference "<<d;
-            throw std::runtime_error(line.str());
-        }
-        max=std::max(max,d);
-    }
-    void check(ct_value x,ct_value y,const std::string& label) {
-        compare(x.uv,y.uv,label+" UV");
-        compare(x.ir,y.ir,label+" IR");
-        compare(x.finite,y.finite,label+" finite");
-    }
-};
-template<class F> void rows(const std::string& name,bool mad,bool fixed,F read) {
-    std::ifstream input(name);
-    std::string line;
-    require(bool(std::getline(input,line)),"Missing table "+name);
-    std::set<std::tuple<std::string,event,ww_spins>> seen;
-    while (std::getline(input,line)) {
-        std::replace(line.begin(),line.end(),',',' ');
-        std::istringstream row(line);
-        std::string channel;
-        if (mad) row>>channel;
-        char b;
-        R E,z;
-        row>>b>>E>>z;
-        ww_spins h{};
-        if (fixed) for (int& x:h) row>>x;
-        require(row && (b=='e' || b=='x') && (E==400 || E==500 || E==750) &&
-                (z==-.64L || z==.3L || z==.79L),"Invalid event "+line);
-        const event key{b,int(E),z};
-        require(seen.emplace(channel,key,h).second,"Duplicate comparison "+line);
-        std::vector<R> values;
-        R x;
-        while (row>>x) values.push_back(x);
-        require(row.eof() && values.size()==(mad?5:43),"Incomplete comparison "+line);
-#ifdef CHECK_WW_SPINAS
-        if (b!='e') continue;
-#endif
-        read(key,h,channel,values,line.substr(0,52));
-    }
-    require(seen.size()==18*(fixed?36:1)*(mad?members.size():1),"Missing comparisons "+name);
-}
 using grid=std::map<event,ww_current_result>;
 void references(const grid& data,const std::string& root) {
     errors tree,full,dual,total,projected,averages;
-    rows(root+"/ew-ww-current-reference/reference.csv",false,true,
+    rows(root+"/ew-ww-current-reference/reference.csv",0,true,43,
          [&](event key,ww_spins h,const auto&,const auto& values,const auto& text) {
         const auto spin=data.at(key).helicity(h);
         unsigned i=0;
@@ -102,7 +43,7 @@ void references(const grid& data,const std::string& root) {
              <<", dual "<<dual.max<<", full parts "<<full.max<<", sum "<<total.max<<"\n";
     for (bool fixed:{true,false}) {
         const auto file=fixed?"helicity.csv":"averaged.csv";
-        rows(root+"/ew-ww-current-madloop/"+file,true,fixed,
+        rows(root+"/ew-ww-current-madloop/"+file,members.size(),fixed,5,
              [&](event key,ww_spins h,const auto& channel,const auto& v,const auto& text) {
             const auto& point=data.at(key);
             const auto member=members.at(channel);
