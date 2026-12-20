@@ -476,6 +476,26 @@ class formatter {
             if (tex && count==2 && n.head=="LoopSimplex")
                 return {"\\int_{\\Delta_{"+render(n.args[0]).text+"}}\\! [dx]\\,\\left("+
                         render(n.args[1]).text+"\\right)"};
+            if (count==2 && n.head=="LoopPairJ0") name=tex?"J_{0}":"J0";
+            if (count==2 && n.head=="LoopPairJLog") name=tex?"J_{\\log}":"JLog";
+            if (count==2 && n.head=="LoopPairLog") name="L";
+            if (count==2 && n.head=="LoopPairMassLog") name=tex?"L_{m}":"Lm";
+            // Coefficient indices refer to shifts 1,...,N-1. Use the
+            // standard 0 for a scalar and 00 for the metric projection.
+            if ((count==5 && n.head=="LoopPairB") || (count==8 && n.head=="LoopPairC") ||
+                (count==12 && n.head=="LoopPairD")) {
+                const int legs=n.head.back()-'A'+1;
+                mpq_class i,j;
+                if (algebra.number(n.args[0],i) && algebra.number(n.args[1],j) &&
+                    i.get_den()==1 && j.get_den()==1 &&
+                    ((i==-1 && j==-1) || (i>=0 && i<legs && j>=0 && j<legs && (i!=0 || j==0)))) {
+                    std::string label=i==-1?"00":i.get_str()+(j==0?"":j.get_str());
+                    std::vector<std::string> args;
+                    for (size_t k=2;k<count;++k) args.push_back(render(n.args[k]).text);
+                    return {std::string(1,n.head.back())+(tex?"_{"+label+"}\\left(":label+"(")
+                            +join(args,",")+(tex?"\\right)":")")};
+                }
+            }
             if (count==2 && n.head=="LoopField") name=tex?"\\widehat{\\delta}_2":"Field";
             if (count==4 && n.head=="LoopRenA") name=tex?"A_{R}":"AR";
             if (count==4 && n.head=="LoopRenB") name=tex?"B_{R}":"BR";

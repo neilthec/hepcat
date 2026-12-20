@@ -96,7 +96,10 @@ $\epsilon$ in $4-2\epsilon$ dimensions. The
 have the six squared chord differences and four squared internal
 masses in cyclic order. Indices $(0,0)$ select the scalar, $(i,0)$
 a vector coefficient, $(-1,-1)$ the metric and $(i,j)$ a tensor
-coefficient for $i,j>0$. Each loop function carries its own Laurent
+coefficient for $i,j>0$. In LaTeX, the corresponding subscripts are
+$0$, $i$, $00$ and $ij$. The two vertex moments print as $J_0$ and
+$J_{\log}$, and the logarithms as $L_m$ and $L$, respectively.
+Each loop function carries its own Laurent
 series, with the common $(4\pi)^\epsilon/\Gamma(1-\epsilon)$ removed.
 
 ## Run and verify

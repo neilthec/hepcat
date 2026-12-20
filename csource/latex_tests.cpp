@@ -21,6 +21,11 @@ void expect(const std::string& input, const std::string& expected) {
 void spinors_and_color() {
     expect("LoopT","t");
     expect("LoopEpsilon",R"(\epsilon)");
+    expect("LoopPairJLog[m,LoopS]",R"(J_{\log}\left(m,s\right))");
+    expect("LoopPairB[0,0,LoopS,u,v]",R"(B_{0}\left(s,u,v\right))");
+    expect("LoopPairC[2,0,s,m,m,u,v,w]",R"(C_{2}\left(s,m,m,u,v,w\right))");
+    expect("LoopPairD[-1,-1,a,a,b,b,s,t,0,a,x,b]",R"(D_{00}\left(a,a,b,b,s,t,0,a,x,b\right))");
+    expect("LoopPairD[3,1,a,a,b,b,s,t,0,a,x,b]",R"(D_{31}\left(a,a,b,b,s,t,0,a,x,b\right))");
     expect("LoopRenAZ[LoopT]",R"(\widehat{\Sigma}_{AZ}\left(t\right))");
     expect("LoopB00[LoopS,1,2]",R"(B_{00}\left(s,1,2\right))");
     expect(R"(SpinorChain[Spinor["Spin","Angle",1],Spinor["Helicity","Angle",2]])",
