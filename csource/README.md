@@ -12,7 +12,8 @@ and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
 For two open lines see [electroweak four-fermion scattering](../Documentation/Source/SM-four-fermion.md),
 [massive pair production](../Documentation/Source/SM-massive-pair.md),
-[model-mass radiation](../Documentation/Source/SM-pair-photon.md) and
+[model-mass radiation](../Documentation/Source/SM-pair-photon.md),
+[virtual photons and inclusive rates](../Documentation/Source/SM-pair-virtual.md) and
 [SPINAS output for both beams](../Documentation/Source/SM-pair-spinas.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,

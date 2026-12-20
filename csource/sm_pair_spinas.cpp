@@ -62,6 +62,46 @@ class pair : public base {
 )";
 }
 
+void emit_photonic(std::ostream& out,const ew_inputs& in) {
+    out<<R"cpp(#pragma once
+#include "pair.hpp"
+#include "sm_pair_virtual.hpp"
+
+namespace pair_project {
+
+// This is the photonic correction to the coherent photon, Z and Higgs
+// tree. It excludes weak loops and vacuum polarization. The masses and
+// chiral couplings come from the same snapshot as the SPINAS kernels.
+class photonic : public pair {
+    hepcat::sm_loop::two_mass_evaluator evaluator(long double energy2) const {
+        check_energy(energy2);
+        hepcat::sm_loop::two_mass_evaluator k{p_};
+        k.s=energy2;
+        return k;
+    }
+
+  public:
+)cpp";
+    out<<"    static constexpr long double scale="<<in.scale<<"L;\n";
+    out<<R"cpp(
+    // Spin-averaged interference at the current two-body event.
+    hepcat::sm_loop::pair_virtual_result virtual_result(long double mu=scale) const {
+        return hepcat::sm_loop::evaluate_pair_virtual(evaluator(s()),cosine(),mu);
+    }
+    long double virtual_amp2(long double mu=scale) const {
+        return virtual_result(mu).virt.finite;
+    }
+
+    // Integrate in GeV^-2 at any allowed energy without changing the event.
+    hepcat::sm_loop::pair_photonic_rate integrate(long double energy2,unsigned order=32,
+                                                  long double mu=scale) const {
+        return hepcat::sm_loop::integrate_photonic_pair(evaluator(energy2),mu,order);
+    }
+};
+} // namespace pair_project
+)cpp";
+}
+
 void emit_nlo(std::ostream& out,const ew_inputs& in) {
     out<<R"(#pragma once
 #include "pair.hpp"
@@ -122,7 +162,11 @@ class nlo : public pair {
 
 void emit_example(std::ostream& out,bool massive) {
     out<<"#include \"pair.hpp\"\n";
-    if (!massive) out<<R"cpp(#ifdef PAIR_NLO
+    if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
+#include "pair_photonic.hpp"
+#endif
+)cpp";
+    else out<<R"cpp(#ifdef PAIR_NLO
 #include "pair_nlo.hpp"
 #endif
 )cpp";
@@ -131,10 +175,15 @@ void emit_example(std::ostream& out,bool massive) {
 
 int main(int argc,char** argv) try {
 )cpp";
-    if (massive) out<<R"cpp(    if (argc>3) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine]]");
-    const ldouble energy=argc>1?std::stold(argv[1]):500;
+    if (massive) out<<R"cpp(    const ldouble energy=argc>1?std::stold(argv[1]):500;
     const ldouble z=argc>2?std::stold(argv[2]):0.3L;
+#ifdef PAIR_PHOTONIC
+    if (argc>5) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine [order [mu_GeV]]]]");
+    pair_project::photonic process;
+#else
+    if (argc>3) throw std::invalid_argument("Usage: pair-run [energy_GeV [cosine]]");
     pair_project::pair process;
+#endif
 )cpp";
     else out<<R"cpp(    if (argc>5) throw std::invalid_argument("Usage: pair-run [models [energy_GeV [cosine [order]]]]");
     const ldouble energy=argc>2?std::stold(argv[2]):500;
@@ -161,7 +210,22 @@ int main(int argc,char** argv) try {
              <<"  Interference     [GeV^-2] "<<photon.interference<<'\n'
              <<"  Coherent square  [GeV^-2] "<<photon.total<<'\n';
 )cpp";
-    if (!massive) out<<R"cpp(#ifdef PAIR_NLO
+    if (massive) out<<R"cpp(#ifdef PAIR_PHOTONIC
+    const auto mu=argc>4?std::stold(argv[4]):process.scale;
+    const auto loop=process.virtual_result(mu);
+    std::cout<<"Photonic correction to the photon, Z and Higgs tree, mu = "<<mu<<" GeV\n"
+             <<"Weak loops and vacuum polarization excluded.\n"
+             <<"Virtual interference (soft pole, finite)\n"
+             <<loop.virt.single_pole<<"  "<<loop.virt.finite<<'\n';
+    const auto rate=process.integrate(s,argc>3?std::stoul(argv[3]):32,mu);
+    std::cout<<"Born rate [GeV^-2]            "<<rate.born<<'\n'
+             <<"Virtual finite [GeV^-2]       "<<rate.virt.finite<<'\n'
+             <<"Real finite [GeV^-2]          "<<rate.real.finite<<'\n'
+             <<"Born + photonic [GeV^-2]      "<<rate.inclusive<<'\n'
+             <<"Residual soft pole [GeV^-2]   "<<rate.virt.single_pole+rate.real.single_pole<<'\n';
+#else
+)cpp";
+    else out<<R"cpp(#ifdef PAIR_NLO
     const auto loop=process.virtual_result();
     const long double avg=pair_project::charged?0.25L:1;
     std::cout<<"Virtual interference (double pole, single pole, finite)\n"
@@ -177,8 +241,8 @@ int main(int argc,char** argv) try {
 )cpp";
     out<<R"cpp(    std::cout<<"Born and resolved real only. No inclusive NLO rate.\n";
 )cpp";
-    if (!massive) out<<"#endif\n";
-    out<<R"cpp(} catch (const std::exception& e) {
+    out<<R"cpp(#endif
+} catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';
     return 1;
 }
@@ -221,7 +285,7 @@ constexpr auto link_nlo=R"cmake(if(HEPCAT_BUILD)
     set(CMAKE_Fortran_COMPILER "${hc_CMAKE_Fortran_COMPILER}")
     enable_language(Fortran)
     find_package(Threads REQUIRED)
-    target_compile_definitions(pair-core PUBLIC PAIR_NLO)
+    target_compile_definitions(pair-core PUBLIC ${pair_loop_definition})
     target_include_directories(pair-core SYSTEM PUBLIC "${hc_GMP_INCLUDE_DIR}")
     foreach(name sm_pair sm_loop loop_sewing reduce)
         find_library(lib_${name} NAMES hepcat_${name} HINTS "${HEPCAT_BUILD}" NO_DEFAULT_PATH REQUIRED)
@@ -247,22 +311,20 @@ void write_project(const std::string& beam,const std::string& field,
                    const std::filesystem::path& directory,const ew_inputs& in,
                    const pair_photon_parameters<R>& k,const two_mass_parameters<R>* massive) {
     std::filesystem::create_directories(directory);
-    if (massive && std::filesystem::exists(directory/"pair_nlo.hpp"))
+    if (std::filesystem::exists(directory/(massive?"pair_nlo.hpp":"pair_photonic.hpp")))
         throw std::runtime_error("Use distinct directories for the two choices of beam mass");
     auto born=output(directory/"pair.hpp");
     emit_pair(born,beam,field,k,massive);
     born.close();
-    if (!massive) {
-        auto loop=output(directory/"pair_nlo.hpp");
-        emit_nlo(loop,in);
-        loop.close();
-    }
+    auto loop=output(directory/(massive?"pair_photonic.hpp":"pair_nlo.hpp"));
+    if (massive) emit_photonic(loop,in);
+    else emit_nlo(loop,in);
+    loop.close();
     auto example=output(directory/"run.cpp");
     emit_example(example,massive);
     example.close();
     auto config=output(directory/"CMakeLists.txt");
-    config<<build;
-    if (!massive) config<<link_nlo;
+    config<<build<<"set(pair_loop_definition "<<(massive?"PAIR_PHOTONIC":"PAIR_NLO")<<")\n"<<link_nlo;
     config.close();
 }
 } // namespace

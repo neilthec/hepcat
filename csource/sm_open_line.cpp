@@ -1,4 +1,5 @@
 #include "sm_open_line.hpp"
+#include "sm_pair_vertex.hpp"
 #include "sm_triangle.hpp"
 #include "loop_sewing.hpp"
 #include "sm_symbolic_inputs.hpp"
@@ -155,13 +156,27 @@ void moments(std::map<std::string,C>& p,R s,R m,R mu) {
         p["LoopLog"]=integral([&](R u){return std::log(mu*mu/b(u));});
         return;
     }
-    const C beta=std::sqrt(C(1-4*mm/s,0));
-    const C w=s>0 && s<4*mm?C(0,-2*std::atan(1/beta.imag())):
+    const bool below=s>0 && s<4*mm;
+    const C beta=std::sqrt(C((s-4*mm)/s,0));
+    const C w=below?C(0,-2*std::atan(1/beta.imag())):
         C(2*std::log1p(beta.real())+std::log(std::abs(s)/(4*mm)),s>0?-pi:0);
     const C logb(std::log(mu*mu/std::abs(mm-s/4)),s>4*mm?pi:0);
-    const C j=-2.L*w/(s*beta);
+    const C j=below?C(-2*w.imag()/(s*beta.imag()),0):-2.L*w/(s*beta);
     p["LoopJ0"]=j;
-    p["LoopJLog"]=j*integral([&](R t){return logb+2.L*std::log(std::cosh(t*w/2.L));});
+    if (s>0 && std::abs(beta)<.25L) {
+        // At threshold cosh(t w/2) develops a zero at t=1. Split it
+        // as (pi-i t w)/2 times sinh(u)/u, u=(t w+i pi)/2. Integrate
+        // the logarithm of the first factor exactly on the same cut.
+        const C end=below?C(2*std::atan(beta.imag())/pi,0):C(0,-w.real()/pi);
+        const C leading=std::log(pi/2)-1-end*std::log(end)/(1.L-end);
+        const auto smooth=integral([&](R t) {
+            const C u=(t*w+C(0,pi))/2.L;
+            return std::log(std::sinh(u)/u);
+        });
+        p["LoopJLog"]=j*(logb+2.L*(leading+smooth));
+    } else {
+        p["LoopJLog"]=j*integral([&](R t){return logb+2.L*std::log(std::cosh(t*w/2.L));});
+    }
     p["LoopLog"]=lm+2-beta*w;
 }
 
@@ -249,6 +264,18 @@ struct evaluate {
     }
 };
 } // namespace
+
+// The two chiral scalar ends enter with the same sign for the scalar
+// and with opposite signs for the pseudoscalar. Passing p through the
+// latter changes the sign of its mass term, just as for the axial end.
+pair_vertex_formula sew_pair_vertex() {
+    Algebra a;
+    const auto m=a.atom("LoopM"),s=a.atom("LoopS");
+    const auto c=a.add({a.pow(m,2),a.mul({a.exact(mpq_class(-1,2)),s})});
+    builder b{a,{"LoopM","LoopM","0"},m,m,c,a.integer(0)};
+    return {b.massive(false,1),b.massive(false,-1),b.massive(false,1,true),
+            b.massive(true,1),b.massive(true,-1)};
+}
 
 // A photon at the common corner with its two adjacent massive
 // lines on shell gives Delta = r²[(1-t)u + tv - t(1-t)w].

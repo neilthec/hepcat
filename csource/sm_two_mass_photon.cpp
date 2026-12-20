@@ -1,5 +1,8 @@
 #include "sm_two_mass_photon.hpp"
 #include "sm_pair_photon_algebra.hpp"
+#include "sm_pair_virtual.hpp"
+#include "sm_pair_virtual_spin.hpp"
+#include "sm_pair_vertex.hpp"
 
 namespace hepcat::sm_loop {
 namespace {
@@ -89,4 +92,57 @@ two_mass_expression sew_two_mass_photon(const model& sm,const std::string& beam,
             {real(v.initial),real(v.final),real(v.interference),real(v.total)}};
 }
 
+pair_virtual_expression sew_pair_virtual(const model& sm,const std::string& beam,
+                                         const std::string& field,std::array<int,4> h) {
+    for (auto sign:h) if (sign!=1 && sign!=-1)
+        throw std::invalid_argument("Expected twice-helicities +1 or -1");
+    Algebra a(&sm.algebra());
+    auto get=[&](Id i){return scalar(a,i);};
+    auto atom=[&](const char* name){return get(a.atom(name));};
+    const auto s=atom("LoopS"),pi=atom("Pi"),eps=atom("LoopEpsilon");
+    const auto k=inputs(sm,beam,field,a,s,get);
+    const pair_detail::virtual_spin<scalar> spin(k,atom("LoopCosTheta"),h);
+    const auto p=spin.vertices();
+    const auto form=sew_pair_vertex();
+    auto project=[&](const auto& weights,scalar m,scalar charge) {
+        // Bind moments separately for the two different fermion masses.
+        std::map<Id,Id> memo{{a.atom("LoopM"),m.node}};
+        for (std::string name:{"J0","JLog","Log","MassLog"})
+            memo[a.atom("Loop"+name)]=a.call("LoopPair"+name,{m.node,s.node});
+        auto bind=[&](auto& self,Id id)->Id {
+            const auto i=memo.find(id);
+            if (i!=memo.end()) return i->second;
+            auto n=a.node(id);
+            if (n.args.empty() || n.head=="ModelParameter") return id;
+            for (auto& x:n.args) x=self(self,x);
+            return memo[id]=a.call(n.head,n.args);
+        };
+        auto expr=[&](const amp_expression& x){return get(bind(bind,validation_detail::import_expression(a,x)));};
+        scalar result;
+        int i=0;
+        for (const auto* v:{&form.vector,&form.axial,&form.momentum,&form.scalar,&form.pseudoscalar})
+            result=result+weights[i++]*(expr(v->finite)+expr(v->single_pole)/eps);
+        return charge*charge*result/(16*pi*pi);
+    };
+    const auto initial=project(p.first,k.beam_mass,k.beam_charge);
+    const auto final=project(p.second,k.m,k.final_charge);
+    const auto n2=k.beam_mass*k.beam_mass,m2=k.m*k.m;
+    scalar joined;
+    pair_detail::connections([&](pair_detail::connection c) {
+        const auto t=spin.transfer(c.crossed);
+        const auto A=spin.mass2(c.first),B=spin.mass2(c.second);
+        spin.sew(c,[&](int i,int j,scalar weight) {
+            if (weight==0) return;
+            const auto integral=a.call("LoopPairD",{a.integer(i),a.integer(j),
+                n2.node,n2.node,m2.node,m2.node,s.node,t.node,
+                A.get(a),n2.node,B.get(a),m2.node});
+            joined=joined+weight*get(integral);
+        });
+    });
+    joined=joined/(16*pi*pi);
+    const auto& n=sm.particle(beam).mass;
+    const auto& m=sm.particle(field).mass;
+    auto expr=[&](scalar x){return amp_expression(a,x.get(a),{n,n,m,m});};
+    return {expr(p.tree),expr(initial),expr(final),expr(joined),expr(initial+final+joined)};
+}
 } // namespace hepcat::sm_loop

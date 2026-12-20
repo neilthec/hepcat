@@ -30,6 +30,7 @@
 #include "sm_charged_pair.hpp"
 #include "sm_pair_spinas.hpp"
 #include "sm_pair_radiation.hpp"
+#include "sm_pair_virtual.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_open_line.hpp"
 #include "sm_gluon_loop.hpp"
@@ -382,7 +383,21 @@ int main(int argc, char** argv) {
             const auto in=model_ew_inputs(sm);
             std::cout<<"Model 1, e E -> t T (+ photon), zero widths, mu = MZ = "
                      <<in.mz<<" GeV\nElectron mass "<<in.masses[6]<<" GeV, top mass "<<in.masses[0]<<" GeV\n"
-                     <<"Integrated real radiation only. The soft pole still requires the massive virtual correction.\n"
+#ifdef HEPCAT_SM_PAIR
+                     <<"Photonic correction to neutral exchange, with both masses and the Higgs coupling.\n"
+                     <<"No vacuum polarization, weak loops or QCD. All columns after energy are in pb.\n"
+                     <<"   GeV           Born      V finite      R finite     Net IR pole      Inclusive\n";
+            for (int energy:{400,500,750}) {
+                const auto k=make_two_mass_photon(sm,"e","t",energy*energy,in);
+                const auto r=integrate_photonic_pair(k,in.scale,48);
+                std::cout<<std::setw(6)<<energy<<std::setprecision(8);
+                for (auto value:{r.born,r.virt.finite,r.real.finite,
+                                 r.virt.single_pole+r.real.single_pole,r.inclusive})
+                    std::cout<<std::setw(15)<<value*389379338.L;
+                std::cout<<'\n';
+            }
+#else
+                     <<"Real radiation alone. Enable HEPCAT_SM_PAIR with COLLIER to include the virtual photon.\n"
                      <<"All columns after energy are in pb.\n"
                      <<"   GeV           Born        IR pole        Initial          Final   Interference    Real finite\n";
             for (int energy:{400,500,750}) {
@@ -394,6 +409,7 @@ int main(int argc, char** argv) {
                     std::cout<<std::setw(15)<<value*389379338.L;
                 std::cout<<'\n';
             }
+#endif
             return 0;
         }
         if (argc==4 && std::string(argv[2])=="pairs" && std::string(argv[3])=="--benchmark") {

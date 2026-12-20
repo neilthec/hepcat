@@ -1,7 +1,8 @@
 # From a one-loop spinor product to a formula and numerical code
 
 Choose the process before specifying the external momenta or couplings.
-For fixed helicities and massive final particles, see
+For both incoming and outgoing masses, see the
+[photonic helicity amplitudes](SM-pair-virtual.md). For massless beams and massive final particles, see
 [the top-pair formulas](SM-massive-pair.md#symbolic-helicity-amplitudes).
 For the two open currents and the loops joining them, see the
 [four-fermion examples](SM-four-fermion.md#inspect-the-expression).

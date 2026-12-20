@@ -1,7 +1,8 @@
 # Electroweak production of a massive fermion pair
 
 For model 1 with the electron and top masses from the files, use
-[charged-pair radiation](SM-pair-photon.md) and the
+[charged-pair radiation](SM-pair-photon.md), the
+[photonic loop and rate](SM-pair-virtual.md) and the
 [SPINAS export](SM-pair-spinas.md). The virtual examples below take
 a separate massless incident limit.
 

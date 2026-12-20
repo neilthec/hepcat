@@ -5,6 +5,8 @@
 namespace hepcat::sm_loop {
 
 // Choose the spin sums from the masses in the supplied parameter set.
+// With both masses nonzero, the optional linked project adds the photonic
+// dressing of the tree, excluding vacuum polarization and weak loops.
 void write_pair_spinas(const model&,const std::string& beam,const std::string& field,
                        const std::filesystem::path& directory,ew_inputs);
 

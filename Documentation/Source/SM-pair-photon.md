@@ -7,7 +7,9 @@ same functions accept a charged lepton beam and any distinct charged
 fermion pair with neutral exchange.
 
 Run `hepcat-sm-loop models pairs` for the Born cross section and the
-integrated real correction with model masses and zero widths.
+integrated real correction with model masses and zero widths. With
+`HEPCAT_SM_PAIR` enabled it also gives the [virtual photon and inclusive
+rate](SM-pair-virtual.md).
 Use [the SPINAS example](SM-pair-spinas.md) for momentum-level output.
 
 ## Inspect a formula
@@ -145,7 +147,8 @@ test uses photon rapidity and the Born orientation for the soft integral.
 
 The [independent comparisons](../../tests/checks/ew-charged-pair-madloop/README.md)
 use MadGraph for both the resolved photon and the two-body Born term.
-To inspect the outstanding virtual mismatch directly, run
+To reproduce the original virtual mismatch in the full electroweak
+MadLoop model, run
 
 ```sh
 cmake --build "$b" --target test_sm_pair_radiation test_sm_two_mass_photon -j2
@@ -159,4 +162,5 @@ The remaining single pole is close to three times the Born square in
 units of $\alpha/(2\pi)$. The installed loop model uses a massless
 electron counterterm. The raw values are retained, with no offset
 subtracted. Do not add the massless benchmark virtual term to this
-real integral.
+real integral. The separate [matched photonic benchmark](SM-pair-virtual.md)
+uses massive external fields for both pairs and verifies the pole cancellation.

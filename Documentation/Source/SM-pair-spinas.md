@@ -3,9 +3,9 @@
 The default example is $e^-e^+\to t\bar t$ with and without a resolved
 photon. It keeps both fermion masses and uses the electroweak inputs of
 model 1. The exchanged particles have zero widths, and the outgoing
-fermions are stable. This export gives the Born and real matrix elements.
-An inclusive NLO prediction for massive beams also needs the massive
-virtual correction and the unresolved contribution.
+fermions are stable. The stand-alone build evaluates the Born and
+resolved real matrix elements. Linking the same project to HEPCAT
+adds the photonic virtual correction and the integrated rate.
 
 ## Generate and run the example
 
@@ -82,6 +82,72 @@ auto in=hepcat::sm_loop::model_ew_inputs(sm);
 hepcat::sm_loop::write_pair_spinas(sm,"e","t",output_directory,in);
 ```
 
+## Add the photonic correction at the same masses
+
+Use the same generated project and configure a second build with
+`HEPCAT_BUILD`. The extra physics is a single virtual photon dressing
+the two charged fermion lines, including a photon joining them, together
+with the corresponding real emission. The hard exchange can be a photon,
+a $Z$ or a Higgs. The result excludes vacuum polarization, purely weak
+loops and strong corrections. Both the incident and final masses enter
+the calculation, including the terms proportional to the fermion masses
+in the Higgs coupling.
+
+Set `COLLIER_ROOT` to the installation or build directory of
+[COLLIER](SM-pair-integrals.md). Use the same Fortran compiler that built
+the library. The generated project reads the HEPCAT build settings from
+its CMake cache.
+
+```sh
+v=tests/results/ew-pair-photonic
+cmake -S csource -B "$v" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    -DHEPCAT_SM_PAIR=ON -DCOLLIER_ROOT="$COLLIER_ROOT" -DSPINAS_ROOT="$SPINAS_ROOT"
+cmake --build "$v" --target hepcat-sm-loop -j2
+cmake -S "$p" -B "$p/photonic" -DHEPCAT_BUILD="$PWD/$v" \
+    -DSPINAS_ROOT="$SPINAS_ROOT" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$p/photonic" -j2
+"$p/photonic/pair-run" 500 0.3 32
+```
+
+The last argument here is the integration order. A fourth argument can
+set the scale $\mu$ in GeV. By default, the program uses the scale saved
+in the export. The angle selects the two-body matrix element printed
+before integration. It does not cut the total cross section.
+
+```cpp
+#include "pair_photonic.hpp"
+
+pair_project::photonic process;
+const long double s=500*500;
+process.set_kinematics(s,0.3L);
+const auto loop=process.virtual_result();
+const auto& spin=loop.helicity({-1,1,-1,1});
+const auto rate=process.integrate(s,32);
+```
+
+The linked class passes the saved masses and couplings to HEPCAT's
+`evaluate_pair_virtual` and `integrate_photonic_pair`. The SPINAS Born
+and resolved radiation methods are still available. Each signed spin
+amplitude uses twice the physical helicities in the order $e^-,e^+,t,\bar t$.
+`spin.initial` and `spin.final` dress one pair at a time.
+`spin.interference` joins the two lines. Each has complex pole and finite
+coefficients. The spin-averaged interference with the Born amplitude is
+`loop.virt`. Its finite coefficient is also returned by `virtual_amp2()`.
+
+The virtual and real cross sections separately contain soft poles.
+The program prints the sum of their pole coefficients and gives the rate
+`rate.inclusive` in GeV$^{-2}$, including the Born term. For a quadrature
+check, increase the order and compare the **correction**
+`rate.inclusive - rate.born`. Use `process.virtual_result(mu)` and
+`process.integrate(s,order,mu)` to vary the scale consistently.
+
+For a numerical check, the model 1 example at 500 GeV and order 32
+gives $1.500558\times10^{-9}$ GeV$^{-2}$ at Born level and
+$1.458907\times10^{-9}$ GeV$^{-2}$ with the photonic correction. The
+individual finite terms, $+1.146170\times10^{-9}$ and
+$-1.187821\times10^{-9}$ GeV$^{-2}$ at $\mu=M_Z$, are much larger than
+their sum. This is why it is useful to inspect the correction itself.
+
 ## Separate massless-beam benchmark
 
 The explicit `--spinas-massless` export uses the inputs of the
@@ -116,7 +182,13 @@ virtual terms and quadrature. The rate is the $\overline{\rm MS}$ hard
 coefficient before convolution with lepton distributions. The default
 factorization scale is $\sqrt{s}$.
 
-The test builds both projects, compares their Born and coherent real
-squares with the independent MadGraph samples and checks the massless-beam
-virtual interferences against MadLoop. It also compares the integrated
-interference to the native HEPCAT evaluation using the same quadrature.
+The test builds the stand-alone and linked massive projects and the
+linked massless benchmark. It compares the Born and coherent real squares
+with independent MadGraph samples. At physical masses, the signed virtual
+coefficients and integrated rate are checked against a separate HEPCAT
+evaluation that reads the model directly. The generated momentum interface
+also compares 21 Born and virtual interferences to the [massive MadLoop
+reference](../../tests/checks/ew-photonic-madloop/README.md). In the
+massless benchmark, the virtual interferences are checked against MadLoop
+and the integrated interference is compared with the native evaluation
+at the same integration order.

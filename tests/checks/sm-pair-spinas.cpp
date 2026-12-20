@@ -2,6 +2,9 @@
 #include "pair.hpp"
 #ifdef PAIR_NLO
 #include "pair_nlo.hpp"
+#elif defined(PAIR_PHOTONIC)
+#include "pair_photonic.hpp"
+#include "model.hpp"
 #endif
 
 #include <fstream>
@@ -85,6 +88,82 @@ void radiation(pair_project::pair& p,const std::string& file) {
     std::cout<<"180 coherent MadGraph radiation points, largest relative difference "<<max_error
              <<", away from soft and collinear limits "<<regular<<'\n';
 }
+#ifdef PAIR_PHOTONIC
+void physical_loop(const char* models,const std::string& references) {
+    // The export is a numerical snapshot. Build a separate evaluator
+    // directly from the model, changing energy, angle and scale.
+    using namespace hepcat::sm_loop;
+    const hepcat::model sm(models,1,"SM",4);
+    const auto in=model_ew_inputs(sm);
+    pair_project::photonic p;
+    compare(p.scale,in.scale,"Default scale");
+    auto terms=[](const integrated_photon& a,const integrated_photon& b) {
+        compare(a.double_pole,b.double_pole,"Double pole");
+        compare(a.single_pole,b.single_pole,"Single pole");
+        compare(a.finite,b.finite,"Finite correction");
+    };
+    for (R z:{-0.64L,0.3L,0.79L}) {
+        const R e=z<0?400:z<0.5L?500:750;
+        const auto k=make_two_mass_photon(sm,"e","t",e*e,in);
+        p.set_kinematics(e*e,z);
+        const R mu=z<0?in.scale*2:in.scale;
+        const auto v=evaluate_pair_virtual(k,z,mu);
+        const auto out=p.virtual_result(mu);
+        compare(out.born,v.born,"Virtual Born");
+        compare(p.amp2(),v.born,"SPINAS Born");
+        terms(out.initial,v.initial);
+        terms(out.final,v.final);
+        terms(out.interference,v.interference);
+        terms(out.virt,v.virt);
+        compare(p.virtual_amp2(mu),v.virt.finite,"Virtual interference");
+        for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+            const auto& x=out.helicity({a,b,c,d});
+            const auto& y=v.helicity({a,b,c,d});
+            compare(x.born,y.born,"Signed helicity Born");
+            auto spins=[](const auto& lhs,const auto& rhs) {
+                for (auto member:{&pair_virtual_result::spin::correction::double_pole,
+                                  &pair_virtual_result::spin::correction::single_pole,
+                                  &pair_virtual_result::spin::correction::finite}) {
+                    const auto v=lhs.*member,w=rhs.*member;
+                    compare(v.real(),w.real(),"Real helicity coefficient");
+                    compare(v.imag(),w.imag(),"Imaginary helicity coefficient");
+                }
+            };
+            spins(x.initial,y.initial);
+            spins(x.final,y.final);
+            spins(x.interference,y.interference);
+        }
+    }
+
+    const R s=500*500;
+    const auto k=make_two_mass_photon(sm,"e","t",s,in);
+    const auto ref=integrate_photonic_pair(k,in.scale,32);
+    const auto out=p.integrate(s);
+    compare(out.born,ref.born,"Integrated Born");
+    compare(out.inclusive,ref.inclusive,"Integrated photonic rate");
+    terms(out.virt,ref.virt);
+    terms(out.real,ref.real);
+    compare(p.s(),750*750,"Integration changed the two-body event");
+    std::cout<<"Massive photonic coefficients and rate agree with direct HEPCAT\n";
+
+    R largest=0;
+    events(references+"/ew-photonic-madloop/neutral_precision.csv",21,
+           [&](auto& row,const auto& line) {
+        R e,z,mu,b,d,single,f;
+        row>>e>>z>>mu>>b>>d>>single>>f;
+        born_point(p,e,z);
+        const auto sample=p.virtual_result(mu);
+        compare(p.amp2(),b,line);
+        compare(sample.born,b,line);
+        compare(sample.virt.double_pole,d,line);
+        compare(sample.virt.single_pole,single,line);
+        compare(sample.virt.finite,f,line);
+        largest=std::max(largest,std::abs(sample.virt.finite-f)/b);
+        return 1;
+    });
+    std::cout<<"21 massive MadLoop points. Maximum finite difference / Born "<<largest<<'\n';
+}
+#endif
 } // namespace
 
 int main(int argc,char** argv) try {
@@ -133,6 +212,9 @@ int main(int argc,char** argv) try {
         return 1;
     });
     radiation(p,common+"physical_real.csv");
+#ifdef PAIR_PHOTONIC
+    physical_loop(argv[1],argv[2]);
+#endif
 
     // A 53-bit cosine rounds to +/-1 at these angles. Check the
     // momentum interface against a calculation retaining the sine.
