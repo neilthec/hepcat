@@ -9,7 +9,9 @@ adds the photonic virtual correction and the integrated rate. With
 `--with-closed` the linked program also evaluates the closed-fermion
 correction to neutral exchange. Use `--weak-products` to examine weak
 exchange between the two fermion lines at a single angle. To retain only
-the part with all four denominators, use `--weak-boxes`.
+the part with all four denominators, use `--weak-boxes`. The option
+`--weak-vertices` examines the weak correction with two internal fermions
+on either line.
 
 ## Generate and run the example
 
@@ -260,6 +262,66 @@ are only part of the weak correction. The remaining contributions and
 counterterms are needed before interpreting the finite part as a physical
 correction. Neither command changes the inclusive rate.
 
+## Inspect a weak vertex on either fermion line
+
+The same linked project can place a weak correction at the incident
+or outgoing vertex. In this contribution the loop contains two fermions
+and one massive boson. For example, a charged correction on the top line
+has a bottom on either side of the neutral insertion and a $W$ joining
+them. The other line keeps its tree coupling.
+
+```sh
+"$p/photonic/pair-run" --weak-vertices models 500 0.3
+```
+
+The program prints the UV coefficient and the finite part of the
+interference with the tree amplitude. The incident and outgoing rows
+specify which vertex carries the loop. The neutral and charged totals
+group the same terms by the exchanged boson inside the loop. Each
+grouping adds up to `Incident + outgoing` before the angular shift. Select `incident` or `outgoing` in
+C++ for the first grouping, `neutral` or `charged` for the second and
+`loop` for their common sum.
+
+For a signed amplitude use the same process and event as above.
+
+```cpp
+const auto vertices=process.weak_vertices();
+const auto state=vertices.helicity({-1,1,-1,1});
+const auto incident=state.incident.total.finite;
+const auto outgoing=state.outgoing.total.finite;
+const auto uv=state.loop.total.uv;
+const auto finite=state.loop.total.finite;
+const auto interference=vertices.loop.total.finite.real();
+const auto shift=state.loop.rational.finite;
+const auto continued=vertices.loop.continued.finite.real();
+```
+
+Select `projected` for the term retaining all three denominators.
+The left and right internal fermions are ordered along the spinor product
+at the corrected vertex. A factor $r^2-m^2$ from a spinor contraction
+cancels the denominator of that fermion. The terms `first` and `second`
+have the left or right denominator canceled, respectively. For `both`,
+only the massive boson denominator remains. The member `total` includes
+all four terms with the four-dimensional numerator. The last two rows
+show the [finite change from continuing the angular contractions](SM-pair-weak-vertex.md)
+and the sum including this change, called `rational` and `continued` in C++.
+External spinors remain two-component throughout. The other weak
+vertices, two-point corrections and counterterms are still needed.
+The program keeps these bare coefficients separate from the inclusive rate.
+
+To inspect the formula with the same helicities and masses before
+numerical evaluation, use the symbolic HEPCAT interface.
+
+```cpp
+#include "sm_pair_weak_vertex.hpp"
+#include "model.hpp"
+
+hepcat::model sm("models",1,"SM",4);
+const auto exact=hepcat::sm_loop::sew_pair_weak_vertices(sm,"e","t",{-1,1,-1,1});
+const auto latex=exact.outgoing.total.latex();
+const auto mathematica=exact.loop.continued.mathematica();
+```
+
 ## Separate massless-beam benchmark
 
 The explicit `--spinas-massless` export uses the inputs of the
@@ -318,6 +380,15 @@ terms with canceled denominators against the [independent helicity
 amplitudes](../../tests/checks/ew-weak-lower-reference/reference.csv).
 These checks use the model electron mass, both final flavors, neutral
 and charged exchange, three kinematic points and all 16 helicities.
+
+For the weak vertices, the test compares each generated project's
+three-denominator projection against [MadLoop](../../tests/checks/ew-weak-vertex-madloop/README.md)
+at the same 21 points in each sector. It checks the single pole and both
+parts of the finite product $2\overline{B^*V}$, where $B$ is the tree
+amplitude and $V$ the vertex contribution. Only the real part gives the
+interference in the cross section. For all 16 helicities it also checks
+that the two ways of grouping the terms agree and that the weighted spin
+sum gives the reported interference.
 
 In the massless benchmark, the virtual interferences are checked against MadLoop
 and the integrated interference is compared with the native evaluation

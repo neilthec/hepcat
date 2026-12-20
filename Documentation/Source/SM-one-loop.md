@@ -19,7 +19,9 @@ For [radiation from two massive pairs](SM-pair-photon.md) run
 [closed-fermion contribution](SM-pair-closed.md) in the comparison. Use
 `pairs --weak-products` for all cancellations or `pairs --weak-boxes` for
 the part with four denominators when inspecting [massive weak exchanges](SM-pair-weak-box.md)
-between the two fermion lines at a fixed angle. The separate
+between the two fermion lines at a fixed angle.
+Use `pairs --weak-vertices` for the [weak vertex on either line](SM-pair-weak-vertex.md)
+with two internal fermions and one massive boson. The separate
 [virtual example with massless beams](SM-massive-pair.md) uses
 `pairs --benchmark` and requires COLLIER.
 For [electroweak four-fermion scattering](SM-four-fermion.md) and inclusive

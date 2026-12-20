@@ -49,6 +49,7 @@ foreach(mode IN ITEMS physical photonic massless)
             run_checked("${build}/pair-run" --with-closed "${root}/models" 500 0.3 32)
             run_checked("${build}/pair-run" --weak-boxes "${root}/models" 500 0.3)
             run_checked("${build}/pair-run" --weak-products "${root}/models" 500 0.3)
+            run_checked("${build}/pair-run" --weak-vertices "${root}/models" 500 0.3)
 
             # A spectator mass changes the loop even though the two
             # external spinor lines and all their couplings still agree.
@@ -60,7 +61,7 @@ foreach(mode IN ITEMS physical photonic massless)
             file(READ "${root}/models/vars1.mdl" variables)
             string(REGEX REPLACE "Mm +[|][^|]+[|]" "Mm      |0.11         |" changed "${variables}")
             file(WRITE "${other}/vars1.mdl" "${changed}")
-            foreach(option IN ITEMS --with-closed --weak-boxes --weak-products)
+            foreach(option IN ITEMS --with-closed --weak-boxes --weak-products --weak-vertices)
                 execute_process(COMMAND "${build}/pair-run" "${option}" "${other}"
                     RESULT_VARIABLE status ERROR_VARIABLE why)
                 if(status STREQUAL "0" OR NOT why MATCHES "Model inputs differ")

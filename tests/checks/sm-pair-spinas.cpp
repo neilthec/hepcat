@@ -133,6 +133,76 @@ void weak_signed(const weak_samples& samples,const std::string& references,R bea
     }
 }
 
+void weak_equal(const hepcat::sm_loop::ct_value& a,const hepcat::sm_loop::ct_value& b,
+                bool real_only=false) {
+    using hepcat::sm_loop::ct_value;
+    for (auto part:{&ct_value::uv,&ct_value::ir,&ct_value::finite}) {
+        const auto scale=std::max(1.e-6L,std::abs(b.*part));
+        const auto d=(a.*part)-(b.*part);
+        check((real_only?std::abs(d.real()):std::abs(d))<=1.e-11L*scale,
+              "Weak amplitude sum mismatch");
+    }
+}
+
+void weak_vertices(const hepcat::model& sm,pair_project::photonic_and_closed& p,
+                   const std::string& references) {
+    using namespace hepcat::sm_loop;
+    const auto channel=std::string(pair_project::beam)+pair_project::field;
+    const auto colors=std::abs(sm.particle(pair_project::field).color);
+    std::map<std::pair<R,R>,weak_vertex_result> samples;
+    auto check_sums=[](const auto& v) {
+        for (const auto* t:{&v.incident,&v.outgoing,&v.neutral,&v.charged,&v.loop}) {
+            weak_equal(t->total,t->projected+t->first+t->second+t->both);
+            weak_equal(t->continued,t->total+t->rational);
+        }
+        for (auto part:{&weak_vertex_terms::projected,&weak_vertex_terms::first,
+                        &weak_vertex_terms::second,&weak_vertex_terms::both,&weak_vertex_terms::total,
+                        &weak_vertex_terms::rational,&weak_vertex_terms::continued}) {
+            weak_equal(v.loop.*part,v.incident.*part+v.outgoing.*part);
+            weak_equal(v.loop.*part,v.neutral.*part+v.charged.*part);
+        }
+    };
+    for (std::string part:{"neutral","charged"}) {
+        std::set<std::pair<R,R>> seen;
+        R worst=0;
+        events(references+"/ew-weak-vertex-madloop/averaged.csv",21,
+               [&](auto& row,const auto& line) {
+            R e,z,mu,born,p2,p1,re,im;
+            row>>e>>z>>mu>>born>>p2>>p1>>re>>im;
+            check(bool(row) && seen.emplace(e,z).second && born>0,line);
+            compare(p.scale,mu,"Weak vertex scale");
+            const auto key=std::make_pair(e,z);
+            if (!samples.count(key)) {
+                born_point(p,e,z);
+                const auto& v=samples.emplace(key,p.weak_vertices()).first->second;
+                compare(v.born,p.amp2(),"SPINAS weak vertex Born");
+                check_sums(v);
+                ct_value sum;
+                for (int a:{-1,1}) for (int b:{-1,1}) for (int c:{-1,1}) for (int d:{-1,1}) {
+                    const auto spin=v.helicity({a,b,c,d});
+                    check_sums(spin);
+                    sum=sum+(2*colors*spin.born/4)*spin.loop.total;
+                }
+                weak_equal(v.loop.total,sum);
+            }
+            const auto& v=samples.at(key);
+            compare(v.born,born,line);
+            // The native MadLoop triangle omits the pieces with a
+            // canceled fermion denominator. Compare like projections.
+            const auto& x=(part=="neutral"?v.neutral:v.charged).projected;
+            check(std::abs(p2)+std::abs(x.ir)<1.e-13L*born,"Unexpected vertex IR pole");
+            const R error=std::max({std::abs(x.uv.real()-p1),std::abs(x.finite.real()-re),
+                                    std::abs(x.finite.imag()-im)})/born;
+            check(error<=2.e-9L,"Weak vertex MadLoop mismatch "+line);
+            worst=std::max(worst,error);
+            return 1;
+        },part+","+channel);
+        std::cout<<channel<<" 21 "<<part<<" weak vertex MadLoop points. Maximum difference / Born "
+                 <<worst<<'\n';
+    }
+    check(samples.size()==21,"Mismatched weak vertex samples");
+}
+
 void weak_loop(const hepcat::model& sm,const std::string& references) {
     using namespace hepcat::sm_loop;
     const auto in=model_ew_inputs(sm);
@@ -151,25 +221,17 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
         piece(x.charged,y.charged);
         piece(x.loop,y.loop);
     };
-    auto equal=[](const ct_value& a,const ct_value& b,bool real_only=false) {
-        for (auto part:{&ct_value::uv,&ct_value::ir,&ct_value::finite}) {
-            const auto scale=std::max(1.e-6L,std::abs(b.*part));
-            const auto d=(a.*part)-(b.*part);
-            check((real_only?std::abs(d.real()):std::abs(d))<=1.e-11L*scale,
-                  "Weak product sum mismatch");
-        }
-    };
     auto check_products=[&](const auto& x,const auto& boxes,bool averaged) {
         compare(x.born,boxes.born,"Weak product Born");
         auto sector=[&](const weak_product_terms& t,const ct_value& four) {
             // weak_boxes retains only the real part after interference.
-            equal(t.four,four,averaged);
-            equal(t.total,t.four+t.upper+t.lower+t.both);
+            weak_equal(t.four,four,averaged);
+            weak_equal(t.total,t.four+t.upper+t.lower+t.both);
         };
         sector(x.neutral,boxes.neutral);
         sector(x.charged,boxes.charged);
         sector(x.loop,boxes.loop);
-        equal(x.loop.total,x.neutral.total+x.charged.total);
+        weak_equal(x.loop.total,x.neutral.total+x.charged.total);
     };
     weak_samples samples;
     for (R z:{-0.64L,0.3L,0.79L}) {
@@ -189,9 +251,10 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
             check_products(spin,generated.helicity(h),false);
             average=average+(2*colors*spin.born/4)*spin.loop.total;
         }
-        equal(products.loop.total,average);
+        weak_equal(products.loop.total,average);
     }
     weak_signed(samples,references,p.beam_mass());
+    weak_vertices(sm,p,references);
     for (const std::string part:{"neutral","charged"}) {
         R worst=0;
         events(references+"/ew-weak-box-madloop/"+part+".csv",21,

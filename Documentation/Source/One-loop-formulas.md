@@ -7,6 +7,8 @@ For both incoming and outgoing masses, see the
 [massive weak exchanges](SM-pair-weak-box.md). The selector
 `weak.e.t.-+-+.total` retains terms with two, three and four denominators.
 Use `weakbox.e.t.-+-+.loop` for the four-denominator projection alone.
+Use `vertex.e.t.-+-+.continued` for [weak vertices with two internal fermions](SM-pair-weak-vertex.md)
+including the finite change from the angular contraction.
 For massless beams and massive final particles, see
 [the top-pair formulas](SM-massive-pair.md#symbolic-helicity-amplitudes).
 For the two open currents and the loops joining them, see the

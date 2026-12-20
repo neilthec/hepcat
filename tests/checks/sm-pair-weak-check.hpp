@@ -48,10 +48,10 @@ template<class F> void rows(const std::string& file,F read) {
     }
 }
 
-template<class Result> struct weak_samples {
+template<class Result,class Process=weak_box_pair> struct weak_samples {
     const model& sm;
     ew_inputs in;
-    std::map<std::pair<std::string,R>,weak_box_pair> processes;
+    std::map<std::pair<std::string,R>,Process> processes;
     std::map<std::tuple<std::string,R,R,R>,Result> seen;
     explicit weak_samples(const model& table):sm(table),in(model_ew_inputs(sm)) {}
     const Result& get(const std::string& field,R m,R E,R z) {
@@ -60,7 +60,7 @@ template<class Result> struct weak_samples {
         auto inputs=in;
         inputs.masses[6]=m;
         const auto& proc=processes.try_emplace(std::make_pair(field,m),sm,"e",field,inputs).first->second;
-        if constexpr (std::is_same_v<Result,weak_box_result>)
+        if constexpr (!std::is_same_v<Result,weak_product_result>)
             return seen.emplace(key,proc.evaluate(E*E,z)).first->second;
         else
             return seen.emplace(key,proc.products(E*E,z)).first->second;
@@ -83,6 +83,13 @@ void replay_moments(const model& sm,const ew_inputs& in,const std::string& field
     auto bind=[&](auto& self,Id id)->Id {
         if (memo.count(id)) return memo.at(id);
         auto n=a.node(id);
+        if (n.head=="LoopTadpole") {
+            require(n.args.size()==1,"Wrong tadpole argument count");
+            const auto w=eval(n.args.front()).real();
+            const auto name="weak"+std::to_string(id);
+            values[name]=uv?w:w*(1+std::log(in.scale*in.scale/w));
+            return memo[id]=a.atom(name);
+        }
         if (n.head=="LoopPairD" || n.head=="LoopPairC" || n.head=="LoopPairB") {
             const unsigned size=n.head=="LoopPairD"?4:n.head=="LoopPairC"?3:2;
             const unsigned start=2+size*(size-1)/2;

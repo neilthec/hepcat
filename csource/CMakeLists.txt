@@ -53,7 +53,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
     sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp sm_pair_vertex.cpp
-    sm_pair_closed.cpp sm_pair_weak_formula.cpp sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
+    sm_pair_closed.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
@@ -81,7 +81,7 @@ if(HEPCAT_QED_NLO OR HEPCAT_SM_PAIR)
     option(HEPCAT_COLLIER_QUAD "Use a COLLIER library compiled with binary128 tensor arithmetic" OFF)
 endif()
 if(HEPCAT_SM_PAIR)
-    add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+    add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -203,6 +203,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_weak_product_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm weak.e.b.-+-+.both mathematica)
     set_tests_properties(sm_weak_product_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairB")
+    add_test(NAME sm_weak_vertex_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm vertex.e.b.-+-+.both mathematica)
+    set_tests_properties(sm_weak_vertex_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopTadpole")
     add_test(NAME sm_closed_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm closed.e.t.-+-+.loop mathematica)
     set_tests_properties(sm_closed_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopRealPart")
@@ -238,6 +241,13 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-lower-madloop")
         add_test(NAME sm_weak_product_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --weak-products)
         set_tests_properties(sm_weak_product_cli PROPERTIES PASS_REGULAR_EXPRESSION "1.081601")
+        add_executable(test_sm_pair_weak_vertex ../tests/checks/sm-pair-weak-vertex.cpp)
+        target_link_libraries(test_sm_pair_weak_vertex PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_pair_weak_vertex COMMAND test_sm_pair_weak_vertex "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-vertex-reference"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/ew-weak-vertex-madloop")
+        add_test(NAME sm_weak_vertex_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs --weak-vertices)
+        set_tests_properties(sm_weak_vertex_cli PROPERTIES PASS_REGULAR_EXPRESSION "5.643733")
         add_executable(test_sm_pair_virtual ../tests/checks/sm-pair-virtual.cpp)
         target_link_libraries(test_sm_pair_virtual PRIVATE hepcat_sm_pair)
         add_test(NAME sm_pair_virtual COMMAND test_sm_pair_virtual "${HEPCAT_TEST_MODELS}"
