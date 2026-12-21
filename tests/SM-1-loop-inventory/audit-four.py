@@ -110,6 +110,10 @@ def sample_rows(path, family):
                     name = annihilation(b, f)
                 if name != family:
                     continue
+            elif group.startswith("neutrino-boson-"):
+                f = row["field"]
+                if " ".join(sorted([f, f.capitalize(), *row["process"]])) != family:
+                    continue
             elif group.startswith(("neutral-boson-", "neutral-elastic-")):
                 if " ".join(sorted(row["process"])) != family:
                     continue
@@ -199,6 +203,10 @@ def check_samples(path, family, entry):
         spins = 1 if path.name == "averaged.csv" else int(entry["spin_slots"])
         if count != 3*spins:
             raise ValueError(f"Incomplete boson pair comparison for {family} in {path}")
+    if path.parent.name.startswith("neutrino-boson-"):
+        spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
+        if count != 3*spins:
+            raise ValueError(f"Incomplete neutrino comparison for {family} in {path}")
     if path.parent.name.startswith("gluon-lepton-"):
         spins = (16 if path.name == "reference.csv" else
                  1 if path.name == "averaged.csv" else int(entry["spin_slots"]))

@@ -122,7 +122,7 @@ def card_values(slot, lepton, quark, scale):
     return values
 
 
-def generate_log(name,folder,p,mode,phase,variant,raw):
+def generate_log(name,folder,p,mode,phase,variant,raw,grid=GRID):
     card = Path(name,'Cards/MadLoopParams.dat')
     text = card.read_text()
     for k,v in dict(MLReductionLib=1,HelicityFilterLevel=0,
@@ -136,7 +136,7 @@ def generate_log(name,folder,p,mode,phase,variant,raw):
     card = card.with_name('param_card.dat')
     text = re.sub(r'(?m)# aS \(Note:.*$','# aS',card.read_text())
     card.write_text(re.sub(r'(?m)^(DECAY +\d+ +)\S+',r'\g<1>0.0',physical.set_card(text,p)))
-    data = ''.join(f'{E} {z}\n' for E,z in GRID)
+    data = ''.join(f'{E} {z}\n' for E,z in grid)
     exe = './check'+('_phase' if phase else '')+('' if variant=='native' else '_'+variant)
     with raw.open('w') as log:
         subprocess.run([exe],cwd=folder,input=data,text=True,check=True,

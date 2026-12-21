@@ -126,14 +126,25 @@ ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inp
     return evaluate_pair_nlo_expression(formula,sm,in,s,z);
 }
 
-static ct_value evaluate_tensor_expression(const amp_expression& formula,const model& sm,ew_inputs in,
+struct moment_detail::prepared_tensor::source {
+    Algebra algebra;
+    Id root;
+    explicit source(const amp_expression& f):root(validation_detail::import_expression(algebra,f)) {}
+};
+moment_detail::prepared_tensor::prepared_tensor(const amp_expression& f):p(std::make_shared<source>(f)) {}
+const Algebra& moment_detail::prepared_tensor::algebra() const {return p->algebra;}
+Id moment_detail::prepared_tensor::root() const {return p->root;}
+
+static ct_value evaluate_tensor_expression(const moment_detail::prepared_tensor& formula,
+                                          const model& sm,ew_inputs in,
                                           R s,R z,const std::map<std::string,ew_term>& shifts,
                                           std::optional<R> alpha_s={},
-                                          moment_detail::tensor_tables* event=nullptr) {
+                                          moment_detail::tensor_tables* event=nullptr,
+                                          const std::map<std::string,R>& inputs={}) {
     if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
-    Algebra a;
-    const auto root=validation_detail::import_expression(a,formula);
+    Algebra a(&formula.algebra());
+    const auto root=formula.root();
     validation::parameters pars;
     const auto values=alpha_s?symbolic::bindings(sm,in,*alpha_s):symbolic::bindings(sm,in);
     for (const auto& [key,x]:values) pars[key]=x;
@@ -149,6 +160,13 @@ static ct_value evaluate_tensor_expression(const amp_expression& formula,const m
     reader.projection=[&](const std::vector<Id>& args) {
         return moment_detail::spin_projection(reader)(args);
     };
+    for (const auto& [name,value]:inputs) {
+        if (name.compare(0,9,"LoopInput")!=0 || name.size()==9 || !std::isfinite(value) ||
+            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",9)!=name.npos ||
+            pars.count(name) || shifts.count(name))
+            throw std::invalid_argument("Expected a distinct finite LoopInput coefficient");
+        reader.cache[a.atom(name)]={value};
+    }
     for (auto& [name,k]:shifts) reader.cache[a.atom(name)]={k.finite,k.uv,k.ir,0,true};
     reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
         if (head=="LoopPairJ0" || head=="LoopPairJLog" ||
@@ -232,6 +250,18 @@ static ct_value evaluate_tensor_expression(const amp_expression& formula,const m
     return {{},v.uv,v.ir,v.finite};
 }
 
+static ct_value evaluate_tensor_expression(const amp_expression& formula,const model& sm,ew_inputs in,
+                                          R s,R z,const std::map<std::string,ew_term>& shifts,
+                                          std::optional<R> alpha_s={},
+                                          moment_detail::tensor_tables* event=nullptr) {
+    return evaluate_tensor_expression(moment_detail::prepared_tensor(formula),sm,in,s,z,shifts,alpha_s,event);
+}
+
+ct_value moment_detail::tensor_event::evaluate(const prepared_tensor& f,
+        const std::map<std::string,ew_term>& shifts,const std::map<std::string,R>& inputs) {
+    return evaluate_tensor_expression(f,sm,in,s,z,shifts,alpha_s,&tables,inputs);
+}
+
 ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
     return evaluate_tensor_expression(formula,sm,in,s,z,{});
 }
@@ -243,6 +273,11 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
 
 ct_value moment_detail::tensor_event::evaluate(const amp_expression& formula) {
     return evaluate_tensor_expression(formula,sm,in,s,z,{},alpha_s,&tables);
+}
+
+ct_value moment_detail::tensor_event::evaluate(const amp_expression& formula,
+        const std::map<std::string,ew_term>& shifts) {
+    return evaluate_tensor_expression(formula,sm,in,s,z,shifts,alpha_s,&tables);
 }
 
 static std::map<std::string,ew_term> three_pole_shifts(const model& sm,ew_inputs in,ew_sector sector) {

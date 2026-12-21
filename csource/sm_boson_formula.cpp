@@ -1,3 +1,4 @@
+#include "sm_neutrino_boson_links.hpp"
 #include "sm_boson_formula.hpp"
 #include "sm_gluon_fusion.hpp"
 #include "sm_neutral_boson.hpp"
@@ -235,6 +236,22 @@ Id cubic_product(symbolic_input& d,const std::array<ends,3>& legs,
 }
 } // namespace
 
+
+Id ew_detail::proper_triplet(const model& sm,Algebra& a,const std::array<triplet_leg,3>& u) {
+    scope context(a);
+    symbolic_input d(sm,a);
+    std::array<ends,3> legs;
+    std::array<Id,3> squared;
+    for (unsigned i=0;i<3;++i) {
+        legs[i].field=u[i].field;
+        squared[i]=u[i].square;
+        for (unsigned j=0;j<4;++j) {
+            legs[i].p[j]=scalar::get(u[i].momentum[j]);
+            legs[i].polarization[j]=scalar::get(u[i].polarization[j]);
+        }
+    }
+    return cubic_product(d,legs,squared,ew_sector::full);
+}
 
 // The same chord recursion closes a fourth massive matter link. Keep the
 // external invariants exact, especially zero determinants. Reconstructing

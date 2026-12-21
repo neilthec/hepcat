@@ -74,6 +74,7 @@
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_neutrino_boson.hpp"
 #include "sm_quark_pair.hpp"
 #include "sm_elastic_pair.hpp"
 #include "sm_semileptonic_current.hpp"
@@ -449,6 +450,14 @@ int main(int argc, char** argv) {
                 if (i<=j) rows.push_back({ "G",i,j });
             hepcat::sm_loop::write_cubic_zero_spinas(sm,rows,argv[4]);
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="neutrino-boson") {
+            if (argc!=7 || std::string(argv[5])!="--spinas")
+                throw std::invalid_argument("Use neutrino-boson AZ ne --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::export_neutrino_boson_spinas(sm,argv[3],argv[4],argv[6]);
+            std::cout<<"Neutrino amplitudes, linear polarizations and SPINAS client in "<<argv[6]<<'\n';
             return 0;
         }
         if (argc>2 && (std::string(argv[2])=="quark-pair" || std::string(argv[2])=="quark-current")) {

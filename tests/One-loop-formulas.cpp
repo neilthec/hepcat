@@ -49,6 +49,7 @@
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_neutrino_boson.hpp"
 #include "sm_quark_pair.hpp"
 #include "sm_elastic_pair.hpp"
 #include "sm_semileptonic_current.hpp"
@@ -137,6 +138,16 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="neutrinoboson") {
+        std::istringstream source(part);
+        std::string pair,nu,pol,kind;
+        if (!std::getline(source,pair,'.') || !std::getline(source,nu,'.') ||
+            !std::getline(source,pol,'.') || !std::getline(source,kind) ||
+            pol.size()!=2 || (kind!="loop" && kind!="tree"))
+            throw std::invalid_argument("Use neutrinoboson.Zh.ne.Lh.loop or neutrinoboson.ZZ.nm.xy.tree");
+        const auto x=sew_neutrino_boson(table,pair,nu,pol[0],pol[1]);
+        return compact(kind=="tree"?x.tree:x.loop,fmt);
+    }
     if (field=="quarkpair" || field=="quarkcurrent") {
         std::istringstream source(part);
         std::string beam,q,spins,kind,color;

@@ -3,6 +3,7 @@
 #include "sm_ew.hpp"
 #include "sm_pair_integrals.hpp"
 #include <map>
+#include <memory>
 
 namespace hepcat::sm_loop::moment_detail {
 // One event and scale. Polarization changes the coefficients but never
@@ -13,6 +14,16 @@ struct tensor_tables {
     std::map<std::vector<R>,pair_moments> higher;
     std::map<std::pair<R,R>,std::array<ct_value::number,2>> triangles;
 };
+// Import the exact expression once. No numerical bindings are stored
+// in this object, so it may be shared among events, spins and scales.
+class prepared_tensor {
+    struct source;
+    std::shared_ptr<const source> p;
+public:
+    explicit prepared_tensor(const amp_expression&);
+    const Algebra& algebra() const;
+    std::uint32_t root() const;
+};
 class tensor_event {
     const model& sm;
     ew_inputs in;
@@ -22,5 +33,8 @@ public:
     tensor_event(const model& m,ew_inputs params,long double square,long double cosine,long double strong)
         :sm(m),in(params),s(square),z(cosine),alpha_s(strong) {}
     ct_value evaluate(const amp_expression&);
+    ct_value evaluate(const amp_expression&,const std::map<std::string,ew_term>& shifts);
+    ct_value evaluate(const prepared_tensor&,const std::map<std::string,ew_term>& shifts={},
+                      const std::map<std::string,long double>& inputs={});
 };
 } // namespace hepcat::sm_loop::moment_detail

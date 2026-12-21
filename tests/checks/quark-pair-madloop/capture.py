@@ -48,12 +48,13 @@ def capture(folder,unit,prefix):
     return text
 
 
-def compile_both(name,folder,prefix):
+def compile_both(name,folder,prefix,driver=None):
     lines = Path(name+'.build').read_text().splitlines()
     cmd, = [shlex.split(line) for line in lines if '-o check check_sa.o ' in line]
     for unit in ('check_sa','CT_interface','loop_matrix','mp_compute_loop_coefs'):
         stem = unit+'_complex'
-        (folder/(stem+'.f')).write_text(capture(folder,unit,prefix))
+        text = driver if unit=='check_sa' and driver else capture(folder,unit,prefix)
+        (folder/(stem+'.f')).write_text(text)
         subprocess.run([cmd[0],'-fPIC','-ffixed-line-length-132','-c',stem+'.f'],
                        cwd=folder,check=True)
         cmd[cmd.index(unit+'.o')] = stem+'.o'

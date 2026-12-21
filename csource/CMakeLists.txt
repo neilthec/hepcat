@@ -70,6 +70,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_gluon_lepton.cpp sm_gluon_lepton_spinas.cpp sm_neutral_boson_spinas.cpp sm_gluon_fusion_spinas.cpp sm_gluon_current_spinas.cpp
     sm_leptonic_current_formula.cpp sm_leptonic_current_spinas.cpp
     sm_semileptonic_current_formula.cpp sm_semileptonic_current_spinas.cpp
+    sm_neutrino_boson_formula.cpp sm_neutrino_boson_spinas.cpp
     sm_quark_pair_formula.cpp sm_quark_pair_spinas.cpp
     sm_elastic_pair_formula.cpp sm_elastic_pair_spinas.cpp
     sm_pair_gluon.cpp sm_pair_exchange_formula.cpp sm_pair_charged_exchange.cpp
@@ -101,7 +102,7 @@ endif()
 if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
         sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_ww_virtual.cpp
-        sm_neutral_boson_point.cpp sm_gluon_fusion_point.cpp sm_gluon_current_point.cpp sm_quark_pair.cpp sm_elastic_pair.cpp sm_semileptonic_current.cpp sm_leptonic_current.cpp sm_pair_exchange.cpp sm_neutral_pair.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+        sm_neutral_boson_point.cpp sm_gluon_fusion_point.cpp sm_gluon_current_point.cpp sm_neutrino_boson.cpp sm_quark_pair.cpp sm_elastic_pair.cpp sm_semileptonic_current.cpp sm_leptonic_current.cpp sm_pair_exchange.cpp sm_neutral_pair.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -253,6 +254,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_gluon_current_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm gluoncurrent.gZ.xxty.f mathematica)
     set_tests_properties(sm_gluon_current_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
+    add_test(NAME sm_neutrino_boson_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm neutrinoboson.Ah.ne.xh.loop mathematica)
+    set_tests_properties(sm_neutrino_boson_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairMoment")
     add_test(NAME sm_quark_pair_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm quarkpair.u.c.-+-+.qcd.8 mathematica)
     set_tests_properties(sm_quark_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
@@ -348,6 +352,16 @@ if(BUILD_TESTING)
         add_test(NAME sm_gluon_current COMMAND test_sm_gluon_current "${HEPCAT_TEST_MODELS}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
         set_tests_properties(sm_gluon_current PROPERTIES TIMEOUT 1500)
+        add_executable(test_sm_neutrino_boson ../tests/checks/sm-neutrino-boson.cpp)
+        target_link_libraries(test_sm_neutrino_boson PRIVATE hepcat_sm_pair)
+        if(SPINAS_ROOT)
+            set(nu_boson_suite quick)
+        else()
+            set(nu_boson_suite all)
+        endif()
+        add_test(NAME sm_neutrino_boson COMMAND test_sm_neutrino_boson "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks" "${nu_boson_suite}")
+        set_tests_properties(sm_neutrino_boson PROPERTIES TIMEOUT 2400)
         add_executable(test_sm_quark_pair ../tests/checks/sm-quark-pair.cpp)
         target_link_libraries(test_sm_quark_pair PRIVATE hepcat_sm_pair)
         if(SPINAS_ROOT)
@@ -405,6 +419,10 @@ if(BUILD_TESTING)
                 "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
                 "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-gluon-current-spinas.cmake")
             set_tests_properties(sm_gluon_current_spinas PROPERTIES TIMEOUT 1500)
+            add_test(NAME sm_neutrino_boson_spinas COMMAND ${CMAKE_COMMAND}
+                "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-neutrino-boson-spinas.cmake")
+            set_tests_properties(sm_neutrino_boson_spinas PROPERTIES TIMEOUT 2400)
             add_test(NAME sm_quark_pair_spinas COMMAND ${CMAKE_COMMAND}
                 "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
                 "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-quark-pair-spinas.cmake")
