@@ -649,6 +649,11 @@ if(BUILD_TESTING)
     add_executable(test_sm_counterterms ../tests/checks/sm-counterterms.cpp)
     target_link_libraries(test_sm_counterterms PRIVATE hepcat_sm_loop)
     add_test(NAME sm_counterterms COMMAND test_sm_counterterms "${HEPCAT_TEST_MODELS}")
+    add_executable(test_sm_model_defaults ../tests/checks/sm-model-defaults.cpp)
+    target_link_libraries(test_sm_model_defaults PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_model_defaults COMMAND ${CMAKE_COMMAND}
+        "-DMODELS=${HEPCAT_TEST_MODELS}" "-DCHECK=$<TARGET_FILE:test_sm_model_defaults>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-model-defaults.cmake")
     add_executable(test_sm_ew ../tests/checks/sm-ew.cpp)
     target_link_libraries(test_sm_ew PRIVATE hepcat_sm_loop)
     add_test(NAME sm_ew_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ew)

@@ -20,7 +20,10 @@ struct vector_scattering {
         std::vector<std::complex<double>> scalar_exchange; // included in helicities
         double averaged = 0; // No identical-particle factor or flux.
     };
-    explicit vector_scattering(const model& sm,double mz=91.1876,double mw=80.4,double mh=125);
+    explicit vector_scattering(const model& sm);
+    vector_scattering(const model& sm,double mz);
+    vector_scattering(const model& sm,double mz,double mw);
+    vector_scattering(const model& sm,double mz,double mw,double mh);
     result evaluate(const std::string& labels, const qed_nlo::event& momenta,
                     double alpha, double alpha_s, const masses& m,
                     bool alternate=false) const;

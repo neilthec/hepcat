@@ -162,14 +162,15 @@ ctest --test-dir "$b" -R '^higgs_' --output-on-failure
 ```
 
 The [example program](../../tests/SM-1-loop.cpp) uses stable particles with
-masses of 125, 173 and 80.4 GeV for the Higgs, top and W. To use the routines
-in a C++ program, include `model.hpp`, `higgs_top.hpp` and `higgs_vector.hpp`
+masses of 125, 172.5 and 80.385 GeV for the Higgs, top and W from model 1. To use the routines
+in a C++ program, include `model.hpp`, `higgs_top.hpp` `higgs_vector.hpp` and `sm_ew.hpp`
 and link the CMake target `hepcat_sm_loop`.
 
 ```cpp
 hepcat::model sm("models", 1, "SM");
-const auto top = hepcat::sm_loop::higgs_top(sm, 125, 173, 64);
-const auto w = hepcat::sm_loop::higgs_vector(sm, 125, 80.4L, 64);
+const auto p = hepcat::sm_loop::model_ew_inputs(sm);
+const auto top = hepcat::sm_loop::higgs_top(sm, p.mh, p.masses[0], 64);
+const auto w = hepcat::sm_loop::higgs_vector(sm, p.mh, p.mw, 64);
 const auto sum = top.weighted + w.weighted;
 ```
 
@@ -191,10 +192,10 @@ The width from these two contributions alone is
 
 | Contribution | Signed form factor at the example point |
 | --- | ---: |
-| Top, unit charge and color | −1.376261150027 |
-| Top with color, electric charge and Yukawa normalization | −1.835014866703 |
-| W | 8.323240710457 |
-| Sum | 6.488225843754 |
+| Top, unit charge and color | −1.376524945473 |
+| Top with color, electric charge and Yukawa normalization | −1.835366593964 |
+| W | 8.324015956811 |
+| Sum | 6.488649362846 |
 
 The complex `form_factor` has the model weights stripped. Use `weighted`
 to combine contributions coherently. The remaining helicity and Ward
@@ -267,19 +268,20 @@ cancellation of poles. The same integral as in the two-photon case now
 has denominator 1 − (mh² xy + mz² y(1−x−y))/m² − i0.
 
 ```cpp
-#include "higgs_decay.hpp"
+#include "sm_radiative_higgs.hpp"
 #include <iostream>
 
 hepcat::model sm("models", 1, "SM");
-hepcat::sm_loop::higgs_inputs p;
+auto p = hepcat::sm_loop::model_higgs_inputs(sm);
 auto result = hepcat::sm_loop::higgs_decay(sm, p, "za");
 for (const auto& [species, term] : result.terms)
     std::cout << species << ' ' << term << '\n';
 std::cout << result.form_factor << ' ' << result.width << '\n';
 ```
 
-The defaults in [higgs_decay.hpp](../../csource/higgs_decay.hpp) are
-fixed numerical examples. The electromagnetic and strong couplings and
+The command line and this example read the elementary model.
+Constructing `higgs_inputs{}` explicitly gives the separate fixed input
+set in [higgs_decay.hpp](../../csource/higgs_decay.hpp). The electromagnetic and strong couplings and
 the vev are independent inputs. Set them consistently with the desired
 scheme. The weak angle uses cos θ = mw/mz. Supply the 15 numbers after
 the channel in this order to reproduce a given point.
@@ -288,13 +290,13 @@ the channel in this order to reproduce a given point.
 mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau
 ```
 
-A zero fermion mass eliminates that Yukawa coupling. The example gives
+A zero fermion mass eliminates that Yukawa coupling. Model 1 gives
 
 | Decay | Sum in GeV² | Partial width in GeV |
 |---|---:|---:|
-| aa | 0.116762241734 | 9.29164396926e-6 |
-| gg | 2.37577720924 | 1.89058343268e-4 |
-| za | 0.0810520267483 | 6.03490951689e-6 |
+| aa | 0.137182892837 | 1.09166677513e-5 |
+| gg | 1.72462664149 | 1.37241427491e-4 |
+| za | 0.0935834952227 | 6.94978313215e-6 |
 
 These are leading loop-induced rates. They do not include higher-order
 corrections or running masses. The [fermion test](../../tests/checks/higgs-zgamma-fermion.cpp)
@@ -353,7 +355,7 @@ experimental and has not undergone the four-point MadLoop validation.
 The same interface accepts ggzz, ggww and gghh. The output contains
 36 helicities for two massive vectors and four for two scalars. For ggww,
 put W+ before W-. Set the Higgs mass with the fourth constructor argument
-(default 125 GeV). The charged-current calculation uses the three diagonal
+(from the model if omitted). The charged-current calculation uses the three diagonal
 quark doublets with identity mixing. A transition changes both the mass
 in the spin sum and the mass in the argument of the tensor integral.
 For a scalar insertion neither end is flipped. A massless quark has zero

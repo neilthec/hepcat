@@ -28,7 +28,9 @@ struct product_result {
 // coefficients with specified open dyads, without an external phase.
 class boson_loops {
   public:
-    explicit boson_loops(const model&,ew_inputs={},long double alpha_s=.118L);
+    explicit boson_loops(const model& m):boson_loops(m,model_ew_inputs(m),model_alpha_s(m)) {}
+    boson_loops(const model& m,ew_inputs in):boson_loops(m,in,model_alpha_s(m)) {}
+    boson_loops(const model&,ew_inputs,long double alpha_s);
     product_result proper(const std::vector<boson_end>&, product_options = {}) const;
     // Connected all-Higgs product, including the internal two-point
     // insertions. The tree variation supplies the on-shell counterterms.

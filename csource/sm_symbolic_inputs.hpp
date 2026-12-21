@@ -178,8 +178,8 @@ struct inputs {
 
 // Numerical substitution is a separate operation. The symbolic constructor
 // above does not consult parameter values or sample a coupling.
-inline std::map<std::string,long double> bindings(const model& sm,ew_inputs in={},
-                                                  long double alpha_s=.118L) {
+inline std::map<std::string,long double> bindings(const model& sm,ew_inputs in,
+                                                  long double alpha_s) {
     using R=long double;
     for (R x:{in.mw,in.mz,in.mh,in.scale,in.alpha})
         if (!(x>0 && std::isfinite(x))) throw std::invalid_argument("Invalid SM input");
@@ -206,4 +206,10 @@ inline std::map<std::string,long double> bindings(const model& sm,ew_inputs in={
     return values;
 }
 
+inline std::map<std::string,long double> bindings(const model& sm,ew_inputs in) {
+    return bindings(sm,in,model_alpha_s(sm));
+}
+inline std::map<std::string,long double> bindings(const model& sm) {
+    return bindings(sm,model_ew_inputs(sm));
+}
 } // namespace hepcat::sm_loop::symbolic

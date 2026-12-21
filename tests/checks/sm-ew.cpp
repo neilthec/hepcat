@@ -241,7 +241,9 @@ int main(int argc,char** argv) try {
     require(argc==3,"Expected models and checks directories");
     hepcat::model sm(argv[1],1,"SM",4);
     std::cout<<std::setprecision(10);
-    reference(electroweak(sm),argv[2]);
+    // The precision reference was generated with the explicit benchmark
+    // input set, not the current model file.
+    reference(electroweak(sm,ew_inputs{}),argv[2]);
     poles(sm,{});
     fermion_check(sm);
     ew_inputs other;

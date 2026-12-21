@@ -22,6 +22,8 @@ struct ew_inputs {
 // Read the masses and electric coupling in this model scope. The default
 // dimensional scale is the model Z mass, independent of any running-mass Q.
 ew_inputs model_ew_inputs(const model&);
+// Use the model's GG rather than a separate running-coupling input.
+long double model_alpha_s(const model&);
 
 enum class ew_channel { aa, az, zz, ww, hh };
 enum class ew_sector { bosons, fermions, full };
@@ -59,7 +61,8 @@ struct ew_constants {
 // The unsubtracted insertion excludes a separate one-point attachment.
 class electroweak {
   public:
-    explicit electroweak(const model&, ew_inputs = {});
+    explicit electroweak(const model& sm):electroweak(sm,model_ew_inputs(sm)) {}
+    electroweak(const model&, ew_inputs);
     const ew_inputs& inputs() const { return in; }
     ew_self_energy self_energy(ew_channel,long double s,ew_sector=ew_sector::full) const;
     ew_projection fermion_values(ew_channel,long double s) const;

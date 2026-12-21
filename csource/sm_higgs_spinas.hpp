@@ -16,7 +16,8 @@ namespace hepcat::sm_loop {
 // amplitudes have a common overall i removed, as in the signed comparisons.
 class higgs_spinas final : public spinas::process {
   public:
-    explicit higgs_spinas(const model& sm, ew_inputs in = {}) : sm_(sm), in_(in) {}
+    explicit higgs_spinas(const model& sm) : higgs_spinas(sm,model_ew_inputs(sm)) {}
+    higgs_spinas(const model& sm, ew_inputs in) : sm_(sm), in_(in) {}
 
     void set_momenta(const ldouble p1[4], const ldouble p2[4],
                      const ldouble p3[4], const ldouble p4[4]) override {

@@ -1,4 +1,6 @@
 #include "sm_scattering.hpp"
+#include "sm_ew.hpp"
+#include <optional>
 #include "higgs_top.hpp"
 #include "higgs_decay.hpp"
 #include "validation_numeric.hpp"
@@ -11,6 +13,12 @@
 #include <stdexcept>
 
 namespace hepcat::sm_loop {
+vector_scattering::vector_scattering(const model& sm)
+    :vector_scattering(sm,model_ew_inputs(sm).mz) {}
+vector_scattering::vector_scattering(const model& sm,double mz)
+    :vector_scattering(sm,mz,model_ew_inputs(sm).mw) {}
+vector_scattering::vector_scattering(const model& sm,double mz,double mw)
+    :vector_scattering(sm,mz,mw,model_ew_inputs(sm).mh) {}
 vector_scattering::vector_scattering(const model& sm,double mz,double mw,double mh)
   : mz_(mz),mw_(mw),mh_(mh),sm_(sm) {
     if (!(mh>0 && std::isfinite(mh)))
@@ -167,14 +175,16 @@ namespace {
 using engine=hepcat::sm_loop::vector_scattering;
 engine::result evaluate_gg(const char* directory,const double* p,double alpha,
                            double alpha_s,const double* mass, const char* labels="ggaa",
-                           double mz=91.1876,double mw=80.4,double mh=125) {
+                           std::optional<double> mz={},std::optional<double> mw={},std::optional<double> mh={}) {
     if (!directory || !p || !mass) throw std::invalid_argument("Missing gg input");
     // Keep only the validated couplings, never cache a phase-space point.
     thread_local std::string loaded;
     thread_local std::unique_ptr<engine> process;
-    thread_local double old_z=0, old_w=0, old_h=0;
+    thread_local std::optional<double> old_z,old_w,old_h;
     if (!process || loaded!=directory || mz!=old_z || mw!=old_w || mh!=old_h) {
-        process=std::make_unique<engine>(hepcat::model(directory,1,"SM"),mz,mw,mh);
+        const hepcat::model sm(directory,1,"SM");
+        const auto in=hepcat::sm_loop::model_ew_inputs(sm);
+        process=std::make_unique<engine>(sm,mz.value_or(in.mz),mw.value_or(in.mw),mh.value_or(in.mh));
         old_z=mz; old_w=mw; old_h=mh;
         loaded=directory;
     }

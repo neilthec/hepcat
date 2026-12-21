@@ -598,7 +598,7 @@ four_fermion_result evaluate_four_fermion(const four_fermion_formula& formula,co
     sm_counterterms::matter shifts;
     for (const auto& p:sm.particles()) if (p.spin2==1)
         shifts[p.name]=matter.on_shell(p.name,fermion_sector::weak);
-    const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
+    const sm_counterterms ct(sm,in,ew,model_alpha_s(sm),{},shifts);
     const auto& f=formula.first;
     const auto& g=formula.second;
     for (const auto& name:formula.light)
@@ -662,7 +662,7 @@ neutral_result evaluate_neutral_exchange(const neutral_formula& formula,const mo
     sm_counterterms::matter shifts;
     for (const auto& p:sm.particles()) if (p.spin2==1)
         shifts[p.name]=matter.on_shell(p.name,fermion_sector::weak);
-    const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
+    const sm_counterterms ct(sm,in,ew,model_alpha_s(sm),{},shifts);
     check(ct.mass(f.name).tree==C{},"Neutral current requires a massless external fermion");
     evaluator eval(s,in.scale,ct,ew,shifts.at(f.name));
     auto end=[&](const neutral_end& x) {
@@ -700,7 +700,7 @@ charged_result evaluate_charged_exchange(const charged_formula& formula,const mo
     sm_counterterms::matter shifts;
     for (const auto& p:sm.particles()) if (p.spin2==1)
         shifts[p.name]=matter.on_shell(p.name,fermion_sector::electroweak);
-    const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
+    const sm_counterterms ct(sm,in,ew,model_alpha_s(sm),{},shifts);
     check(ct.mass(f.name).tree==C{} && ct.mass(formula.partner).tree==C{},
           "Charged current requires two massless fermions");
     evaluator eval(s,in.scale,ct,ew,shifts.at(f.name));
@@ -795,7 +795,7 @@ massive_current_detail::pair_ends massive_current_detail::evaluate_pair_ends(
     sm_counterterms::matter shifts;
     for (const auto& p:sm.particles()) if (p.spin2==1)
         shifts[p.name]=matter.on_shell(p.name,neutral?fermion_sector::weak:fermion_sector::electroweak);
-    const sm_counterterms ct(sm,in,ew,.118L,{},shifts);
+    const sm_counterterms ct(sm,in,ew,model_alpha_s(sm),{},shifts);
     const R m=ct.mass(f.field).tree.real(),M=ct.mass(f.partner).tree.real();
     const R V=std::sqrt(s);
     const bool incoming=M>m+V;

@@ -19,8 +19,10 @@ class boson_formula {
     amp_expression finite() const;
     amp_expression uv(std::size_t) const;
     amp_expression finite(std::size_t) const;
-    product_result evaluate(const std::vector<boson_end>&,ew_inputs={},
-                            loop_sewing::integral::settings={},long double alpha_s=.118L) const;
+    product_result evaluate(const std::vector<boson_end>&) const;
+    product_result evaluate(const std::vector<boson_end>&,ew_inputs,loop_sewing::integral::settings={}) const;
+    product_result evaluate(const std::vector<boson_end>&,ew_inputs,
+                            loop_sewing::integral::settings,long double alpha_s) const;
   private:
     struct data;
     std::shared_ptr<const data> storage;

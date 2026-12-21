@@ -48,7 +48,7 @@ void inclusive(const model& sm,const open_line& h,const open_line& z) {
         const R M=line->scalar?in.mh:in.mz;
         in.masses[1]=m;
         in.scale=M;
-        const auto p=inclusive_pair(*line,sm,M*M,in);
+        const auto p=inclusive_pair(*line,sm,M*M,in,.118L);
         const R correction=p.virtual_finite+p.soft_finite+p.real_remainder;
         if (line->scalar)
             check("scalar inclusive",correction,reference(std::sqrt(1-4*m*m/(M*M))),3.e-10L);
@@ -68,7 +68,7 @@ void analytic(const model& sm) {
     const auto a=sew_open_line(sm,"e","A.+",fermion_sector::qed);
     ew_inputs in;
     for (const auto* line:{&z,&a}) {
-        const auto x=evaluate_open_line(*line,sm,0,in);
+        const auto x=evaluate_open_line(*line,sm,0,in,.118L);
         check("charge",x.primary.finite+x.mass*x.momentum.finite,0);
         check("magnetic",-x.mass*x.momentum.finite,2);
         check("charge pole",x.primary.single_pole,0);
@@ -104,7 +104,7 @@ void analytic(const model& sm) {
     for (const std::string field:{"u","d","e"}) {
         const auto sector=field=="e"?fermion_sector::qed:fermion_sector::qcd;
         const auto f=sew_open_line(sm,field,"Z",sector);
-        const auto u=inclusive_pair(f,sm,in.mz*in.mz,in);
+        const auto u=inclusive_pair(f,sm,in.mz*in.mz,in,.118L);
         const auto v=inclusive_pair(f,sm,in.mz*in.mz,in,.118L,.001L);
         check("light cutoff",u.width/u.born_width,v.width/v.born_width);
         check("light limit",u.width/u.born_width,
@@ -112,7 +112,7 @@ void analytic(const model& sm) {
     }
     for (const std::string field:{"u","c"}) {
         const auto w=sew_open_line(sm,field,field=="u"?"d":"s","W-");
-        const auto x=inclusive_transition(w,sm,in.mw*in.mw,false,in);
+        const auto x=inclusive_transition(w,sm,in.mw*in.mw,false,in,.118L);
         const auto y=inclusive_transition(w,sm,in.mw*in.mw,false,in,.118L,.03L,192);
         check("light quadrature",x.width/x.born_width,y.width/y.born_width);
         if (field=="u") check("light limit",x.width/x.born_width,1+.118L/pi,5.e-8L);

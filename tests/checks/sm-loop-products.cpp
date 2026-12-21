@@ -148,7 +148,7 @@ void photons(const hepcat::model& sm,const ew_inputs& in,ew_sector sector) {
         const auto gg=products.proper({{"h",momentum(-m,0,0,0),{}},
             {"G.+",k,momentum(0,u,iu,0)},{"G.+",j,momentum(0,-u,iu,0)}},opt);
         const auto gluons=higgs_fermion(sm,"t",m,in.masses[0],48,true);
-        const R gnorm=4*pi*v/(.118L*m*m);
+        const R gnorm=4*pi*v/(model_alpha_s(sm)*m*m);
         compare(gg.loop.uv*gnorm,0,"Top hgg UV");
         compare(gg.loop.finite*gnorm,gluons.weighted,"Top hgg finite");
     }

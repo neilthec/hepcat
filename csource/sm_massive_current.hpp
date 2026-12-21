@@ -51,7 +51,7 @@ struct massive_current_options {
     bool virtual_only=false;
 };
 massive_current_result evaluate_massive_current(const massive_current_formula&,const model&,
-                                               ew_inputs={},massive_current_options={});
+                                               ew_inputs,massive_current_options={});
 
 namespace massive_current_detail {
 // Invariant coefficients before choosing a physical decay or a
@@ -72,5 +72,11 @@ pair_ends evaluate_pair_ends(const massive_current_formula&,const model&,
 massive_current_formula sew_massive_exchange(const model&,const std::string& field,
                                               const std::string& boson);
 massive_current_result evaluate_massive_exchange(const massive_current_formula&,const model&,
-                                                long double s,ew_inputs={},massive_current_options={});
+                                                long double s,ew_inputs,massive_current_options={});
+inline massive_current_result evaluate_massive_current(const massive_current_formula& f,const model& m) {
+    return evaluate_massive_current(f,m,model_ew_inputs(m));
+}
+inline massive_current_result evaluate_massive_exchange(const massive_current_formula& f,const model& m,long double s) {
+    return evaluate_massive_exchange(f,m,s,model_ew_inputs(m));
+}
 } // namespace hepcat::sm_loop

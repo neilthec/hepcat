@@ -67,7 +67,13 @@ class sm_counterterms {
 
     // Select only closed fermion loops in the electroweak products. Open
     // fermion shifts then vanish. Strong shifts are optional and explicit.
-    static sm_counterterms closed_fermions(const model&,ew_inputs={},long double alpha_s=.118L,
+    static sm_counterterms closed_fermions(const model& m) {
+        return closed_fermions(m,model_ew_inputs(m),model_alpha_s(m));
+    }
+    static sm_counterterms closed_fermions(const model& m,ew_inputs in) {
+        return closed_fermions(m,in,model_alpha_s(m));
+    }
+    static sm_counterterms closed_fermions(const model&,ew_inputs,long double alpha_s,
                                            qcd_constants={});
 
     ct_value parameter(const std::string& name) const;

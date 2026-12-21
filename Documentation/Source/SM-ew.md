@@ -25,8 +25,8 @@ spin-one contribution to the photon slope.
 int main() {
     using namespace hepcat::sm_loop;
     hepcat::model sm("models", 1, "SM", 4);
-    ew_inputs p;
-    electroweak ew(sm, p);
+    electroweak ew(sm);
+    const auto& p = ew.inputs();
     auto photon = ew.self_energy(ew_channel::aa, 0, ew_sector::bosons);
     std::cout << photon.transverse.slope.finite << '\n';
     auto shifts = ew.on_shell();
@@ -35,8 +35,8 @@ int main() {
 }
 ~~~
 
-The bosonic photon slope is −0.00145699316. The complete finite W
-mass-squared subtraction is about 91.2679 GeV² with the defaults.
+With model 1 the bosonic photon slope is −0.00152192503. The complete
+finite W mass-squared subtraction is about 91.7528 GeV².
 Only the real part of the subtracted insertion vanishes at the pole.
 Use the same input mass to form its square so a neighboring invariant
 does not replace the regulated soft limit.
@@ -88,9 +88,12 @@ sums on a cut alone cannot fix them. The real poles, residues, mixing
 zeros and electric charge fix the reported subtractions. At nonzero
 charged masses the charge uses the Thomson limit. For each exactly
 massless charged species the corresponding real vacuum polarization
-at $M_Z^2$ replaces the singular zero-momentum subtraction. The defaults
-are reproducible test inputs, without widths or a phenomenological fit
-to light-quark vacuum polarization.
+at $M_Z^2$ replaces the singular zero-momentum subtraction. Calls with a model alone read masses and couplings
+from that model. The scale defaults to its Z mass. To vary the scale,
+start from `auto p = model_ew_inputs(sm);`, update `p.scale` and pass
+`electroweak(sm,p)`. An explicit `ew_inputs{}` selects the separate
+numerical test inputs in `sm_ew.hpp`. Both use zero widths and omit a
+phenomenological fit to light-quark vacuum polarization.
 
 ## Independent checks and limitations
 

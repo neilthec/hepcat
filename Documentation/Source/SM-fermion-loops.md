@@ -73,8 +73,7 @@ Include the following code in a C++ program linked with
 int main() {
     using namespace hepcat::sm_loop;
     hepcat::model sm("models",1,"SM",4);
-    ew_inputs inputs;
-    fermion_loop calculate(sm,inputs,0.118L);
+    fermion_loop calculate(sm);
     const auto top=calculate.on_shell("t",fermion_sector::electroweak);
     std::cout << top.mass.uv << ' ' << top.mass.finite << '\n';
     const auto electron=calculate.renormalized("e",-100,fermion_sector::qed);
@@ -86,6 +85,11 @@ Use particle names from `models/prtcls1.mdl`, e.g. `t`, `e`, `ne`. The
 fermion mass order in `ew_inputs` is `t,b,c,s,u,d,e,m,l`. The neutrino
 masses are zero. All mass inputs and the subtraction scale have the
 same units. The invariant argument is the squared momentum.
+The one-argument constructor reads `model_ew_inputs(sm)` and
+`model_alpha_s(sm)`, with the latter defined by \(G_G^2/(4\pi)\) for the
+model parameter `GG`. Supplying just the electroweak inputs still
+uses the model's strong coupling. The same defaults apply to
+`evaluate_fermion` and `sm_counterterms::closed_fermions`.
 
 The last argument of each evaluation selects the contributions.
 

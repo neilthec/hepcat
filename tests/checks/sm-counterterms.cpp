@@ -102,7 +102,7 @@ void higgs(const sm_counterterms& ct,const ew_constants& d,const ew_inputs& in,
 
 void neutral(const model& sm,const sm_counterterms& ct,const ew_constants& d,const ew_inputs& in) {
     const auto e=ct.parameter("EE"),s=ct.parameter("SW"),c=ct.parameter("CW");
-    const auto electron=fermion_loop(sm,in).on_shell("e");
+    const auto electron=fermion_loop(sm,in,.118L).on_shell("e");
     const auto z=e*ct.parameter("gRe")/(2*s*c);
     // Right-handed electron on the particle square and antiparticle angle
     // ends. At fixed open dyad the photon and Z couplings are -e and e*s/c.
@@ -183,7 +183,7 @@ void strong(const model& sm,const generation::matched_vertices& blocks) {
     // cancelling UV and IR poles. Retain their separate coefficients.
     ew_inputs light;
     light.masses[4]=0;
-    const auto f=fermion_loop(sm,light).on_shell("u",fermion_sector::qcd);
+    const auto f=fermion_loop(sm,light,.118L).on_shell("u",fermion_sector::qcd);
     matter["u"]=f;
     const sm_counterterms massless(sm,light,{},.118L,{},matter);
     const auto vertex=massless.insert({{"u",ct_end::angle},{"U",ct_end::square},{"Z"}},
@@ -234,7 +234,7 @@ void symbolic(const model& sm,const generation::matched_vertices& blocks) {
                 const auto angle=ct_end::angle, square=ct_end::square;
                 const auto amplitude=ct.insert({{"ne",angle},{"Ne",square},{"nm",angle},{"Nm",square}},
                     [&](const ends&) { return direct.tree+symbolic; });
-                const auto f=fermion_loop(sm,in);
+                const auto f=fermion_loop(sm,in,.118L);
                 compare("Neutral current with external ends",amplitude,
                         direct.tree*(1+expected+w(f.on_shell("ne").left)+w(f.on_shell("nm").left)));
                 std::cout<<"Neutral tree "<<direct.tree<<", parameter variation UV "<<symbolic.uv
@@ -260,11 +260,11 @@ void run(const model& sm) {
     compare("Explicit strong variation",
             ct.insert({{"G.+"},{"G.-"},{"G.+"}},[&](const ends&) {return ct.parameter("GG");}),
             std::sqrt(4*std::acos(-1.L)*.118L)*(1+V::variation(qcd.coupling)+1.5L*V::variation(qcd.gluon)));
-    const auto top=fermion_loop(sm,in).on_shell("t");
+    const auto top=fermion_loop(sm,in,.118L).on_shell("t");
     compare("Top mass",ct.mass("T"),in.masses[0]+V::variation(top.mass));
     const auto charged=ct.insert({{"t",ct_end::angle},{"B",ct_end::square},{"W-"}},
                                  [&](const ends&) { return ct.parameter("EE")/ct.parameter("SW"); });
-    const auto bottom=fermion_loop(sm,in).on_shell("b");
+    const auto bottom=fermion_loop(sm,in,.118L).on_shell("b");
     compare("Charged current",charged,(ct.parameter("EE").tree/ct.parameter("SW").tree)
             *(1+V::variation(d.weak)+.5L*(V::variation(top.left)+V::variation(bottom.left)+V::variation(d.ww))));
     neutral(sm,ct,d,in);

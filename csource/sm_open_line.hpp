@@ -39,7 +39,7 @@ struct evaluated_line {
     open_value primary, axial, momentum, axial_momentum;
 };
 evaluated_line evaluate_open_line(const open_line&,const model&,long double s,
-                                  ew_inputs={},long double alpha_s=.118L);
+                                  ew_inputs,long double alpha_s);
 
 // Singlet pair in its rest frame, x = cosine of the emission angle.
 // The local soft factor is W/E_g^2 before multiplying g^2 C and Born.
@@ -72,13 +72,31 @@ line_interference annihilation_projection(const evaluated_line&,long double cosi
 struct pair_rate {
     long double born_width, virtual_finite, soft_finite, real_remainder, width;
 };
-pair_rate inclusive_pair(const open_line&,const model&,long double s,ew_inputs={},
-                         long double alpha_s=.118L,long double cutoff_fraction=1);
+pair_rate inclusive_pair(const open_line&,const model&,long double s,ew_inputs,
+                         long double alpha_s,long double cutoff_fraction=1);
 
 // A color-singlet vector decay (false), or its crossed fermion decay
 // (true). The two fermions must both have a positive pole mass.
 pair_rate inclusive_transition(const open_line&,const model&,long double s,
-                               bool incoming_fermion,ew_inputs={},long double alpha_s=.118L,
+                               bool incoming_fermion,ew_inputs,long double alpha_s,
                                long double cutoff_fraction=1,unsigned order=96);
 
+inline evaluated_line evaluate_open_line(const open_line& f,const model& m,long double s,ew_inputs in) {
+    return evaluate_open_line(f,m,s,in,model_alpha_s(m));
+}
+inline evaluated_line evaluate_open_line(const open_line& f,const model& m,long double s) {
+    return evaluate_open_line(f,m,s,model_ew_inputs(m));
+}
+inline pair_rate inclusive_pair(const open_line& f,const model& m,long double s,ew_inputs in) {
+    return inclusive_pair(f,m,s,in,model_alpha_s(m));
+}
+inline pair_rate inclusive_pair(const open_line& f,const model& m,long double s) {
+    return inclusive_pair(f,m,s,model_ew_inputs(m));
+}
+inline pair_rate inclusive_transition(const open_line& f,const model& m,long double s,bool incoming,ew_inputs in) {
+    return inclusive_transition(f,m,s,incoming,in,model_alpha_s(m));
+}
+inline pair_rate inclusive_transition(const open_line& f,const model& m,long double s,bool incoming) {
+    return inclusive_transition(f,m,s,incoming,model_ew_inputs(m));
+}
 } // namespace hepcat::sm_loop

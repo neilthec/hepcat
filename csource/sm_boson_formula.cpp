@@ -1261,6 +1261,15 @@ amp_expression boson_formula::finite() const {return storage->copy(storage->regu
 amp_expression boson_formula::uv(std::size_t i) const {return storage->copy(storage->records.at(i).radial.uv);}
 amp_expression boson_formula::finite(std::size_t i) const {return storage->copy(storage->records.at(i).radial.finite);}
 
+product_result boson_formula::evaluate(const std::vector<boson_end>& external) const {
+    return evaluate(external,model_ew_inputs(storage->sm));
+}
+
+product_result boson_formula::evaluate(const std::vector<boson_end>& external,ew_inputs in,
+                                       integral::settings opt) const {
+    return evaluate(external,in,opt,model_alpha_s(storage->sm));
+}
+
 product_result boson_formula::evaluate(const std::vector<boson_end>& external,ew_inputs in,
                                       integral::settings opt,long double alpha_s) const {
     const auto& d=*storage;

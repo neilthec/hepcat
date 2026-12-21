@@ -65,7 +65,7 @@ integrated_photon final_state(const massive_pair_formula& f,const model& sm,
         if (weight==0) return R(0);
         line.primary_coupling=amp_expression(axial?"0":"1",{"0","0","0"});
         line.axial_coupling=amp_expression(axial?"1":"0",{"0","0","0"});
-        const auto r=inclusive_pair(line,sm,k.s,in,.118L,fraction);
+        const auto r=inclusive_pair(line,sm,k.s,in,model_alpha_s(sm),fraction);
         return weight*(r.soft_finite+r.real_remainder);
     };
     const auto soft=integrated_soft_pair(beta,std::sqrt(k.s)*beta*beta/2,in.scale);

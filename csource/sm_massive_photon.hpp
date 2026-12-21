@@ -37,14 +37,20 @@ struct massive_photon_result {
 };
 
 massive_photon_result evaluate_massive_photon(const massive_photon_formula&,const model&,
-                                               ew_inputs={},long double cutoff_fraction=1);
+                                               ew_inputs,long double cutoff_fraction=1);
 long double radiative_square(const massive_photon_formula&,const model&,ew_inputs,
                              long double s13,long double s23);
 
 // Use the same analytic spin average at any open timelike invariant.
 // The width entries use sqrt(s) in the two-body phase space.
 massive_photon_result evaluate_massive_photon_at(const massive_photon_formula&,const model&,
-                                                  long double s,ew_inputs={},long double cutoff_fraction=1);
+                                                  long double s,ew_inputs,long double cutoff_fraction=1);
 long double radiative_square_at(const massive_photon_formula&,const model&,long double s,
                                 ew_inputs,long double s13,long double s23);
+inline massive_photon_result evaluate_massive_photon(const massive_photon_formula& f,const model& m) {
+    return evaluate_massive_photon(f,m,model_ew_inputs(m));
+}
+inline massive_photon_result evaluate_massive_photon_at(const massive_photon_formula& f,const model& m,long double s) {
+    return evaluate_massive_photon_at(f,m,s,model_ew_inputs(m));
+}
 } // namespace hepcat::sm_loop

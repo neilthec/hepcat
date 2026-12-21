@@ -118,7 +118,7 @@ massive_photon_result evaluate_massive_photon_at(const massive_photon_formula& f
                                                  R s,ew_inputs in,R fraction) {
     const auto f=evaluate_open_line(formula.vertex,sm,s,in);
     const auto x=decay_projection(f);
-    const auto rate=inclusive_pair(formula.vertex,sm,s,in,.118L,fraction);
+    const auto rate=inclusive_pair(formula.vertex,sm,s,in,model_alpha_s(sm),fraction);
     const R norm=2*f.loop_factor*x.born;
     // Integral of -W/2. Use acosh(M/(2m)) to resolve light fermions
     // without constructing the small difference 1-beta.

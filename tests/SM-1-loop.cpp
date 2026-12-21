@@ -229,8 +229,8 @@ void two_points(const hepcat::model& sm) {
 
 void qcd_examples(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
-    ew_inputs in;
-    constexpr long double alpha_s=.118L;
+    auto in=model_ew_inputs(sm);
+    const auto alpha_s=model_alpha_s(sm);
     auto report=[](const char* name,const pair_rate& p) {
         std::cout<<"\n"<<name<<"\n  Born width      "<<p.born_width<<" GeV"
                  <<"\n  Inclusive width "<<p.width<<" GeV"
@@ -255,7 +255,7 @@ void qcd_examples(const hepcat::model& sm) {
 
 void weak_currents(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
-    ew_inputs in;
+    ew_inputs in; // Explicit MadLoop benchmark inputs with massless light flavors.
     in.masses.fill(0);
     in.masses[0]=173;
     in.mw=80.419L;
@@ -286,7 +286,7 @@ void weak_currents(const hepcat::model& sm) {
 
 void massive_currents(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
-    ew_inputs in;
+    ew_inputs in; // Explicit MadLoop benchmark inputs with massless light flavors.
     in.masses.fill(0);
     in.masses[0]=173;
     in.masses[1]=4.7L;
@@ -318,7 +318,7 @@ void massive_currents(const hepcat::model& sm) {
 #ifdef HEPCAT_SM_PAIR
 void massive_pairs(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
-    ew_inputs in;
+    ew_inputs in; // Explicit MadLoop benchmark inputs with massless light flavors.
     in.masses.fill(0);
     in.masses[0]=173;
     in.mw=80.419L;
@@ -383,12 +383,12 @@ void massive_pairs(const hepcat::model& sm) {
 
 void four_fermions(const hepcat::model& sm) {
     using namespace hepcat::sm_loop;
-    ew_inputs in;
+    ew_inputs in; // Explicit MadLoop benchmark inputs with massless light flavors.
     in.masses.fill(0);
     in.masses[0]=173;
     in.mw=80.419L;
     const long double s=200*200,t=-.35L*s;
-    std::cout<<"Electroweak four-fermion scattering at 200 GeV and cos(theta) = 0.3\n"
+    std::cout<<"Massless light-flavor benchmark. Electroweak four-fermion scattering at 200 GeV and cos(theta) = 0.3\n"
              <<"All external masses and widths vanish. mt = 173, MW = 80.419, MZ = mu = 91.188 GeV\n"
              <<"1/alpha = 132.507. Final spins and colors summed. Only charged incident leptons averaged.\n"
              <<"Virtual interference before adding a photon\n\n"
@@ -1067,7 +1067,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc>=3) {
-            hepcat::sm_loop::higgs_inputs p;
+            auto p=hepcat::sm_loop::model_higgs_inputs(sm);
             if (argc==18) {
                 int i=3;
                 for (auto field : {&p.mh,&p.mw,&p.mz,&p.vev,&p.alpha,&p.alpha_s,
@@ -1085,7 +1085,8 @@ int main(int argc, char** argv) {
             std::cout << '\n';
             return 0;
         }
-        const long double mh = 125, mt = 173, mw = 80.4L;
+        const auto point=hepcat::sm_loop::model_higgs_inputs(sm);
+        const auto mh=point.mh,mt=point.mt,mw=point.mw;
         const unsigned order = 64;
         const auto top = hepcat::sm_loop::higgs_top(sm, mh, mt, order);
         const auto w = hepcat::sm_loop::higgs_vector(sm, mh, mw, order);

@@ -15,7 +15,8 @@ cmake --build "$b" -j2 --target hepcat-sm-loop hepcat-loop-formulas
 "$b/hepcat-loop-formulas" models sm gluon.box latex
 ~~~
 
-The first example uses fixed alpha_s = 0.118, zero widths, pole masses
+With model 1 the example uses fixed alpha_s = 0.0992879359 from GG,
+zero widths, pole masses
 and the parent mass for the scale. It prints the tree and inclusive
 widths for the bottom pair from the Higgs and Z and for top decay.
 It also prints the color sum at fixed helicity for four gluons in the
@@ -36,7 +37,7 @@ void example(const std::string& models) {
     std::cout << z.primary.finite.latex() << '\n';
     std::cout << z.momentum.finite.mathematica() << '\n';
 
-    ew_inputs in;
+    auto in = model_ew_inputs(sm);
     const auto vertex = evaluate_open_line(z,sm,in.mz*in.mz,in);
     const auto v = decay_projection(vertex);
     const auto rate = inclusive_pair(z,sm,in.mz*in.mz,in);

@@ -27,7 +27,9 @@ struct fermion_constants {
 
 class fermion_loop {
   public:
-    explicit fermion_loop(const model&, ew_inputs = {}, long double alpha_s = .118L);
+    explicit fermion_loop(const model& m):fermion_loop(m,model_ew_inputs(m),model_alpha_s(m)) {}
+    fermion_loop(const model& m,ew_inputs in):fermion_loop(m,in,model_alpha_s(m)) {}
+    fermion_loop(const model&,ew_inputs,long double alpha_s);
     // Use model particle names, e.g. "t", "e" or "ne". Real pole masses,
     // diagonal quark mixing, real on-shell subtractions, as for electroweak.
     fermion_self_energy self_energy(const std::string& field, long double s,
