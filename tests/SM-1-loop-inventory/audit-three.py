@@ -23,6 +23,7 @@ requires continuation. Controls are excluded by color.
 
 import argparse
 import csv
+import math
 from collections import Counter, defaultdict
 from pathlib import Path
 import subprocess
@@ -60,6 +61,41 @@ def check_selector(driver, selector):
     if (p.returncode or not text.startswith("{{ConstructiveDiagrams`Mass[")
             or not text.endswith("}") or "$Failed" in text):
         raise ValueError(f"Could not export {selector} with {driver}\n{p.stderr}\n{text[:160]}")
+
+
+def continued(ledger):
+    """Check that both scales and every independent spin projection are listed."""
+    path = "tests/checks/closed-higgs-madloop/projections.csv"
+    fields = {"T Z t": "ztt", "T h t": "htt", "W+ W- Z": "zww", "W+ W- h": "hww",
+              "Z Z Z": "zzz", "Z Z h": "hzz", "Z h h": "zhh", "h h h": "hhh"}
+    if set(fields) != {k for k, r in ledger.items() if r["kinematics"] == "closed"}:
+        raise ValueError("Update the pole continuation audit for the closed families")
+    expected = set()
+    for family, process in fields.items():
+        if path not in ledger[family]["madloop"].split(","):
+            raise ValueError(f"Missing continued data for {family}")
+        # For Z -> t T the selected parent polarization is fixed by the
+        # two daughter helicities. The other eight slots vanish by rotation.
+        if process[1] == "t":
+            pairs = [(g, a+b) for g in ("ew", "qcd") for a in "-+" for b in "-+"]
+        else:
+            sources = "zxy" if process[0] == "z" else [""]
+            ends = "s" if process[1] == "h" else "Lxy"
+            pairs = [("ew", p+a+b) for p in sources for a in ends for b in ends]
+        expected.update((process, g, spin) for g, spin in pairs)
+    found = defaultdict(set)
+    with (ROOT / path).open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            key = row["process"], row["sector"], row["spin"]
+            scale = float(row["mu"])
+            if key in found[scale] or not all(math.isfinite(float(row[k])) for k in row
+                                              if k.endswith(("_re", "_im"))):
+                raise ValueError(f"Invalid continued entry for {key}")
+            found[scale].add(key)
+    if (len(found) != 2 or max(found) != 2*min(found)
+            or any(points != expected for points in found.values())):
+        raise ValueError("Incomplete continued MadLoop projections")
+    print(f"{len(fields)} closed families, {2*len(expected)} continued MadLoop records")
 
 
 def main():
@@ -111,6 +147,7 @@ def main():
     print(f"{sum(int(r['products']) for r in candidates)} amputated products, "
           f"{sum(int(r['spin_slots']) for r in candidates)} external spin assignments")
     print(", ".join(f"{n} {key}" for key, n in sorted(kinematics.items())))
+    continued(ledger)
     if options.driver:
         for selector in sorted(selectors):
             check_selector(options.driver.resolve(), selector)
