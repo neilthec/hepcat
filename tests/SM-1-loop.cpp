@@ -34,6 +34,7 @@
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
 // Append scalar-vectors --spinas DIR for the hZZ and hWW vertices.
+// Append four-higgs --spinas DIR for physical hh scattering.
 // Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
 // Append exchange-pair --spinas DIR for equal neutrino flavors.
@@ -69,6 +70,7 @@
 #include "sm_two_point_spinas.hpp"
 #include "sm_neutral_decay_spinas.hpp"
 #include "sm_scalar_vectors.hpp"
+#include "sm_four_higgs_spinas.hpp"
 #include "sm_cubic_scalar_spinas.hpp"
 #include "sm_closed_pair_spinas.hpp"
 #include "sm_decay_current_spinas.hpp"
@@ -473,6 +475,14 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_scalar_vectors_spinas(sm,argv[4]);
             std::cout<<"Scalar and two vector poles, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="four-higgs") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use four-higgs --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_four_higgs_spinas(sm,argv[4]);
+            std::cout<<"Higgs scattering, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="cubic-scalar") {

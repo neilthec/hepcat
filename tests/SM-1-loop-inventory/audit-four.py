@@ -156,6 +156,8 @@ def check_samples(path, family, entry):
         spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
         if count != 4*spins:
             raise ValueError(f"Incomplete neutral-beam comparison for {family} in {path}")
+    if path.parent.name.startswith("closed-hhhh-") and (family != "h h h h" or count != 12):
+        raise ValueError(f"Expected 12 four-Higgs samples in {path}")
     if not count:
         raise ValueError(f"No reference data for {family} in {path}")
     if any(len(slots) != int(entry["spin_slots"]) for slots in grids.values()):

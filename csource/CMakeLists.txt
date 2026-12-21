@@ -60,7 +60,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
-    sm_scalar_vectors_spinas.cpp
+    sm_four_higgs_spinas.cpp sm_scalar_vectors_spinas.cpp
     sm_higgs_formula.cpp sm_cubic_scalar_spinas.cpp sm_boson_formula.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
     sm_closed_pair.cpp sm_closed_pair_spinas.cpp
@@ -564,6 +564,17 @@ if(BUILD_TESTING)
             foreach(first IN ITEMS pair qed)
                 add_test(NAME sm_pair_interop_${first} COMMAND test_sm_pair_interop ${first})
             endforeach()
+        endif()
+        add_executable(test_sm_four_higgs ../tests/checks/sm-four-higgs.cpp)
+        target_link_libraries(test_sm_four_higgs PRIVATE hepcat_sm_loop hepcat_qed_nlo)
+        foreach(source reference madloop)
+            add_test(NAME sm_four_higgs_${source} COMMAND test_sm_four_higgs "${HEPCAT_TEST_MODELS}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/closed-hhhh-${source}/hhhh.csv")
+        endforeach()
+        if(SPINAS_ROOT)
+            add_test(NAME sm_four_higgs_spinas COMMAND ${CMAKE_COMMAND}
+                "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-four-higgs-spinas.cmake")
         endif()
         add_executable(test_sm_higgs_scattering ../tests/checks/sm-higgs-scattering.cpp)
         target_link_libraries(test_sm_higgs_scattering PRIVATE hepcat_sm_loop hepcat_qed_nlo)

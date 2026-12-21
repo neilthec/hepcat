@@ -13,6 +13,7 @@ currents at one loop](../Documentation/Source/SM-one-loop.md).
 The [two-point example](../Documentation/Source/SM-two-point.md) covers the
 elementary SM, including the [gluon exchange coefficient](../Documentation/Source/SM-gluon-cut.md).
 For [the hZZ and hWW vertices](../Documentation/Source/SM-scalar-vectors.md) see the two spin projections.
+For [four-Higgs scattering](../Documentation/Source/SM-four-Higgs.md) see the model-mass SPINAS export and the signed test.
 For [the three-Higgs vertex](../Documentation/Source/SM-cubic-scalar.md) see the analytic continuation of the equal-mass triangle.
 For [loop-induced Higgs decays](../Documentation/Source/SM-radiative-higgs.md) see
 the mass-dependent spinor expressions, direct complex tests and SPINAS export.
