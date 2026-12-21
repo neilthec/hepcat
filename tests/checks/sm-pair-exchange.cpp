@@ -1,0 +1,132 @@
+// test_sm_pair_exchange models tests/checks
+#ifdef CHECK_SPINAS_EXCHANGE_PAIR
+#include "exchange_pair.hpp"
+#endif
+#include "sm_pair_exchange.hpp"
+#include "model.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <tuple>
+
+using namespace hepcat;
+using namespace hepcat::sm_loop;
+namespace {
+using R=long double;
+using C=std::complex<R>;
+using std::string;
+using spin=std::array<int,4>;
+using point=std::tuple<string,string,R,R,R>;
+const spin physical{-1,1,-1,1};
+R worst=0;
+void require(bool ok,const string& reason) {
+    if (!ok) throw std::runtime_error(reason);
+}
+void compare(C x,C y,R scale,const string& name) {
+    const R error=std::abs(x-y)/scale;
+    if (!(scale>0 && error<3.e-10L)) {
+        std::cerr<<name<<" computed "<<x<<" expected "<<y<<" scaled "<<error<<'\n';
+        throw std::runtime_error(name);
+    }
+    worst=std::max(worst,error);
+}
+
+struct samples {
+    const model& sm;
+    std::map<point,exchange_pair_result> events;
+    void check(const string& path,bool madloop,bool sum) {
+        std::ifstream table(path);
+        string line;
+        require(bool(std::getline(table,line)),"Missing reference "+path);
+        std::set<std::pair<point,spin>> seen;
+        while (std::getline(table,line)) {
+            std::replace(line.begin(),line.end(),',',' ');
+            std::istringstream row(line);
+            string b,f,extra;
+            R E,z,mu,B,ir,ii,re,im;
+            spin h{};
+            row>>b>>f>>E>>z>>mu;
+            if (!sum) for (int& i:h) row>>i;
+            row>>B>>ir>>ii>>re>>im;
+            require(row && !(row>>extra),"Missing or extra fields in "+line);
+            const point key{b,f,E,z,mu};
+            require(seen.emplace(key,h).second,"Repeated row in "+path);
+            require(b==f && (sum || h==physical),"Incorrect lepton pairing or spin");
+            auto [it,fresh]=events.try_emplace(key);
+            if (fresh) {
+                auto in=model_ew_inputs(sm);
+                require((E==500 && std::abs(z-.4L)<1.e-14L) ||
+                        (E==800 && std::abs(z+.27L)<1.e-14L),"Unexpected kinematics");
+                require(std::abs(mu/in.mz-1)<1.e-14L || std::abs(mu/in.mz-2)<1.e-14L,"Unexpected scale");
+                in.scale=mu;
+#ifdef CHECK_SPINAS_EXCHANGE_PAIR
+                exchange_pair_project::process p(sm,b,f,in);
+                const ldouble e=E/2,r=std::sqrt(e*e-p.mass()*p.mass()),x=r*std::sqrt(1-z*z);
+                const ldouble u[]{e,0,0,e},v[]{e,0,0,-e},q[]{e,x,0,r*z},k[]{e,-x,0,-r*z};
+                p.set_momenta(u,v,q,k);
+                it->second=p.result();
+#else
+                it->second=exchange_pair(sm,b,f,in).evaluate(E*E,z);
+#endif
+            }
+            const auto& p=it->second;
+            const auto a=p.helicity(physical);
+            const auto v=sum?p.virt:madloop?(2*a.born)*a.loop:a.loop;
+            const auto tree=sum?p.born:madloop?a.born*a.born:a.born;
+            const R norm=madloop?p.born:std::sqrt(p.born);
+            compare(tree,B,norm,"Born");
+            compare(v.uv,0,norm,"UV");
+            compare(v.ir,{ir,ii},norm,"IR");
+            compare(v.finite,{re,im},norm,"Virtual");
+            for (unsigned i=0;i<16;++i) if (i!=5) {
+                const auto& inactive=p.amplitudes[i];
+                require(inactive.born==0 && inactive.loop.finite==C{},"Inactive chirality");
+            }
+        }
+        require(seen.size()==12 && events.size()==12,"Missing points in "+path);
+        for (string beam:{"ne","nm","nl"}) {
+            unsigned count=0;
+            for (const auto& [k,v]:events) if (std::get<0>(k)==beam) ++count;
+            require(count==4,"Missing species "+beam);
+        }
+    }
+};
+} // namespace
+
+int main(int argc,char** argv) try {
+    require(argc==3,"Pass models and tests/checks");
+    const model sm(argv[1],1,"SM",4);
+    const string directory=argv[2];
+    samples suite{sm,{}};
+    suite.check(directory+"/exchange-pair-reference/neutrino.csv",false,false);
+    suite.check(directory+"/exchange-pair-madloop/neutrino-helicity.csv",true,false);
+    suite.check(directory+"/exchange-pair-madloop/neutrino-averaged.csv",true,true);
+    const auto in=model_ew_inputs(sm);
+    const R s=250000,z=.4L,t=(z-1)*s/2;
+    const R cw=in.mw/in.mz,M=in.mz*in.mz;
+    const R g2=std::acos(-1.L)*in.alpha/(cw*cw*(1-cw*cw));
+    const auto x=sew_exchange_pair(sm,"ne","ne",physical);
+    auto value=[&](const amp_expression& a){return evaluate_pair_nlo_expression(a,sm,in,s,z).finite;};
+    compare(value(x.direct_born),-g2*s*(1+z)/(s-M),1,"Direct Born");
+    compare(value(x.exchange_born),-g2*s*(1+z)/(t-M),1,"Exchange Born");
+    compare(value(x.direct)+value(x.exchange),value(x.loop),1,"Coherent loop");
+    require(sew_exchange_pair(sm,"ne","ne",{1,1,-1,1}).loop.plain_text()=="0","Sterile amplitude");
+    auto reject=[](auto run) {
+        try {run();} catch (const std::invalid_argument&) {return;}
+        throw std::runtime_error("Invalid input accepted");
+    };
+    reject([&]{sew_exchange_pair(sm,"ne","nm",physical);});
+    reject([&]{sew_exchange_pair(sm,"e","e",physical);});
+    reject([&]{sew_neutral_pair(sm,"ne","ne",physical);});
+    reject([&]{sew_pair_weak(sm,"ne","e",physical);});
+    std::cout<<"12 signed neutrino amplitudes and 12 MadLoop spin projections plus sums, "
+             <<"maximum scaled discrepancy "<<worst<<'\n';
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}

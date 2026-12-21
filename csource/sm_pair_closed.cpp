@@ -1,3 +1,4 @@
+#include "sm_pair_ordered.hpp"
 #include "sm_pair_closed.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "sm_ww_kernel.hpp"
@@ -247,11 +248,15 @@ photon_detail::scalar ww_detail::symbolic_shifts(Algebra& a,const model& sm,
 
 closed_pair_expression sew_pair_closed(const model& sm,const std::string& beam,
                                        const std::string& field,std::array<int,4> helicity) {
+    return pair_detail::pairing{sm,beam,field,helicity}.closed();
+}
+
+closed_pair_expression pair_detail::pairing::closed() const {
     for (int sign:helicity) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
     const S s(a,a.atom("LoopS")),z(a,a.atom("LoopCosTheta"));
-    auto k=pair_detail::weak_inputs(sm,beam,field,a,s,[&](Id i){return S(a,i);});
+    auto k=pair_detail::weak_inputs(sm,beam,field,a,s,[&](Id i){return S(a,i);},isolate);
     const auto p=pair_detail::virtual_spin<S>(k,z,helicity).vertices();
     const auto x=project(symbolic_closure(a,sm,s).factors(),p);
     auto expression=[&](S value) {

@@ -1,3 +1,4 @@
+#include "sm_pair_ordered.hpp"
 #include "sm_pair_weak.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_dressing.hpp"
@@ -183,6 +184,10 @@ photon_detail::scalar ww_detail::current_shift(Algebra& a,const model& sm,const 
 
 weak_pair_expression sew_pair_weak(const model& sm,const std::string& beam,const std::string& field,
                                    std::array<int,4> helicity) {
+    return pair_detail::pairing{sm,beam,field,helicity}.weak();
+}
+
+weak_pair_expression pair_detail::pairing::weak() const {
     for (int sign:helicity) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
@@ -193,16 +198,16 @@ weak_pair_expression sew_pair_weak(const model& sm,const std::string& beam,const
         return pair_detail::end_shift<S>{read(ct.left_ct),read(ct.right_ct),read(ct.mass_ct)};
     };
     const S s=get(a.atom("LoopS"));
-    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get);
+    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get,isolate);
     const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),helicity);
     const auto p=spin.vertices();
     const auto pieces=pair_detail::project(boson_ends(a,sm).factors(s),p);
     const S bos=pieces.photon+pieces.mixing+pieces.weak+pieces.longitudinal+pieces.higgs;
     const S ext=pair_detail::external_ends(spin,shifts(beam),shifts(field));
-    const S box=read(sew_pair_weak_products(sm,beam,field,helicity).loop.total);
-    const S fv=read(sew_pair_weak_vertices(sm,beam,field,helicity).loop.continued);
-    const S bv=read(sew_pair_boson_vertices(sm,beam,field,helicity).loop.continued);
-    const S closed=read(sew_pair_closed(sm,beam,field,helicity).loop);
+    const S box=read(boxes().loop.total);
+    const S fv=read(fermion_vertices().loop.continued);
+    const S bv=read(boson_vertices().loop.continued);
+    const S closed=read(this->closed().loop);
     auto expr=[&](S x){
         const auto& n=sm.particle(beam).mass;
         const auto& m=sm.particle(field).mass;

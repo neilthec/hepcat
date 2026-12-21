@@ -94,7 +94,8 @@ def sample_rows(path, family):
                 raise ValueError(f"Malformed reference {path}")
             group = path.parent.name
             key = row.get("channel")
-            if group in {"pair-gluon-reference", "neutral-pair-reference", "neutral-pair-madloop"}:
+            if group in {"pair-gluon-reference", "neutral-pair-reference", "neutral-pair-madloop",
+                         "exchange-pair-reference", "exchange-pair-madloop"}:
                 if annihilation(row["beam"], row["field"]) != family:
                     continue
             elif group == "pair-gluon-madloop":
@@ -151,8 +152,8 @@ def check_samples(path, family, entry):
         spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
         if count != points*spins:
             raise ValueError(f"Incomplete gluon comparison for {family} in {path}")
-    if path.parent.name.startswith("neutral-pair-"):
-        spins = 1 if path.name == "averaged.csv" else int(entry["spin_slots"])
+    if path.parent.name.startswith(("neutral-pair-", "exchange-pair-")):
+        spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
         if count != 4*spins:
             raise ValueError(f"Incomplete neutral-beam comparison for {family} in {path}")
     if not count:

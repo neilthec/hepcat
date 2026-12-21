@@ -143,3 +143,63 @@ imaginary parts of $2 B^* V$. Compare 396 fixed-spin rows and
 The generated SPINAS project runs both external comparisons through
 `set_momenta`. The comparisons test the two-body region at these
 points. They do not establish an identity at arbitrary kinematics.
+
+## Identical neutrino flavors
+
+For $\nu_i\bar\nu_i\to\nu_i\bar\nu_i$ the elementary ends allow both
+fermion pairings. HEPCAT orders the loop products by the fermion end
+connected to the first external leg. To construct the annihilation
+term it keeps that leg connected to the second one. This leaves three
+proper four-end cycles. Three more cycles belong to the exchanged
+pairing. An ordinary `sew_neutral_pair` call rejects such a channel so
+that it cannot accidentally return just the first contribution.
+
+There is only one physical chiral spin assignment. Its spinor factor
+is proportional to $\langle14\rangle[23]$ in the all-incoming
+labeling. Interchanging the two antifermion ends changes the sign of
+the square bracket and contributes another minus sign from fermion
+exchange. Write $D(s,z)$ for the direct projection in the stated
+phase convention. The direct and exchange terms then add coherently,
+$$
+ t=\tfrac{s}{2}(z-1), \qquad
+ \mathcal M(s,z)=D(s,z)+D(t,1+2s/t).
+$$
+The common spinor factor has the same numerical value, since
+$t[1+(1+2s/t)]=s(1+z)$. At tree level this gives
+$$
+ B=-\frac{e^2\,s(1+z)}{4s_W^2c_W^2}
+       \left(\frac{1}{s-M_Z^2}+\frac{1}{t-M_Z^2}\right).
+$$
+At one loop the substitution also acts on the arguments of all
+two-, three- and four-end moments. In particular, a crossed product
+can have an absorptive part even when the exchanged momentum is
+spacelike. The transformation preserves the continuation of the
+moments and never complex conjugates a physical answer.
+
+~~~cpp
+const auto y = sew_exchange_pair(sm, "ne", "ne", {-1,1,-1,1});
+const exchange_pair identical(sm, "ne", "ne", in);
+const auto fixed = identical.evaluate(500.L*500, .4L).helicity({-1,1,-1,1});
+~~~
+
+Use `direct_born` and `exchange_born` to inspect the two tree terms.
+`direct` and `exchange` are the two loop contributions. The coherent
+sums are `born` and `loop`. The numerical client stores the symbolic
+expressions and reuses them at new physical points. Keep the model
+alive for the lifetime of the client.
+
+~~~sh
+"$build/hepcat-loop-formulas" models sm exchangepair.ne.ne.-+-+.loop latex
+out=tests/results/exchange-pair
+"$build/hepcat-sm-loop" models exchange-pair --spinas "$out"
+cmake -S "$out" -B "$out/build" -DHEPCAT_BUILD="$build" -DSPINAS_ROOT="$SPINAS_ROOT"
+cmake --build "$out/build" --parallel 1
+"$out/build/pair-run" models nl nl 500 .4
+ctest --test-dir "$build" -R '^sm_pair_exchange' --output-on-failure
+~~~
+
+Each of the three species has one physical spin projection.
+The [signed Feynman](../../tests/checks/exchange-pair-reference/neutrino.csv)
+and [MadLoop](../../tests/checks/exchange-pair-madloop/neutrino-helicity.csv)
+checks cover both angles and scales listed above. The spin sum in
+this case consists of just one term.

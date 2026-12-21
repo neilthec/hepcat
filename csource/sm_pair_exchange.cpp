@@ -1,0 +1,60 @@
+#include "sm_pair_exchange.hpp"
+#include "sm_symbolic_inputs.hpp"
+#include <cmath>
+
+namespace hepcat::sm_loop {
+namespace {
+using R=long double;
+}
+
+exchange_pair_result::spin exchange_pair_result::helicity(std::array<int,4> h) const {
+    unsigned i=0;
+    for (int x:h) {
+        if (x!=1 && x!=-1) throw std::invalid_argument("Expected twice-helicities +1 or -1");
+        i=2*i+(x>0);
+    }
+    return amplitudes[i];
+}
+
+struct exchange_pair::data {
+    const model& sm;
+    ew_inputs in;
+    R m;
+    std::map<unsigned,exchange_pair_expression> amplitudes;
+    data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
+        :sm(sm),in(in) {
+        const auto values=symbolic::bindings(sm,in);
+        const auto& mass=sm.particle(field).mass;
+        m=mass=="0"?0:values.at(mass);
+        for (unsigned j=0;j<4;++j) {
+            if (m==0 && j!=1) continue;
+            const std::array<int,4> h{-1,1,j&2?1:-1,j&1?1:-1};
+            amplitudes.emplace(4+j,sew_exchange_pair(sm,beam,field,h));
+        }
+    }
+};
+
+exchange_pair::exchange_pair(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
+    :p(std::make_shared<data>(sm,beam,field,in)) {}
+R exchange_pair::mass() const {return p->m;}
+
+exchange_pair_result exchange_pair::evaluate(R s,R cosine) const {
+    if (!(s>4*p->m*p->m && std::isfinite(s) && s!=p->in.mz*p->in.mz &&
+          s!=p->in.mh*p->in.mh && std::abs(cosine)<1))
+        throw std::invalid_argument("Expected open pair away from neutral poles and interior angle");
+    exchange_pair_result out{};
+    for (const auto& [key,amplitude]:p->amplitudes) {
+        auto& h=out.amplitudes[key];
+        const auto b=evaluate_pair_nlo_expression(amplitude.born,p->sm,p->in,s,cosine);
+        if (!(std::abs(b.finite.imag())<1.e-12L*std::max(1.L,std::abs(b.finite))))
+            throw std::runtime_error("Unexpected phase in exchanged tree amplitude");
+        h.born=b.finite.real();
+        h.loop=evaluate_pair_nlo_expression(amplitude.loop,p->sm,p->in,s,cosine);
+        if (!(std::abs(h.loop.uv)<1.e-10L*std::max(1.L,std::abs(h.born))))
+            throw std::runtime_error("Uncanceled UV pole in exchanged amplitude");
+        out.born+=h.born*h.born;
+        out.virt=out.virt+(2*h.born)*h.loop;
+    }
+    return out;
+}
+} // namespace hepcat::sm_loop

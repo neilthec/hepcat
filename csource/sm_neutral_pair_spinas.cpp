@@ -1,4 +1,5 @@
 #include "sm_neutral_pair.hpp"
+#include "sm_pair_exchange.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_spinas_build.hpp"
 #include "sm_linked_spinas.hpp"
@@ -6,19 +7,12 @@
 
 namespace hepcat::sm_loop {
 namespace {
-constexpr auto client=R"cpp(#pragma once
-#include "sm_neutral_pair.hpp"
-#include "model.hpp"
-#include <spinas.h>
-#include <optional>
-#include <stdexcept>
-
-namespace neutral_pair_project {
+constexpr auto client=R"cpp(
 // The helicities refer to the pair center-of-mass frame. Use the
 // scattering plane phase for both the Born and loop amplitudes.
 class process final : public spinas::process {
-    hepcat::sm_loop::neutral_pair kernel_;
-    std::optional<hepcat::sm_loop::neutral_pair_result> point_;
+    kernel_type kernel_;
+    std::optional<result_type> point_;
 public:
     process(const hepcat::model& sm,const std::string& beam,const std::string& field,
             hepcat::sm_loop::ew_inputs in)
@@ -45,28 +39,27 @@ public:
         const auto z=2*(p1.dot(p4)-p1.dot(p3))/std::sqrt((s-4*n*n)*(s-4*m*m));
         set_kinematics(s,z);
     }
-    const hepcat::sm_loop::neutral_pair_result& result() const {
+    const result_type& result() const {
         if (!point_) throw std::logic_error("Set a physical event first");
         return *point_;
     }
     auto amp(std::array<int,4> h) const {return result().helicity(h);}
     ldouble amp2() const {return result().born;}
 };
-} // namespace neutral_pair_project
+} // namespace
 )cpp";
 
-constexpr auto example=R"cpp(#include "neutral_pair.hpp"
-#include <iomanip>
+constexpr auto example=R"cpp(#include <iomanip>
 #include <iostream>
 
 int main(int argc,char** argv) try {
     if (argc!=2 && argc!=6)
         throw std::invalid_argument("Usage: pair-run models [beam field energy_GeV cosine]");
     const hepcat::model sm(argv[1],1,"SM",4);
-    const std::string beam=argc==2?"ne":argv[2],q=argc==2?"t":argv[3];
+    const std::string beam=argc==2?"ne":argv[2],q=argc==2?default_field:argv[3];
     const ldouble E=argc==2?500:std::stold(argv[4]),z=argc==2?.4L:std::stold(argv[5]);
     if (!(E>0)) throw std::invalid_argument("Require positive energy");
-    neutral_pair_project::process pair(sm,beam,q);
+    pair_client::process pair(sm,beam,q);
     pair.set_kinematics(E*E,z);
     const auto v=pair.result().virt;
     const auto spin=pair.amp({-1,1,-1,1});
@@ -80,6 +73,25 @@ int main(int argc,char** argv) try {
              <<"Charged final states require real photon emission for a cross section.\n";
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 )cpp";
+void project(const std::filesystem::path& output,bool exchange) {
+    const std::string name=exchange?"exchange_pair":"neutral_pair";
+    const auto header=exchange?"sm_pair_exchange.hpp":"sm_neutral_pair.hpp";
+    linked::file(output/(name+".hpp"))
+        <<"#pragma once\n#include \""<<header<<"\"\n"
+        <<"#include \"model.hpp\"\n#include <spinas.h>\n#include <optional>\n#include <stdexcept>\n"
+        <<"namespace "<<name<<"_project {\n"
+        <<"using kernel_type=hepcat::sm_loop::"<<name<<";\n"
+        <<"using result_type=hepcat::sm_loop::"<<name<<"_result;\n"
+        <<client;
+    linked::file(output/"run.cpp")<<"#include \""<<name<<".hpp\"\n"
+        <<"namespace pair_client="<<name<<"_project;\n"
+        <<"constexpr auto default_field=\""<<(exchange?"ne":"t")<<"\";\n"<<example;
+    linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)
+    message(FATAL_ERROR "Set HEPCAT_BUILD to a HEPCAT build with HEPCAT_SM_PAIR=ON")
+endif()
+set(pair_loop_definition PAIR_NEUTRAL)
+)cmake"<<pair_build::link_nlo;
+}
 } // namespace
 
 void write_neutral_pair_spinas(const model& sm,const std::filesystem::path& output) {
@@ -109,12 +121,22 @@ void write_neutral_pair_spinas(const model& sm,const std::filesystem::path& outp
             }
         }
     }
-    linked::file(output/"neutral_pair.hpp")<<client;
-    linked::file(output/"run.cpp")<<example;
-    linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)
-    message(FATAL_ERROR "Set HEPCAT_BUILD to a HEPCAT build with HEPCAT_SM_PAIR=ON")
-endif()
-set(pair_loop_definition PAIR_NEUTRAL)
-)cmake"<<pair_build::link_nlo;
+    project(output,false);
+}
+
+void write_exchange_pair_spinas(const model& sm,const std::filesystem::path& output) {
+    const auto dir=output/"formulas";
+    std::filesystem::create_directories(dir);
+    auto index=linked::file(output/"helicities.tsv");
+    index<<"beam\tfield\th1\th2\th3\th4\tfile_prefix\n";
+    for (const auto& f:sm.particles()) {
+        if (f.spin2!=1 || f.color!=1 || f.mass!="0") continue;
+        const auto key=f.name+"."+f.name+".mpmp";
+        const auto x=sew_exchange_pair(sm,f.name,f.name,{-1,1,-1,1});
+        linked::formula(dir,key+".born",x.born);
+        linked::formula(dir,key+".loop",x.loop);
+        index<<f.name<<'\t'<<f.name<<"\t-1\t1\t-1\t1\t"<<key<<'\n';
+    }
+    project(output,true);
 }
 } // namespace hepcat::sm_loop

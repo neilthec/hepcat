@@ -43,6 +43,7 @@
 #include "sm_static_spinas.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_pair_exchange.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_scalar_vectors.hpp"
 #include "sm_higgs_formula.hpp"
@@ -126,17 +127,22 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
-    if (field=="gluonpair" || field=="neutralpair") {
+    if (field=="gluonpair" || field=="neutralpair" || field=="exchangepair") {
         std::istringstream source(part);
         std::string beam,q,spins,kind;
         if (!std::getline(source,beam,'.') || !std::getline(source,q,'.') ||
             !std::getline(source,spins,'.') || !std::getline(source,kind) ||
             spins.size()!=4 || spins.find_first_not_of("+-")!=spins.npos ||
             (kind!="loop" && kind!="born" &&
-             !(field=="neutralpair" && (kind=="weak" || kind=="photonic"))))
-            throw std::invalid_argument("Use gluonpair.e.b.-+-+.loop or neutralpair.ne.t.-+-+.loop");
+             !(field=="neutralpair" && (kind=="weak" || kind=="photonic")) &&
+             !(field=="exchangepair" && (kind=="direct" || kind=="exchange"))))
+            throw std::invalid_argument("Use gluonpair.e.b.-+-+.loop, neutralpair.ne.t.-+-+.loop or exchangepair.ne.ne.-+-+.loop");
         std::array<int,4> helicity;
         for (int j=0;j<4;++j) helicity[j]=spins[j]=='+'?1:-1;
+        if (field=="exchangepair") {
+            const auto x=sew_exchange_pair(table,beam,q,helicity);
+            return compact(kind=="born"?x.born:kind=="direct"?x.direct:kind=="exchange"?x.exchange:x.loop,fmt);
+        }
         if (field=="neutralpair") {
             const auto x=sew_neutral_pair(table,beam,q,helicity);
             return compact(kind=="born"?x.born:kind=="weak"?x.weak:kind=="photonic"?x.photonic:x.loop,fmt);

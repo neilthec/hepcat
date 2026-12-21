@@ -1,3 +1,4 @@
+#include "sm_pair_ordered.hpp"
 #include "sm_pair_weak_vertex.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_weak_vertex_kernel.hpp"
@@ -5,13 +6,18 @@
 namespace hepcat::sm_loop {
 weak_vertex_expression sew_pair_weak_vertices(const model& sm,const std::string& beam,
                                               const std::string& field,std::array<int,4> h) {
+    return pair_detail::pairing{sm,beam,field,h}.fermion_vertices();
+}
+
+weak_vertex_expression pair_detail::pairing::fermion_vertices() const {
+    const auto& h=helicity;
     for (int sign:h) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     using S=photon_detail::scalar;
     Algebra a(&sm.algebra());
     auto get=[&](Id id){return S(a,id);};
     const auto s=get(a.atom("LoopS")),pi=get(a.atom("Pi"));
-    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get);
+    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get,isolate);
     const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),h);
     using set=std::array<S,5>;
     set incident{},outgoing{},charged{},neutral{};

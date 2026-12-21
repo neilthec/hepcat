@@ -130,7 +130,8 @@ template<class T> struct weak_cycle {
 // belong to sew_pair_virtual. No higher-point amplitude is consulted.
 template<class T,class Convert>
 std::vector<weak_cycle<T>> weak_cycles(const model& sm,const std::string& beam,
-        const std::string& field,Algebra& a,const two_mass_parameters<T>& k,Convert get) {
+        const std::string& field,Algebra& a,const two_mass_parameters<T>& k,Convert get,
+        bool isolate=false) {
     const auto& f=sm.particle(beam);
     const auto& g=sm.particle(field);
     symbolic::inputs ends(sm,a);
@@ -159,7 +160,7 @@ std::vector<weak_cycle<T>> weak_cycles(const model& sm,const std::string& beam,
             return weak_link<T>{p.spin2==0,M*M,up,down,h,l};
         };
         out.push_back({crossed,changed,u,v,{link(A,lowerA,false),link(B,lowerB,true)}});
-    });
+    },isolate);
     if (out.empty()) throw std::invalid_argument("No massive weak products");
     return out;
 }
