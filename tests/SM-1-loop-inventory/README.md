@@ -148,14 +148,21 @@ The inventory files are only test inputs. HEPCAT never reads them when
 constructing a result. Run the larger checks with a fresh scratch path.
 
 ~~~sh
-"$b/test_loop_list" models tests/SM-1-loop-inventory --all-projects "$b/export-check"
+"$b/test_loop_list" models tests/SM-1-loop-inventory --all-projects "$b/export-check" > "$b/projects.log"
 python3 tests/SM-1-loop-inventory/check-particle-clients.py --build "$b" \
   --models models --spinas ../spinas --scratch "$b/client-checks"
+python3 tests/SM-1-loop-inventory/check-host-clients.py --build "$b" \
+  --inventory "$b/projects.log" --spinas ../spinas --scratch "$b/host-checks"
 ~~~
 
 The first check writes the SPINAS projects, verifies each manifest and
 removes successful exports. The second builds and runs representative
-clients. These tests check reproducibility and execution. Signed amplitude
+clients. The third builds the event weights for all 104 available host
+exports, checks their signs and exercises the angular cut. It deletes
+successful builds after each case. This check samples the callback directly
+and requires neither integration package. For independent integrated
+comparisons use the [host instructions](../../Documentation/Source/SM-loop-hosts.md).
+These tests check reproducibility and execution. Signed amplitude
 comparisons have their own tests. The optional `--formulas` mode of
 `test_loop_list` writes the original 487 sample coefficients in Mathematica
 format for comparison. It takes several hundred MB.

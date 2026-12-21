@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 
 from native_mg import (configure_model, generate, match_card_alpha_s, run,
-                       setup, verify_model_inputs)
+                       setup, survey_diagnostics, verify_model_inputs)
 
 
 def configure_decay(args, data):
@@ -87,8 +87,17 @@ def integrate(args, data):
         raise RuntimeError('Expected one native integration channel')
     grid = channel / 'G1'
     result = grid / 'results.dat'
-    if not result.is_file():
+    log = (process / 'survey.log').read_text()
+    if (not result.is_file() or 'End survey' not in log
+            or not re.search(r'Width\s*:[^\n]*GeV', log)):
         raise RuntimeError(f'No completed decay survey. See {process}/survey.log')
+    external = (channel / 'nexternal.inc').read_text()
+    survey = (grid / 'input_app.txt').read_text()
+    if (not re.search(r'NINCOMING\s*=\s*1\b', external)
+            or not re.search(r'NEXTERNAL\s*=\s*3\b', external)
+            or not re.search(r'(?m)^\s*0\s*!Helicity Sum/event', survey)):
+        raise RuntimeError('Expected native 1 -> 2 phase space with exact helicity summation')
+    survey_diagnostics(args.output)
     row = result.read_text().splitlines()[0].split()
     value, error = float(row[9]), math.hypot(float(row[1]), float(row[2]))
     calls, iterations = int(row[3]), int(row[5])

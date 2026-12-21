@@ -50,7 +50,7 @@ def update_card(text, values):
         text,n = re.subn(pattern, lambda m: m[1]+repr(value)+m[2], text)
         if n != 1:
             raise ValueError(f'Missing parameter {key}')
-    if any(float(row.split()[2]) for row in text.splitlines() if row.startswith('DECAY ')):
+    if any(float(row.split()[2]) for row in text.splitlines() if row.lstrip().startswith('DECAY ')):
         raise ValueError('All widths must vanish')
     return text
 
@@ -76,6 +76,8 @@ def generate(args, data):
     model = mg/'models/loop_qcd_qed_sm'
     shutil.copytree(args.ufo, model, ignore=shutil.ignore_patterns('*.pkl','*.pyc','__pycache__'))
     card = (model/'restrict_with_b_mass_no_widths.dat').read_text()
+    # Distinguish the regulator symbols only while restricting the UFO,
+    # so MG does not freeze or merge them. The physical card sets both to 1.
     values = dict(parameters(data['model']), epsUV=1.12, epsIR=1.13)
     (model/'restrict_benchmark.dat').write_text(update_card(card, values))
     n = data['incoming_count']
@@ -249,6 +251,39 @@ def verify_model_inputs(process, data):
             raise ValueError(f'Unexpected compiled setting {name}')
 
 
+def survey_diagnostics(output):
+    """Retain MadLoop's stability counters separately from the MC error."""
+    grids = sorted((output/'process/SubProcesses').glob('P*/G*/results.dat'))
+    if not grids:
+        raise RuntimeError('Missing native MadEvent survey grids')
+    flagged = 0
+    with (output/'madloop_status.tsv').open('w') as stream:
+        writer = csv.writer(stream, delimiter='\t', lineterminator='\n')
+        writer.writerow(['grid', 'samples', 'iterations', 'madloop_calls', 'stability_unknown',
+                         'stable', 'unstable', 'exceptional', 'cuttools_quadruple'])
+        for path in grids:
+            result = path.read_text()
+            row = result.splitlines()[0].split()
+            if int(row[5]) < 3:
+                raise RuntimeError(f'Incomplete native integration in {path}')
+            # The unit digit identifies the reduction library. The hundreds
+            # digit reports stability. These count helicity calls, not points.
+            def counts(tag):
+                values = re.search(r'<'+tag+'>(.*?)</'+tag+'>', result, re.S)
+                if not values:
+                    raise RuntimeError(f'Missing MadLoop {tag} in {path}')
+                return [int(x) for x in values[1].split(',')]
+
+            status = counts('h_return_code')
+            writer.writerow([str(path.parent.relative_to(output/'process/SubProcesses')),
+                             row[3], row[5], counts('n_evals')[0], *status[1:5],
+                             counts('u_return_code')[9]])
+            flagged += status[3] + status[4]
+    if flagged:
+        raise RuntimeError(f'MadLoop reported {flagged} unstable or exceptional calls. '
+                           f'Check {output}/madloop_status.tsv before comparing rates.')
+
+
 def survey(args, data):
     process = args.output/'process'
     print('Running the native MadEvent survey', flush=True)
@@ -267,6 +302,7 @@ def survey(args, data):
     path = process/'SubProcesses/results.dat'
     if not path.is_file():
         raise RuntimeError(f'Native survey produced no results. See {process}/survey.log')
+    survey_diagnostics(args.output)
     row = path.read_text().splitlines()[0].split()
     value = float(row[9])
     error = math.hypot(float(row[1]), float(row[2]))

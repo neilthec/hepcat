@@ -1,4 +1,5 @@
 """Compare SPINAS host integrals with a separate native MadGraph5_aMC run."""
+import argparse
 import csv
 import json
 import math
@@ -83,9 +84,42 @@ def run_native(args, data, expected):
            '--madgraph', str(args.madgraph), '--ufo', str(args.native_ufo),
            '--output', str(native), '--seed', str(seed)]
     if data['incoming_count'] == 2:
-        cmd.extend(['--points', str(args.points), '--iterations', str(args.iterations)])
+        cmd.extend(['--points', str(args.points), '--iterations', str(args.iterations),
+                    '--precision', getattr(args,'precision','auto')])
     else:
         # The unpolarized two-body width is isotropic.
         cmd.extend(['--points', '10', '--iterations', '3'])
     subprocess.run(cmd, check=True)
     compare(args.output, native, expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path, help='Completed SPINAS integration with both hosts')
+    parser.add_argument('--reference', type=Path, help='Use an existing, independently integrated native report')
+    parser.add_argument('--native-ufo', type=Path, help='Extracted loop_qcd_qed_sm directory')
+    parser.add_argument('--madgraph', type=Path)
+    parser.add_argument('--points', type=int, default=200)
+    parser.add_argument('--iterations', type=int, default=4)
+    parser.add_argument('--precision', choices=['auto','double','quadruple'], default='auto')
+    args = parser.parse_args()
+    if args.reference:
+        if args.madgraph or args.native_ufo:
+            parser.error('Use --reference alone to compare an existing native run')
+        compare(args.output, args.reference)
+        return
+    if not (args.native_ufo and args.madgraph):
+        parser.error('A new reference requires --madgraph and --native-ufo')
+    data = json.loads((args.output/'inputs.json').read_text())
+    native_driver(data)
+    if data['incoming_count'] == 1 and args.precision != 'auto':
+        parser.error('Decay validation uses the higher precision by default')
+    expected = ['n_calchep','MadEvent']
+    i = data['incoming_count']
+    label = ' '.join(data['legs'][:i])+' -> '+' '.join(data['legs'][i:])
+    rates(args.output, label, 'GeV' if i == 1 else 'pb', expected)
+    run_native(args, data, expected)
+
+
+if __name__ == '__main__':
+    main()

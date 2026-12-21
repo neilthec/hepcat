@@ -181,6 +181,54 @@ An observable with a tree contribution needs a separate treatment of
 the interference and, where applicable, the real radiation. One
 cannot use the square of the loop contribution for this comparison.
 
+You can run the independent part later, without repeating the SPINAS
+integrations. For a completed two-host directory that has no native run yet,
+use the first command. To compare with an existing native report use the
+second command instead.
+
+~~~sh
+tool=csource/sm_loop_hosts/compare.py
+python3 "$tool" "$d/integration" --madgraph "$MG" --native-ufo "$UFO"
+python3 "$tool" "$d/integration" --reference "$d/integration/native"
+~~~
+
+The native runner checks the compiled input parameters and requires a
+completed survey. It writes `madloop_status.tsv` with the generator's
+helicity evaluation and stability counts. Unstable or exceptional calls
+stop the comparison. A fixed precision calculation may report stability
+as unknown because it does not compare two orderings. Scattering defaults
+to automatic precision recovery. When running the independent part
+separately, `--precision double` or `--precision quadruple` selects a fixed
+precision for diagnostics. The decay tests use the higher precision.
+These counts concern the matrix element. They are separate from the
+statistical error in the integral.
+
+At model-1 masses the following integrated widths are in keV. Each
+SPINAS width used 500,000 CalcHEP and 14,025 MadEvent evaluations.
+MadGraph integrated each of its own loop squares with 365 calls.
+
+| Process | SPINAS in CalcHEP | SPINAS in MadEvent | Native MadGraph |
+|---|---:|---:|---:|
+| h to AA | 10.91666775 | 10.91666794 | 10.91666787 |
+| h to ZA | 6.94978313 | 6.94978325 | 6.94978308 |
+| h to GG | 137.24142749 | 137.24142983 | 137.24142983 |
+
+The largest relative difference is below `2.5e-8`. The
+[neutrino widths](../../tests/checks/neutral-massive-madloop/README.md)
+exercise a different calculation. They combine the Born term with a
+MadLoop interference using independently calculated massive counterterms.
+The two-body phase space in this reference is integrated separately.
+
+For \(gg\to\gamma\gamma\) at 500 GeV with the default angular
+cut, 12 starting points, 3 iterations and seed 8411 gave
+\(0.34945\pm0.03882\) fb in CalcHEP (36 calls) and
+\(0.37011\pm0.03079\) fb in MadEvent (66 accepted calls).
+A diagnostic native run with `--precision double --points 160 --iterations 3`
+and a separate seed of 23451 gave \(0.38869\pm0.00364\) fb in 1135 calls.
+The differences are 1.01 and 0.60 combined standard errors. These short
+runs test the interface. The errors describe Monte Carlo sampling and
+do not include any loss of precision in the loop reduction.
+
 ### Reproducing checks
 
 ```sh

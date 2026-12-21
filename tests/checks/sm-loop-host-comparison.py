@@ -11,6 +11,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
 from compare import compare, native_driver
+from native_mg import survey_diagnostics
 
 
 class Matching(unittest.TestCase):
@@ -62,6 +63,25 @@ class Matching(unittest.TestCase):
             p.write_text(content)
             with self.assertRaises(ValueError):
                 self.read()
+
+    def test_status(self):
+        folder = self.ref/'process/SubProcesses/P0/G1'
+        folder.mkdir(parents=True)
+        result = folder/'results.dat'
+        raw = ('1 0 0 200 0 3\n<n_evals>20</n_evals>\n'
+               '<h_return_code>0,0,20,0,0</h_return_code>\n'
+               '<u_return_code>0,17,0,0,0,0,0,0,0,3</u_return_code>')
+        result.write_text(raw)
+        survey_diagnostics(self.ref)
+        record = (self.ref/'madloop_status.tsv').read_text().splitlines()[1].split()
+        self.assertEqual(record[1:], ['200','3','20','0','20','0','0','3'])
+        for fail in ('0,0,19,1,0', '0,0,19,0,1'):
+            result.write_text(raw.replace('0,0,20,0,0',fail))
+            with self.assertRaises(RuntimeError):
+                survey_diagnostics(self.ref)
+        result.write_text(raw.replace('200 0 3','200 0 1'))
+        with self.assertRaises(RuntimeError):
+            survey_diagnostics(self.ref)
 
     def test_no_born_only(self):
         with self.assertRaises(ValueError):
