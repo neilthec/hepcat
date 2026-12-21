@@ -61,7 +61,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
     sm_higgs_formula.cpp sm_boson_formula.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
-    sm_decay_selection.cpp sm_neutral_decay_spinas.cpp)
+    sm_decay_selection.cpp sm_neutral_decay_spinas.cpp sm_decay_current.cpp sm_decay_current_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)
 add_executable(hepcat-loop-formulas ../tests/One-loop-formulas.cpp)
 target_link_libraries(hepcat-loop-formulas PRIVATE hepcat_qed_loop hepcat_sm_loop)
@@ -434,10 +434,20 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_ew PRIVATE hepcat_sm_loop)
     add_test(NAME sm_ew_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ew)
     add_test(NAME sm_ew COMMAND test_sm_ew "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
-    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay)
+    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current)
         string(REPLACE "-" "_" name "sm_${t}")
         add_executable(test_${name} "../tests/checks/sm-${t}.cpp")
         target_link_libraries(test_${name} PRIVATE hepcat_sm_loop)
+    endforeach()
+    add_test(NAME sm_decay_current COMMAND test_sm_decay_current "${HEPCAT_TEST_MODELS}")
+    set(decay_checks "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+    add_test(NAME sm_decay_current_hz COMMAND test_sm_decay_current "${HEPCAT_TEST_MODELS}"
+        --reference "${decay_checks}/charged-decay-reference/reference.csv")
+    add_test(NAME sm_decay_current_weak COMMAND test_sm_decay_current "${HEPCAT_TEST_MODELS}"
+        --weak "${decay_checks}/charged-decay-reference/weak.csv")
+    foreach(group h z w t)
+        add_test(NAME sm_decay_current_madloop_${group} COMMAND test_sm_decay_current "${HEPCAT_TEST_MODELS}"
+            --madloop "${decay_checks}/charged-decay-madloop" "${group}")
     endforeach()
     add_test(NAME sm_decay_selection COMMAND test_sm_decay_selection "${HEPCAT_TEST_MODELS}")
     add_test(NAME sm_neutral_decay COMMAND test_sm_neutral_decay "${HEPCAT_TEST_MODELS}"
@@ -448,6 +458,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_gluon_quark_vacuum COMMAND test_sm_gluon_quark_vacuum "${HEPCAT_TEST_MODELS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/gluon-quark-vacuum-madloop/vacuum.csv")
     if(SPINAS_ROOT)
+        add_test(NAME sm_decay_current_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-decay-current-spinas.cmake")
         add_test(NAME sm_neutral_decay_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-neutral-decay-spinas.cmake")

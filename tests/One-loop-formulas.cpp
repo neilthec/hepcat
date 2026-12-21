@@ -35,6 +35,7 @@
 #include "sm_boson_formula.hpp"
 #include "sm_two_point_spinas.hpp"
 #include "sm_neutral_decay_spinas.hpp"
+#include "sm_decay_current.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
@@ -117,6 +118,19 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="current") {
+        std::istringstream source(part);
+        std::string p,a,b,name;
+        int h=0,j=0;
+        if (!std::getline(source,p,'.') || !std::getline(source,a,'.') || !std::getline(source,b,'.')
+            || !(source>>h) || source.get()!='.' || !(source>>j) || source.get()!='.' ||
+            !std::getline(source,name) || (name!="born" && name!="ew" && name!="qcd"))
+            throw std::invalid_argument("Use current.Z.b.B.-1.1.ew for physical daughter spins");
+        const auto f=sew_decay_current(table,p,a,b);
+        if (!f.qcd && name=="qcd") throw std::invalid_argument("There is no open colored line");
+        const auto y=decay_current_helicity(f,table,h,j);
+        return compact(name=="born"?y.born:name=="ew"?y.ew:y.qcd,fmt);
+    }
     if (field=="decay") {
         std::istringstream source(part);
         std::string parent,first,second;

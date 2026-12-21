@@ -853,7 +853,7 @@ static massive_current_result evaluate_pair_current(const massive_current_formul
     }
     const R parent=incoming?M:V;
     decay_spins(out,scalar,colors,m,M,V,std::sqrt(delta)/parent);
-    if (f.exchange) return out;
+    if (f.exchange || options.virtual_only) return out;
     if (neutral) {
         const auto photon=evaluate_massive_photon(f.photon.value(),sm,in,options.cutoff_fraction);
         check(std::abs(photon.born-out.born)<1.e-10L*out.born,"Inconsistent Born projection");

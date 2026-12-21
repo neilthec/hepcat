@@ -47,6 +47,8 @@ struct massive_current_result {
 struct massive_current_options {
     std::vector<std::string> charge_at_mz; // additional massive fields, e.g. {"b"}
     long double cutoff_fraction=1;
+    // Skip the real-emission integral. Both widths and real stay zero.
+    bool virtual_only=false;
 };
 massive_current_result evaluate_massive_current(const massive_current_formula&,const model&,
                                                ew_inputs={},massive_current_options={});
