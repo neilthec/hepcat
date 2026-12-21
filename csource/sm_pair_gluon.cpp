@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_linked_spinas.hpp"
 #include "sm_moment_evaluator.hpp"
@@ -281,6 +282,10 @@ void write_pair_gluon_spinas(const model& sm,const std::filesystem::path& output
                 for (auto sign:h) index<<'\t'<<sign;
                 index<<'\t'<<key<<'\n';
             }
+    clients::pair_gluon(sm,output);
+}
+
+void clients::pair_gluon(const model&,const std::filesystem::path& output) {
     linked::project(output,"pair_gluon",client,example);
 }
 } // namespace hepcat::sm_loop

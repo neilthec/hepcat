@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_quark_pair.hpp"
 #include "sm_linked_spinas.hpp"
 #include "sm_pair_spinas_build.hpp"
@@ -120,6 +121,12 @@ void write_quark_pair_spinas(const model& sm,const std::filesystem::path& output
         for (int sign:h) index<<'\t'<<sign;
         index<<'\t'<<key<<'\n';
     }
+    clients::quark_pair(output,beam,field,channel);
+}
+
+void clients::quark_pair(const std::filesystem::path& output,
+                const std::string& beam,const std::string& field,quark_channel channel) {
+    const std::string mode=channel==quark_channel::neutral?"neutral":"charged";
     linked::file(output/"selection.hpp")<<"#pragma once\nnamespace quark_pair_project {\n"
         <<"inline constexpr auto beam=\""<<beam<<"\", field=\""<<field<<"\";\n"
         <<"inline constexpr auto channel=hepcat::sm_loop::quark_channel::"<<mode<<";\n}\n";

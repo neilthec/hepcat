@@ -7,6 +7,13 @@ MadGraph integrations. It prints the HEPCAT version and a short welcome
 message once at program startup on standard error, leaving standard output
 available for calculation results.
 
+For a model-1 one-loop calculation from an all-incoming list of two to
+four particles, link `hepcat_one_loop` and call
+`auto loop = hepcat::construct_one_loop({"G","G","Z","h"}, sm);`.
+Use `loop.symbolic()` for a coefficient and `loop.write_spinas(dir)` for
+the numerical project. [Build and run the example](../Documentation/Source/SM-one-loop-catalog.md)
+with its model inputs, spin selections and integration cuts.
+
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).

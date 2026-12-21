@@ -1,5 +1,6 @@
 #include "sm_neutral_boson.hpp"
 #include "sm_linked_spinas.hpp"
+#include "sm_loop_clients.hpp"
 #include "sm_pair_spinas_build.hpp"
 
 namespace hepcat::sm_loop {
@@ -71,6 +72,10 @@ void write_neutral_boson_spinas(const model& sm,const std::filesystem::path& out
             linked::formula(dir,pair+"."+spin,expr.amplitude);
         }
     }
+    clients::neutral_boson(sm,output);
+}
+
+void clients::neutral_boson(const model&,const std::filesystem::path& output) {
     linked::file(output/"neutral_boson.hpp")<<header;
     linked::file(output/"run.cpp")<<driver;
     linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)

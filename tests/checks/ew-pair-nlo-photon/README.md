@@ -149,3 +149,43 @@ and increases the azimuthal order from three to four. Compare at equal
 orders. This is a validation of matched MadLoop and MadGraph matrix
 elements with independent quadrature and subtraction. It does not use
 the automatic MadFKS integrator.
+
+## Repeat the comparison with a different minimum pair mass
+
+A cut on the invariant mass of the outgoing pair affects only the real
+photon integral when the beam energy is fixed and all angles are accepted.
+The two-body Born and virtual events retain the full collision energy.
+For a new cut $M$, use $x_m=1-M^2/s$ and integrate the finite remainder
+again with freshly generated MadGraph radiation. The change of the
+integrated soft term is $H\log(x_m/x_{m,\mathrm{old}})$, where $H$ equals
+minus twice the stored real single pole.
+
+The following command uses the same MG5_aMC 3.8.1 installation and
+dependencies as above. Run it from the HEPCAT root with an empty work
+directory. Without the last option it checks the original 200 GeV cut.
+
+```sh
+src="$PWD/tests/checks/ew-pair-nlo-photon"
+mkdir -p tests/results
+work=$(mktemp -d "$PWD/tests/results/ew-replay.XXXXXX")
+cd "$work"
+python3 -B "$src/replay.py" /path/to/MG5_aMC_v3_8_1 --min-pair-mass 400
+```
+
+The default channel is $e^-e^+\to\mu^-\mu^+(\gamma)$ at 500 GeV.
+Use `--field b` for the electroweak correction to bottom production
+or `--energy` to select 400, 500 or 750 GeV. Keep the cut above the
+zero-width neutral poles and below the collision energy. The script
+checks the model inputs, Born agreement and pole cancellation before
+combining rates. It takes the photonic virtual term from `rates.csv`
+and the weak correction, including the independently calculated on-shell
+counterterms, from [the weak reference](../ew-pair-nlo-madloop/README.md).
+It counts the Born contribution once. The subtraction and quadrature
+are independent of HEPCAT. The result uses MadGraph and MadLoop matrix
+elements with a separate integration procedure. MadFKS does not run here.
+
+At 500 GeV with $M=400$ GeV, the two quadrature choices in
+[replay-400.csv](replay-400.csv) give 0.501771394549 and
+0.501771394639 pb. The difference of $9.0\times10^{-11}$ pb measures
+the change with integration order. The default replay recovers
+0.596868361646 pb at the higher order.

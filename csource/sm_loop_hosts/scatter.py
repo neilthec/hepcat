@@ -39,17 +39,17 @@ static const double hc_cut={args.cut};
 """)
 
 
-def calchep(args):
+def calchep(args, *, configure=config, source=SOURCE, momentum=None):
     folder = args.output / ('ch-' + args.process)
     for name in ('models', 'tmp', 'so_generated', 'results'):
         (folder/'aux'/name).mkdir(parents=True)
-    config(args, folder)
-    beam = args.roots / 2
+    configure(args, folder)
+    beam = args.roots / 2 if momentum is None else momentum
     state = f'inP1={beam:.17g} inP2={beam:.17g} inPD=0'
     (folder/'aux/session.dat').write_text(
         f'#Initial_state\n {state}\n Polarizations= {{ 0 0 }}\n'
         ' StrFun1="OFF"\n StrFun2="OFF"\n#Parallelization   0\n#END\n')
-    compile_calchep(args, folder, SOURCE, [args.provider, f'-Wl,-rpath,{args.provider.parent}'])
+    compile_calchep(args, folder, source, [args.provider, f'-Wl,-rpath,{args.provider.parent}'])
     session = folder/'session.dat'
     text = session.read_text()
     for key,value in (('Vegas_calls', f'1x1 {args.points}x{args.iterations}'),
@@ -68,14 +68,15 @@ def calchep(args):
     return total/n, math.sqrt(var)/n, int(count)
 
 
-def madevent(args):
-    generate(args, scattering=True)
+def madevent(args, *, configure=config, source=SOURCE, beams=None):
+    if beams is None:
+        generate(args, scattering=True)
     folder = args.output / ('me-' + args.process)
     matrix, = folder.glob('SubProcesses/P*/matrix.f')
     p = matrix.parent
     s = matrix.read_text()
     states = {'z':3, 'w':3, 'g':2, 'a':2, 'h':1}
-    ncomb = math.prod(states[x] for x in args.process)
+    ncomb = math.prod(states[x] for x in args.process) if beams is None else 1
     if 'NDIAGS=1)' not in s or 'NGRAPHS=1)' not in s or f'NCOMB={ncomb})' not in s:
         raise RuntimeError(f'Unexpected number of channels or helicities in {matrix}')
     # Replace SMATRIX itself. The provider already sums physical helicities
@@ -91,9 +92,9 @@ def madevent(args):
       JAMP2(1)=ANS
       END
 """)
-    config(args, p)
-    for src in ('madevent.c','weight.h'):
-        shutil.copyfile(SOURCE/src, p/src)
+    configure(args, p)
+    shutil.copyfile(SOURCE/'madevent.c', p/'madevent.c')
+    shutil.copyfile(source/'weight.h', p/'weight.h')
     mk = folder/'SubProcesses/makefile'
     replace_once(mk,'$(PROG): $(PROCESS)','$(PROG): hepcat.o $(PROCESS)')
     replace_once(mk,'$(FC) -o $(PROG) $(PROCESS)','$(FC) -o $(PROG) hepcat.o $(PROCESS)')
@@ -106,12 +107,19 @@ def madevent(args):
     settings = dict(lpp1=0, lpp2=0, ebeam1=args.roots/2, ebeam2=args.roots/2,
                     pta=0, etaa=-1, draa=0, nhel=0, iseed=args.seed, use_syst=False,
                     fixed_ren_scale=True, fixed_fac_scale=True, scale=args.roots)
-    if args.process != 'ggaa':
+    if beams is not None:
+        settings.update(ebeam1=beams[0], ebeam2=beams[1], scale=args.scale)
+        for key in ('pta', 'etaa', 'draa'):
+            del settings[key]
+    elif args.process != 'ggaa':
         del settings['draa']
         name = 'm'+args.process[2]
         set_masses(folder, **{name:getattr(args,name)})
-    if 'a' not in args.process:
+    if beams is None and 'a' not in args.process:
         del settings['pta'], settings['etaa']
+    if 'fixed_fac_scale1' in text and 'fixed_fac_scale2' in text:
+        settings.update(fixed_fac_scale1=True, fixed_fac_scale2=True)
+        del settings['fixed_fac_scale']
     for key,value in settings.items():
         text,n = re.subn(r'(?im)^[ \t]*\S+([ \t]*=[ \t]*'+key+r'\s)',
                          lambda r:'  '+str(value)+r[1],text)

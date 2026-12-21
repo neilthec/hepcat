@@ -43,16 +43,31 @@ def calchep(args, proc, mass, squared):
     return integrate_calchep(folder)
 
 
-def generate(args, parents):
+def phase_legs(model, masses):
+    """Declare labeled phase space with independent pole masses."""
+    with (model/'particles.py').open('a') as legs, (model/'parameters.py').open('a') as parameters:
+        for i, m in enumerate(masses, 1):
+            variable = f'MK{i}' if m else 'ZERO'
+            if m:
+                parameters.write(f"""
+{variable}=Parameter(name='{variable}',nature='external',type='real',value={m},
+    texname='{variable}',lhablock='MASS',lhacode=[{990000+i}])
+""")
+            legs.write(f"""
+k{i}=Particle(pdg_code={990000+i},name='k{i}',antiname='k{i}',spin=1,color=1,
+    mass=Param.{variable},width=Param.ZERO,texname='k{i}',antitexname='k{i}',charge=0)
+""")
+
+
+def mass_settings(masses):
+    return {f'MK{i}':m for i, m in enumerate(masses, 1) if m}
+
+
+def generate(args, parents, daughters=(0., 0.)):
     # Scalar labels with distinguishable daughters implement precisely the
     # labeled two-body measure. The provider includes all spin and color factors.
     model = phase_model(args)
-    with (model/'particles.py').open('a') as f:
-        for n in (1, 2):
-            f.write(f"""
-k{n} = Particle(pdg_code={990000+n},name='k{n}',antiname='k{n}',spin=1,color=1,
-              mass=Param.ZERO,width=Param.ZERO,texname='k{n}',antitexname='k{n}',charge=0)
-""")
+    phase_legs(model, daughters)
     (model/'vertices.py').write_text("""from object_library import all_vertices, Vertex
 import particles as P
 import couplings as C
@@ -67,7 +82,7 @@ V1=Vertex(name='V1',particles=[P.H,P.k1,P.k2],color=['1'],lorentz=[L.SSS1],coupl
     run(['MG/bin/mg5_aMC', 'host.mg5'], args.output, 'generate.log')
 
 
-def prepare(args, key, mass):
+def prepare(args, key, mass, daughters=(0., 0.)):
     folder = args.output/('me-'+key)
     matrix, = folder.glob('SubProcesses/P*/matrix.f')
     s = matrix.read_text()
@@ -96,7 +111,7 @@ def prepare(args, key, mass):
     # Do not write unweighted events for an analytically inclusive observable.
     replace_once(folder/'SubProcesses/unwgt.f', '      if (nw .le. 0) return',
                  '      neventswritten=0\n      return')
-    set_masses(folder, mh=mass)
+    set_masses(folder, mh=mass, **mass_settings(daughters))
     compile_madevent(folder, matrix.parent)
     return matrix.parent
 

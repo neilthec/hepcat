@@ -1,6 +1,7 @@
 #pragma once
 
 #include "amplitude.hpp"
+#include "one_loop.hpp"
 #include "sewing_model.hpp"
 #include "external_export.hpp"
 

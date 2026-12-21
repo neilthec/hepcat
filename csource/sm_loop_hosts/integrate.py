@@ -1,0 +1,296 @@
+"""Run a finite SM loop rate from its particle-list SPINAS project."""
+import argparse
+from copy import copy
+import csv
+import ctypes
+import json
+import math
+import os
+from pathlib import Path
+
+import run
+import currents
+import scatter
+import compare
+
+SOURCE = run.HERE/'particle'
+ROOT = run.ROOT
+
+
+def numbers(values):
+    return ','.join(str(v) for v in values)
+
+
+def build(args, project, data):
+    """Link the emitted SPINAS project itself."""
+    target = data['provider']
+    if target not in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
+                      'gluon_fusion', 'neutral_boson', 'neutrino_boson', 'gluon_current',
+                      'neutral', 'charged', 'pair_closed', 'neutral_pair', 'exchange_pair'}:
+        raise ValueError('No host for this SPINAS project')
+    core = target if target in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral', 'charged'} else 'pair'
+    dst = args.output/'provider'
+    dst.mkdir()
+    params = data['model']
+    inputs = [params[k] for k in ('mz', 'mw', 'mh', 'alpha', 'alpha_s', 'scale')]
+    (dst/'inputs.hpp').write_text(f"""
+#pragma once
+#define HC_HEADER "{target}.hpp"
+#define HC_{target.upper()}
+constexpr char hc_models[]={json.dumps(str(args.models))};
+constexpr char hc_key[]={json.dumps(data["channel"])};
+constexpr char hc_field[]={json.dumps(data["legs"][-2])};
+constexpr char hc_last[]={json.dumps(data["legs"][-1])};
+constexpr double hc_min_pair={data.get("minimum_pair_mass_GeV", 0.)};
+constexpr double hc_parameters[]={{{numbers(inputs)}}};
+constexpr double hc_fermions[]={{{numbers(params['fermions'])}}};
+constexpr double hc_m[]={{{numbers(data['masses'])}}};
+constexpr double hc_energy={args.roots},hc_cut={args.cut};
+constexpr int hc_symmetry={2 if data['legs'][-1]==data['legs'][-2] else 1};
+constexpr bool hc_born={int(data['weight'].startswith('Born'))};
+""")
+    (dst/'CMakeLists.txt').write_text("""cmake_minimum_required(VERSION 3.18)
+project(hepcat_host LANGUAGES CXX)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_subdirectory("${HC_PROJECT}" spinas EXCLUDE_FROM_ALL)
+add_library(hc_event SHARED "${HC_SOURCE}/provider.cpp")
+target_include_directories(hc_event PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(hc_event PRIVATE %s-core)
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location" CONTENT "$<TARGET_FILE:hc_event>")
+""" % core)
+    deployment = []
+    for entry in (args.build/'CMakeCache.txt').read_text().splitlines():
+        if entry.startswith('CMAKE_OSX_DEPLOYMENT_TARGET:') and entry.partition('=')[2]:
+            deployment.append('-DCMAKE_OSX_DEPLOYMENT_TARGET='+entry.partition('=')[2])
+    run.run(['cmake', '-S', '.', '-B', 'build', '-DCMAKE_BUILD_TYPE=Release', *deployment,
+             f'-DHC_PROJECT={project}', f'-DHC_SOURCE={SOURCE}', f'-DSPINAS_ROOT={args.spinas}',
+             f'-DHEPCAT_BUILD={args.build}'], dst, 'configure.log')
+    run.run(['cmake', '--build', 'build', '--target', 'hc_event', '-j', '2'], dst, 'build.log')
+    return Path((dst/'build/location').read_text()).resolve(strict=True)
+
+
+def generate(args):
+    """Four labeled phase-space slots in MadEvent. Only the callback supplies dynamics."""
+    model = run.phase_model(args)
+    currents.phase_legs(model, args.masses)
+    (model/'vertices.py').write_text("""from object_library import all_vertices, Vertex
+import particles as P
+import couplings as C
+import lorentz as L
+V1=Vertex(name='V1',particles=[P.k1,P.k2,P.k3,P.k4],color=['1'],lorentz=[L.SSSS1],couplings={(0,0):C.GC_1})
+""")
+    (args.output/'host.mg5').write_text(f"""set group_subprocesses False
+import model HCscalar-full
+generate k1 k2 > k3 k4
+output madevent me-{args.process}
+quit
+""")
+    run.run(['MG/bin/mg5_aMC', 'host.mg5'], args.output, 'generate.log')
+    folder = args.output/('me-'+args.process)
+    if not (folder/'bin/madevent').is_file():
+        raise RuntimeError('MadEvent generation failed. See generate.log')
+    run.set_masses(folder, **currents.mass_settings(args.masses))
+
+
+def configure(args, folder):
+    part = f'#define HC_COMPONENT {args.component}\n' if hasattr(args, 'component') else ''
+    (folder/'inputs.h').write_text(part + 'static const double hc_m[]={' + numbers(args.masses) + '};\n')
+
+
+def decay_weight(args, data):
+    # Unpolarized two-body decays are isotropic. Evaluate the complete
+    # spin sum once. Only a signed NLO decay may be negative.
+    event = ctypes.CDLL(str(args.provider)).hc_event
+    event.argtypes = [ctypes.c_void_p]
+    event.restype = ctypes.c_double
+    value = event(None)
+    if not math.isfinite(value) or value == 0:
+        raise ValueError('Cannot integrate a zero or nonfinite weight')
+    if value < 0:
+        if data['provider'] != 'charged' or not data['weight'].startswith('NLO'):
+            raise ValueError('Only a signed inclusive NLO correction may be negative')
+        warning = ('Negative fixed-order sum. The expansion is unreliable at this mass point. '
+                   'Both workers integrate the magnitude. Apply the saved sign only to the '
+                   'fixed-order check. Do not use this number as a decay width.')
+        print(warning, flush=True)
+        (args.output/'signed_check.json').write_text(json.dumps({
+            'warning': warning, 'sign': -1, 'signed_weight_GeV2': value}, indent=2)+'\n')
+    return value
+
+
+def integrate(args, data):
+    a, b = args.masses[:2]
+    if data['incoming_count'] == 1:
+        weight = abs(args.signed_weight)
+        channel = data['channel']
+        symmetry = 2 if data['legs'][1]==data['legs'][2] else 1
+        m = args.masses[2]
+        phase = math.sqrt((1-((b+m)/a)**2)*(1-((b-m)/a)**2))
+        expected = weight*phase/(16*math.pi*a*symmetry)
+        args.point, args.process = data['model'], [channel]
+        if data['provider'] in ('neutral', 'charged'):
+            if args.calchep:
+                folder = args.output/'ch-decay'
+                for name in ('models', 'tmp', 'so_generated', 'results'):
+                    (folder/'aux'/name).mkdir(parents=True)
+                configure(args, folder)
+                with (folder/'inputs.h').open('a') as f:
+                    f.write(f'#define HC_DECAY\nstatic const double hc_squared={weight};\n')
+                run.compile_calchep(args, folder, SOURCE)
+                yield 'n_calchep', run.integrate_calchep(folder), expected
+            if args.madgraph:
+                currents.generate(args, {'decay':a}, args.masses[1:])
+                grid = currents.prepare(args, 'decay', a, args.masses[1:])/'G1'
+                grid.mkdir()
+                (grid/'weight.dat').write_text(f'{weight:.17e}\n')
+                yield 'MadEvent', run.integrate_madevent(grid), expected
+            return
+        if args.calchep:
+            yield 'n_calchep', run.calchep(args, channel, weight), expected
+        if args.madgraph:
+            run.generate(args)
+            yield 'MadEvent', run.madevent(args, channel, weight), expected
+        return
+    args.process = 'scattering'
+    energy = (args.roots**2+a*a-b*b)/(2*args.roots)
+    beams = (energy, args.roots-energy)
+    momentum = math.sqrt((energy-a)*(energy+a))
+    if args.calchep:
+        yield 'n_calchep', scatter.calchep(args, configure=configure, source=SOURCE,
+                                         momentum=momentum), None
+    if args.madgraph:
+        generate(args)
+        yield 'MadEvent', scatter.madevent(args, configure=configure, source=SOURCE,
+                                         beams=beams), None
+
+
+def surveys(args, data):
+    """Some interference weights change sign even within the angular cut."""
+    if data.get('sampling') != 'coherent-minus-loop':
+        yield from integrate(args, data)
+        return
+    # |B+V|^2 - |V|^2 = |B|^2 + 2 Re(B*V). Both hosts can train on
+    # nonnegative functions. Separate seeds allow errors to add in quadrature.
+    results = {}
+    with (args.output/'components.tsv').open('w') as f:
+        writer = csv.writer(f, delimiter='\t', lineterminator='\n')
+        writer.writerow(['host', 'square', 'seed', 'pb', 'error_pb', 'calls'])
+        for part, label in enumerate(('born_plus_virtual', 'virtual'), start=1):
+            sub = copy(args)
+            sub.component = part
+            sub.output = args.output / label
+            sub.output.mkdir()
+            if part == 2:
+                sub.seed = (args.seed + 15039) % 30080 + 1
+            for host, (value, error, calls), _ in integrate(sub, data):
+                if not (math.isfinite(value) and value >= 0 and math.isfinite(error)
+                        and error >= 0 and calls > 0):
+                    raise ValueError(f'Invalid positive component for {host}')
+                writer.writerow([host, label, sub.seed, value, error, calls])
+                f.flush()
+                if part == 1:
+                    results[host] = value, error, calls
+                else:
+                    a, b, n = results.pop(host)
+                    yield host, (a-value, math.hypot(b,error), n+calls), None
+    if results:
+        raise ValueError('Missing loop-square survey')
+
+def main(project):
+    data = json.loads((project/'integration.json').read_text())
+    if data['status'] != 'available':
+        raise SystemExit(data['reason'])
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--build', type=Path, required=True, help='Matching HEPCAT CMake build directory')
+    p.add_argument('--build-only', action='store_true', help='Build only the SPINAS event callback')
+    p.add_argument('--spinas', type=Path, default=ROOT.parent/'spinas')
+    p.add_argument('--models', type=Path, default=ROOT/'models')
+    p.add_argument('--madgraph', type=Path)
+    p.add_argument('--calchep', type=Path)
+    p.add_argument('--native-ufo', type=Path,
+                   help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
+    p.add_argument('--output', type=Path, default=project/'integration')
+    decay = data['incoming_count'] == 1
+    inclusive = data['provider'] == 'pair_closed'
+    if not decay:
+        p.add_argument('--points', type=int, default=200, help='Survey proposals per iteration')
+        p.add_argument('--iterations', type=int, default=4)
+        p.add_argument('--seed', type=int, default=8411)
+        p.add_argument('--roots', type=float, default=data['energy_GeV'], help='CM energy in GeV')
+        if inclusive:
+            p.add_argument('--min-pair-mass', type=float, default=data['minimum_pair_mass_GeV'],
+                           help='Minimum invariant mass of the final pair, in GeV')
+        else:
+            p.add_argument('--cut', type=float, default=data['abs_cos_max'], help='Upper bound on |cos(theta)|')
+    args = p.parse_args()
+    if not (args.build_only or args.calchep or args.madgraph):
+        args.calchep = ROOT.parent/'CalcHEP/calchep_3.9.2'
+        args.madgraph = ROOT.parent/'MadGraph'
+    if args.native_ufo:
+        if args.build_only or not args.madgraph:
+            p.error('--native-ufo requires a MadGraph integration')
+        try:
+            compare.native_driver(data)
+        except ValueError as e:
+            p.error(str(e))
+        if not (args.native_ufo/'restrict_with_b_mass_no_widths.dat').is_file():
+            p.error('Supply the extracted loop_qcd_qed_sm directory with --native-ufo')
+    for key in ('build', 'spinas', 'models', 'calchep', 'madgraph', 'native_ufo'):
+        if getattr(args, key):
+            setattr(args, key, getattr(args, key).resolve(strict=True))
+    args.masses = data['masses']
+    args.scale = data['model']['scale']
+    if decay:
+        args.roots, args.cut = data['energy_GeV'], 1.
+        if args.roots <= sum(args.masses[1:]):
+            p.error('The decay is kinematically closed')
+    else:
+        if not math.isfinite(args.roots) or args.roots <= max(sum(args.masses[:2]), sum(args.masses[2:])):
+            p.error('Set --roots above both two-particle thresholds')
+        if inclusive:
+            args.cut = 1.
+            if not 0 <= args.min_pair_mass < args.roots:
+                p.error('The minimum pair mass must be nonnegative and below the CM energy')
+            low = max(args.min_pair_mass, sum(args.masses[2:]))
+            if any(low <= data['model'][pole] <= args.roots for pole in ('mz','mh')):
+                p.error('Increase --min-pair-mass to exclude zero-width Z and Higgs resonances')
+            data['minimum_pair_mass_GeV'] = args.min_pair_mass
+        if not ((inclusive or 0 < args.cut < 1) and 1 <= args.seed < 30081 and args.points >= 10 and args.iterations >= 3):
+            p.error('Expected 0 < cut < 1, seed 1 to 30080, at least 10 points and 3 iterations')
+        data.update(energy_GeV=args.roots, abs_cos_max=args.cut, points=args.points,
+                    iterations=args.iterations, seed=args.seed)
+    args.output = args.output.resolve()
+    args.output.mkdir(parents=True, exist_ok=False)
+    (args.output/'inputs.json').write_text(json.dumps(data, indent=2)+'\n')
+    os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
+    i = data['incoming_count']
+    process = ' '.join(data['legs'][:i])+' -> '+' '.join(data['legs'][i:])
+    print(f"{process}   {data['weight']}   {args.roots} GeV", flush=True)
+    args.provider = build(args, project, data)
+    if args.build_only:
+        print(f'Event callback {args.provider}')
+        return
+    unit = 'GeV' if decay else 'pb'
+    args.signed_weight = decay_weight(args, data) if decay else 1
+    signed = args.signed_weight < 0
+    report = 'signed_check.tsv' if signed else 'rates.tsv'
+    label = 'fixed_order_sum_' if signed else 'value_'
+    with (args.output/report).open('w') as f:
+        writer = csv.writer(f, delimiter='\t', lineterminator='\n')
+        writer.writerow(['process', 'host', label+unit, 'error_'+unit, 'calls'])
+        for name, (value, error, calls), exact in surveys(args, data):
+            if not (math.isfinite(value) and math.isfinite(error) and (value>0 or data.get('sampling') == 'coherent-minus-loop') and error>=0 and calls>0):
+                raise ValueError(f'Invalid survey in {name}')
+            if exact is not None and not math.isclose(value, exact, rel_tol=1e-6):
+                raise RuntimeError(f'{name} failed analytic phase-space check at {exact:.10g} GeV')
+            if signed:
+                value = -value
+                print('Signed fixed-order check only', flush=True)
+            if value <= 0 and not signed:
+                raise ValueError('Nonpositive integrated fixed-order result. Inspect components.tsv.')
+            writer.writerow([process, name, value, error, calls])
+            f.flush()
+            print(f'{name:12} {value:.10g} +/- {error:.4g} {unit} ({calls} calls)', flush=True)
+    if args.native_ufo:
+        expected = ['n_calchep','MadEvent'] if args.calchep else ['MadEvent']
+        compare.run_native(args, data, expected)

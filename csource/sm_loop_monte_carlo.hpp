@@ -1,0 +1,15 @@
+#pragma once
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace hepcat {
+class model;
+namespace sm_loop {
+// Call after writing the associated particle-list SPINAS project.
+// A finite observable gets a host launcher. An unavailable observable
+// gets a machine-readable explanation, never an unregulated cross section.
+void write_monte_carlo(const model&, const std::vector<std::string>& incoming,
+                       const std::filesystem::path& spinas_dir);
+}
+}

@@ -21,7 +21,7 @@ physical = on_shell.ww.physical
 FLAVORS = {'ne': ('ve', 'Me'), 'nm': ('vm', 'MM'), 'nl': ('vt', 'MTA')}
 
 
-def generate(mg, ufo):
+def prepare_model(mg, ufo):
     physical.pair.four.prepare(mg.resolve(), ufo.resolve())
     src = Path('MG/models/loop_qcd_qed_sm')
     dest = Path('MG/models/FullNeutral')
@@ -35,6 +35,11 @@ def generate(mg, ufo):
         path = dest/(key+'.py')
         data = path.read_text()
         path.write_text(data[:data.index(end)])
+    return dest
+
+
+def generate(mg, ufo):
+    prepare_model(mg, ufo)
     # Generate separate processes to keep the actual partner mass
     # in each open-line integral, including the scalar interactions.
     for name, (field, _) in FLAVORS.items():
@@ -42,8 +47,8 @@ def generate(mg, ufo):
             f'generate z > {field} {field}~ [virt=QED]'])
         print('Generated', name, flush=True)
 
-def compile_probe(name):
-    if 'Contributing diagrams generated: 1 Born, 7 loops, 2 R2, 0 UV' not in Path(name+'.log').read_text():
+def compile_probe(name, *, uv_terms=0, phase=True):
+    if f'Contributing diagrams generated: 1 Born, 7 loops, 2 R2, {uv_terms} UV' not in Path(name+'.log').read_text():
         raise ValueError('Unexpected loop content for '+name)
     folder, = Path(name, 'SubProcesses').glob('P*_*')
     source = (folder/'loop_matrix.f').read_text()
@@ -72,7 +77,8 @@ def compile_probe(name):
         for cwd, target in ((Path(name, 'Source'), 'libmodel'), (folder, 'check')):
             subprocess.run(['make', '-j1', target], cwd=cwd, check=True, stdout=log,
                            stderr=subprocess.STDOUT)
-    vacuum.phase_probe(name, folder)
+    if phase:
+        vacuum.phase_probe(name, folder)
     return folder
 
 

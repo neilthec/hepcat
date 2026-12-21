@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_pair_exchange.hpp"
 #include "sm_pair_weak_inputs.hpp"
@@ -121,6 +122,10 @@ void write_neutral_pair_spinas(const model& sm,const std::filesystem::path& outp
             }
         }
     }
+    clients::neutral_pair(sm,output);
+}
+
+void clients::neutral_pair(const model&,const std::filesystem::path& output) {
     project(output,false);
 }
 
@@ -147,6 +152,10 @@ void write_exchange_pair_spinas(const model& sm,const std::filesystem::path& out
             }
         }
     }
+    clients::exchange_pair(sm,output);
+}
+
+void clients::exchange_pair(const model&,const std::filesystem::path& output) {
     project(output,true);
 }
 } // namespace hepcat::sm_loop

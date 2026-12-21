@@ -1,5 +1,6 @@
 #include "sm_charged_boson.hpp"
 #include "sm_linked_spinas.hpp"
+#include "sm_loop_clients.hpp"
 #include "sm_pair_spinas_build.hpp"
 
 namespace hepcat::sm_loop {
@@ -17,6 +18,10 @@ void write_charged_boson_spinas(const model& sm,const std::filesystem::path& out
             linked::formula(dir,label+"."+spin+".loop",f.loop);
         }
     }
+    clients::charged_boson(sm,output);
+}
+
+void clients::charged_boson(const model&,const std::filesystem::path& output) {
     linked::file(output/"charged_boson.hpp")<<R"cpp(#pragma once
 #include "sm_charged_boson_point.hpp"
 #include <spinas.h>

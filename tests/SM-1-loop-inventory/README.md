@@ -139,6 +139,27 @@ ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence)$' --output-on-failure
 The [catalog](../../Documentation/Source/SM-one-loop-catalog.md) links
 each calculation to its own numerical tests.
 
+## Check the particle-list constructor
+
+Follow the [model-1 build](../../Documentation/Source/SM-one-loop-catalog.md).
+The `sm_loop_list` test compares incoming labels, product counts, default
+projections, and four-point spin bases against all three inventories.
+The inventory files are only test inputs. HEPCAT never reads them when
+constructing a result. Run the larger checks with a fresh scratch path.
+
+~~~sh
+"$b/test_loop_list" models tests/SM-1-loop-inventory --all-projects "$b/export-check"
+python3 tests/SM-1-loop-inventory/check-particle-clients.py --build "$b" \
+  --models models --spinas ../spinas --scratch "$b/client-checks"
+~~~
+
+The first check writes the SPINAS projects, verifies each manifest and
+removes successful exports. The second builds and runs representative
+clients. These tests check reproducibility and execution. Signed amplitude
+comparisons have their own tests. The optional `--formulas` mode of
+`test_loop_list` writes the original 487 sample coefficients in Mathematica
+format for comparison. It takes several hundred MB.
+
 ## Export an example for any family
 
 Choose a row in any of the three tables and copy one key from

@@ -48,7 +48,7 @@ add_library(hepcat_loop_sewing loop_sewing.cpp loop_integral.cpp loop_symbolic_i
 target_link_libraries(hepcat_loop_sewing PUBLIC hepcat_reduce)
 
 # The Higgs and two-point calculations use direct parameter integration.
-add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
+add_library(hepcat_sm_loop sm_loop_formula.cpp higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     higgs_decay.cpp sm_radiative_higgs.cpp sm_radiative_higgs_spinas.cpp
     higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
@@ -79,6 +79,11 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_three_zero.cpp sm_three_zero_spinas.cpp
     sm_decay_selection.cpp sm_neutral_decay_spinas.cpp sm_decay_current.cpp sm_decay_current_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)
+add_library(hepcat_one_loop one_loop.cpp sm_loop_selectors.cpp sm_loop_project.cpp sm_loop_monte_carlo.cpp)
+target_link_libraries(hepcat_one_loop PUBLIC hepcat_sm_loop)
+target_compile_definitions(hepcat_one_loop PRIVATE HEPCAT_SM_HOST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/sm_loop_hosts")
+add_executable(hepcat-loop one_loop_cli.cpp)
+target_link_libraries(hepcat-loop PRIVATE hepcat_one_loop)
 add_executable(hepcat-loop-formulas ../tests/One-loop-formulas.cpp)
 target_link_libraries(hepcat-loop-formulas PRIVATE hepcat_qed_loop hepcat_sm_loop)
 add_executable(hepcat-sm-loop ../tests/SM-1-loop.cpp)
@@ -104,6 +109,9 @@ if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
         sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_ww_virtual.cpp
         sm_neutral_boson_point.cpp sm_neutral_elastic_point.cpp sm_charged_boson_point.cpp sm_four_gluon_point.cpp sm_gluon_fusion_point.cpp sm_gluon_current_point.cpp sm_gluon_quark.cpp sm_boson_pair.cpp sm_neutrino_boson.cpp sm_quark_pair.cpp sm_elastic_pair.cpp sm_semileptonic_current.cpp sm_leptonic_current.cpp sm_pair_exchange.cpp sm_neutral_pair.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+    set_target_properties(hepcat_sm_pair hepcat_reduce hepcat_loop_sewing hepcat_sm_loop
+        PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_dependencies(hepcat-loop hepcat_sm_pair)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -123,6 +131,7 @@ if(HEPCAT_QED_NLO)
     target_include_directories(hepcat_qed_nlo PRIVATE ${COLLIER_MODULE_DIR})
     target_link_libraries(hepcat_qed_nlo PUBLIC hepcat_qed_loop PRIVATE ${COLLIER_LIBRARY})
     set_target_properties(hepcat_sm_loop hepcat_loop_sewing PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_dependencies(hepcat-loop hepcat_qed_nlo)
     add_library(hepcat_sm_scattering SHARED sm_scattering.cpp)
     target_link_libraries(hepcat_sm_scattering PUBLIC hepcat_sm_loop hepcat_qed_nlo)
 endif()
@@ -168,6 +177,20 @@ if(BUILD_TESTING)
     target_link_libraries(test_generation_plan PRIVATE hepcat_reduce)
     set(HEPCAT_TEST_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../models" CACHE PATH "HEPCAT model files for native tests")
     get_filename_component(HEPCAT_MODEL_ROOT "${HEPCAT_TEST_MODELS}" DIRECTORY)
+    add_executable(test_loop_list ../tests/checks/loop-list.cpp)
+    target_link_libraries(test_loop_list PRIVATE hepcat_one_loop)
+    add_test(NAME sm_loop_list COMMAND test_loop_list "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory")
+    add_test(NAME sm_loop_list_cli COMMAND "${CMAKE_COMMAND}"
+        "-DCLI=$<TARGET_FILE:hepcat-loop>" "-DLOW_LEVEL=$<TARGET_FILE:hepcat-loop-formulas>"
+        "-DBINARY=${CMAKE_CURRENT_BINARY_DIR}" "-DMODELS=${HEPCAT_TEST_MODELS}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/loop-list-cli.cmake")
+    if(HEPCAT_SM_PAIR)
+        add_executable(test_sm_loop_list_hosts ../tests/checks/sm-loop-list-hosts.cpp)
+        target_link_libraries(test_sm_loop_list_hosts PRIVATE hepcat_one_loop)
+        add_test(NAME sm_loop_list_hosts COMMAND test_sm_loop_list_hosts "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_BINARY_DIR}/sm-loop-hosts-test")
+    endif()
     add_executable(test_loop_sewing ../tests/checks/loop-sewing.cpp)
     target_link_libraries(test_loop_sewing PRIVATE hepcat_loop_sewing)
     add_test(NAME loop_sewing COMMAND test_loop_sewing "${HEPCAT_TEST_MODELS}"
@@ -1256,6 +1279,8 @@ if(BUILD_TESTING)
     add_test(NAME compact COMMAND test_compact)
     add_test(NAME sm_loop_inventory COMMAND hepcat-sm-loop-inventory "${HEPCAT_TEST_MODELS}" --check)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME sm_loop_list_comparison COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-loop-host-comparison.py")
         add_test(NAME sm_loop_evidence COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/audit-all.py"
             "$<TARGET_FILE:hepcat-sm-loop-inventory>" "${HEPCAT_TEST_MODELS}")

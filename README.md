@@ -25,7 +25,10 @@ sewing, or replace it with `--retrieve` to validate the formula stored in
 model 2. See the [five-point example](tests/SM-5-point/README.md#construct-and-validate-in-c)
 for external comparisons.
 
-For one loop, start with the [SM catalog](Documentation/Source/SM-one-loop-catalog.md)
+To construct one-loop SM amplitudes, build the `hepcat-loop` target.
+For example, run `"$b/hepcat-loop" models h A A --format latex` or call
+`hepcat::construct_one_loop({"h","A","A"}, sm)` with elementary model 1.
+For the symbolic and SPINAS exports and the available integrations, see the [SM catalog](Documentation/Source/SM-one-loop-catalog.md)
 or the [QED guide](Documentation/Source/QED-one-loop.md). The
 [native C++ guide](csource/README.md) describes the library interfaces.
 

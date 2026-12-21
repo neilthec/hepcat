@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_four_gluon.hpp"
 #include "sm_linked_spinas.hpp"
 #include "sm_pair_spinas_build.hpp"
@@ -15,6 +16,10 @@ void write_four_gluon_spinas(const model& sm,const std::filesystem::path& output
             linked::formula(dir,stem+"loop",f[i].loop);
         }
     }
+    clients::four_gluon(sm,output);
+}
+
+void clients::four_gluon(const model&,const std::filesystem::path& output) {
     linked::file(output/"four_gluon.hpp")<<R"cpp(#pragma once
 #include "sm_four_gluon_point.hpp"
 #include <spinas.h>

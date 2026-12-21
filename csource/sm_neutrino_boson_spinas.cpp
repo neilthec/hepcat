@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_neutrino_boson.hpp"
 #include "sm_neutrino_boson_links.hpp"
 #include "sm_linked_spinas.hpp"
@@ -118,6 +119,11 @@ void export_neutrino_boson_spinas(const model& sm,const std::string& pair,const 
             linked::formula(dir,key+".loop",r.loop);
             index<<pair<<'\t'<<field<<'\t'<<x<<'\t'<<y<<"\t-1\t1\t"<<key<<'\n';
         }
+    clients::neutrino_boson(output,pair,field);
+}
+
+void clients::neutrino_boson(const std::filesystem::path& output,
+                const std::string& pair,const std::string& field) {
     linked::file(output/"selection.hpp")<<"#pragma once\nnamespace neutrino_boson_project {\n"
         <<"inline constexpr auto incident=\""<<pair<<"\", field=\""<<field<<"\";\n}\n";
     linked::file(output/"neutrino_boson.hpp")<<client;

@@ -101,12 +101,12 @@ def lagrange(den,offset):
     return [(s*mp.sqrt(x),w*(1-den*x)**2/(2 if x else 1))
             for x,w in zip(nodes,weights) for s in ((-1,1) if x else (1,))]
 
-def integrate_real(label,energy,h,n,alt):
+def integrate_real(label,energy,h,n,alt,minmass=200):
     data=inputs(label)
     mi,mf=[M(str(data[key])) for key in ('Me','MT')]
     a=mp.sqrt(1-(2*mi/energy)**2)
     limit=1-(2*mf/energy)**2
-    maximum=limit if label=='t' else 1-(M(200)/energy)**2
+    maximum=limit if label=='t' else 1-(M(str(minmass))/energy)**2
     zgrid=lagrange(a*a,M('.25') if alt else M('.5'))
     count=4 if alt else 3
     phis=[(i+M('.25'))*2*mp.pi/count for i in range(count)]

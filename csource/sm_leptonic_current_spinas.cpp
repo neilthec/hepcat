@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_leptonic_current.hpp"
 #include "sm_linked_spinas.hpp"
 #include "sm_pair_spinas_build.hpp"
@@ -99,6 +100,10 @@ void write_leptonic_current_spinas(const model& sm,const std::filesystem::path& 
                 for (int sign:h) index<<'\t'<<sign;
                 index<<'\t'<<key<<'\n';
             }
+    clients::leptonic_current(sm,output);
+}
+
+void clients::leptonic_current(const model&,const std::filesystem::path& output) {
     linked::file(output/"leptonic_current.hpp")<<client;
     linked::file(output/"run.cpp")<<example;
     linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)

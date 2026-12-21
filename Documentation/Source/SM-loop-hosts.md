@@ -11,6 +11,230 @@ were tested. Each command takes a new output directory. The original
 installations are left unchanged. Use just one host by specifying only
 its corresponding option.
 
+## From a model-1 particle list
+
+Use a HEPCAT build with `HEPCAT_SM_PAIR=ON`, `HEPCAT_QED_NLO=ON` and
+the matching COLLIER library. Set `b` to this build directory, `SP` to
+the SPINAS source root, and `CH` and `MG` as above. Run from the repository
+root. For a quick example, ask for gluons and an electron pair in any
+all-incoming order.
+
+```sh
+d=examples/results/loop-gg-ee
+"$b/hepcat-loop" models e G G E --spinas "$d"
+cat "$d/integration.json"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --points 1200 --iterations 5
+cat "$d/integration/rates.tsv"
+```
+
+The same files are written by
+`construct_one_loop({"e","G","G","E"}, sm).write_spinas(d)`.
+The physical crossing is **G G to e E**, even when the first input
+label is `e`. Read the ordered legs, pole masses and observable from
+`integration.json`. To use another energy, cut or random seed, give
+`--roots` in GeV, `--cut` and `--seed`, together with a new `--output`
+directory. Each run saves the actual settings in `inputs.json`. The
+launcher uses the same model directory as the checkout by default.
+Use `--models` for another copy. The compiled callback checks the masses
+and couplings against the export.
+
+The launcher builds the exported SPINAS project, compiles `n_calchep` and
+a MadEvent survey worker, and integrates the same matrix element in both.
+Specifying one installation runs only that program. Omitting both uses
+`../CalcHEP/calchep_3.9.2` and `../MadGraph`. SPINAS defaults to
+`../spinas`. If the HEPCAT source tree moves, regenerate the export or
+set `HEPCAT_SM_HOST_ROOT` to its `csource/sm_loop_hosts` directory.
+
+For scattering the auxiliary scalar labels specify the phase-space masses.
+The MadEvent worker calls the SPINAS provider in place of its matrix
+element. The single channel needs neither color flow sampling nor
+helicity recycling. CalcHEP calls the same provider. The callback reconstructs
+the angle in the partonic center-of-mass frame from the host momenta,
+sums physical spins and colors, averages the incident states and divides
+by two for identical daughters. The hosts integrate the labeled phase
+space. A survey reports the number of evaluations the host actually used.
+MadEvent can increase it between iterations. Use these outputs for integrated
+rates, not event generation.
+
+### Matching the observable
+
+* Use fixed-energy partonic beams, no PDFs, zero widths, diagonal quark
+  mixing and the supplied pole masses. The reference scale is the model
+  Z mass. For a separate MadLoop run, use a UFO with the same nonzero
+  charged masses, couplings, scale and renormalization prescription.
+  A standard massless light-flavor approximation changes the calculation.
+* A two-body scattering defaults to 500 GeV and
+  \(|\cos\theta|<0.8\), where \(\theta\) is the angle of leg 3 relative
+  to leg 1. One cut in the SPINAS callback applies to both hosts.
+  For independent MadGraph integration remove extra jet, photon and lepton
+  cuts. At fixed two-body energy the equivalent requirement on either
+  daughter is \(p_T>0.6\,|\mathbf{p}_3|\) in the center-of-mass frame.
+* For a distinct charged-lepton pair annihilating to a different charged
+  fermion pair use **all angles** and \(M_{f\bar f}>400\) GeV at 500 GeV.
+  Set `--min-pair-mass` to change the cut. The real photon integral rejects
+  a mass range containing an open, zero-width Z or Higgs pole. There is
+  no QCD correction in this rate, even for final quarks.
+* Decays use the full two-body phase space with no cuts. For inclusive
+  decays the real radiation is already integrated. Do not impose cuts on
+  its unresolved momentum.
+
+For the charged-beam inclusive rate let \(B(z)\) be the Born square,
+\(V(z)\) the finite virtual interference, \(\sigma_B\) the integrated
+Born rate and \(R\) the finite subtracted real rate with the same mass cut.
+The hosts integrate \(B(z)+V(z)+B(z)R/\sigma_B\). The integral of the last
+term is exactly \(R\) for the full angular range. The real photon phase space
+is integrated by HEPCAT using order 48 quadrature. The callback checks
+the cancellation of the virtual pole against the local soft coefficient
+at each sampled angle. Only the total is meaningful for this projection.
+The reported sampling uncertainty excludes the separate real quadrature.
+
+### Available observables
+
+The constructor records an unavailable status with a reason when a finite
+rate cannot be supplied. No two-point insertion defines a separate rate.
+The model-1 export provides the following integration paths. These are counts
+of distinct families in the constructor's crossing. They do not count
+independent Monte Carlo comparisons.
+
+| Families | Observable |
+|---:|---|
+| 3 | Leading radiative Higgs widths to AA, ZA and GG |
+| 3 | Z to a neutrino pair including the weak correction |
+| 28 | Open massive-current decays of Z, W, Higgs, top and antitop including EW and applicable QCD corrections |
+| 34 | Nonzero loop-induced two-body scattering, including 10 neutral boson, 6 gluon fusion to two bosons, 3 gluon current, 3 gluon fusion to charged leptons and 12 neutrino channels |
+| 15 | Born plus finite virtual interference for ZZ to ZZ or hh, hh to hh, ZZ or Zh to neutrinos, and scattering of neutrino pairs |
+| 21 | Inclusive EW production of a different charged fermion pair from charged-lepton beams |
+
+The vanishing one-adjoint channels, three gluon-fusion neutrino pairs and
+the charge-reversal zeros AAAh, Ahhh and GGAh receive no survey. The
+other 221 four-point families lack a finite host observable. In particular,
+a virtual correction with an uncanceled infrared pole must not be used as
+an NLO cross section.
+
+The inclusive decay calculation combines the project’s virtual interference
+with integrated photon radiation and, when appropriate, integrated gluon
+radiation. The Born contribution enters once. With the current model-1
+light-quark pole masses the signed fixed-order sums for h to d D and h to u U
+are **negative**. The correction exceeds the Born term, making a width
+prediction unreliable. Only for a constant signed inclusive decay does
+the launcher integrate its magnitude and restore its sign. It writes
+`signed_check.json` and `signed_check.tsv` in place of `rates.tsv`. The raw host
+totals for this check are magnitudes. Never use these as physical widths.
+For \(hh\to hh\) the weight can change sign within the acceptance.
+Writing the tree amplitude as \(B\) and the renormalized one-loop
+amplitude as \(V\), the two surveys in each host compute
+
+\[
+ \int d\Phi\,|B+V|^2-\int d\Phi\,|V|^2
+ =\int d\Phi\,\left(|B|^2+2\,\mathrm{Re}(B^*V)\right).
+\]
+
+Both use the same cuts, flux and identical-particle factor. The
+loop square cancels. See `components.tsv` for the separate integrals
+and seeds. The reported error combines the two sampling errors in
+quadrature. Negative weights in an unsigned survey stop the calculation.
+
+
+### Compare integrated rates with native MadGraph
+
+For a process whose leading rate is a loop square, add `--native-ufo`
+to run a separate integration with MadLoop and MadEvent. Start with
+the two-photon decay. Set `UFO` to the extracted `loop_qcd_qed_sm`
+directory including `restrict_with_b_mass_no_widths.dat`. Use MG5_aMC
+3.8.1 with its Fortran toolchain, Python 3.9 or later and the matching
+[HEPCAT build](SM-one-loop-catalog.md#build-and-inspect).
+
+~~~sh
+d=examples/results/width-hAA
+"$b/hepcat-loop" models h A A --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" \
+    --calchep "$CH" --madgraph "$MG" --native-ufo "$UFO"
+cat "$d/integration/native/comparison.tsv"
+~~~
+
+For partonic scattering, for example \(gg\to\gamma\gamma\), use
+`models G G A A` and a new directory. The scattering options
+`--roots 500 --cut 0.8 --points 200 --iterations 4` are the defaults.
+Start with fewer points to check a new installation. MadEvent may
+increase the number of calls. For light quarks the precision checks
+and the evaluation of the massive loop can make these runs slow.
+
+The independent job generates its own amplitudes from the UFO in a
+private copy of MadGraph. It takes the physical masses, Yukawa inputs,
+couplings, scale, energy and acceptance from the export. The beams have
+no PDFs and all widths vanish. For scattering the native cut is applied
+by MadEvent to the daughter momentum in the partonic center-of-mass
+frame. With incident gluons the card coupling is evolved from the
+MadEvent reference scale of 91.188 GeV to the requested scale. The
+separate MG job has no link to the SPINAS callback.
+
+Look in `integration/rates.tsv` for the two HEPCAT results and
+`integration/native/rates.tsv` for the independent integral.
+`comparison.tsv` reports the difference divided by the native value.
+For independent scattering runs it also gives the difference in units
+of the combined sampling error. For an isotropic two-body decay,
+rounding and integration constants can dominate the reported sampling
+error. Compare widths directly. The program rejects missing results,
+mismatched cuts and signed NLO inputs to the loop-square comparison.
+An observable with a tree contribution needs a separate treatment of
+the interference and, where applicable, the real radiation. One
+cannot use the square of the loop contribution for this comparison.
+
+### Reproducing checks
+
+```sh
+d=examples/results/loop-ee-mumu
+"$b/hepcat-loop" models e E m M --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --points 24 --iterations 3
+cmake --build "$d/integration/provider/build" --target pair-run
+"$d/integration/provider/build/spinas/pair-run" --ew-rate models 500 32 400
+```
+
+The last command checks the angular integral by deterministic quadrature.
+At the default model point the electroweak result was 0.5017714 pb.
+A short survey gave 0.50469 ± 0.00486 pb in 72 CalcHEP calls and
+0.50112 ± 0.02434 pb in 168 MadEvent calls. Increasing the survey sizes
+is advisable for precision work.
+
+The [independent charged-pair replay](../../tests/checks/ew-pair-nlo-photon/README.md)
+gives 0.501771394639 pb. It uses MadGraph real amplitudes and MadLoop
+virtual results, with matched massive-lepton counterterms, separate
+subtraction and quadrature. This check does not run a native MadFKS
+survey. With the light-fermion approximations in the stock UFO the
+virtual pole itself changes.
+
+For an independent matrix element check, the following commands build the
+event callback only and compare its angle dependence with saved MadLoop
+data. The fixtures are used by the test alone.
+
+```sh
+for beam in A G; do
+  d="examples/results/loop-${beam}${beam}-AA"
+  "$b/hepcat-loop" models "$beam" "$beam" A A --spinas "$d"
+  python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --build-only
+  python3 tests/checks/sm-loop-list-host-point.py "$d/integration"
+done
+```
+
+The test restores the final \(2!\) before checking the spin-averaged square
+at 500 GeV and \(\cos\theta=-0.4\). The AA and GG beam results agree with
+MadLoop to a relative difference below \(3\times10^{-14}\) there.
+The callback returns zero at \(\cos\theta=\pm0.81\) and \(\pm1\) before
+evaluating the loop. These are checks of the acceptance boundary. Neither
+the two-host comparison nor these isolated points constitute a comparison
+of integrated rates with independent MadLoop matrix elements.
+
+An AA to AA integration at the same energy and acceptance with seed 8411
+gave \(0.011343\pm0.000290\) pb in 132 CalcHEP calls
+(`--points 45 --iterations 3`) and \(0.010706\pm0.001001\) pb in
+55 MadEvent calls (`--points 10 --iterations 3`). These small runs test the
+two interfaces. To reproduce them, replace `--build-only` by the desired
+installation option and survey settings and choose separate output
+directories with `--output`. Loop evaluation at every accepted angle can
+take appreciable time even for a short survey.
+
 ## Higgs decays
 
 Build [the native Higgs example](SM-one-loop.md) first. The following

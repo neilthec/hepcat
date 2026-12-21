@@ -2,7 +2,8 @@
 
 Start with the all-incoming particle names from **model 1**. For example,
 the family for a photon and a Z scattering into a W pair is `A W+ W- Z`.
-Use a family name to locate all of the following in one row.
+Pass the fields directly to `construct_one_loop` or the `hepcat-loop` command.
+These tables document how we tested each family.
 
 * [Two points](../../tests/SM-1-loop-inventory/two-point.tsv) gives the
   source of each coefficient or cancellation and its independent check.
@@ -23,12 +24,6 @@ we count an unordered particle family once, including when two different
 crossings of it have been checked. Tree support is a separate question
 from whether a particular tree helicity vanishes.
 
-Every amplitude row includes a `sample_selector`. Copy one of the
-space-separated keys into the formula command below to get a symbolic
-example. A key selects one spin, coefficient or coupling order. Even a
-vanishing spin can be meaningful. The [export test](../../tests/SM-1-loop-inventory/README.md#export-an-example-for-any-family)
-regenerates the examples and checks the external mass rules.
-
 ## Build and inspect
 
 Use a [binary128 COLLIER build](SM-pair-integrals.md) and the matching
@@ -40,8 +35,9 @@ b=tests/results/sm-loops
 cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DHEPCAT_SM_PAIR=ON -DHEPCAT_QED_NLO=ON -DHEPCAT_COLLIER_QUAD=ON \
   -DCOLLIER_ROOT="$COLLIER_ROOT" -DSPINAS_ROOT="$PWD/../spinas"
-cmake --build "$b" --parallel 2 --target hepcat-sm-loop hepcat-loop-formulas hepcat-sm-loop-inventory
-ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence)$' --output-on-failure
+cmake --build "$b" --parallel 2 --target hepcat-loop hepcat-sm-loop hepcat-loop-formulas \
+    hepcat-sm-loop-inventory test_loop_list test_sm_loop_list_hosts
+ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence|list|list_cli|list_hosts|list_comparison)$' --output-on-failure
 ~~~
 
 The four-Higgs tests use the shared numerical library enabled by
@@ -50,7 +46,102 @@ families again and checks for missing regression inputs. To repeat the
 numerical comparisons, build the corresponding test executables and run
 the commands below.
 
-For example, one formula, the complete W pair export, and its checks are
+## Construct a family in C++
+
+Use the [one-loop interface](../../csource/one_loop.hpp) and link your
+program with `hepcat_one_loop`. You only supply an all-incoming list and
+the elementary model. For example, to calculate $gg\to Zh$,
+
+~~~cpp
+#include "hepcat.hpp"
+#include <iostream>
+
+int main() {
+    const hepcat::model sm("models", 1);
+    auto loop = hepcat::construct_one_loop({"G", "G", "Z", "h"}, sm);
+    for (const auto& state : loop.projections())
+        std::cout << state.key << '\n';
+    auto a = loop.symbolic();
+    std::cout << a.latex() << '\n';
+    loop.write_formulas("tests/results/ggZh-formulas");
+    loop.write_spinas("tests/results/ggZh");
+}
+~~~
+
+Use bare `A` and `G`. A family identifies the external fields. It does
+not impose a polarization, an incoherent sum, or a new analytic continuation.
+The constructor reads the model's elementary interactions, enumerates the
+amputated sewing products including composite branches and chooses the
+two-component routines for this family. It uses neither validation data nor
+a table of precomputed amplitudes. The integrated coefficients and
+counterterms are implemented for model 1. A different theory needs its own
+coefficients and renormalization prescription.
+
+`loop.particles()` preserves your order. Each entry in `loop.projections()`
+gives the formula's own `incoming` order, including crossed charges, and the
+key identifying the spin, color or coupling component. `loop.symbolic(i)`
+constructs one coefficient at a time. Its `expression` is an ordinary
+`amp_expression`. Use `plain_text()`, `latex()` or `mathematica()` on the
+coefficient to print large expressions with shared subexpressions intact.
+`write_formulas` writes separate `.tex` and `.wl` files and an index for the
+default projections. Do not sum these files. Some are alternative color
+components or projections, and some give a total alongside its parts.
+
+At four points `loop.symbolic(i, "xyLh")` selects a different spin state
+of the same component. Read `spin_basis` in beam and daughter order for
+the reported crossing. The linear polarizations are `x,y` on the two beams
+and `t,y` on the outgoing vectors. `L` denotes the longitudinal state and
+`h` the scalar. The signs select physical helicities for fermions and for the
+two incident gluons in gluon fusion to leptons. Neutrinos have only their
+allowed helicity. For instance, a transverse first gluon and a longitudinal
+Z are allowed in this example. A longitudinal gluon is rejected.
+
+The same functions are available through `hepcat-loop`. The executable
+loads model 1 from the supplied directory. Choose a new output directory
+for each export. Formula labels go to standard error when printing expressions.
+
+~~~sh
+"$b/hepcat-loop" models e E --list
+"$b/hepcat-loop" models h A A --formulas "$b/decay-formulas"
+"$b/hepcat-loop" models G G Z h --list
+"$b/hepcat-loop" models G G Z h --spin xyLh --format latex
+"$b/hepcat-loop" models G G Z h --spinas "$b/ggZh"
+python3 "$b/ggZh/run_spinas.py" --build "$b" --spinas ../spinas
+~~~
+
+Use `--projection KEY` to select one of the default components listed by
+`--list`. Use `--format mathematica` for HEPCAT syntax with mass rules.
+The project always includes the numerical family. The `--spin` option
+changes the printed coefficient only. The generated `process.tsv` identifies
+the canonical order and each numerical client. Some clients print a table
+that includes the requested entry. Other clients take the channel as an
+argument. The launcher selects those arguments and runs any supplementary
+client, for example the crossed W-pair calculation. Run from the HEPCAT root,
+or pass `--models` as well. The matching HEPCAT and SPINAS sources and the
+HEPCAT build must remain accessible.
+
+For integrated rates, `integration.json` records availability and, when
+applicable, the beams, model inputs, perturbative order and cuts. For
+example, with `CH` and `MG` pointing to the two installations, run
+
+~~~sh
+"$b/hepcat-loop" models e E m M --spinas "$b/muons"
+python3 "$b/muons/run_hosts.py" --build "$b" --spinas ../spinas \
+  --calchep "$CH" --madgraph "$MG"
+~~~
+
+These two hosts integrate the **same HEPCAT amplitude**. For a separate
+MadGraph integration with its own matrix element, start with the
+[two-photon decay example](SM-loop-hosts.md#compare-integrated-rates-with-native-madgraph)
+and supply `--native-ufo`. The charged-pair example above checks a different
+observable, with real radiation included. The program explains an unavailable rate instead of
+using a virtual contribution with an uncanceled infrared pole. You can still
+calculate the symbolic projections and run the SPINAS client in this case.
+
+## Inspect individual contributions
+
+The original selector commands are still useful for isolating a particular
+term. For example, one formula, the complete W pair export and its checks are
 
 ~~~sh
 "$b/hepcat-loop-formulas" models sm chargedboson.AZW+W-.xLtt.loop latex

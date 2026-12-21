@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_gluon_lepton.hpp"
 #include "sm_linked_spinas.hpp"
 #include "model.hpp"
@@ -62,6 +63,10 @@ void write_gluon_lepton_spinas(const model& sm,const std::filesystem::path& dir)
             linked::formula(dst,key,f.amplitude({i,j,h,k}));
         }
     }
+    clients::gluon_lepton(sm,dir);
+}
+
+void clients::gluon_lepton(const model&,const std::filesystem::path& dir) {
     linked::project(dir,"gluon_lepton",header,driver);
 }
 } // namespace hepcat::sm_loop

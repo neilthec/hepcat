@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_elastic_pair.hpp"
 #include "sm_linked_spinas.hpp"
 #include "sm_pair_spinas_build.hpp"
@@ -97,6 +98,10 @@ void write_elastic_pair_spinas(const model& sm,const std::filesystem::path& outp
             index<<'\t'<<key<<'\n';
         }
     }
+    clients::elastic_pair(sm,output);
+}
+
+void clients::elastic_pair(const model&,const std::filesystem::path& output) {
     linked::file(output/"elastic_pair.hpp")<<client;
     linked::file(output/"run.cpp")<<example;
     linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)

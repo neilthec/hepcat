@@ -98,3 +98,61 @@ python3 "$ref/neutral.py" "$MG5" "$UFO"
 
 Use `--reuse` to rebuild the probes in the generated projects and
 `--replay` to repeat the checks from the 48 saved raw outputs.
+
+## Integrating the decay with the local vertex in MadLoop
+
+[widths.py](widths.py) puts the on-shell variation above in a private
+UFO **before** generating the three processes. It evaluates that variation
+at the model 1 masses and $\mu=M_Z$ using the
+[independent on-shell calculation](shifts_neutrino.py). The coefficient
+multiplies the original left-handed $Z\nu\bar\nu$ coupling. These
+mass-dependent UV coefficients replace the light-mass approximation in
+the distributed electroweak UFO. They come from the independent validation
+calculation. The private UFO is valid only for these inputs and this decay.
+
+[MadLoop](https://arxiv.org/abs/1103.0621) computes the Born square and
+the full signed interference with the
+[electroweak model](https://arxiv.org/abs/1804.10017) in Feynman gauge.
+The generator reports one Born contribution, seven loop contributions,
+two rational terms and two UV entries for each flavor. MadLoop combines
+the pole and finite parts of the local interaction with the ordinary loop
+and rational terms. No HEPCAT matrix element or HEPCAT numerical target
+enters that calculation. This check shares the on-shell shift calculation
+with the preceding test. It checks the placement and normalization of
+those shifts in the generator.
+
+The integration is separate from MadLoop. In the rest frame, let $B$ and
+$V$ denote the spin-averaged Born square and the finite interference.
+The final particles are distinct and massless. There is no real photon
+contribution at this order. After the azimuthal integration,
+$$
+  \Gamma = \frac{1}{32\pi M_Z}\int_{-1}^{1}d\cos\theta\,(B+V).
+$$
+We evaluate both Gauss nodes $\cos\theta=\pm 1/\sqrt{3}$, repeat
+with reversed CutTools order and check that the spin average is
+independent of the angle. The driver checks the two poles and the sum
+over the twelve spin assignments. The integration is deterministic and
+uses no MadFKS or event generator.
+
+In a new empty directory with the same MG5 and UFO paths, run
+
+```sh
+python3 -B "$ref/widths.py" "$MG5" "$UFO"
+```
+
+The [partial widths](widths.csv) are in GeV. For each flavor,
+the result agrees with the separately subtracted MadLoop result and
+the [signed Feynman calculation](../neutral-massive-reference/).
+For the latter, if $g_L$ is the tree coupling and $r$ is the
+one-loop amplitude divided by the tree amplitude, then
+$\Gamma_B=M_Z g_L^2/(24\pi)$ and
+$\Gamma_{\rm int}=2\Gamma_B\operatorname{Re}r$.
+The largest difference among the Born, interference and total widths
+divided by the Born width was below $4.9\times10^{-16}$.
+
+The MG5_aMC 3.8.1 UFO exporter wrote numerical literals with seven
+significant figures even in the higher-precision Fortran code. The driver
+expresses each coefficient as a sum of short decimal terms before export
+so that the pole and finite terms retain their precision. The largest
+remaining pole in the spin average divided by the Born square was below
+$2.9\times10^{-18}$.

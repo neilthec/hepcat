@@ -1,5 +1,6 @@
 #include "sm_neutral_elastic.hpp"
 #include "sm_linked_spinas.hpp"
+#include "sm_loop_clients.hpp"
 #include "sm_pair_spinas_build.hpp"
 
 namespace hepcat::sm_loop {
@@ -15,6 +16,10 @@ void write_neutral_elastic_spinas(const model& sm,const std::filesystem::path& o
             linked::formula(dir,key+"."+spin+".loop",f.loop);
         }
     }
+    clients::neutral_elastic(sm,output);
+}
+
+void clients::neutral_elastic(const model&,const std::filesystem::path& output) {
     linked::file(output/"neutral_elastic.hpp")<<R"cpp(#pragma once
 #include "sm_neutral_elastic_point.hpp"
 #include <spinas.h>

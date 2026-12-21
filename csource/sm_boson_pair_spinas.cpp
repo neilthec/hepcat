@@ -1,3 +1,4 @@
+#include "sm_loop_clients.hpp"
 #include "sm_boson_pair.hpp"
 #include "sm_gluon_quark_internal.hpp"
 #include "sm_neutrino_boson_links.hpp"
@@ -164,6 +165,12 @@ void write_pair(const model& sm,const std::string& pair,const std::string& field
         const auto all=gluon_quark_detail::all_spins(sm,pair,field);
         for (unsigned j=0;j<all.size();++j) write(label+std::to_string(j+1)+".",all[j]);
     } else write(label,boson_pair_detail::all_spins(sm,pair,field));
+    clients::boson_pair(output,pair,field,octet);
+}
+} // namespace
+
+void clients::boson_pair(const std::filesystem::path& output,
+                         const std::string& pair,const std::string& field,bool octet) {
     linked::file(output/"selection.hpp")<<"#pragma once\nnamespace selected {\n"
         <<"using process="<<(octet?"gluon_quark_project":"boson_pair_project")<<"::process;\n"
         <<"inline constexpr auto incident=\""<<pair<<"\", field=\""<<field<<"\";\n}\n";
@@ -176,7 +183,6 @@ endif()
 set(pair_loop_definition PAIR_BOSON_PAIR)
 )cmake"<<pair_build::link_nlo;
 }
-} // namespace
 void export_boson_pair_spinas(const model& sm,const std::string& pair,const std::string& field,
                               const std::filesystem::path& output) {
     write_pair(sm,pair,field,output,false);
