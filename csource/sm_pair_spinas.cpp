@@ -119,6 +119,9 @@ void emit_closed(std::ostream& out,const ew_inputs& in) {
 #include "sm_pair_boson_vertex.hpp"
 #include "sm_pair_weak.hpp"
 #include "sm_pair_nlo.hpp"
+#include "sm_pair_gluon.hpp"
+#include "sm_gluon_cut.hpp"
+#include <optional>
 #include "model.hpp"
 #include <limits>
 
@@ -138,6 +141,7 @@ struct photonic_and_closed_rate {
 class photonic_and_closed : public photonic {
     hepcat::model sm_;
     hepcat::sm_loop::weak_pair weak_;
+    std::optional<hepcat::sm_loop::pair_gluon> gluon_;
 
     hepcat::sm_loop::ew_inputs checked_inputs() const {
         const auto saved=inputs(),current=hepcat::sm_loop::model_ew_inputs(sm_);
@@ -182,6 +186,13 @@ class photonic_and_closed : public photonic {
     // closed fermions, so the only other term is the open-line photon.
     hepcat::sm_loop::pair_nlo_result ew_result() const {
         return hepcat::sm_loop::evaluate_pair_nlo(weak_,s(),cosine());
+    }
+
+    // Additional virtual gluon for quark pairs only. Use the strong
+    // coupling of the supplied model. No real gluon enters this result.
+    hepcat::sm_loop::pair_gluon_result gluon() {
+        if (!gluon_) gluon_.emplace(sm_,beam,field,inputs(),hepcat::sm_loop::model_alpha_s(sm_));
+        return gluon_->evaluate(s(),cosine());
     }
 
     // energy2 in GeV^2, min_pair_mass in GeV, rates in GeV^-2.
@@ -311,11 +322,12 @@ int main(int argc,char** argv) try {
     const bool weak=combined || boxes || products || vertices || bosons;
     const bool ew=argc>1 && std::string(argv[1])=="--ew";
     const bool rate_ew=argc>1 && std::string(argv[1])=="--ew-rate";
-    const bool needs_model=with_closed || weak || ew || rate_ew;
+    const bool gluon=argc>1 && std::string(argv[1])=="--gluon";
+    const bool needs_model=with_closed || weak || ew || rate_ew || gluon;
     const int first=needs_model?3:1;
     if (rate_ew && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --ew-rate models [energy_GeV [order [min_pair_mass_GeV]]]");
-    if ((ew || weak) && (argc<3 || argc>5))
+    if ((ew || weak || gluon) && (argc<3 || argc>5))
         throw std::invalid_argument(std::string("Usage: pair-run ")+argv[1]+" models [energy_GeV [cosine]]");
     if (with_closed && (argc<3 || argc>6))
         throw std::invalid_argument("Usage: pair-run --with-closed models [energy_GeV [cosine [order]]]");
@@ -387,6 +399,14 @@ int main(int argc,char** argv) try {
              <<", energy "<<energy<<" GeV, cos(theta) "<<z<<'\n'
              <<"Born square                 "<<process.amp2()<<'\n';
 #ifdef PAIR_PHOTONIC
+    if (gluon) {
+        const auto result=extended->gluon();
+        std::cout<<"Virtual QCD interference for the final quark pair\n"
+                 <<"  Single infrared pole       "<<result.virt.single_pole<<'\n'
+                 <<"  Finite part                "<<result.virt.finite<<'\n'
+                 <<"Real gluon emission is required for a finite cross section.\n";
+        return 0;
+    }
     if (ew) {
         const auto result=extended->ew_result();
         std::cout<<"Electroweak virtual interference, scale "<<extended->scale<<" GeV\n"

@@ -39,6 +39,7 @@
 #include "sm_radiative_higgs.hpp"
 #include "sm_three_zero.hpp"
 #include "sm_static_spinas.hpp"
+#include "sm_pair_gluon.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
@@ -121,6 +122,19 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="gluonpair") {
+        std::istringstream source(part);
+        std::string beam,q,spins,kind;
+        if (!std::getline(source,beam,'.') || !std::getline(source,q,'.') ||
+            !std::getline(source,spins,'.') || !std::getline(source,kind) ||
+            spins.size()!=4 || spins.find_first_not_of("+-")!=spins.npos ||
+            (kind!="loop" && kind!="born"))
+            throw std::invalid_argument("Use gluonpair.e.b.-+-+.loop");
+        std::array<int,4> helicity;
+        for (int j=0;j<4;++j) helicity[j]=spins[j]=='+'?1:-1;
+        const auto x=sew_pair_gluon(table,beam,q,helicity);
+        return compact(kind=="born"?x.born:x.loop,fmt);
+    }
     if (field=="static") {
         const auto dot=part.find('.');
         if (dot==part.npos) throw std::invalid_argument("Use static.e.F2 or static.t.loop");

@@ -33,6 +33,7 @@
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
+// Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
 // Append cubic-zeros --spinas DIR for exact spin and color exclusions.
 // Append radiative-higgs --spinas DIR for h -> AA, GG and ZA.
@@ -47,6 +48,7 @@
 #include "sm_radiative_higgs.hpp"
 #include "sm_three_zero.hpp"
 #include "sm_static_spinas.hpp"
+#include "sm_pair_gluon.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "loop_sewing.hpp"
@@ -413,6 +415,14 @@ int main(int argc, char** argv) {
                 if (i<=j) rows.push_back({ "G",i,j });
             hepcat::sm_loop::write_cubic_zero_spinas(sm,rows,argv[4]);
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="pair-gluon") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use pair-gluon --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_pair_gluon_spinas(sm,argv[4]);
+            std::cout<<"One-gluon corrections to lepton annihilation, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="static-moments") {

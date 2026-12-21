@@ -25,6 +25,7 @@ the signed symbolic amplitudes and the
 [spin and exchange test](../Documentation/Source/SM-decay-selection.md).
 For two open lines see [electroweak four-fermion scattering](../Documentation/Source/SM-four-fermion.md),
 [massive pair production](../Documentation/Source/SM-massive-pair.md),
+[the virtual gluon with charged or neutrino beams](../Documentation/Source/SM-pair-gluon.md),
 [model-mass radiation](../Documentation/Source/SM-pair-photon.md),
 [virtual photons and inclusive rates](../Documentation/Source/SM-pair-virtual.md),
 [closed fermion loops with both external masses](../Documentation/Source/SM-pair-closed.md),

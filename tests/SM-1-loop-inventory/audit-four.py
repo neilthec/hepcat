@@ -19,16 +19,20 @@ virtual_scope
   mass-limit        a projection requiring different masses
   numerical-loop    numerical amplitude, incomplete symbolic assembly
   renormalized-EW   electroweak virtual API for a stated crossing
+  gluon+EW          final singlet gluon correction and separate EW API
+  gluon+EW-limit    same gluon correction, only mass-limit EW API
   color-control     single adjoint excluded by color
 
 external_scope describes the strongest listed independent test or driver.
   alternate-input   other masses or a limiting kinematics
   model-subset      an insertion or another restricted contribution
   model-weak        weak terms in MadLoop, signed EW terms in a separate test
-  model-weak-photo  separate weak and photonic MadLoop tests
+  model-QCD         additional virtual gluon on a color singlet pair
+  model-QCD+weak    separate QCD and weak MadLoop tests
+  model-QCD+weak-photo  separate QCD, weak and photonic MadLoop tests
   model-EW          complete EW virtual interference for a sampled crossing
 
-The three charged-pair model rows use the signed electroweak reference in addition
+The three weak-test rows use the signed electroweak reference in addition
 to the narrower MadLoop tests. A nonzero Born interference tests a projection
 of the virtual amplitude. Independent tests at alternate inputs and checks
 on individual pieces never substitute for all orders at the model masses.
@@ -48,9 +52,9 @@ ROOT = HERE.parents[1]
 BOSONS = {"A", "G", "Z", "h", "W+", "W-"}
 QUARKS = set("udcsbt")
 VIRTUAL = {"assignments", "proper", "insertion", "mass-limit",
-           "numerical-loop", "renormalized-EW", "color-control"}
+           "numerical-loop", "renormalized-EW", "gluon+EW", "gluon+EW-limit", "color-control"}
 EXTERNAL = {"-", "alternate-input", "model-subset", "model-weak",
-            "model-weak-photo", "model-EW"}
+            "model-QCD", "model-QCD+weak", "model-QCD+weak-photo", "model-EW"}
 PATHS = ("symbolic_source", "numerical_source", "spinas", "direct_checks",
          "feynman", "madloop")
 
@@ -90,7 +94,13 @@ def sample_rows(path, family):
                 raise ValueError(f"Malformed reference {path}")
             group = path.parent.name
             key = row.get("channel")
-            if group == "ew-four-madloop":
+            if group == "pair-gluon-reference":
+                if annihilation(row["beam"], row["field"]) != family:
+                    continue
+            elif group == "pair-gluon-madloop":
+                if annihilation(row["lepton"], row["quark"]) != family:
+                    continue
+            elif group == "ew-four-madloop":
                 if path.name.startswith("current-"):
                     keys = {"m": "E Nm m ne", "u": "E U d ne"}
                     if keys.get(key) != family:
@@ -129,12 +139,18 @@ def check_samples(path, family, entry):
     count = 0
     for row in sample_rows(path, family):
         count += 1
-        if entry["external_scope"].startswith("model-") and "h1" in row:
-            point = row["energy"], row.get("cosine", row.get("costheta"))
+        if (entry["external_scope"].startswith("model-") and "h1" in row
+                and path.parent.name not in {"ew-four-madloop", "ew-pair-madloop"}):
+            point = row["energy"], row.get("cosine", row.get("costheta")), row.get("mu")
             spin = tuple(int(row["h" + str(i)]) for i in range(1, 5))
             if spin in grids[point]:
                 raise ValueError(f"Duplicate spin in {family} at {point} in {path}")
             grids[point].add(spin)
+    if path.parent.name.startswith("pair-gluon-"):
+        points = 2 if path.parent.name.endswith("reference") else 4
+        spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
+        if count != points*spins:
+            raise ValueError(f"Incomplete gluon comparison for {family} in {path}")
     if not count:
         raise ValueError(f"No reference data for {family} in {path}")
     if any(len(slots) != int(entry["spin_slots"]) for slots in grids.values()):
@@ -150,11 +166,14 @@ def evidence(name, entry):
     if (sample == "-") != (entry["feynman"] == entry["madloop"] == "-"):
         raise ValueError(f"Inconsistent independent evidence for {name}")
     if sample.startswith("model-") and sample != "model-subset":
-        if api != "renormalized-EW" or "-" in (entry["feynman"], entry["madloop"]):
+        if api not in {"renormalized-EW", "gluon+EW", "gluon+EW-limit"} or "-" in (entry["feynman"], entry["madloop"]):
             raise ValueError(f"Check external tests for {name}")
     if api in ("assignments", "color-control") and any(entry[k] != "-" for k in PATHS[:3]):
         raise ValueError(f"Review new implementation for {name}")
-    if api == "renormalized-EW" and "-" in (entry["symbolic_source"], entry["numerical_source"]):
+    if api.startswith("gluon+") != sample.startswith("model-QCD"):
+        raise ValueError(f"Check gluon and EW scope for {name}")
+    if api in {"renormalized-EW", "gluon+EW", "gluon+EW-limit"} and "-" in (
+            entry["symbolic_source"], entry["numerical_source"]):
         raise ValueError(f"Missing virtual source for {name}")
     for column in PATHS:
         if entry[column] == "-":

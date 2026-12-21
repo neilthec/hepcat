@@ -349,6 +349,27 @@ void weak_loop(const hepcat::model& sm,const std::string& references) {
     pair_project::photonic_and_closed p(sm);
     const weak_box_pair direct(sm,pair_project::beam,pair_project::field,in);
     const auto process=std::string(pair_project::beam)+pair_project::field;
+    // Compare each signed amplitude to a single matching color at two
+    // different events. The SPINAS object retains the same bound couplings.
+    R gluon_error=0;
+    events(references+"/pair-gluon-reference/reference.csv",32,[&](auto& row,const auto& line){
+        R e,z,mu,b,i,j,r,s;
+        std::array<int,4> h;
+        row>>e>>z>>mu>>h[0]>>h[1]>>h[2]>>h[3]>>b>>i>>j>>r>>s;
+        compare(mu,p.scale,"Gluon reference scale");
+        born_point(p,e,z);
+        const auto result=p.gluon();
+        const auto a=result.helicity(h);
+        compare(p.amp2(),result.born,"Virtual gluon Born");
+        const auto error=std::max({std::abs(a.born-b),
+            std::abs(a.loop.single_pole-std::complex<long double>(i,j)),
+            std::abs(a.loop.finite-std::complex<long double>(r,s))})/std::sqrt(result.born);
+        check(error<3.e-10L,line);
+        gluon_error=std::max<R>(gluon_error,error);
+        return 1;
+    },std::string(pair_project::beam)+","+pair_project::field);
+    std::cout<<"32 virtual gluon helicities, largest signed discrepancy / sqrt(Born) "
+             <<gluon_error<<'\n';
     auto check_boxes=[](const auto& x,const auto& y) {
         compare(x.born,y.born,"Weak four-link Born");
         auto piece=[](const ct_value& a,const ct_value& b) {
