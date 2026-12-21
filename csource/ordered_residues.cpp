@@ -642,6 +642,16 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         const bool mixed_vectors = has_null_vector && std::any_of(vectors.begin(), vectors.end(), [&](int leg) {
             return a.masses()[leg - 1] != a.integer(0);
         });
+        // A cut at fixed mass can trade a chirality flip for a momentum
+        // insertion divided by the fermion mass. Filter forbidden poles first,
+        // then rank by explicit inverse masses and finally by the model's size
+        // and pole preference. A single ranking avoids order-dependent choices.
+        bool best_has_inverse = false;
+        auto prefer = [](const amplitude_form_size& size, bool inverse,
+                         const amplitude_form_size& other, bool other_inverse) {
+            if (inverse != other_inverse) return !inverse;
+            return size.preferred_to(other);
+        };
         auto consider = [&](Id raw, const factorization_report &attempt, bool regular_only = false) {
             amp_expression reduced(a, raw, process.external_masses());
             reduced.reduce();
@@ -656,28 +666,20 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 return amplitude_form_size{reported_expression_complexity(a, id), a.cost(id), physical};
             };
             std::optional<amplitude_form_size> selected_size;
+            bool selected_has_inverse = false;
             const Id forms[] = {compact, reduced_root, raw};
-            if (!require_physical_poles && !prefer_physical_poles) {
-                // Preserve the original ordering for models without a pole policy.
-                auto size = score(compact);
-                const auto reduced_size = score(reduced_root);
-                if (reduced_size.preferred_to(size)) {
-                    compact = reduced_root;
-                    size = reduced_size;
-                }
-                if (regular_only && inverse_fermion_mass(compact)) return false;
-                selected_size = size;
-            } else {
-                for (int index = 0; index < 3; ++index) {
-                    const Id form = forms[index];
-                    if (std::find(forms, forms + index, form) != forms + index) continue;
-                    if (regular_only && inverse_fermion_mass(form)) continue;
-                    const auto size = score(form);
-                    if (require_physical_poles && !size.physical) continue;
-                    if (!selected_size || size.preferred_to(*selected_size)) {
-                        compact = form;
-                        selected_size = size;
-                    }
+            const int count = (require_physical_poles || prefer_physical_poles) ? 3 : 2;
+            for (int index = 0; index < count; ++index) {
+                const Id form = forms[index];
+                if (std::find(forms, forms + index, form) != forms + index) continue;
+                const bool inverse = inverse_fermion_mass(form);
+                if (regular_only && inverse) continue;
+                const auto size = score(form);
+                if (require_physical_poles && !size.physical) continue;
+                if (!selected_size || prefer(size, inverse, *selected_size, selected_has_inverse)) {
+                    compact = form;
+                    selected_size = size;
+                    selected_has_inverse = inverse;
                 }
             }
             if (!selected_size) {
@@ -685,7 +687,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                 return false;
             }
             const auto size = *selected_size;
-            if (!best || size.preferred_to(best_score)) {
+            if (!best || prefer(size, selected_has_inverse, best_score, best_has_inverse)) {
                 // The fit may interpolate correlated mass ratios. Test the
                 // simplified result while changing one model input at a time.
                 for (const auto &c : original)
@@ -695,6 +697,7 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
                     }
                 best = ordered_result{raw, compact};
                 best_score = size;
+                best_has_inverse = selected_has_inverse;
                 selected = attempt;
             }
             return true;
@@ -941,12 +944,37 @@ ordered_result ordered_residue_reconstruction(Algebra &a, const amplitude &proce
         // choice changes the independent tensors selected on each cut. This can
         // remove inverse fermion masses that cancel only in the complete sum.
         std::set<ids> reversed_orders;
-        if (!external_fermion_masses.empty() && (!best || inverse_fermion_mass(best->reduced))) {
+        if (!external_fermion_masses.empty() && (!best || best_has_inverse)) {
             for (const auto &order : orders) {
                 ids keys;
                 for (const auto &c : order) keys.push_back(c.propagator);
                 if (reversed_orders.insert(keys).second)
                     fit_tensors(order, vector_basis::unrestricted, -1);
+            }
+        }
+        // The unrestricted tensor basis can exhaust its budget even after
+        // reversing the momentum order. For a fermion line with massive
+        // vectors, retry the five-point two-pole fit with each polarization
+        // kept as an angle-square pair. No reference substitution is needed.
+        if (best && best_has_inverse && n == 5 && !has_null_vector && !vectors.empty() &&
+            std::count(spins.begin(), spins.end(), 1) == 2) {
+            const auto weights = helicities.empty() ? std::vector<int>(n, 0) : helicities;
+            std::map<int, std::vector<tensor>> words;
+            std::set<ids> seen;
+            for (const auto& order : orders) {
+                ids keys;
+                for (const auto& c : order) keys.push_back(c.propagator);
+                if (!seen.insert(keys).second) continue;
+                ++fallback_orders;
+                factorization_report attempt;
+                try {
+                    const auto raw = match_polarizations(a, order, spins, weights, masses, unit,
+                                                         points, controls, audit, words, attempt);
+                    consider(raw, attempt, true);
+                    if (!best_has_inverse) break;
+                } catch (const residue_unsupported&) {
+                    // Keep the independently checked fit if no regular basis closes.
+                }
             }
         }
         // A correction cannot change a pole already matched. Group cuts that

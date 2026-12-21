@@ -38,17 +38,17 @@ directory with the library and `modules/collier.mod`, run
 ~~~sh
 b=tests/results/sm-loops
 cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DHEPCAT_SM_PAIR=ON -DHEPCAT_COLLIER_QUAD=ON \
+  -DHEPCAT_SM_PAIR=ON -DHEPCAT_QED_NLO=ON -DHEPCAT_COLLIER_QUAD=ON \
   -DCOLLIER_ROOT="$COLLIER_ROOT" -DSPINAS_ROOT="$PWD/../spinas"
 cmake --build "$b" --parallel 2 --target hepcat-sm-loop hepcat-loop-formulas hepcat-sm-loop-inventory
 ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence)$' --output-on-failure
 ~~~
 
-The evidence test requires Python 3. It uses a fresh enumeration and
-checks for missing families and missing regression inputs. To repeat the
-numerical comparisons, build the corresponding test executables and
-run the tests themselves. The instructions below use test names, not
-stored output from a previous run.
+The four-Higgs tests use the shared numerical library enabled by
+`HEPCAT_QED_NLO`. The evidence test requires Python 3. It enumerates the
+families again and checks for missing regression inputs. To repeat the
+numerical comparisons, build the corresponding test executables and run
+the commands below.
 
 For example, one formula, the complete W pair export, and its checks are
 
@@ -66,6 +66,29 @@ the mass and coupling names and the scalar or tensor integrals. A generated
 project can also give a formula with an accompanying table of external spin
 inputs. Use the table with that same formula. The SPINAS client links the
 numerical HEPCAT library where the integral or event routines are required.
+
+### Check the forward and backward limits
+
+For $gg \to gZ$ and $hh \to hh$, generate a symbolic coefficient and the
+SPINAS project for each process. Continue in the same shell after the build
+above. Use fresh output directories for the two projects.
+
+~~~sh
+"$b/hepcat-loop-formulas" models sm gluoncurrent.gZ.xxty.f mathematica > "$b/gZ.wl"
+"$b/hepcat-loop-formulas" models sm hhhh.loop latex > "$b/hhhh.tex"
+"$b/hepcat-sm-loop" models gluon-current --spinas "$b/gZ"
+"$b/hepcat-sm-loop" models four-higgs --spinas "$b/hhhh"
+cmake --build "$b" --parallel 2 --target test_sm_four_higgs test_sm_gluon_current test_sm_pair_integrals
+ctest --test-dir "$b" -R '^sm_(four_higgs_(reference|madloop|forward|spinas)|gluon_current(_formula|_spinas)?|pair_integrals)$' --output-on-failure
+~~~
+
+The tests recalculate the HEPCAT results and build fresh SPINAS clients.
+They compare with the distributed reference data where available. The
+exact endpoint checks use symmetry or continuity. See the [gluon](../../tests/checks/gluon-current-reference/README.md)
+and [Higgs](../../tests/checks/closed-hhhh-reference/README.md) reference
+instructions to regenerate the independent near-endpoint data. To check
+denominator locations across the symbolic examples, run the
+[angular audit](../../tests/SM-1-loop-inventory/README.md#review-denominators-in-the-symbolic-examples).
 
 ## Choose the calculation
 

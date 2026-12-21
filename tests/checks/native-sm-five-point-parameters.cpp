@@ -11,8 +11,9 @@
 
 using namespace hepcat;
 
-// A fit that balances extra momentum insertions with 1/Me can pass ordinary
-// residue tests and still lose precision at nearly collinear photon momenta.
+// A fit can pass the residue tests but trade a chirality flip for an
+// insertion divided by the external fermion mass. Inspect the final formula
+// independently of the constructor's ranking.
 bool has_reciprocal_mass(const Algebra& tree, Id root, Id mass) {
     std::set<Id> visited;
     auto visit = [&](auto self, Id id) -> bool {
@@ -55,14 +56,22 @@ int main(int argc, char** argv) try {
     const model reference(root / "tests/reference-models/calchep", 1, "Feynman");
     const std::vector<std::vector<std::string>> processes{
         {"e", "E", "A.+", "A.+", "A.-"}, {"e", "E", "A.+", "A.-", "A.-"}, {"e", "E", "A.+", "A.+", "h"},
-        {"e", "E", "Z", "Z", "h"}};
+        {"e", "E", "Z", "Z", "h"}, {"m", "M", "Z", "Z", "h"}};
     for (const auto& legs : processes) {
         hepcat::amplitude ordered(legs, vertices, channels);
         ordered.set_feynman_model(reference);
         const auto& expression = ordered.construct(options);
         Algebra tree;
-        if (has_reciprocal_mass(tree, tree.parse(expression.str()), tree.parse(vertices.particle("e").mass)))
-            throw std::runtime_error("Ordered amplitude acquired an inverse electron mass");
+        const auto root_id = tree.parse(expression.str());
+        const auto& run = ordered.last_construction();
+        const auto label = legs[0] + "," + legs[1] + "," + legs[2] + "," + legs[3] + "," + legs[4];
+        if (run.final_method != reconstruction_method::ordered || !run.validation.passed())
+            throw std::runtime_error(label + ": incomplete ordered validation");
+        if (has_reciprocal_mass(tree, root_id, tree.parse(vertices.particle(legs.front()).mass)))
+            throw std::runtime_error(label + ": ordered amplitude acquired an inverse fermion mass");
+        if (!channels.nonphysical_denominators(legs, expression).empty())
+            throw std::runtime_error(label + ": unexpected kinematic denominator");
+        std::cout << label << " ordered complexity " << expression.complexity() << '\n';
     }
     return 0;
 } catch (const std::exception& error) {

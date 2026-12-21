@@ -210,6 +210,26 @@ tests/results/native-reduce-build/hepcat-sm-five-point --list
 tests/results/native-reduce-build/hepcat-sm-five-point --family eebarAhh
 ```
 
+For $e^-e^+ \to ZZh$, compare three ways to obtain the amplitude at the same
+phase-space points. The first constructs it from the residues, the second
+sews the elementary interactions, and the third reads the stored amplitude
+from model 2. All three run the signed checks.
+
+```sh
+exe=tests/results/native-reduce-build/hepcat-sm-five-point
+"$exe" --family eebarZZh --method ordered --native-only --seed 52731
+"$exe" --family eebarZZh --native-only --seed 52731
+"$exe" --family eebarZZh --retrieve --native-only --seed 52731
+```
+
+Each run creates a directory under `tests/results/spinas-output/SM-5-point/`.
+The family subdirectory contains the internal expression (`.expr`), plain
+text (`.txt`), LaTeX (`.tex`), Wolfram Language (`.wl`) and validation table
+(`.checks.tsv`). Remove `--native-only` with SPINAS, CalcHEP and MadGraph
+installed to generate and test the numerical code. The checks use 100,000
+points by default. Keep the original CalcHEP residuals with the precision
+report if a comparison requires a higher-precision replay.
+
 Use `--family WpWmWpWmh` for the four-W and Higgs example. The constructor
 sews the elementary and lower-point constructive models and reconstructs any
 missing pole numerators before testing the high-energy bound. For a colored

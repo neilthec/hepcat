@@ -965,6 +965,17 @@ fit can try the other eligible method. Independent validations take place
 after selecting the candidate. The older `--ordered-residues` flag and
 `ordered_transverse_reconstruction = true` still force ordered reconstruction.
 
+A fit at fixed masses can exchange a fermion mass in the numerator for
+additional momentum insertions divided by that mass. This can cause large
+cancellations for light fermions. After excluding forbidden poles, the
+ordered method prefers a form without explicit inverse external fermion
+masses, then compares the remaining forms by pole preference and complexity. For a five-point fermion
+pair with massive vector polarizations and no massless vectors, it can
+retry the fit keeping each vector's angle and square spinors together.
+It checks the new expression on independent cuts and model parameter
+assignments before accepting it. The masses in physical propagators are
+unchanged. See [the ZZh example](../tests/SM-5-point/README.md#construct-and-validate-in-c).
+
 The ordered method requires a vanishing boundary at large complex momentum
 under an all-line transverse shift. A vertex model can declare this physical
 input for a given multiplicity by writing, for example, `VanishingTransverseBoundary 5`

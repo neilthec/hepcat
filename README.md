@@ -2,9 +2,32 @@
 
 High Energy Physics Constructive Amplitude Tool
 
-HEPCAT constructs, simplifies and checks scattering amplitudes in Wolfram
-Language. It also exports numerical SPINAS processes and compares them with
-independent CalcHEP and MadGraph calculations.
+HEPCAT constructs, simplifies and checks scattering amplitudes in C++ and
+Wolfram Language. It also exports numerical SPINAS processes and compares
+them with independent CalcHEP and MadGraph calculations.
+
+## Run a C++ calculation
+
+From the checkout root, with CMake, a C++17 compiler and GMP installed, run
+
+```sh
+b=tests/results/sm-five-build
+cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$b" --target hepcat-sm-five-point --parallel 2
+"$b/hepcat-sm-five-point" --family eebarZZh --method ordered --native-only --seed 52731
+```
+
+This constructs the tree amplitude for $e^- e^+ \to Z Z h$ from lower-point
+amplitudes, then checks the residues and compares the signed amplitude with
+an independent Feynman calculation. The program prints the output directory
+for the formulas and validation reports. Omit `--method ordered` to use
+sewing, or replace it with `--retrieve` to validate the formula stored in
+model 2. See the [five-point example](tests/SM-5-point/README.md#construct-and-validate-in-c)
+for external comparisons.
+
+For one loop, start with the [SM catalog](Documentation/Source/SM-one-loop-catalog.md)
+or the [QED guide](Documentation/Source/QED-one-loop.md). The
+[native C++ guide](csource/README.md) describes the library interfaces.
 
 ## Load the package
 
@@ -21,6 +44,7 @@ reference pages and examples. `PacletInfo.wl` describes the Help package.
 
 | Directory | Contents |
 | --- | --- |
+| `csource/` | Native C++ library and command-line tools for tree and one-loop calculations. |
 | `source/` | Loader, spinor algebra and model/construction implementation. Additional modules, numerical adapters and exact-proof helpers are grouped under `internal/`. |
 | `models/` | SM elementary model 1 and factorization model 2, elementary QED model 3, and QED factorization models 4 and 5 with physical and spurious pole representations. |
 | `Documentation/` | Native Mathematica Help, its reviewed source and build instructions. |
