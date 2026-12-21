@@ -1,9 +1,11 @@
 #pragma once
 #include <complex>
+#include "reduce.hpp"
 
 namespace hepcat {
 class model;
 namespace sm_loop {
+std::pair<Id,Id> vector_density(const model&,Algebra&,bool za,Id t,Id r);
 
 // h -> two photons. Strip the transverse tensor and the common factor
 // alpha/(2 pi v). The helicity projections use (a+, b+) = (a-, b-) = 1.

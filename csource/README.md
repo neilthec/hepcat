@@ -12,6 +12,8 @@ and [Higgs decays, gluon fusion, fermion self-energies and light-quark
 currents at one loop](../Documentation/Source/SM-one-loop.md).
 The [two-point example](../Documentation/Source/SM-two-point.md) covers the
 elementary SM, including the [gluon exchange coefficient](../Documentation/Source/SM-gluon-cut.md).
+For [loop-induced Higgs decays](../Documentation/Source/SM-radiative-higgs.md) see
+the mass-dependent spinor expressions, direct complex tests and SPINAS export.
 For [charged fermion decays](../Documentation/Source/SM-decay-current.md) see the
 model-mass helicity amplitudes and their rotating SPINAS project.
 For [neutral chiral decays](../Documentation/Source/SM-neutral-decay.md) see

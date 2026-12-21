@@ -9,19 +9,10 @@
 #include <stdexcept>
 
 namespace hepcat::sm_loop {
-decay_result higgs_decay(const model& sm, const higgs_inputs& p,
-                         const std::string& channel) {
-    using real = long double;
-    const bool gg = channel=="gg";
-    const bool za = channel=="za";
-    if (!gg && !za && channel!="aa")
-        throw std::invalid_argument("Expected aa, gg or za");
-    const real alpha = gg ? p.alpha_s : p.alpha;
-    for (real x : {p.mh,p.vev,alpha})
-        if (!(x>0 && std::isfinite(x)))
-            throw std::invalid_argument("Expected positive finite mass, vev and coupling");
-    if (p.order<2 || p.order>1024 || sm.is_feynman() || sm.has_sewing_flags())
-        throw std::invalid_argument("Use elementary SM and order 2 to 1024");
+higgs_cycles sew_higgs_cycles(const model& sm,const std::string& channel) {
+    const bool gg=channel=="gg",za=channel=="za";
+    if ((!gg && !za && channel!="aa") || sm.is_feynman() || sm.has_sewing_flags())
+        throw std::invalid_argument("Expected aa, gg or za with an elementary constructive model");
     // The integrated kernels already sum both charged orientations. The
     // spin-one kernel also includes the regular two-link product. Group the
     // generated cycles before calling either kernel, once per species.
@@ -52,6 +43,26 @@ decay_result higgs_decay(const model& sm, const higgs_inputs& p,
     if (vector!=contact || vector==gg)
         throw std::invalid_argument("Incomplete charged-vector Higgs sewing");
 
+    higgs_cycles out;
+    out.vector=vector;
+    for (const auto& item:triangles) out.fermions.insert(item.first);
+    return out;
+}
+
+decay_result higgs_decay(const model& sm, const higgs_inputs& p,
+                         const std::string& channel) {
+    using real = long double;
+    const bool gg = channel=="gg";
+    const bool za = channel=="za";
+    if (!gg && !za && channel!="aa")
+        throw std::invalid_argument("Expected aa, gg or za");
+    const real alpha = gg ? p.alpha_s : p.alpha;
+    for (real x : {p.mh,p.vev,alpha})
+        if (!(x>0 && std::isfinite(x)))
+            throw std::invalid_argument("Expected positive finite mass, vev and coupling");
+    if (p.order<2 || p.order>1024 || sm.is_feynman() || sm.has_sewing_flags())
+        throw std::invalid_argument("Use elementary SM and order 2 to 1024");
+    auto [triangles,vector]=sew_higgs_cycles(sm,channel);
     decay_result out;
     const std::pair<const char*,real> flavors[] = {
         {"t",p.mt},{"b",p.mb},{"c",p.mc},{"s",p.ms},{"u",p.mu},{"d",p.md},
@@ -63,7 +74,7 @@ decay_result higgs_decay(const model& sm, const higgs_inputs& p,
         else out.terms.emplace_back(f,higgs_fermion(sm,f,p.mh,m,p.order,gg).weighted);
     }
     if (!triangles.empty())
-        throw std::invalid_argument("Missing Higgs input mass for "+triangles.begin()->first);
+        throw std::invalid_argument("Missing Higgs input mass for "+*triangles.begin());
     if (vector) {
         if (za) out.terms.emplace_back("W",higgs_zgamma_vector(sm,p.mh,p.mz,p.mw,p.order).weighted);
         else out.terms.emplace_back("W",higgs_vector(sm,p.mh,p.mw,p.order).weighted);

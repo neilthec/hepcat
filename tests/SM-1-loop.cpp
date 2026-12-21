@@ -33,6 +33,7 @@
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
+// Append radiative-higgs --spinas DIR for h -> AA, GG and ZA.
 // Append charged-decays --spinas DIR for decays with massive fermion ends.
 // Append neutral-decays --spinas DIR for Z decays to neutrinos and the five spin exclusions.
 // Append two --spinas DIR for all model-1 two-point products and symbolic formulas.
@@ -41,6 +42,7 @@
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
 // Zero fermion masses remove the corresponding terms. Internal widths vanish.
 #include "higgs_decay.hpp"
+#include "sm_radiative_higgs.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "loop_sewing.hpp"
@@ -392,6 +394,14 @@ void four_fermions(const hepcat::model& sm) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc>2 && std::string(argv[2])=="radiative-higgs") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use radiative-higgs --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_radiative_higgs_spinas(sm,argv[4]);
+            std::cout<<"Radiative Higgs decays, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="charged-decays") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
                 throw std::invalid_argument("Use charged-decays --spinas DIR");

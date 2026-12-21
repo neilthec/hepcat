@@ -2,6 +2,7 @@
 
 #include "model.hpp"
 #include <complex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,12 @@ struct higgs_inputs {
     long double me=.0005L, mmu=.105L, mtau=1.777L;
     unsigned order=96;
 };
+
+struct higgs_cycles {
+    std::set<std::string> fermions;
+    bool vector=false;
+};
+higgs_cycles sew_higgs_cycles(const model&,const std::string& channel);
 
 struct decay_result {
     using amplitude = std::complex<long double>;

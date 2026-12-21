@@ -49,7 +49,8 @@ target_link_libraries(hepcat_loop_sewing PUBLIC hepcat_reduce)
 
 # The Higgs and two-point calculations use direct parameter integration.
 add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
-    higgs_decay.cpp higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
+    higgs_decay.cpp sm_radiative_higgs.cpp sm_radiative_higgs_spinas.cpp
+    higgs_zgamma_fermion.cpp sm_vacuum.cpp sm_current.cpp sm_ew.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
     sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp sm_pair_vertex.cpp
@@ -434,11 +435,13 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_ew PRIVATE hepcat_sm_loop)
     add_test(NAME sm_ew_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ew)
     add_test(NAME sm_ew COMMAND test_sm_ew "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
-    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current)
+    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current radiative-higgs)
         string(REPLACE "-" "_" name "sm_${t}")
         add_executable(test_${name} "../tests/checks/sm-${t}.cpp")
         target_link_libraries(test_${name} PRIVATE hepcat_sm_loop)
     endforeach()
+    add_test(NAME sm_radiative_higgs COMMAND test_sm_radiative_higgs "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/higgs-neutral-matched")
     add_test(NAME sm_decay_current COMMAND test_sm_decay_current "${HEPCAT_TEST_MODELS}")
     set(decay_checks "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
     add_test(NAME sm_decay_current_hz COMMAND test_sm_decay_current "${HEPCAT_TEST_MODELS}"
@@ -458,6 +461,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_gluon_quark_vacuum COMMAND test_sm_gluon_quark_vacuum "${HEPCAT_TEST_MODELS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/gluon-quark-vacuum-madloop/vacuum.csv")
     if(SPINAS_ROOT)
+        add_test(NAME sm_radiative_higgs_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-radiative-higgs-spinas.cmake")
         add_test(NAME sm_decay_current_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-decay-current-spinas.cmake")

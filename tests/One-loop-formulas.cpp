@@ -36,6 +36,7 @@
 #include "sm_two_point_spinas.hpp"
 #include "sm_neutral_decay_spinas.hpp"
 #include "sm_decay_current.hpp"
+#include "sm_radiative_higgs.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
@@ -118,6 +119,16 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="radiative") {
+        const auto dot=part.find('.');
+        const radiative_higgs f(table,part.substr(0,dot));
+        if (dot==part.npos) return compact(f.coefficient(),fmt);
+        std::istringstream source(part.substr(dot+1));
+        int i=0,j=0;
+        if (!(source>>i) || source.get()!='.' || !(source>>j) || source.peek()!=EOF)
+            throw std::invalid_argument("Use radiative.za.2.2 or radiative.za");
+        return compact(f.amplitude(i,j),fmt);
+    }
     if (field=="current") {
         std::istringstream source(part);
         std::string p,a,b,name;

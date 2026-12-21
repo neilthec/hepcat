@@ -255,7 +255,43 @@ real coupling(const model& sm,const validation::parameters& params,
     }
     throw std::invalid_argument("Missing ordered W+,W-,"+neutral+" cubic input");
 }
+weights contact_weights(const model& sm,bool za) {
+    if (!za) {
+        const auto prepared=make_sewing_model(sm);
+        const auto& contacts=prepared.blocks.open_contacts;
+        const auto pair=contacts.find({"A.+","A.-","W+","W-"});
+        if (pair==contacts.end()) throw std::invalid_argument("Missing minimal charged-vector photon pair");
+        const auto& w=pair->second;
+        return {4*w[0],2*(w[1]+w[2]),2*(w[2]+w[1])};
+    }
+    const auto prepared=make_sewing_model(sm);
+    const auto& open=prepared.blocks.open_contacts;
+    // With the charged legs ordered W+,W- the massive neutral corner
+    // removes the -1/2 photon conversion. Both orders are required.
+    const auto& w=open.at({"A.+","W+","W-","Z"});
+    if (w!=open.at({"A.-","W+","W-","Z"}))
+        throw std::invalid_argument("Different photon helicity couplings in the open Z pair");
+    return {-2*w[0],-w[1]-w[2],-w[2]-w[1]};
+}
 } // namespace
+
+// Return the coefficients of 1 and xy in the common parameter measure.
+// The numerator is reduced before any mass or integration is supplied.
+std::pair<Id,Id> vector_density(const model& sm,Algebra& arena,bool za,Id t,Id r) {
+    const spin_frame axis(1,za);
+    const auto integral=reduce(sew(axis,a,b,contact_weights(sm,za)),axis.ab);
+    auto coefficient=[&](const polynomial& poly,bool scalar) {
+        std::vector<Id> terms;
+        for (const auto& [p,c]:poly.terms) {
+            if (p[T]>1 || (scalar && p[T]!=1))
+                throw std::logic_error("Unexpected transverse triangle degree");
+            terms.push_back(arena.mul({arena.exact(-c),p[R]?arena.pow(r,p[R]):arena.integer(1),
+                                       scalar || !p[T]?arena.integer(1):t}));
+        }
+        return arena.add(terms);
+    };
+    return {coefficient(integral.triangle,true),coefficient(integral.moment,false)};
+}
 
 vector_result higgs_vector(const model& sm,real mh,real mw,unsigned order) {
     if (!std::isfinite(mh) || !std::isfinite(mw) || mh<=0 || mw<=0)
@@ -267,13 +303,7 @@ vector_result higgs_vector(const model& sm,real mh,real mw,unsigned order) {
     // spin sums. Read its *open* pair, before helicity projection. Each
     // normalized photon dyad contributes sqrt(2). Interchange the photon
     // ports and add the two antisymmetric products exactly once.
-    const auto prepared=make_sewing_model(sm);
-    const auto& contacts=prepared.blocks.open_contacts;
-    const auto pair=contacts.find({"A.+","A.-","W+","W-"});
-    if (pair==contacts.end()) throw std::invalid_argument("Missing minimal charged-vector photon pair");
-    const auto& w=pair->second;
-    const weights q{4*w[0],2*(w[1]+w[2]),2*(w[2]+w[1])};
-
+    const auto q=contact_weights(sm,false);
     const auto p=validation::model_parameters(sm,{{"MW",mw},{"Mh",mh}});
     auto parameter=[&](const std::string& name) {
         for (const auto& entry:sm.variables())
@@ -306,14 +336,7 @@ zgamma_vector_result higgs_zgamma_vector(const model& sm,real mh,real mz,
     if (!std::isfinite(mh) || !(mh>mz && mz>mw && mw>0) ||
         sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Use the elementary SM with finite mh > mz > mw > 0");
-    const auto prepared=make_sewing_model(sm);
-    const auto& open=prepared.blocks.open_contacts;
-    // With the charged legs ordered W+,W- the massive neutral corner
-    // removes the -1/2 photon conversion. Both orders are required.
-    const auto& w=open.at({"A.+","W+","W-","Z"});
-    if (w!=open.at({"A.-","W+","W-","Z"}))
-        throw std::invalid_argument("Different photon helicity couplings in the open Z pair");
-    const weights q{-2*w[0],-w[1]-w[2],-w[2]-w[1]};
+    const auto q=contact_weights(sm,true);
     const real sw=std::sqrt((1-mw/mz)*(1+mw/mz));
     const auto p=validation::model_parameters(sm,{{"MW",mw},{"Mh",mh},{"SW",sw}});
     real ee=0;
