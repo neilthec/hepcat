@@ -19,6 +19,7 @@ class higgs_formula {
     amp_expression tree() const;
     amp_expression bare() const;
     amp_expression counterterm() const;
+    amp_expression renormalized() const; // one-loop correction, excluding the tree
     amp_expression contribution(const std::string& particle) const;
     boson_loops::higgs_result evaluate(ew_inputs,higgs_kinematics,scalar_master = {},
                                       unsigned order=20, long double deformation=0) const;

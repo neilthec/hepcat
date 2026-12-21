@@ -484,7 +484,8 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if(part=="ct") return print(f.counterterm(),fmt);
         if(part=="tree") return print(f.tree(),fmt);
         if(part=="bare") return print(f.bare(),fmt);
-        if(part.empty()) throw std::invalid_argument("Specify .tree, .bare, .ct or a circulating particle");
+        if(part=="loop") return print(f.renormalized(),fmt);
+        if(part.empty()) throw std::invalid_argument("Specify .tree, .bare, .ct, .loop or a circulating particle");
         return print(f.contribution(part),fmt);
     }
     if(field=="hAA") {

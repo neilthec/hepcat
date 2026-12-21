@@ -33,6 +33,7 @@
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
+// Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
@@ -64,6 +65,7 @@
 #include "sm_neutral_decay_spinas.hpp"
 #include "sm_closed_pair_spinas.hpp"
 #include "sm_decay_current_spinas.hpp"
+#include "sm_cubic_scalar_spinas.hpp"
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
 #include "sm_ww_outgoing.hpp"
@@ -453,6 +455,14 @@ int main(int argc, char** argv) {
         }
         if (argc>2 && std::string(argv[2])=="charged-decays") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
+        if (argc>2 && std::string(argv[2])=="cubic-scalar") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use cubic-scalar --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_cubic_scalar_spinas(sm,argv[4]);
+            std::cout<<"On-shell three-Higgs vertex, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
                 throw std::invalid_argument("Use charged-decays --spinas DIR");
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_decay_current_spinas(sm,argv[4]);

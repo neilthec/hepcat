@@ -134,6 +134,49 @@ struct chart {
         return sum;
     }
 };
+
+// Equal external invariants and internal masses. In barycentric polar
+// coordinates the denominator is a-s/3+s*r^2/2-i0. Integrate radially
+// to the nearest edge, r=1/(sqrt(6)*cos(theta)), in six equal sectors.
+C symmetric_triangle(R s,R a) {
+    using loop_sewing::integral::unit_rule;
+    static const auto rule=unit_rule(48);
+    const R d=std::fma(3.L,a,-s);
+    if (d==0 || s==3*a) throw std::domain_error("Leading singularity of symmetric scalar triangle");
+    const R end=pi/3;
+    C integral{};
+    if (s>=4*a) {
+        // The radial logarithm has an integrable zero at theta=c.
+        // Integrate log|sin(theta-c) sin(theta+c)| - 2 log cos(theta).
+        // Evaluate end-c directly to retain the very small cut at a<<s.
+        const R t=a/s;
+        const R width=std::asin(std::sqrt(3.L)*t/
+            ((1+std::sqrt(std::max(0.L,1-4*t)))*std::sqrt(1-3*t)));
+        auto log_sine=[](R x) {
+            if (!x) return R{};
+            R value=std::log(2*x)-1;
+            for (auto [z,w]:rule) value+=w*std::log(std::sin(x*z)/(x*z));
+            return x*value;
+        };
+        integral={log_sine(width)+log_sine(2*end-width)+2*log_sine(pi/6),pi*width};
+    } else if (d<0) {
+        // The cut now spans the whole sector. Factor the endpoint
+        // logarithm near s=4a using the distance from the threshold.
+        const R delta=3*(4*a-s)/(-4*d);
+        R re=0;
+        for (auto [z,w]:rule) {
+            const R x=end*z*z*z*z*z*z, sn=std::sin(x);
+            re+=6*w*x/z*(std::log(delta+sn*sn)-2*std::log(std::cos(x)));
+        }
+        integral={re,pi*end};
+    } else {
+        for (auto [z,w]:rule) {
+            const R c=std::cos(end*z);
+            integral+=end*w*std::log1p(s/(4*d*c*c));
+        }
+    }
+    return -2*std::sqrt(3.L)*integral/s;
+}
 } // namespace
 
 C finite_triangle(R p2,R s,R q2,R u,R v,R w) {
@@ -144,6 +187,8 @@ C finite_triangle(R p2,R s,R q2,R u,R v,R w) {
         (v==0 && w==0 && s==0) || (u==0 && p2==v && q2==w) ||
         (v==0 && p2==u && s==w) || (w==0 && q2==u && s==v))
         throw std::domain_error("Infrared divergent triangle requires a Laurent expansion");
+
+    if (p2==s && q2==s && s>0 && u==v && v==w) return symmetric_triangle(s,u);
 
     // Put the largest timelike cut on the inner variable. A
     // just-closed threshold then sits at t=0 rather than inside

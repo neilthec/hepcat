@@ -60,7 +60,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
-    sm_higgs_formula.cpp sm_boson_formula.cpp
+    sm_higgs_formula.cpp sm_cubic_scalar_spinas.cpp sm_boson_formula.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
     sm_closed_pair.cpp sm_closed_pair_spinas.cpp
     sm_static_moment.cpp sm_static_spinas.cpp
@@ -389,6 +389,10 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_massive_current PRIVATE hepcat_sm_loop)
     add_test(NAME sm_massive_current COMMAND test_sm_massive_current "${HEPCAT_TEST_MODELS}" "${EW_MASSIVE_CHECKS}")
     add_test(NAME sm_massive_current_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" massive)
+    add_executable(test_sm_closed_hhh ../tests/checks/sm-closed-hhh.cpp)
+    target_link_libraries(test_sm_closed_hhh PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_closed_hhh COMMAND test_sm_closed_hhh "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/closed-hhh-reference")
     add_test(NAME sm_massive_current_export COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm massive.W+.b.t.L.tree latex)
     set_tests_properties(sm_massive_current_export PROPERTIES PASS_REGULAR_EXPRESSION "EE.*SW")
@@ -499,6 +503,9 @@ if(BUILD_TESTING)
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-static-moment-spinas.cmake")
         add_test(NAME sm_three_zero_spinas COMMAND ${CMAKE_COMMAND}
+        add_test(NAME sm_closed_hhh_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-closed-hhh-spinas.cmake")
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-three-zero-spinas.cmake")
         add_test(NAME sm_neutral_decay_spinas COMMAND ${CMAKE_COMMAND}

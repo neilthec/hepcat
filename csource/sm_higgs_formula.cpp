@@ -1,6 +1,7 @@
 // Reduce a sewn scalar process before assigning any numerical momenta.
 // On a circuit each scalar end leaves the species unchanged.
 #include "sm_higgs_runtime.hpp"
+#include "sm_triangle.hpp"
 #include <sstream>
 #include "sm_weak_sewing.hpp"
 #include "reduce.hpp"
@@ -189,7 +190,7 @@ struct higgs_formula::data {
     unsigned n;
     ew_sector sector;
     Algebra a;
-    Id born,variation,loop;
+    Id born,variation,loop,renormalized;
     std::map<std::string,Id> contributions;
     std::size_t products=0;
     data(const model& m,unsigned legs,ew_sector which):sm(m),n(legs),sector(which) {
@@ -250,6 +251,7 @@ struct higgs_formula::data {
             variation=b.add({variation,b.mul({exchange,b.add({b.mul({b.two,relative(3)}),b.div(dm,pole)})})});
         }
         variation=b.add({variation,b.mul({b.half(a.integer(n)),dz,born})});
+        renormalized=b.add({loop,variation});
     }
     amp_expression copy(Id root) const { return amp_expression(a,root,std::vector<std::string>(n,"Mh")); }
 };
@@ -258,6 +260,7 @@ higgs_formula::higgs_formula(const model& m,unsigned n,ew_sector which)
     :storage(std::make_shared<data>(m,n,which)) {}
 amp_expression higgs_formula::tree() const {return storage->copy(storage->born);}
 amp_expression higgs_formula::bare() const {return storage->copy(storage->loop);}
+amp_expression higgs_formula::renormalized() const {return storage->copy(storage->renormalized);}
 amp_expression higgs_formula::counterterm() const {return storage->copy(storage->variation);}
 amp_expression higgs_formula::contribution(const std::string& name) const {
     return storage->copy(storage->contributions.at(storage->sm.particle(name).name));
@@ -329,7 +332,9 @@ number context::master(const std::string& head,const std::vector<number>& args) 
     if (!n) throw std::logic_error("Unknown scalar moment "+head);
     std::vector<R> s;
     for (unsigned i=0;i<n;++i) s.push_back(args[i].a.real());
-    out.finite=provide?provide(s,a):integral::moment_integral::scalar(s,a,settings).evaluate().finite;
+    if (provide) out.finite=provide(s,a);
+    else if (n==3) out.finite=finite_triangle(s[0],s[1],s[2],a,a,a);
+    else out.finite=integral::moment_integral::scalar(s,a,settings).evaluate().finite;
     return out;
 }
 boson_loops::higgs_result context::finish(number tree,number loop,number ct,std::size_t count) const {
