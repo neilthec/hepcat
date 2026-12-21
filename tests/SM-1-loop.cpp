@@ -47,6 +47,7 @@
 // Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
 // Append gluon-current --spinas DIR for gA, gZ and gh in the final state.
+// Append neutral-boson --spinas DIR for twelve induced neutral channels.
 // Append gluon-fusion --spinas DIR for the seven colorless boson pairs.
 // Append gluon-lepton --spinas DIR for gg to charged or neutral lepton pairs.
 // Append three-gluon --spinas DIR for both null branches of the gluon vertex.
@@ -69,6 +70,7 @@
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
 #include "sm_gluon_fusion.hpp"
+#include "sm_neutral_boson.hpp"
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
@@ -513,6 +515,14 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_gluon_current_spinas(sm,argv[4]);
             std::cout<<"Gluon fusion with one final gluon, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="neutral-boson") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use neutral-boson --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_neutral_boson_spinas(sm,argv[4]);
+            std::cout<<"Neutral boson scattering, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="gluon-fusion") {

@@ -1,5 +1,7 @@
 #include "sm_boson_formula.hpp"
 #include "sm_gluon_fusion.hpp"
+#include "sm_neutral_boson.hpp"
+#include <type_traits>
 #include "sm_gluon_current.hpp"
 #include "sm_gluon_coupling.hpp"
 #include "higgs_decay.hpp"
@@ -386,6 +388,244 @@ fusion_kinematics fusion_ends(symbolic_input& d,const std::string& key,const std
     return {legs,pair,s,t,u,e,m,n,ward};
 }
 } // namespace
+
+
+const std::vector<std::string>& neutral_channels() {
+    // A tree of neutral ends must contain no photons and an even
+    // number of Z ends. Enumerate the complementary multisets.
+    static const auto keys=[] {
+        std::vector<std::string> v;
+        for(char a:std::string("AZh")) for(char b:std::string("AZh"))
+        for(char c:std::string("AZh")) for(char e:std::string("AZh")) {
+            const std::string k{a,b,c,e};
+            if (std::is_sorted(k.begin(),k.end()) &&
+                (a=='A' || std::count(k.begin(),k.end(),'Z')%2)) v.push_back(k);
+        }
+        return v;
+    }();
+    return keys;
+}
+
+std::array<std::string,4> neutral_axes(const std::string& k) {
+    const auto& keys=neutral_channels();
+    if (std::find(keys.begin(),keys.end(),k)==keys.end())
+        throw std::invalid_argument("Expected a sorted loop-induced neutral channel");
+    std::array<std::string,4> v;
+    for (int j=0;j<4;++j)
+        v[j]=k[j]=='h'?"h":std::string(j<2?"xy":"ty")+(k[j]=='Z'?"L":"");
+    return v;
+}
+namespace {
+struct neutral_frame {
+    std::array<ends,4> legs;
+    std::array<scalar,4> squares;
+    scalar s,t,u;
+    scalar invariant(mask cut) const {
+        if (__builtin_popcountll(cut)>2) cut^=15;
+        if (__builtin_popcountll(cut)==1) return squares.at(__builtin_ctzll(cut));
+        if (!(cut&1)) cut^=15;
+        return cut==3?s:cut==5?t:u;
+    }
+};
+
+neutral_frame make_neutral_frame(symbolic_input& d,const std::string& key,const std::string& spin) {
+    const auto axes=neutral_axes(key);
+    if (spin.size()!=4) throw std::invalid_argument("Expected four polarizations");
+    neutral_frame k;
+    k.s=scalar::get(arena->atom("LoopS"));
+    const auto e=root_of(k.s),z=scalar::get(arena->atom("LoopCosTheta")),x=root_of(1-z*z);
+    std::array<scalar,4> m,energy;
+    for (int j=0;j<4;++j) {
+        k.legs[j].field=key[j]=='A'?"A.+":key.substr(j,1);
+        m[j]=d.mass(k.legs[j].field);
+        k.squares[j]=m[j]*m[j];
+    }
+    std::array<scalar,2> p;
+    for (int j:{0,2}) {
+        const auto a=m[j],b=m[j+1];
+        energy[j]=(k.s+a*a-b*b)/(2*e);
+        energy[j+1]=e-energy[j];
+        p[j/2]=root_of((k.s-(a+b)*(a+b))*(k.s-(a-b)*(a-b)))/(2*e);
+    }
+    k.t=k.squares[0]+k.squares[2]-2*(energy[0]*energy[2]-p[0]*p[1]*z);
+    k.u=k.squares[0]+k.squares[3]-2*(energy[0]*energy[3]+p[0]*p[1]*z);
+    for (int j=0;j<4;++j) {
+        auto& leg=k.legs[j];
+        const scalar f=j<2?1:-1,w=(j&1)?-1:1;
+        const auto b=p[j/2],nx=j<2?scalar(0):x,nz=j<2?scalar(1):z;
+        leg.p=dyad(f*energy[j],f*w*b*nx,0,f*w*b*nz);
+        auto& y=leg.polarization;
+        if (spin[j]=='q' && key[j]=='A') {
+            for (int l=0;l<4;++l) y[l]=leg.p[l]/energy[j];
+        } else if (axes[j].find(spin[j])==std::string::npos)
+            throw std::invalid_argument("Invalid polarization for "+leg.field);
+        else if (spin[j]=='L') y=dyad(b/m[j],w*energy[j]*nx/m[j],0,w*energy[j]*nz/m[j]);
+        else if (spin[j]=='x') y=dyad(0,1,0,0);
+        else if (spin[j]=='t') y=dyad(0,z,0,-x);
+        else if (spin[j]=='y') y=dyad(0,0,1,0);
+    }
+    return k;
+}
+
+// Delay multiplication in the six polynomial variables until the model
+// and the kinematic point are known. The full numerator and every shift
+// are still present in the expression exported by the formula printer.
+struct held_product {
+    struct coefficient {
+        scalar x;
+        bool empty() const {return !x;}
+    } terms;
+    held_product()=default;
+    held_product(scalar v):terms{v} {}
+    held_product(long double v):held_product(scalar(v)) {}
+    static held_product variable(unsigned j) {
+        return scalar::get(arena->atom("LoopEntry"+std::to_string(j)));
+    }
+    held_product& operator+=(held_product q) {terms.x+=q.terms.x;return *this;}
+    held_product& operator-=(held_product q) {terms.x+=-q.terms.x;return *this;}
+    friend held_product operator+(held_product x,held_product y) {return x+=y;}
+    friend held_product operator-(held_product x,held_product y) {return x-=y;}
+    friend held_product operator-(held_product x) {return -x.terms.x;}
+    friend held_product operator*(held_product x,held_product y) {return x.terms.x*y.terms.x;}
+    friend held_product operator*(scalar x,held_product y) {return x*y.terms.x;}
+};
+
+template<bool Expand,std::size_t N>
+scalar neutral_cycle(symbolic_input& d,const std::array<ends,N>& legs,
+                     const std::array<scalar,N>& squares,const neutral_frame& frame) {
+    static_assert(N==3 || N==4);
+    auto& a=*arena;
+    using product=spin_products<symbolic_input,ends,scalar,std::conditional_t<Expand,poly,held_product>>;
+    std::vector<std::string> fields;
+    int vectors=0,zcount=0;
+    for (const auto& leg:legs) {
+        fields.push_back(leg.field);
+        vectors+=leg.field!="h";
+        zcount+=leg.field=="Z";
+    }
+    // Charge reversal of a closed line changes the sign of every
+    // neutral vector end. An axial coupling can evade the cancellation.
+    if (vectors%2 && !zcount) return 0;
+    loop_sewing::planner plan(d.sm);
+    loop_sewing::options opt;
+    opt.proper_only=true;
+    std::vector<Id> total;
+    plan.for_each_configuration(fields,[&](const configuration& c) {
+        const bool matter=c.loop.closed_fermion;
+        if (!matter && vectors%2) return true;
+        const auto& corners=c.loop.corners;
+        const auto count=corners.size();
+        if (count<2 || count>N) throw std::logic_error("Invalid neutral cycle");
+        auto before=product::word::moving({});
+        auto prev=&corners.back();
+        std::vector<typename product::position> path;
+        std::vector<Id> shifts,invariants,masses;
+        for (auto& k:corners) {
+            mat q{};
+            for (auto b=k.shift;b;b&=b-1)
+                for (int j=0;j<4;++j) q[j]+=legs.at(__builtin_ctzll(b)).p[j];
+            typename product::position pos{prev->next,k.next,before,product::word::moving(q),{}};
+            for (auto* child:k.attachment.children) {
+                if (!child->terms.empty()) throw std::logic_error("Nonlocal cycle end");
+                pos.ends.push_back(&legs.at(__builtin_ctzll(child->leaves)));
+            }
+            if (&k!=&corners.back()) for (const auto& x:q) shifts.push_back(x.id);
+            if (count>2 || path.empty()) {
+                if constexpr (N==4) invariants.push_back(frame.invariant(k.leaves).id);
+                else {
+                    const auto m=__builtin_popcountll(k.leaves)==1?k.leaves:k.leaves^7;
+                    invariants.push_back(squares.at(__builtin_ctzll(m)).id);
+                }
+            }
+            masses.push_back(a.pow(d.mass(prev->next).id,2));
+            before=pos.after;
+            prev=&k;
+            path.push_back(std::move(pos));
+        }
+        if (count==4) for(unsigned j:{0u,1u})
+            invariants.push_back(frame.invariant(corners[j].leaves|corners[j+1].leaves).id);
+        auto numerator=matter?product::matter(d,path):product::bosons(d,path);
+        if (numerator.terms.empty()) return true;
+        const bool triangle=matter && N==3 && vectors==3;
+        const bool mirror=matter && N==4 && vectors==4 && zcount;
+        const auto w=a.exact(mpq_class(c.sign(),16*c.loop.symmetry_divisor));
+        Id integrated;
+        auto opposite=d;
+        opposite.mirror=true;
+        if constexpr (Expand) {
+            symmetric_product moment{a,{},{},{}};
+            moment.chiral_triangle=triangle;
+            for (std::size_t i=0;i<shifts.size();i+=4)
+                moment.shifts.push_back({shifts[i],shifts[i+1],shifts[i+2],shifts[i+3]});
+            moment.args=invariants;
+            moment.args.insert(moment.args.end(),masses.begin(),masses.end());
+            if (mirror) {
+                const auto ref=product::matter(opposite,path);
+                for (auto& [k,x]:numerator.terms) if (k[4]) x*=scalar(.5L);
+                for (const auto& [k,x]:ref.terms) if (k[4]) numerator.push(k,scalar(.5L)*x);
+            }
+            integrated=moment.reduce(numerator);
+        } else {
+            std::vector<Id> args{a.integer(count),a.integer(triangle?1:mirror?2:0),numerator.terms.x.id};
+            if (mirror) args.push_back(product::matter(opposite,path).terms.x.id);
+            args.insert(args.end(),shifts.begin(),shifts.end());
+            args.insert(args.end(),invariants.begin(),invariants.end());
+            args.insert(args.end(),masses.begin(),masses.end());
+            integrated=a.call("LoopSpinIntegral",args);
+        }
+        total.push_back(a.mul({w,a.pow(a.atom("Pi"),-2),integrated}));
+        return true;
+    },opt);
+    return scalar::get(a.add(total));
+}
+
+scalar attached_neutral(symbolic_input& d,const neutral_frame& k,bool expand) {
+    const auto h=d.mass("h"),m=d.mass("Z");
+    scalar total;
+    for(int i=0;i<4;++i) for(int j=i+1;j<4;++j) {
+        const auto& a=k.legs[i];
+        const auto& b=k.legs[j];
+        if(a.field=="A.+" || b.field=="A.+") continue;
+        ends combined{a.field==b.field?"h":"Z",{},{}};
+        for(int l=0;l<4;++l) combined.p[l]=a.p[l]+b.p[l];
+        const auto r=k.invariant((1u<<i)|(1u<<j));
+        scalar weight;
+        if(combined.field=="h") {
+            weight=(a.field=="h"?d.scalar(3):-scalar::get(d.input.vector_higgs("Z"))*
+                inner(a.polarization,b.polarization))/(r-h*h);
+        } else {
+            const auto& y=(a.field=="Z"?a:b).polarization;
+            const auto longitudinal=inner(combined.p,y)/(m*m);
+            for(int l=0;l<4;++l) combined.polarization[l]=y[l]-combined.p[l]*longitudinal;
+            weight=scalar::get(d.input.vector_higgs("Z"))/(r-m*m);
+        }
+        int l=0,n=3;
+        while(l==i || l==j) ++l;
+        while(n==i || n==j) --n;
+        const std::array<ends,3> cycle{k.legs[l],k.legs[n],combined};
+        const std::array<scalar,3> q2{k.squares[l],k.squares[n],r};
+        total+=weight*(expand?neutral_cycle<true>(d,cycle,q2,k):neutral_cycle<false>(d,cycle,q2,k));
+    }
+    return total;
+}
+} // namespace
+
+neutral_boson_formula sew_neutral_bosons(const model& sm,const std::string& key,
+                                    const std::string& spin,bool expand) {
+    Algebra a;
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto k=make_neutral_frame(d,key,spin);
+    const auto proper=expand?neutral_cycle<true>(d,k.legs,k.squares,k):
+                             neutral_cycle<false>(d,k.legs,k.squares,k);
+    const auto joined=attached_neutral(d,k,expand);
+    auto term=[&](scalar v) {
+        std::vector<std::string> masses;
+        for (auto& e:k.legs) masses.push_back(sm.particle(e.field).mass);
+        return amp_expression(a,v.id,masses);
+    };
+    return {term(proper),term(joined),term(proper+joined)};
+}
 
 gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,const std::string& spin) {
     Algebra a;

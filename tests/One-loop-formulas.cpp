@@ -45,6 +45,7 @@
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
 #include "sm_gluon_fusion.hpp"
+#include "sm_neutral_boson.hpp"
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
@@ -208,6 +209,16 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if (kind=="box") return compact(x.box,fmt);
         if (kind=="joined") return compact(x.joined,fmt);
         throw std::invalid_argument("Choose d, f, box or joined");
+    }
+    if (field=="neutralboson") {
+        if (part.size()<11 || part[4]!='.' || part[9]!='.')
+            throw std::invalid_argument("Use neutralboson.AAZh.xyLh.loop");
+        const auto kind=part.substr(10);
+        const auto x=sew_neutral_bosons(table,part.substr(0,4),part.substr(5,4),kind=="expanded");
+        if (kind=="cycle") return compact(x.cycle,fmt);
+        if (kind=="joined") return compact(x.joined,fmt);
+        if (kind=="loop" || kind=="expanded") return compact(x.amplitude,fmt);
+        throw std::invalid_argument("Choose cycle, joined, loop or expanded");
     }
     if (field=="gluonfusion") {
         const auto dot=part.find('.');

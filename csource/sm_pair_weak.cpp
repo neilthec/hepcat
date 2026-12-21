@@ -5,6 +5,7 @@
 #include "sm_pair_dressing.hpp"
 #include "sm_moment_evaluator.hpp"
 #include "sm_tensor_event.hpp"
+#include "sm_spin_integral.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "sm_pair_integrals.hpp"
 #include "sm_contracted_moments.hpp"
@@ -145,6 +146,9 @@ static ct_value evaluate_tensor_expression(const amp_expression& formula,const m
     auto& cache=tables.low;
     auto& higher=tables.higher;
     auto& triangles=tables.triangles;
+    reader.projection=[&](const std::vector<Id>& args) {
+        return moment_detail::spin_projection(reader)(args);
+    };
     for (auto& [name,k]:shifts) reader.cache[a.atom(name)]={k.finite,k.uv,k.ir,0,true};
     reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
         if (head=="LoopPairJ0" || head=="LoopPairJLog" ||

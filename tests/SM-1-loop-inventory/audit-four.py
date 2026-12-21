@@ -19,7 +19,7 @@ virtual_scope
   mass-limit        a projection requiring different masses
   numerical-loop    numerical amplitude, incomplete symbolic assembly
   renormalized-EW   electroweak virtual API for a stated crossing
-  gluon+EW          final singlet gluon correction and separate EW API
+  gluon+EW          electroweak and strong orders for a stated crossing
   loop-induced      leading virtual with no Born contribution
   color-control     single adjoint excluded by color
 
@@ -110,6 +110,9 @@ def sample_rows(path, family):
                     name = annihilation(b, f)
                 if name != family:
                     continue
+            elif group.startswith(("neutral-boson-", "neutral-elastic-")):
+                if " ".join(sorted(row["process"])) != family:
+                    continue
             elif group.startswith("gluon-current-"):
                 if " ".join(sorted(("G", "G", "G", row["pair"][1]))) != family:
                     continue
@@ -192,7 +195,7 @@ def check_samples(path, family, entry):
             if spin in grids[point]:
                 raise ValueError(f"Duplicate spin in {family} at {point} in {path}")
             grids[point].add(spin)
-    if path.parent.name.startswith(("gluon-boson-", "gluon-current-")):
+    if path.parent.name.startswith(("gluon-boson-", "gluon-current-", "neutral-boson-", "neutral-elastic-")):
         spins = 1 if path.name == "averaged.csv" else int(entry["spin_slots"])
         if count != 3*spins:
             raise ValueError(f"Incomplete boson pair comparison for {family} in {path}")

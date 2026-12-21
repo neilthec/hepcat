@@ -39,6 +39,8 @@ struct evaluate {
 
     std::function<term(const std::string&,const std::vector<R>&)> tensor{};
 
+    std::function<term(const std::vector<Id>&)> projection{};
+
     term get(Id i) {
         const auto it=cache.find(i);
         if (it!=cache.end()) return it->second;
@@ -53,6 +55,10 @@ struct evaluate {
         const auto& n=a.node(i);
         const auto& h=n.head;
         const auto& v=n.args;
+        if (h=="LoopSpinIntegral") {
+            check(bool(projection),"Spin integrals require a tensor event");
+            return projection(v);
+        }
         if (h=="LoopS" && !n.compound) return {s};
         if (h=="D" && !n.compound) return {4.L,0,0,-2};
         if (h=="Power" && v.size()==2) {

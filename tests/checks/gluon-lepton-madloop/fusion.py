@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared MadLoop driver for gluon fusion to two colorless particles."""
+"""Shared MadLoop driver for loop-induced 2 to 2 scattering."""
 import argparse
 import csv
 from itertools import product
@@ -23,12 +23,12 @@ def setup():
     (model/'restrict_ggleptons.dat').write_text(physical.set_card(card,values))
 
 
-def export(name, process):
+def export(name, process, incoming='g g', order='QCD'):
     script = ['set automatic_html_opening False', 'set auto_update 0',
               'set nb_core 1', 'set output_dependencies external',
               'set ninja None', 'set collier None', 'set gauge Feynman',
               'import model loop_qcd_qed_sm-ggleptons',
-              f'generate g g > {process} [noborn=QCD]',
+              f'generate {incoming} > {process} [noborn={order}]',
               f'output madevent {name} -f', 'quit', '']
     Path(name+'.mg5').write_text('\n'.join(script))
     with Path(name+'.log').open('w') as log:
@@ -37,23 +37,23 @@ def export(name, process):
     print('Generated',name,flush=True)
 
 
-def compile_probe(name, final, counts, driver, symmetry=1, flows=1):
-    process,order = 'g g > '+final, 'QCD'
-    loops,rational = counts
-    poles = 0
+def compile_probe(name, final, counts, driver, symmetry=1, flows=1, *,
+                  incoming='g g', order='QCD', initial_count=256, required_masses=None):
+    process = incoming+' > '+final
+    loops,rational,poles = (*counts,0) if len(counts)==2 else counts
     if f"0 Born, {loops} loops, {rational} R2, {poles} UV" not in Path(name+".log").read_text():
         raise ValueError("Unexpected loop classes in "+name)
     root = Path(name)
     folder, = (root/"SubProcesses").glob("PV*")
     source = (folder/"loop_matrix.f").read_text()
-    ident = 256*symmetry
+    ident = initial_count*symmetry
     flow = (folder/"compute_color_flows.f").read_text()
-    if (f"Process: {process} WEIGHTED<=12 [ noborn = {order} ]" not in source
+    if (not re.search(r"Process: "+re.escape(process)+r" (?:WEIGHTED<=\d+ )?\[ noborn = "+order+r" \]", source)
             or not re.search(r"DATA IDEN/\s*"+str(ident)+"/", source)
             or not all(x in flow for x in (f"NLOOPFLOWS={flows})", "NLOOPAMPSO=1)",
                                             "COMMON/ML5_0_0_1_JAMPL/JAMPL"))):
         raise ValueError("Unexpected process, symmetry or color normalization")
-    keys = "MU MD MS MC MB MT".split()
+    keys = "MU MD MS MC MB MT".split() if required_masses is None else required_masses
     vertices = "".join(f.read_text() for f in folder.glob("coef_construction_*.f"))
     if not all(re.search(r"\bMDL_"+key+r"\b", vertices) for key in keys):
         raise ValueError("Missing physical species in "+name)
@@ -94,11 +94,13 @@ def compile_probe(name, final, counts, driver, symmetry=1, flows=1):
     return folder
 
 
-def scan(name, folder, scale, energy, angle, mode, expected, shell=False):
+def scan(name, folder, scale, energy, angle, mode, expected, shell=False, typed=False):
     spins = [tuple(map(int, s.split())) for s in Path(name+".spins").read_text().splitlines()]
     if sorted(spins) != expected:
         raise ValueError("Unrecognized spins in "+name)
-    path = Path(("shell-" if shell else "")+f"{name}-{scale}-{energy}-{angle}-{mode}.raw")
+    if typed and not shell:
+        raise ValueError("The typed probe also restores the external shells")
+    path = Path(("typed-" if typed else "shell-" if shell else "")+f"{name}-{scale}-{energy}-{angle}-{mode}.raw")
     if folder:
         card = Path(name, "Cards/MadLoopParams.dat")
         text = re.sub(r"(?m)^(#\w+\n)!", r"\1", card.read_text())
@@ -110,7 +112,8 @@ def scan(name, folder, scale, energy, angle, mode, expected, shell=False):
                 raise ValueError(key)
         card.write_text(text)
         with path.open("w") as log:
-            subprocess.run(["./check_shell" if shell else "./check"], cwd=folder, input=f"{len(spins)} {energy} {angle} {scale}\n",
+            probe = "./check_typed" if typed else "./check_shell" if shell else "./check"
+            subprocess.run([probe], cwd=folder, input=f"{len(spins)} {energy} {angle} {scale}\n",
                            text=True, stdout=log, stderr=subprocess.STDOUT, check=True)
     return path, spins
 
