@@ -1,4 +1,5 @@
 #include "sm_boson_formula.hpp"
+#include "sm_scalar_vectors.hpp"
 #include "sm_loop_spin.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "loop_symbolic_integral.hpp"
@@ -107,7 +108,146 @@ struct expression {
     std::map<integral::powers,Id> numerator;
     integral::symbolic_result radial;
 };
+// Integrate a polynomial in the four entries of a momentum dyad, the
+// orthogonal length t and epsilon. Either attach the first free entry
+// to a chord, or close it with its complementary entry using
+// 2 (d00 d11 - d01 d10). Each contraction consumes one metric pair.
+struct symmetric_product {
+    Algebra& a;
+    std::vector<vec> shifts;
+    std::vector<Id> args;
+    using counts=std::array<unsigned,4>;
+    std::map<std::pair<counts,counts>,Id> cache;
+    Id contract(counts powers,counts index) {
+        const auto key=std::make_pair(powers,index);
+        if (auto it=cache.find(key);it!=cache.end()) return it->second;
+        unsigned j=0;
+        while (j<4 && !powers[j]) ++j;
+        if (j==4) {
+            std::vector<Id> values(2*index[0],a.integer(-1));
+            for (unsigned i=1;i<=shifts.size();++i)
+                values.insert(values.end(),index[i],a.integer(i));
+            if (values.size()>7) throw std::domain_error("Tensor rank exceeds seven");
+            if (values.size()<2) values.resize(2,a.integer(0));
+            values.insert(values.end(),args.begin(),args.end());
+            return cache[key]=a.call(shifts.size()==1?"LoopPairB":"LoopPairC",values);
+        }
+        --powers[j];
+        std::vector<Id> sum;
+        for (unsigned i=0;i<shifts.size();++i) {
+            if (shifts[i][j]==a.integer(0)) continue;
+            auto ix=index;
+            ++ix[i+1];
+            sum.push_back(a.mul({shifts[i][j],contract(powers,ix)}));
+        }
+        if (const int n=powers[3-j]) {
+            --powers[3-j];
+            ++index[0];
+            sum.push_back(a.mul({a.integer((j==0 || j==3?2:-2)*n),contract(powers,index)}));
+        }
+        return cache[key]=a.add(sum);
+    }
+
+    Id reduce(const poly& numerator) {
+        std::vector<Id> sum;
+        if (shifts.empty() || shifts.size()>2) throw std::domain_error("Expected bubble or triangle");
+        const auto eps=a.mul({a.exact(mpq_class(1,2)),a.add({a.integer(4),a.mul({a.integer(-1),a.atom("D")})})});
+        for (auto& [p,v]:numerator.terms) {
+            // Up to a simple pole, t^(2q) contributes
+            // (-1)^q (-2 epsilon)(2-2 epsilon)...(2q-2-2 epsilon).
+            const unsigned q=p[4]/2;
+            if (p[4]%2 || (q && p[5])) continue;
+            long factor=1;
+            if (q) {
+                factor=2;
+                for (unsigned i=1;i<q;++i) factor*=-2*long(i);
+            }
+            const auto t=contract({p[0],p[1],p[2],p[3]},{q,0,0,0});
+            sum.push_back(a.mul({v.id,t,a.integer(factor),q||p[5]?eps:a.integer(1)}));
+        }
+        return a.add(sum);
+    }
+};
+
+Id cubic_product(symbolic_input& d,const std::array<ends,3>& legs,
+                 const std::array<Id,3>& squared,ew_sector sector) {
+    auto& a=*arena;
+    loop_sewing::planner plan(d.sm);
+    loop_sewing::options opt;
+    opt.proper_only=true;
+    std::vector<Id> total;
+    plan.for_each_configuration({legs[0].field,legs[1].field,legs[2].field},
+      [&](const configuration& t) {
+        if (sector!=ew_sector::full && t.loop.closed_fermion!=(sector==ew_sector::fermions)) return true;
+        const auto& corners=t.loop.corners;
+        std::vector<transfer::position> path;
+        auto before=transfer::word::moving({});
+        auto previous=&corners.back();
+        symmetric_product moment{a,{},{},{}};
+        std::vector<Id> masses;
+        masses.push_back(a.pow(d.mass(previous->next).id,2));
+        for (auto& c:corners) {
+            std::array<scalar,4> q{};
+            for (auto b=c.shift;b;b&=b-1)
+                for (int j=0;j<4;++j) q[j]+=legs.at(__builtin_ctzll(b)).p[j];
+            transfer::position pos{previous->next,c.next,before,transfer::word::moving(q),{}};
+            for (auto* arm:c.attachment.children) {
+                if (!arm->terms.empty()) throw std::logic_error("Expected a proper vertex");
+                pos.ends.push_back(&legs.at(__builtin_ctzll(arm->leaves)));
+            }
+            if (&c!=&corners.back()) {
+                moment.shifts.push_back({q[0].id,q[1].id,q[2].id,q[3].id});
+                masses.push_back(a.pow(d.mass(c.next).id,2));
+            }
+            if (corners.size()==3 || path.empty()) {
+                const auto cut=__builtin_popcountll(c.leaves)==1?c.leaves:7^c.leaves;
+                moment.args.push_back(squared.at(__builtin_ctzll(cut)));
+            }
+            before=pos.after;
+            previous=&c;
+            path.push_back(std::move(pos));
+        }
+        moment.args.insert(moment.args.end(),masses.begin(),masses.end());
+        const auto p=t.loop.closed_fermion?transfer::matter(d,path):transfer::bosons(d,path);
+        const auto weight=a.exact(mpq_class(t.sign(),16*t.loop.symmetry_divisor));
+        total.push_back(a.mul({weight,a.pow(a.atom("Pi"),-2),moment.reduce(p)}));
+        return true;
+      },opt);
+    return a.add(total);
 }
+} // namespace
+
+scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vector,bool longitudinal,
+                                         ew_sector sector) {
+    if ((vector!="W+" && vector!="Z") || sector<ew_sector::bosons || sector>ew_sector::full)
+        throw std::invalid_argument("Expected a massive SM vector and a valid sector");
+    Algebra a(&sm.algebra());
+    scope context(a);
+    symbolic_input d(sm,a);
+    const auto m=d.mass(vector),h=d.mass("h"),E=h*scalar(.5L);
+    const auto k=d.imaginary()*scalar::get(a.call("Power",{(m*m-E*E).id,a.exact(mpq_class(1,2))}));
+    std::array<ends,3> legs{};
+    legs[0].field="h"; legs[1].field=vector; legs[2].field=sm.antiparticle(vector);
+    legs[0].p={h,0,0,h};
+    legs[1].p={-E-k,0,0,-E+k};
+    legs[2].p={-E+k,0,0,-E-k};
+    if (longitudinal) {
+        legs[1].polarization={(k+E)/m,0,0,(k-E)/m};
+        legs[2].polarization={(k-E)/m,0,0,(k+E)/m};
+    } else legs[1].polarization=legs[2].polarization={0,1,1,0};
+    const auto proper=cubic_product(d,legs,{(h*h).id,(m*m).id,(m*m).id},sector);
+    const auto dot=longitudinal?scalar(2)*E*E/(m*m)-scalar(1):scalar(-1);
+    const auto tree=scalar::get(d.input.vector_higgs(vector))*dot;
+    auto shift=[&](const char* key){return scalar::get(a.atom(key));};
+    const bool charged=vector=="W+";
+    const auto local=tree*(shift(charged?"DeltaMW2":"DeltaMZ2")/(m*m)-shift("DeltaV")+
+                           scalar(.5L)*shift("DeltaZh")+shift(charged?"DeltaWW":"DeltaZZ"));
+    auto expr=[&](Id id) {
+        return amp_expression(a,id,{sm.particle("h").mass,sm.particle(vector).mass,sm.particle(vector).mass});
+    };
+    return {vector,sector,expr(tree.id),expr(proper),expr(local.id),expr(a.add({proper,local.id}))};
+}
+
 
 struct boson_formula::data {
     model sm;

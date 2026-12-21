@@ -44,6 +44,7 @@
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_fermion_symbolic.hpp"
+#include "sm_scalar_vectors.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
 #include "sm_real_pair.hpp"
@@ -484,6 +485,18 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if(name=="momentum") return print(end.momentum,fmt);
         if(name=="ct") return print(end.counterterm,fmt);
         throw std::invalid_argument("Choose tree, vertex, momentum or ct");
+    }
+    if (field=="hWW" || field=="hZZ") {
+        std::istringstream source(part);
+        std::string spin,kind;
+        if (!std::getline(source,spin,'.') || !std::getline(source,kind) || (spin!="LL" && spin!="TT"))
+            throw std::invalid_argument("Use hWW.LL.loop or hZZ.TT.proper");
+        const auto f=sew_scalar_vectors(table,field=="hZZ"?"Z":"W+",spin=="LL");
+        if (kind=="tree") return compact(f.tree,fmt);
+        if (kind=="proper") return compact(f.proper,fmt);
+        if (kind=="ct") return compact(f.shift,fmt);
+        if (kind=="loop") return compact(f.loop,fmt);
+        throw std::invalid_argument("Choose tree, proper, ct or loop");
     }
     if(field=="hhh" || field=="hhhh") {
         const higgs_formula f(table,unsigned(field.size()));

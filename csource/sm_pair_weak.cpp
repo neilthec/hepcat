@@ -1,4 +1,5 @@
 #include "sm_pair_nlo.hpp"
+#include "sm_scalar_vectors.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "sm_triangle.hpp"
 #include "sm_pair_dressing.hpp"
@@ -123,7 +124,8 @@ ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inp
     return evaluate_pair_nlo_expression(formula,sm,in,s,z);
 }
 
-ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
+static ct_value evaluate_tensor_expression(const amp_expression& formula,const model& sm,ew_inputs in,
+                                          R s,R z,const std::map<std::string,ew_term>& shifts) {
     if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
     Algebra a;
@@ -137,6 +139,7 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
     std::map<std::vector<R>,pair_tensor> cache;
     std::map<std::vector<R>,pair_moments> higher;
     std::map<std::pair<R,R>,std::array<V::number,2>> triangles;
+    for (auto& [name,k]:shifts) reader.cache[a.atom(name)]={k.finite,k.uv,k.ir,0,true};
     reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
         if (head=="LoopPairJ0" || head=="LoopPairJLog" ||
             head=="LoopPairMassLog" || head=="LoopPairLog") {
@@ -217,5 +220,26 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
     if (!std::isfinite(std::abs(v.finite)+std::abs(v.uv)+std::abs(v.ir)))
         throw std::domain_error("Nonfinite pair expression");
     return {{},v.uv,v.ir,v.finite};
+}
+
+ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
+    return evaluate_tensor_expression(formula,sm,in,s,z,{});
+}
+
+scalar_vector_result evaluate_scalar_vectors(const scalar_vector_formula& f,const model& sm,ew_inputs in) {
+    const auto sub=electroweak(sm,in).on_shell(f.sector);
+    const std::map<std::string,ew_term> shifts{
+        {"DeltaZh",sub.hh},{"DeltaWW",sub.ww},{"DeltaZZ",sub.zz},{"DeltaV",sub.vev},
+        {"DeltaMZ2",sub.mz2},{"DeltaMW2",sub.mw2}};
+    const auto result=[&](const amp_expression& x) {
+        return evaluate_tensor_expression(x,sm,in,in.mh*in.mh,0,shifts);
+    };
+    const auto born=result(f.tree);
+    scalar_vector_result r;
+    r.proper=result(f.proper);
+    r.shift=result(f.shift);
+    r.total=result(f.loop);
+    r.total.tree=born.finite;
+    return r;
 }
 } // namespace hepcat::sm_loop
