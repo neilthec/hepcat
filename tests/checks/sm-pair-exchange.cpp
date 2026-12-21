@@ -4,6 +4,7 @@
 #endif
 #include "sm_pair_exchange.hpp"
 #include "model.hpp"
+#include "validation_numeric.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -38,6 +39,7 @@ void compare(C x,C y,R scale,const string& name) {
 
 struct samples {
     const model& sm;
+    bool charged;
     std::map<point,exchange_pair_result> events;
     void check(const string& path,bool madloop,bool sum) {
         std::ifstream table(path);
@@ -56,7 +58,8 @@ struct samples {
             require(row && !(row>>extra),"Missing or extra fields in "+line);
             const point key{b,f,E,z,mu};
             require(seen.emplace(key,h).second,"Repeated row in "+path);
-            require(b==f && (sum || h==physical),"Incorrect lepton pairing or spin");
+            require((charged?b=="n"+f:b==f) && (sum || (h[0]==-1 && h[1]==1)) &&
+                    (sum || charged || h==physical),"Incorrect lepton pairing or spin");
             auto [it,fresh]=events.try_emplace(key);
             if (fresh) {
                 auto in=model_ew_inputs(sm);
@@ -75,7 +78,7 @@ struct samples {
 #endif
             }
             const auto& p=it->second;
-            const auto a=p.helicity(physical);
+            const auto a=p.helicity(sum?physical:h);
             const auto v=sum?p.virt:madloop?(2*a.born)*a.loop:a.loop;
             const auto tree=sum?p.born:madloop?a.born*a.born:a.born;
             const R norm=madloop?p.born:std::sqrt(p.born);
@@ -83,12 +86,12 @@ struct samples {
             compare(v.uv,0,norm,"UV");
             compare(v.ir,{ir,ii},norm,"IR");
             compare(v.finite,{re,im},norm,"Virtual");
-            for (unsigned i=0;i<16;++i) if (i!=5) {
+            for (unsigned i=0;i<16;++i) if (i/4!=1 || (!charged && i!=5)) {
                 const auto& inactive=p.amplitudes[i];
                 require(inactive.born==0 && inactive.loop.finite==C{},"Inactive chirality");
             }
         }
-        require(seen.size()==12 && events.size()==12,"Missing points in "+path);
+        require(seen.size()==(sum || !charged?12:48) && events.size()==12,"Missing points in "+path);
         for (string beam:{"ne","nm","nl"}) {
             unsigned count=0;
             for (const auto& [k,v]:events) if (std::get<0>(k)==beam) ++count;
@@ -102,11 +105,27 @@ int main(int argc,char** argv) try {
     require(argc==3,"Pass models and tests/checks");
     const model sm(argv[1],1,"SM",4);
     const string directory=argv[2];
-    samples suite{sm,{}};
+    samples suite{sm,false,{}};
     suite.check(directory+"/exchange-pair-reference/neutrino.csv",false,false);
     suite.check(directory+"/exchange-pair-madloop/neutrino-helicity.csv",true,false);
     suite.check(directory+"/exchange-pair-madloop/neutrino-averaged.csv",true,true);
+    samples leptons{sm,true,{}};
+    leptons.check(directory+"/exchange-pair-reference/charged.csv",false,false);
+    leptons.check(directory+"/exchange-pair-madloop/charged-helicity.csv",true,false);
+    leptons.check(directory+"/exchange-pair-madloop/charged-averaged.csv",true,true);
     const auto in=model_ew_inputs(sm);
+    const R pi=std::acos(-1.L);
+    for (const auto& [k,p]:leptons.events) {
+        const auto& [beam,f,E,z,mu]=k;
+        const auto values=validation::model_parameters(sm);
+        const R m=values.at(sm.particle(f).mass).real();
+        const R beta=std::sqrt(1-4*m*m/(E*E));
+        const C cusp=in.alpha/(4*pi)*((1+beta*beta)/beta*C(2*std::acosh(E/(2*m)),-pi)-2.L);
+        for (unsigned i=4;i<8;++i) {
+            const auto& h=p.amplitudes[i];
+            compare(h.loop.ir,cusp*h.born,std::sqrt(p.born),"Charged soft pole");
+        }
+    }
     const R s=250000,z=.4L,t=(z-1)*s/2;
     const R cw=in.mw/in.mz,M=in.mz*in.mz;
     const R g2=std::acos(-1.L)*in.alpha/(cw*cw*(1-cw*cw));
@@ -121,10 +140,12 @@ int main(int argc,char** argv) try {
         throw std::runtime_error("Invalid input accepted");
     };
     reject([&]{sew_exchange_pair(sm,"ne","nm",physical);});
+    reject([&]{sew_exchange_pair(sm,"ne","m",physical);});
+    reject([&]{sew_exchange_pair(sm,"nm","u",physical);});
     reject([&]{sew_exchange_pair(sm,"e","e",physical);});
     reject([&]{sew_neutral_pair(sm,"ne","ne",physical);});
     reject([&]{sew_pair_weak(sm,"ne","e",physical);});
-    std::cout<<"12 signed neutrino amplitudes and 12 MadLoop spin projections plus sums, "
+    std::cout<<"60 signed amplitudes, 60 MadLoop spin projections and 24 sums, "
              <<"maximum scaled discrepancy "<<worst<<'\n';
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

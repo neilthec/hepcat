@@ -65,7 +65,8 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
     sm_closed_pair.cpp sm_closed_pair_spinas.cpp
     sm_static_moment.cpp sm_static_spinas.cpp
-    sm_pair_gluon.cpp sm_pair_exchange_formula.cpp sm_neutral_pair_formula.cpp sm_neutral_pair_spinas.cpp
+    sm_pair_gluon.cpp sm_pair_exchange_formula.cpp sm_pair_charged_exchange.cpp
+    sm_neutral_pair_formula.cpp sm_neutral_pair_spinas.cpp
     sm_three_zero.cpp sm_three_zero_spinas.cpp
     sm_decay_selection.cpp sm_neutral_decay_spinas.cpp sm_decay_current.cpp sm_decay_current_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)

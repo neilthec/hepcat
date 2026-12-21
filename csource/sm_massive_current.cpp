@@ -1,3 +1,4 @@
+#include "sm_pair_charged_bridge.hpp"
 #include "sm_massive_current.hpp"
 #include "sm_current_reduction.hpp"
 #include "sm_symbolic_inputs.hpp"
@@ -132,26 +133,28 @@ projection project(const chain& x,bool scalar) {
 
 // The common k link joins the two fermion ends. The next two
 // links meet at the external boson, at momenta k-p and q-k.
-chain fermion_pair(bool scalar,bool vector_link,bool photon,bool q_momentum,bool p_momentum) {
-    auto product=(q_momentum?q-k:one)*(scalar?one:a)*(p_momentum?p-k:one);
+chain fermion_pair(bool scalar,bool vector_link,bool photon,bool q_momentum,bool p_momentum,
+                   const chain& insertion) {
+    auto product=(q_momentum?q-k:one)*(scalar?one:insertion)*(p_momentum?p-k:one);
     if (!vector_link) return (-1)*product;
     const auto metric=close(product);
     return photon?metric:metric-poly::atom(3,-1)*(k*product*k);
 }
 
-chain boson_pair(bool scalar,bool x_vector,bool y_vector,bool x_light,bool y_light,bool momentum) {
+chain boson_pair(bool scalar,bool x_vector,bool y_vector,bool x_light,bool y_light,bool momentum,
+                 const chain& insertion) {
     const auto x=q-k,y=k-p,z=p-q;
     const auto ix=x_light?poly{}:poly::atom(8,-1),iy=y_light?poly{}:poly::atom(4,-1);
     const auto X=[&](const chain& r){return r-ix*inner(x,r)*x;};
     const auto Y=[&](const chain& r){return r-iy*inner(y,r)*y;};
     const auto middle=momentum?k:one;
     if (!x_vector && !y_vector) return (-1)*middle;
-    if (!x_vector) return middle*Y(a);
-    if (!y_vector) return X(a)*middle;
+    if (!x_vector) return middle*Y(insertion);
+    if (!y_vector) return X(insertion)*middle;
     const auto linked=close(middle)-ix*(x*middle*x)-iy*(y*middle*y)
                               +ix*iy*inner(x,y)*(x*middle*y);
     if (scalar) return linked;
-    return inner(x-y,a)*linked+X(y-z)*middle*Y(a)+X(a)*middle*Y(z-x);
+    return inner(x-y,insertion)*linked+X(y-z)*middle*Y(insertion)+X(insertion)*middle*Y(z-x);
 }
 
 using pair=std::array<Id,2>;
@@ -193,18 +196,26 @@ struct assemble {
         }
     }
 };
+enum class current_mode { decay,neutral_exchange,charged_exchange,charged_divergence };
+
 massive_current_formula make_current(const model& sm,const std::string& field,
-                                     const std::string& partner,const std::string& boson,bool exchange) {
+                                     const std::string& partner,const std::string& boson,current_mode mode) {
+    const bool exchange=mode!=current_mode::decay;
+    const bool longitudinal=mode==current_mode::charged_divergence;
     const auto& f=sm.particle(field);
     const auto& g=sm.particle(partner);
     const bool scalar=boson=="h",neutral=field==partner;
     require(f.name==field && g.name==partner && f.spin2==1 && g.spin2==1 &&
             (f.mass!="0" || g.mass!="0"),"Expected a massive fermion current");
     const bool electromagnetic=boson=="A.+";
-    require(exchange ? neutral && (boson=="Z" || electromagnetic) :
-            neutral ? (boson=="Z" || scalar) : (boson=="W+" || boson=="W-"),
+    require(mode==current_mode::neutral_exchange ? neutral && (boson=="Z" || electromagnetic) :
+            neutral ? !exchange && (boson=="Z" || scalar) : (boson=="W+" || boson=="W-"),
             "Expected a neutral pair or a charged doublet");
-    assemble graph(sm,field,partner,scalar);
+    // Retain the independently contracted divergence when the other
+    // charged end is not conserved. Project it as a scalar only after
+    // inserting p-q at the source, before the spinor reductions.
+    const auto insertion=longitudinal?p-q:a;
+    assemble graph(sm,field,partner,scalar || longitudinal);
     auto& d=graph.d;
     auto& ar=graph.a;
     const auto zero=graph.zero;
@@ -254,8 +265,8 @@ massive_current_formula make_current(const model& sm,const std::string& field,
                     weights[j]=ar.mul({left[last],center[mid],right[j],
                             l?ar.integer(1):d.mass(x.name),t?ar.integer(1):d.mass(y.name)});
                 }
-                graph.append((vector<<3)|(light<<2)|(l<<1)|t,
-                    [&]{return fermion_pair(scalar,vector,light,l,t);},
+                graph.append((longitudinal<<7)|(vector<<3)|(light<<2)|(l<<1)|t,
+                    [&]{return fermion_pair(scalar,vector,light,l,t,insertion);},
                     mass2(r),mass2(y),mass2(x),weights);
             }
         } else {
@@ -276,8 +287,8 @@ massive_current_formula make_current(const model& sm,const std::string& field,
                 pair weights;
                 for (int j=0;j<2;++j)
                     weights[j]=ar.mul({left[j^yv^t],center,right[j],t?ar.integer(1):d.mass(r.name)});
-                graph.append(32|(xv<<4)|(yv<<3)|(xl<<2)|(yl<<1)|t,
-                    [&]{return boson_pair(scalar,xv,yv,xl,yl,t);},
+                graph.append((longitudinal<<7)|32|(xv<<4)|(yv<<3)|(xl<<2)|(yl<<1)|t,
+                    [&]{return boson_pair(scalar,xv,yv,xl,yl,t,insertion);},
                     mass2(r),mass2(y),mass2(x),weights);
             }
         }
@@ -308,16 +319,22 @@ massive_current_formula make_current(const model& sm,const std::string& field,
 
 massive_current_formula sew_massive_current(const model& sm,const std::string& f,
                                             const std::string& boson) {
-    return make_current(sm,f,f,boson,false);
+    return make_current(sm,f,f,boson,current_mode::decay);
 }
 
 massive_current_formula sew_massive_current(const model& sm,const std::string& f,
                                             const std::string& g,const std::string& boson) {
-    return make_current(sm,f,g,boson,false);
+    return make_current(sm,f,g,boson,current_mode::decay);
 }
 
 massive_current_formula sew_massive_exchange(const model& sm,const std::string& f,
                                              const std::string& boson) {
-    return make_current(sm,f,f,boson,true);
+    return make_current(sm,f,f,boson,current_mode::neutral_exchange);
+}
+massive_current_formula pair_detail::transfer_vertex(const model& sm,const std::string& field,
+                                                     const std::string& partner,const std::string& boson,
+                                                     bool longitudinal) {
+    return make_current(sm,field,partner,boson,longitudinal?current_mode::charged_divergence:
+                                                    current_mode::charged_exchange);
 }
 } // namespace hepcat::sm_loop

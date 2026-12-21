@@ -26,6 +26,8 @@ struct exchange_pair::data {
         const auto values=symbolic::bindings(sm,in);
         const auto& mass=sm.particle(field).mass;
         m=mass=="0"?0:values.at(mass);
+        if (mass!="0" && !(m>0))
+            throw std::invalid_argument("A positive charged-particle mass is required");
         for (unsigned j=0;j<4;++j) {
             if (m==0 && j!=1) continue;
             const std::array<int,4> h{-1,1,j&2?1:-1,j&1?1:-1};

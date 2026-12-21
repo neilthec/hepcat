@@ -37,7 +37,7 @@
 // Append four-higgs --spinas DIR for physical hh scattering.
 // Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
-// Append exchange-pair --spinas DIR for equal neutrino flavors.
+// Append exchange-pair --spinas DIR for neutrinos and their charged partners.
 // Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
@@ -434,7 +434,7 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument("Use exchange-pair --spinas DIR");
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_exchange_pair_spinas(sm,argv[4]);
-            std::cout<<"Identical neutrino annihilation, SPINAS and symbolic EW amplitudes in "<<argv[4]<<'\n';
+            std::cout<<"Neutrino annihilation with exchange, SPINAS and symbolic EW amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="neutral-pair") {

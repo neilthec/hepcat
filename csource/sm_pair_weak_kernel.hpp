@@ -36,6 +36,7 @@ template<class T> struct weak_link {
             return product(insert{x,{upper.l,upper.r},false},insert{y,{lower.l,lower.r},false},false);
         });
         // The momentum flows out of one end and into the other.
+        if (mass2==0) return dual;
         return dual+flip(div_upper,div_lower,true)/mass2;
     }
     template<class Product> T join(Product product) const {
@@ -160,7 +161,7 @@ std::vector<weak_cycle<T>> weak_cycles(const model& sm,const std::string& beam,
             return weak_link<T>{p.spin2==0,M*M,up,down,h,l};
         };
         out.push_back({crossed,changed,u,v,{link(A,lowerA,false),link(B,lowerB,true)}});
-    },isolate);
+    },isolate?pair_order::direct:pair_order::unique);
     if (out.empty()) throw std::invalid_argument("No massive weak products");
     return out;
 }

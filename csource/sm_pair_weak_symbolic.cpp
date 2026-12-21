@@ -1,3 +1,4 @@
+#include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_weak.hpp"
 #include "sm_pair_weak_inputs.hpp"
@@ -215,5 +216,13 @@ weak_pair_expression pair_detail::pairing::weak() const {
     };
     return {expr(p.tree),expr(bos),expr(ext),expr(box),expr(fv),expr(bv),expr(closed),
             expr(bos+ext+box+fv+bv+closed)};
+}
+pair_detail::bridge_factors pair_detail::boson_transfer(Algebra& a,const model& sm,S t) {
+    const boson_ends b(a,sm);
+    const auto ct=b.on_shell(false);
+    const S dg=2*(ct.de-ct.ds),dw=2*b.w*(ct.dv+ct.de-ct.ds);
+    const loop_sewing::species ww{"W+","W-"};
+    return {dg-(b.project(Ch::ww,ww,t).value-dw)/(t-b.w),
+            dg+(b.project(Ch::ww,ww,t,true).value-dw)/b.w};
 }
 } // namespace hepcat::sm_loop

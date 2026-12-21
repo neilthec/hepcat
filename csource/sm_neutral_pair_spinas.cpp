@@ -131,11 +131,21 @@ void write_exchange_pair_spinas(const model& sm,const std::filesystem::path& out
     index<<"beam\tfield\th1\th2\th3\th4\tfile_prefix\n";
     for (const auto& f:sm.particles()) {
         if (f.spin2!=1 || f.color!=1 || f.mass!="0") continue;
-        const auto key=f.name+"."+f.name+".mpmp";
-        const auto x=sew_exchange_pair(sm,f.name,f.name,{-1,1,-1,1});
-        linked::formula(dir,key+".born",x.born);
-        linked::formula(dir,key+".loop",x.loop);
-        index<<f.name<<'\t'<<f.name<<"\t-1\t1\t-1\t1\t"<<key<<'\n';
+        for (const auto& g:sm.particles()) {
+            if (g.spin2!=1 || g.color!=1 || !pair_detail::has_exchange_pairing(sm,f,g)) continue;
+            for (unsigned i=0;i<4;++i) {
+                if (g.mass=="0" && i!=1) continue;
+                const std::array<int,4> h{-1,1,i&2?1:-1,i&1?1:-1};
+                std::string key=f.name+"."+g.name+".";
+                for (auto sign:h) key+=sign>0?'p':'m';
+                const auto x=sew_exchange_pair(sm,f.name,g.name,h);
+                linked::formula(dir,key+".born",x.born);
+                linked::formula(dir,key+".loop",x.loop);
+                index<<f.name<<'\t'<<g.name;
+                for (auto sign:h) index<<'\t'<<sign;
+                index<<'\t'<<key<<'\n';
+            }
+        }
     }
     project(output,true);
 }

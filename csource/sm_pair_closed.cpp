@@ -1,3 +1,4 @@
+#include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_closed.hpp"
 #include "sm_pair_weak_inputs.hpp"
@@ -144,7 +145,8 @@ struct symbolic_closure {
     loop_sewing::planner planner;
     S s,w,z,h,sw,cw,unit;
     S slope,aa,az,zz,parallel,ww_pole,zz_pole,hh,hh_pole,ww_slope;
-    bool external_w;
+    S ww,ww_parallel;
+    bool external_w,transfer_w;
 
     S get(Id i) const {return {a,i};}
     S real(S x) const {return get(a.call("LoopRealPart",{x.get(a)}));}
@@ -152,8 +154,8 @@ struct symbolic_closure {
         return get(a.call("LoopB"+std::to_string(n),{x.get(a),m.get(a),r.get(a)}));
     }
 
-    symbolic_closure(Algebra& ar,const model& table,S transfer,bool on_w=false)
-        :a(ar),sm(table),ends(sm,a),planner(sm),s(transfer),external_w(on_w) {
+    symbolic_closure(Algebra& ar,const model& table,S transfer,bool on_w=false,bool exchange_w=false)
+        :a(ar),sm(table),ends(sm,a),planner(sm),s(transfer),external_w(on_w),transfer_w(exchange_w) {
         const auto mw=get(ends.mass("W+")),mz=get(ends.mass("Z")),mh=get(ends.mass("h"));
         w=mw*mw; z=mz*mz; h=mh*mh;
         sw=get(ends.v)*get(ends.e)/(2*mw);
@@ -213,6 +215,10 @@ struct symbolic_closure {
                 break;
             case Ch::ww:
                 ww_pole=ww_pole+trans(w);
+                if (transfer_w) {
+                    ww=ww+trans(s);
+                    ww_parallel=ww_parallel+along(s);
+                }
                 if (external_w) {
                     auto prime=[&](int j) {
                         return get(a.call("LoopB"+std::to_string(j)+"Prime",
@@ -267,5 +273,11 @@ closed_pair_expression pair_detail::pairing::closed() const {
     return {expression(p.tree),expression(x.photon),expression(x.mixing),expression(x.weak),
             expression(x.longitudinal),expression(x.higgs),
             expression(x.photon+x.mixing+x.weak+x.longitudinal+x.higgs)};
+}
+pair_detail::bridge_factors pair_detail::matter_transfer(Algebra& a,const model& sm,S t) {
+    const symbolic_closure c(a,sm,t,false,true);
+    const S de=c.slope/2,dz=c.real(c.zz_pole),dw=c.real(c.ww_pole);
+    const S ds=-c.cw*c.cw*(dw/c.w-dz/c.z)/(2*c.sw*c.sw),dg=2*(de-ds);
+    return {dg-(c.ww-dw)/(t-c.w),dg+(c.ww_parallel-dw)/c.w};
 }
 } // namespace hepcat::sm_loop

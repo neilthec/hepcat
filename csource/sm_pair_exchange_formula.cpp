@@ -1,4 +1,5 @@
 #include "sm_pair_exchange.hpp"
+#include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "loop_sewing.hpp"
@@ -41,9 +42,10 @@ exchange_pair_expression sew_exchange_pair(const model& sm,const std::string& be
                                            const std::string& field,std::array<int,4> h) {
     for (int i:h) if (i!=1 && i!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
+    if (beam!=field) return pair_detail::charged_exchange(sm,beam,field,h);
     const auto& f=sm.particle(beam);
     if (sm.is_feynman() || sm.has_sewing_flags() || f.name!=beam ||
-        f.spin2!=1 || f.color!=1 || f.mass!="0" || beam!=field)
+        f.spin2!=1 || f.color!=1 || f.mass!="0")
         throw std::invalid_argument("Expected a repeated neutral lepton pair");
     Algebra a(&sm.algebra());
     auto expr=[&](Id id){return amp_expression(a,id,{"0","0","0","0"});};

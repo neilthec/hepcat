@@ -203,3 +203,81 @@ The [signed Feynman](../../tests/checks/exchange-pair-reference/neutrino.csv)
 and [MadLoop](../../tests/checks/exchange-pair-madloop/neutrino-helicity.csv)
 checks cover both angles and scales listed above. The spin sum in
 this case consists of just one term.
+
+## Charged partners and the longitudinal projection
+
+For $\nu_i\bar\nu_i\to\ell_i\bar\ell_i$ the direct current still
+contains the neutral interactions, with the correct charged mass.
+The second pairing couples a neutrino to its charged partner at each
+end. Use the same `sew_exchange_pair` function with `ne,e`, `nm,m`
+or `nl,l`. The `exchange-pair` project covers these three choices in
+addition to the three identical neutrino pairs.
+
+Let $K=p_1-p_3$, $t=\det K$ and $w=M_W^2$. In two-component notation
+the spin matrices on the two ends act on the columns on legs 1 and 4.
+Exchange the rows on legs 2 and 3 to obtain the charged pairing.
+Denote the resulting left-handed sandwiches by $J(X)$ and $L(X)$.
+For the matrix units $E_{ij}$ the dual contraction reads
+$$
+ C=2\big[J(E_{11})L(E_{22})+J(E_{22})L(E_{11})
+         -J(E_{12})L(E_{21})-J(E_{21})L(E_{12})\big].
+$$
+Write $U=J(K)$, $V=L(K)$ and let $g$ be the charged coupling
+read from the model. Including the fermion exchange sign, the
+charged Born term is
+$$
+ -\frac{g^2}{t-w}\left(C-\frac{UV}{w}\right)
+ =\underbrace{-\frac{g^2}{t-w}\left(C-\frac{UV}{t}\right)}_{B_T}
+  +\underbrace{\frac{g^2UV}{tw}}_{B_\parallel}.
+$$
+The two $1/t$ terms cancel at tree level. Keeping the two projections
+separate allows them to receive different two-point contributions.
+Because the masses at a charged end differ, dropping $B_\parallel$
+would remove a physical term.
+
+To see how this enters the one-loop calculation, denote the
+two-point corrections by $\Pi_T$ and $\Pi_\parallel$. Their sum
+with the coupling and mass variations contributes
+$$
+ B_T\left[2\frac{\delta g}{g}
+      -\frac{\Pi_T(t)-\delta w}{t-w}\right]
+ +B_\parallel\left[2\frac{\delta g}{g}
+      +\frac{\Pi_\parallel(t)-\delta w}{w}\right].
+$$
+The internal field variation cancels between this insertion and
+the two ends. The two external pairs supply their left-handed
+residue shifts. For each corrected charged end, first project onto
+the transverse structures. Obtain the divergence separately by
+inserting $p-q$ into the original spinor chain before any transverse
+projection. In this step use the actual internal masses and leave
+the transfer independent of $M_W^2$. The direction of $p-q$ reverses
+between the two ends.
+
+Finally the planner generates six proper cycles for this second
+ordering. Contract the spin indices before integrating and remove
+the matching denominator whenever a momentum contraction produces
+an inverse link. With a photon link only the dual contraction
+contributes. These products, the two corrected charged ends and
+the charged two-point terms give `exchange`. Add `direct` before
+forming the interference. In particular the infrared pole must be
+the massive soft factor above times the **coherent** Born amplitude.
+
+~~~cpp
+const auto a = sew_exchange_pair(sm, "ne", "e", {-1,1,-1,1});
+const exchange_pair charged(sm, "ne", "e", in);
+const auto event = charged.evaluate(500.L*500, .4L);
+~~~
+
+~~~sh
+"$build/hepcat-loop-formulas" models sm exchangepair.ne.e.-+-+.exchange latex
+"$out/build/pair-run" models ne e 500 .4
+~~~
+
+At this point the $(-,+,-,+)$ electron amplitude gives
+$B=1.05107533284$ and $V_{\rm finite}=0.426876426231+0.029309532962\,i$
+at $\mu=M_Z$. The three charged flavors add 12 physical spin
+assignments and therefore 48 [signed checks](../../tests/checks/exchange-pair-reference/charged.csv),
+48 [MadLoop spin projections](../../tests/checks/exchange-pair-madloop/charged-helicity.csv)
+and 12 spin sums on the stated grid. For these charged final states
+the virtual result still needs real emission for an infrared-safe
+cross section.
