@@ -24,14 +24,14 @@ foreach(path IN LISTS wl)
     endif()
 endforeach()
 file(APPEND "${src}/CMakeLists.txt"
-    "\nadd_executable(compare \"${CMAKE_CURRENT_LIST_DIR}/sm-neutral-elastic.cpp\")\n"
-    "target_compile_definitions(compare PRIVATE CHECK_SPINAS_NEUTRAL_ELASTIC)\n"
-    "target_link_libraries(compare PRIVATE pair-core)\n")
+    "\nadd_executable(spin-check \"${CMAKE_CURRENT_LIST_DIR}/sm-neutral-elastic.cpp\")\n"
+    "target_compile_definitions(spin-check PRIVATE CHECK_SPINAS_NEUTRAL_ELASTIC)\n"
+    "target_link_libraries(spin-check PRIVATE pair-core)\n")
 checked("${CMAKE_COMMAND}" -S "${src}" -B "${src}/build" -DCMAKE_BUILD_TYPE=Release
     "-DSPINAS_ROOT=${SPINAS_ROOT}" "-DHEPCAT_BUILD=${HEPCAT_BUILD}")
 checked("${CMAKE_COMMAND}" --build "${src}/build" --parallel 2)
 checked("${src}/build/pair-run" "${root}/models")
-set(compare "${src}/build/compare")
+set(compare "${src}/build/spin-check")
 checked("${compare}" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
 # Keep failed exports for diagnosis. Remove only this successful test run.
 file(REMOVE_RECURSE "${src}")

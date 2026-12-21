@@ -45,6 +45,7 @@
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
 #include "sm_gluon_fusion.hpp"
+#include "sm_charged_boson.hpp"
 #include "sm_neutral_elastic.hpp"
 #include "sm_neutral_boson.hpp"
 #include "sm_gluon_current.hpp"
@@ -237,6 +238,21 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
             throw std::invalid_argument("Use neutralelastic.ZZhh.LLhh.loop");
         const auto kind=part.substr(10);
         const auto x=sew_neutral_elastic(table,part.substr(0,4),part.substr(5,4),kind=="expanded");
+        if (kind=="born") return compact(x.born,fmt);
+        if (kind=="insertion") return compact(x.insertion,fmt);
+        if (kind=="local") return compact(x.local,fmt);
+        if (kind=="cycle") return compact(x.cycle,fmt);
+        if (kind=="joined") return compact(x.joined,fmt);
+        if (kind=="loop" || kind=="expanded") return compact(x.loop,fmt);
+        throw std::invalid_argument("Choose born, cycle, joined, insertion, local, loop or expanded");
+    }
+    if (field=="chargedboson") {
+        if (part.find('.')==std::string::npos || part.size()<=part.find('.')+6 ||
+            part[part.find('.')+5]!='.')
+            throw std::invalid_argument("Use chargedboson.AZW+W-.xLtt.loop");
+        const auto cut=part.find('.');
+        const auto kind=part.substr(cut+6);
+        const auto x=sew_charged_bosons(table,part.substr(0,cut),part.substr(cut+1,4),kind=="expanded");
         if (kind=="born") return compact(x.born,fmt);
         if (kind=="insertion") return compact(x.insertion,fmt);
         if (kind=="local") return compact(x.local,fmt);

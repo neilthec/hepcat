@@ -1,0 +1,75 @@
+# Boson scattering into a charged W pair
+
+The SM one-loop calculation uses the masses and couplings of model 1, zero
+widths and on-shell subtractions. It keeps both photon and Z mixing terms
+and the absorptive parts. Choose one of `AAW+W-`, `AZW+W-`, `AhW+W-`,
+`ZZW+W-`, `ZhW+W-`, `hhW+W-` and `W+W-W+W-`. The angle is that of the
+outgoing positive particle relative to the first beam.
+
+## Make a symbolic amplitude
+
+From the checkout root with the [one-loop build](SM-one-loop.md)
+in `$b` use
+
+~~~sh
+"$b/hepcat-loop-formulas" models sm chargedboson.AZW+W-.xLtt.loop latex
+"$b/hepcat-loop-formulas" models sm chargedboson.AZW+W-.xLtt.loop mathematica
+~~~
+
+In C++ include `sm_charged_boson.hpp` and use
+
+~~~cpp
+const auto result = hepcat::sm_loop::sew_charged_bosons(sm,"AZW+W-","xLtt");
+~~~
+
+The four spin labels select the two beams and the two outgoing W bosons.
+Use x and y for transverse incident particles, t and y for transverse
+outgoing particles, L for a longitudinal polarization and h for the scalar.
+The angle lies in the xz plane. The expression keeps the spin integral
+and local variation symbols until evaluation. The component selectors are
+
+* `born` for the tree amplitude.
+* `cycle` for the four elementary ends, including adjacent contacts.
+* `joined` for the corrected three-point products joined at either end.
+* `insertion` for the two-point terms between two tree products.
+* `local` for the coupling shifts, contact shifts and external residues.
+* `loop` for the sum of the last four contributions.
+* `expanded` to expose the spin polynomials inside the sewn products.
+
+Both projections of a massive link are required even for real external
+poles. With a Higgs end, a cyclic choice of the first cut places a
+scalar spin at the cut when possible, reducing the intermediate rank.
+
+## Generate and check the numerical code
+
+With a COLLIER build (`HEPCAT_SM_PAIR=ON`) run
+
+~~~sh
+d=tests/results/w-pairs
+"$b/hepcat-sm-loop" models charged-boson --spinas "$d"
+cmake -S "$d" -B "$d/build" -DHEPCAT_BUILD="$PWD/$b" -DSPINAS_ROOT="$PWD/../spinas"
+cmake --build "$d/build" --parallel 2
+"$d/build/pair-run" models
+ctest --test-dir "$b" -R '^sm_charged_boson(_formula|_spinas)?$' --output-on-failure
+~~~
+
+The output includes 306 Born and 306 virtual expressions in each of LaTeX
+and Wolfram Language. The SPINAS client uses the HEPCAT integral evaluator
+and rotates the coefficients into physical helicities. The incident and
+outgoing helicities are doubled. At a nonsingular scattering point above
+both thresholds, use `charged_boson_project::process p(sm,"AZW+W-",500,-0.4)`
+and `p.amp({2,0,2,-2})`. The result gives the Born term, the complex
+finite term and the single infrared pole. The average includes the sum over
+the two outgoing spins and divides by the incident spin count. No symmetry
+weight, flux or real radiation is included.
+
+The [Feynman reference](../../tests/checks/charged-boson-reference/) tests
+the signed amplitude. The [MadLoop reference](../../tests/checks/charged-boson-madloop/)
+checks the Born square and the pole and finite coefficients of twice the
+complex interference. The raw and converted imaginary parts remain available.
+The conversion affects longitudinal exchange on an external photon or Z.
+It leaves the real interference unchanged. Replacing a photon spinor matrix
+by its momentum is a separate diagnostic. For a W treated at its real
+mass, keep the raw residual and the result including the imaginary part
+of the internal W pole variation. This variation is used only for the
+momentum replacement. The physical helicity comparison uses zero widths.

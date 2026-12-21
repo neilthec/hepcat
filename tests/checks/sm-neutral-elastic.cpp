@@ -94,7 +94,8 @@ int main(int argc,char** argv) {
     check(all.size()==6,"Missing ZZ scattering points");
     R linear=0,circular=0,mad=0,averaged=0,pole=0;
     for (const auto& [k,r]:all) {
-        const auto& [process,e,z]=k;
+        const auto& process=std::get<0>(k);
+        const R e=std::get<1>(k),z=std::get<2>(k);
         const auto slots=process=="ZZZZ"?81u:9u;
         check(r.linear.size()==slots && r.circular.size()==slots && r.fixed.size()==slots,"Missing spins");
         const R norm=r.diagram.born;

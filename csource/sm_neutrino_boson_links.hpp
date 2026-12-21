@@ -10,6 +10,12 @@ struct triplet_leg {
     std::array<Id,4> momentum,polarization;
     Id square;
 };
+struct tree_branch {
+    std::string field;
+    std::array<Id,4> polarization;
+    Id strength,relative;
+};
+std::vector<tree_branch> tree_branches(const model&,Algebra&,const std::array<triplet_leg,2>&);
 Id proper_triplet(const model&,Algebra&,const std::array<triplet_leg,3>&);
 }
 

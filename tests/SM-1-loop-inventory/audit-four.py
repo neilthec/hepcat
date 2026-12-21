@@ -19,6 +19,7 @@ virtual_scope
   mass-limit        a projection requiring different masses
   numerical-loop    numerical amplitude, incomplete symbolic assembly
   renormalized-EW   electroweak virtual API for a stated crossing
+  renormalized-QCD  pure QCD four-gluon scattering
   gluon+EW          electroweak and strong orders for a stated crossing
   loop-induced      leading virtual with no Born contribution
   color-control     single adjoint excluded by color
@@ -27,7 +28,7 @@ external_scope describes the strongest listed independent test or driver.
   alternate-input   other masses or a limiting kinematics
   model-subset      an insertion or another restricted contribution
   model-weak        weak terms in MadLoop, signed EW terms in a separate test
-  model-QCD         additional virtual gluon on a color singlet pair
+  model-QCD         complete QCD comparison for a stated crossing
   model-QCD+weak    separate QCD and weak MadLoop tests
   model-QCD+weak-photo  separate QCD, weak and photonic MadLoop tests
   model-loop        squared loop amplitude including null controls
@@ -44,6 +45,8 @@ tests nor counts any family as validated.
 """
 
 import argparse
+from functools import lru_cache
+import re
 import csv
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -54,7 +57,7 @@ ROOT = HERE.parents[1]
 BOSONS = {"A", "G", "Z", "h", "W+", "W-"}
 QUARKS = set("udcsbt")
 VIRTUAL = {"assignments", "proper", "insertion", "mass-limit",
-           "numerical-loop", "renormalized-EW", "gluon+EW", "loop-induced", "color-control"}
+           "numerical-loop", "renormalized-EW", "renormalized-QCD", "gluon+EW", "loop-induced", "color-control"}
 EXTERNAL = {"-", "alternate-input", "model-subset", "model-weak",
             "model-QCD", "model-QCD+weak", "model-QCD+weak-photo", "model-EW", "model-QCD+EW", "model-loop"}
 PATHS = ("symbolic_source", "numerical_source", "spinas", "direct_checks",
@@ -183,7 +186,72 @@ def annihilation(beam, field):
     return " ".join(sorted((beam, beam.capitalize(), field, field.capitalize())))
 
 
+# The same capture contains many species, color coefficients and orders.
+# Index once per file, so each family is checked against its own rows.
+@lru_cache(maxsize=None)
+def boson_samples(path):
+    groups = defaultdict(lambda: defaultdict(set))
+    group = path.parent.name
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            if None in row or None in row.values():
+                raise ValueError(f"Malformed reference {path}")
+            if group.startswith(("four-gluon-", "gluon-elastic-")):
+                legs = ["G"] * 4
+            else:
+                pair = row["process"]
+                legs = re.findall(r"W[+-]|[AGZh]", pair)
+                if "".join(legs) != pair:
+                    raise ValueError(f"Invalid boson labels in {path}")
+                if "field" in row:
+                    f = row["field"]
+                    if pair.startswith(("W+", "W-")) and pair != "W+W-":
+                        lower = {"ne": "e", "nm": "m", "nl": "l", "u": "d", "c": "s", "t": "b"}
+                        d = lower[f.lower()]
+                        if f[0].isupper() != pair.startswith("W-"):
+                            raise ValueError(f"Wrong charge in {pair} -> {f} in {path}")
+                        legs += [f.lower(), d.upper()] if f[0].isupper() else [f.capitalize(), d]
+                    else:
+                        legs += [f, f.capitalize()]
+            family = " ".join(sorted(legs))
+            point = (float(row["energy"]), float(row["cosine"]), float(row["mu"]))
+            order = row.get("sector", "")
+            color = row.get("color", "")
+            spin = tuple(row.get("h"+str(i), row.get("p"+str(i))) for i in range(1, 5))
+            seen = groups[family][point, order, color]
+            if spin in seen:
+                raise ValueError(f"Duplicate spin {spin} for {family} in {path}")
+            seen.add(spin)
+    return groups
+
+
+def check_boson_samples(path, family, entry):
+    rows = boson_samples(path).get(family, {})
+    averaged = path.name.endswith("averaged.csv")
+    slots = 1 if averaged else int(entry["spin_slots"])
+    group = path.parent.name
+    quarks = entry["sector"] == "one-pair" and entry["virtual_scope"] == "gluon+EW"
+    orders = 2 if quarks and group.endswith("-reference") else 1
+    colors = 1
+    if not averaged:
+        if group == "four-gluon-reference":
+            colors = 6
+        elif group == "gluon-quark-reference" and family.split().count("G") == 2:
+            colors = 3
+    points = {k[0] for k in rows}
+    if len(points) != 3 or len(rows) != 3*orders*colors or any(len(s) != slots for s in rows.values()):
+        raise ValueError(f"Incomplete boson comparison for {family} in {path}")
+    if orders == 2 and {k[1] for k in rows} != {"ew", "qcd"}:
+        raise ValueError(f"Missing coupling order in {path}")
+    if not averaged and any(None in s for spins in rows.values() for s in spins):
+        raise ValueError(f"Missing spin labels for {family} in {path}")
+
+
 def check_samples(path, family, entry):
+    if path.parent.name.startswith(("neutral-charged-", "charged-current-boson-",
+                                    "charged-boson-", "gluon-quark-", "four-gluon-",
+                                    "gluon-elastic-")):
+        return check_boson_samples(path, family, entry)
     # Inspect only the completeness of the named sample. The C++ comparisons
     # test the pole coefficients, masses, spin conventions and interference.
     grids = defaultdict(set)
@@ -248,16 +316,16 @@ def evidence(name, entry):
     if (sample == "-") != (entry["feynman"] == entry["madloop"] == "-"):
         raise ValueError(f"Inconsistent independent evidence for {name}")
     if sample.startswith("model-") and sample != "model-subset":
-        if api not in {"renormalized-EW", "gluon+EW", "loop-induced"} or "-" in (entry["feynman"], entry["madloop"]):
+        if api not in {"renormalized-EW", "renormalized-QCD", "gluon+EW", "loop-induced"} or "-" in (entry["feynman"], entry["madloop"]):
             raise ValueError(f"Check external tests for {name}")
     if api in ("assignments", "color-control") and any(entry[k] != "-" for k in PATHS[:3]):
         raise ValueError(f"Review new implementation for {name}")
     if (api == "loop-induced") != (sample == "model-loop") or (
             api == "loop-induced" and entry["role"] != "no-tree"):
         raise ValueError(f"Review induced channel {name}")
-    if api.startswith("gluon+") != sample.startswith("model-QCD"):
+    if (api in {"gluon+EW", "renormalized-QCD"}) != sample.startswith("model-QCD"):
         raise ValueError(f"Check gluon and EW scope for {name}")
-    if api in {"renormalized-EW", "gluon+EW", "loop-induced"} and "-" in (
+    if api in {"renormalized-EW", "renormalized-QCD", "gluon+EW", "loop-induced"} and "-" in (
             entry["symbolic_source"], entry["numerical_source"]):
         raise ValueError(f"Missing virtual source for {name}")
     for column in PATHS:

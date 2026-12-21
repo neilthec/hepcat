@@ -4,6 +4,7 @@
 #include "sm_neutral_boson.hpp"
 #include "sm_neutral_elastic.hpp"
 #include "sm_massive_exchange.hpp"
+#include "sm_charged_boson.hpp"
 #include <type_traits>
 #include "sm_gluon_current.hpp"
 #include "sm_gluon_coupling.hpp"
@@ -455,7 +456,7 @@ neutral_frame make_neutral_frame(symbolic_input& d,const std::string& key,const 
     const auto e=root_of(k.s),z=scalar::get(arena->atom("LoopCosTheta")),x=root_of(1-z*z);
     std::array<scalar,4> m,energy;
     for (int j=0;j<4;++j) {
-        k.legs[j].field=key[j]=='A'?"A.+":key.substr(j,1);
+        k.legs[j].field=key[j]=='W'?"W+":key[j]=='w'?"W-":key[j]=='A'?"A.+":key.substr(j,1);
         m[j]=d.mass(k.legs[j].field);
         k.squares[j]=m[j]*m[j];
     }
@@ -524,14 +525,15 @@ scalar neutral_cycle(symbolic_input& d,const std::array<ends,N>& legs,
     }
     // Charge reversal of a closed line changes the sign of every
     // neutral vector end. An axial coupling can evade the cancellation.
-    if (vectors%2 && !zcount) return 0;
+    const bool hasw=std::any_of(fields.begin(),fields.end(),[](const auto& k){return k=="W+" || k=="W-";});
+    if (!hasw && vectors%2 && !zcount) return 0;
     loop_sewing::planner plan(d.sm);
     loop_sewing::options opt;
     opt.proper_only=true;
     std::vector<Id> total;
     plan.for_each_configuration(fields,[&](const configuration& c) {
         const bool matter=c.loop.closed_fermion;
-        if (!matter && vectors%2) return true;
+        if (!hasw && !matter && vectors%2) return true;
         const auto& corners=c.loop.corners;
         const auto count=corners.size();
         if (count<2 || count>N) throw std::logic_error("Invalid neutral cycle");
@@ -563,10 +565,20 @@ scalar neutral_cycle(symbolic_input& d,const std::array<ends,N>& legs,
         }
         if (count==4) for(unsigned j:{0u,1u})
             invariants.push_back(frame.invariant(corners[j].leaves|corners[j+1].leaves).id);
+        // Start a mixed scalar and vector product with a scalar insertion.
+        // This keeps adjacent momentum-dependent contractions together
+        // along the open chain. Cutting between them can leave powers above
+        // rank eight that only cancel when the trace is finally closed.
+        if (hasw && !matter && vectors<static_cast<int>(N)) {
+            auto first=std::find_if(path.begin(),path.end(),[](const auto& p) {
+                return p.ends[0]->field=="h";
+            });
+            if(first!=path.end()) std::rotate(path.begin(),first,path.end());
+        }
         auto numerator=matter?product::matter(d,path):product::bosons(d,path);
         if (numerator.terms.empty()) return true;
         const bool triangle=matter && N==3 && vectors==3;
-        const bool mirror=matter && N==4 && vectors==4 && zcount;
+        const bool mirror=matter && N==4 && vectors==4 && (zcount || hasw);
         const auto w=a.exact(mpq_class(c.sign(),16*c.loop.symmetry_divisor));
         Id integrated;
         auto opposite=d;
@@ -710,6 +722,229 @@ neutral_elastic_formula sew_neutral_elastic(const model& sm,const std::string& k
     };
     return {term(born),term(proper),term(joined),term(insertion),term(local),
             term(proper+joined+insertion+local)};
+}
+
+
+namespace {
+mat blend(const mat& x,scalar a,const mat& y,scalar b) {
+    mat v{};
+    for(int j=0;j<4;++j) v[j]=a*x[j]+b*y[j];
+    return v;
+}
+struct branch {
+    ends end;
+    scalar strength,relative;
+};
+scalar shift(const char* n) {return scalar::get(arena->atom(n));}
+const std::string photon="A.+";
+bool charged(const std::string& n){return n=="W-" || n=="W+";}
+scalar vector_shift(const std::string& n) {
+    return n==photon?shift("DeltaEOverE"):shift("DeltaWeak")+shift("DeltaCosine");
+}
+scalar mass_shift(const std::string& n) {
+    return shift(charged(n)?"DeltaMW2":"DeltaMZ2");
+}
+std::vector<branch> branches(symbolic_input& d,const ends& a,const ends& b) {
+    const auto q=blend(a.p,1,b.p,1);
+    const auto& u=a.field;
+    const auto& v=b.field;
+    const auto dot=inner(a.polarization,b.polarization);
+    const auto dv=shift("DeltaV");
+    std::vector<branch> result;
+    if (u=="h" && v=="h") {
+        const auto h=d.mass("h");
+        const auto dc=(shift("DeltaMh2")+shift("DeltaTadpole")/d.v)/(h*h)-dv;
+        result.push_back({{"h",q,{}},-d.scalar(3),dc});
+    } else if (u=="h" || v=="h") {
+        const auto& x=u=="h"?b:a;
+        if (x.field==photon) return result;
+        const auto m=d.mass(x.field);
+        result.push_back({{x.field,q,x.polarization},scalar::get(d.input.vector_higgs(x.field)),
+                          mass_shift(x.field)/(m*m)-dv});
+    } else {
+        const bool opposite=charged(u) && charged(v) && u!=v;
+        if (opposite || (u=="Z" && v=="Z")) {
+            const auto m=d.mass(u);
+            result.push_back({{"h",q,{}},scalar::get(d.input.vector_higgs(u))*dot,
+                              mass_shift(u)/(m*m)-dv});
+        }
+        if (opposite || charged(u)!=charged(v)) {
+            // Orient the open product cyclically as (W-,W+,neutral).
+            // The momentum entering the remaining end at this junction is -q.
+            auto order=[](const std::string& name) {return name=="W-"?0:name=="W+"?1:2;};
+            const bool direct=(order(u)+1)%3==order(v);
+            auto pol=blend(b.p,1,a.p,-1);
+            const auto y=inner(blend(b.p,-1,q,-1),a.polarization);
+            const auto x=inner(blend(a.p,1,q,1),b.polarization);
+            pol=blend(pol,dot,blend(a.polarization,x,b.polarization,y),1);
+            auto append=[&](const std::string& out,const std::string& neutral) {
+                const auto g=scalar::get(d.input.vector_triplet(neutral));
+                result.push_back({{out,q,pol},direct?g:-g,vector_shift(neutral)});
+            };
+            if (opposite) {append(photon,photon);append("Z","Z");}
+            else append(charged(u)?u:v,charged(u)?v:u);
+        }
+    }
+    return result;
+}
+bool paired(const ends& a,const ends& b) {
+    return charged(a.field)?charged(b.field) && b.field!=a.field:a.field==b.field;
+}
+struct tree_sum {scalar born,local,joined,insertion,derivative;};
+tree_sum combine_vector_pairs(symbolic_input& d,const neutral_frame& k,bool variation_only=false,bool expand=false) {
+    tree_sum sum;
+    auto& a=*arena;
+    const auto& legs=k.legs;
+    const auto w=d.mass("W+"),h=d.mass("h");
+    auto product=[&](int i,int j) {return inner(legs[i].polarization,legs[j].polarization);};
+    const auto& u=legs[0].field;
+    const auto& v=legs[1].field;
+    if (u=="h" && v=="h") {
+        sum.born=scalar::get(d.input.vector_higgs("W+"))*product(2,3)/d.v;
+        sum.local=sum.born*(mass_shift("W+")/(w*w)-2*shift("DeltaV"));
+    } else if (u!="h" && v!="h") {
+        if (charged(u)) {
+            const auto g2=d.e*d.e+d.gz*d.gz;
+            sum.born=g2*(2*product(0,3)*product(1,2)-product(0,1)*product(2,3)-product(0,2)*product(1,3));
+            sum.local=sum.born*2*shift("DeltaWeak");
+        } else {
+            const auto g=scalar::get(d.input.vector_triplet(u))*scalar::get(d.input.vector_triplet(v));
+            sum.born=g*(product(0,3)*product(1,2)+product(0,2)*product(1,3)-2*product(0,1)*product(2,3));
+            sum.local=sum.born*(vector_shift(u)+vector_shift(v));
+        }
+    }
+    for (int j=1;j<4;++j) {
+        const int l=j==1?2:1,n=j==3?2:3;
+        const auto x=k.invariant(1u|(1u<<j));
+        const auto left=branches(d,legs[0],legs[j]),right=branches(d,legs[l],legs[n]);
+        if (left.empty() && right.empty()) continue;
+        if (!variation_only) {
+            auto join=[&](const branch& b,int i,int r) {
+                auto t=b.end;
+                const auto m=d.mass(t.field);
+                auto weight=b.strength/(x-m*m);
+                if(t.field=="h") weight=-weight;
+                else if (t.field!=photon)
+                    t.polarization=blend(t.polarization,1,t.p,-inner(t.p,t.polarization)/(m*m));
+                const std::array<ends,3> cycle{legs[i],legs[r],t};
+                const std::array<scalar,3> q2{k.squares[i],k.squares[r],x};
+                sum.joined+=weight*(expand?neutral_cycle<true>(d,cycle,q2,k):neutral_cycle<false>(d,cycle,q2,k));
+            };
+            for(const auto& b:left) join(b,l,n);
+            for(const auto& b:right) join(b,0,j);
+        }
+        if (left.empty() || right.empty()) continue;
+        exchange_detail::projection f{},b{};
+        if (!variation_only) {
+            f=exchange_detail::closed_fermions(a,d.sm,x.id);
+            b=exchange_detail::closed_bosons(a,d.sm,x.id);
+        }
+        auto full=[](Id u,Id v){return scalar::get(u)+scalar::get(v);};
+        for (const auto& x1:left) for(const auto& x2:right) {
+            const auto& q=x1.end.p;
+            const auto& p=x1.end.polarization;
+            const auto& r=x2.end.polarization;
+            const auto& field=x1.end.field;
+            const auto g=x1.strength*x2.strength;
+            const auto m=d.mass(field);
+            if (!paired(x1.end,x2.end)) {
+                if (!variation_only && ((field==photon && x2.end.field=="Z") ||
+                        (field=="Z" && x2.end.field==photon))) {
+                    const auto z=d.mass("Z");
+                    const auto transverse=inner(p,r)-inner(p,q)*inner(r,q)/x;
+                    sum.insertion+=-g*transverse*full(f.mixed,b.mixed)/(x*(x-z*z));
+                }
+                continue;
+            }
+            scalar term;
+            if(field=="h") {
+                term=-g/(x-h*h);
+                if(!variation_only) sum.insertion+=-term*full(f.higgs,b.higgs)/(x-h*h);
+            } else {
+                const auto pq=inner(p,q)*inner(r,q)/x;
+                const auto tr=g*(inner(p,r)-pq)/(x-m*m);
+                const auto par=field==photon?scalar(0):-g*pq/(m*m);
+                term=tr+par;
+                if(!variation_only) {
+                    if(field==photon) sum.insertion+=-tr*full(f.photon,b.photon)/x;
+                    else {
+                        const bool wline=charged(field);
+                        if(wline) sum.derivative+=tr/(x-m*m)-par/(m*m);
+                        const auto st=wline?full(f.wt,b.wt):full(f.zt,b.zt);
+                        const auto sp=wline?full(f.wp,b.wp):full(f.zp,b.zp);
+                        sum.insertion+=-tr*st/(x-m*m)+par*sp/(m*m);
+                    }
+                }
+            }
+            sum.born+=term;
+            sum.local+=term*(x1.relative+x2.relative);
+        }
+    }
+    if (!variation_only) for (unsigned i=0;i<4;++i) {
+        const auto& v=legs[i].field;
+        sum.local+=sum.born*scalar(.5L)*shift(charged(v)?"DeltaWW":v=="h"?"DeltaZh":v=="Z"?"DeltaZZ":"DeltaAA");
+        if (v==photon || v=="Z") {
+            auto mixed=k;
+            mixed.legs[i].field=v==photon?"Z":photon;
+            sum.local+=scalar(.5L)*shift(v==photon?"DeltaZA":"DeltaAZ")*combine_vector_pairs(d,mixed,true).born;
+        }
+    }
+    return sum;
+}
+} // namespace
+
+std::vector<ew_detail::tree_branch> ew_detail::tree_branches(
+        const model& sm,Algebra& a,const std::array<triplet_leg,2>& u) {
+    scope context(a);
+    symbolic_input d(sm,a);
+    std::array<ends,2> legs;
+    for (unsigned i=0;i<2;++i) {
+        legs[i].field=u[i].field;
+        for (unsigned j=0;j<4;++j) {
+            legs[i].p[j]=scalar::get(u[i].momentum[j]);
+            legs[i].polarization[j]=scalar::get(u[i].polarization[j]);
+        }
+    }
+    std::vector<tree_branch> result;
+    for (const auto& b:branches(d,legs[0],legs[1])) {
+        tree_branch row{b.end.field,{},b.strength.id,b.relative.id};
+        for (unsigned i=0;i<4;++i) row.polarization[i]=b.end.polarization[i].id;
+        result.push_back(row);
+    }
+    return result;
+}
+
+const std::vector<std::string>& charged_boson_channels() {
+    static const std::vector<std::string> channels{
+        "AAW+W-","AZW+W-","AhW+W-","ZZW+W-","ZhW+W-","hhW+W-","W+W-W+W-"};
+    return channels;
+}
+
+std::array<std::string,4> charged_boson_axes(const std::string& key) {
+    const auto& list=charged_boson_channels();
+    if (std::find(list.begin(),list.end(),key)==list.end())
+        throw std::invalid_argument("Expected neutral boson or W pair into W+W-");
+    auto axis=[](char c)->std::string{return c=='h'?"h":c=='A'?"xy":"xyL";};
+    return {axis(key[0]),axis(key[1]),"tyL","tyL"};
+}
+
+charged_boson_formula sew_charged_bosons(const model& sm,const std::string& key,
+                                        const std::string& spin,bool expand) {
+    Algebra a;
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto axes=charged_boson_axes(key);
+    // One character per all-incoming end. Cross the two outgoing charges.
+    const auto code=key[0]=='W'?"WwwW":key.substr(0,2)+"wW";
+    const auto k=make_neutral_frame(d,code,spin,axes);
+    const auto p=expand?neutral_cycle<true>(d,k.legs,k.squares,k):
+                        neutral_cycle<false>(d,k.legs,k.squares,k);
+    const auto t=combine_vector_pairs(d,k,false,expand);
+    std::vector<std::string> masses;
+    for (const auto& x:k.legs) masses.push_back(sm.particle(x.field).mass);
+    auto term=[&](scalar x){return amp_expression(a,x.id,masses);};
+    return {term(t.born),term(p),term(t.joined),term(t.insertion),term(t.local),
+            term(p+t.joined+t.insertion+t.local),term(t.derivative)};
 }
 
 gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,const std::string& spin) {
