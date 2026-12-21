@@ -27,6 +27,7 @@ int main(int argc,char** argv) try {
             throw std::runtime_error("Incorrect tensor Laurent coefficients");
         }
     };
+    check("mass log at a spectator threshold",run("LoopPairMassLog[150,LoopS]"),0,0,0,2*std::log(in.scale/150.L));
     const std::string tri="LoopPairC[0,0,0,0,LoopS,0,0,0]";
     const auto c=run(tri);
     const auto b=run("LoopPairB[0,0,0,0,0]");

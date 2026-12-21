@@ -175,13 +175,16 @@ static moment_detail::tensor_laurent evaluate_tensor_laurent(const moment_detail
             if (args.size()!=2 || !(args[0]>0))
                 throw std::invalid_argument("Expected a mass and invariant in the photon vertex");
             const R m=args[0],q=args[1],log=2*std::log(in.scale/m);
+            // A mass logarithm carries no momentum. In particular a
+            // spectator at q=4 m^2 must not trigger a triangle threshold.
+            if (head=="LoopPairMassLog") return moment_detail::term{log};
             auto [it,fresh]=triangles.try_emplace(std::make_pair(m,q));
             if (fresh) it->second=soft_current_triangle(m*m,m*m,q,in.scale);
             const auto& t=it->second;
             // These are individual Laurent coefficients. The pole of
             // this vertex is explicit in the symbolic expression.
             const V::number x=head=="LoopPairJ0"?2.L*t[0]:head=="LoopPairJLog"?2.L*t[1]:
-                head=="LoopPairLog"?log+2.L+(q-4*m*m)*t[0]:V::number(log);
+                log+2.L+(q-4*m*m)*t[0];
             return moment_detail::term{x};
         }
         if (head=="LoopPairMoment") {

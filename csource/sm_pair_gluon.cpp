@@ -108,13 +108,13 @@ ct_value evaluate_pair_gluon_expression(const amp_expression& expr,const model& 
         if (x.size()!=2 || x[1]!=s || !(x[0]>0 && s>4*x[0]*x[0]))
             throw std::invalid_argument("Expected timelike open massive quark pair");
         const R m=x[0],log=2*std::log(in.scale/m);
+        if (name=="LoopPairMassLog") return moment_detail::term{log};
         auto [it,fresh]=triangles.try_emplace(m);
         if (fresh) it->second=soft_current_triangle(m*m,m*m,s,in.scale);
         const auto& t=it->second;
         if (name=="LoopPairJ0") return moment_detail::term{2.L*t[0]};
         if (name=="LoopPairJLog") return moment_detail::term{2.L*t[1]};
         if (name=="LoopPairLog") return moment_detail::term{log+2+(s-4*m*m)*t[0]};
-        if (name=="LoopPairMassLog") return moment_detail::term{log};
         throw std::invalid_argument("Unknown massive quark moment");
     };
     const auto r=reader.get(root);
