@@ -65,6 +65,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
     sm_closed_pair.cpp sm_closed_pair_spinas.cpp
     sm_static_moment.cpp sm_static_spinas.cpp
+    sm_leptonic_current_formula.cpp sm_leptonic_current_spinas.cpp
     sm_pair_gluon.cpp sm_pair_exchange_formula.cpp sm_pair_charged_exchange.cpp
     sm_neutral_pair_formula.cpp sm_neutral_pair_spinas.cpp
     sm_three_zero.cpp sm_three_zero_spinas.cpp
@@ -94,7 +95,7 @@ endif()
 if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
         sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_ww_virtual.cpp
-        sm_pair_exchange.cpp sm_neutral_pair.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+        sm_leptonic_current.cpp sm_pair_exchange.cpp sm_neutral_pair.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -231,6 +232,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_ew_pair_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm ewpair.e.t.-+-+.photonic mathematica)
     set_tests_properties(sm_ew_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopEpsilon")
+    add_test(NAME sm_leptonic_current_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm leptonic.e.m.-+-+.loop mathematica)
+    set_tests_properties(sm_leptonic_current_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
     add_test(NAME sm_pair_exchange_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm exchangepair.ne.ne.-+-+.loop mathematica)
     set_tests_properties(sm_pair_exchange_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
@@ -285,10 +289,27 @@ if(BUILD_TESTING)
                 "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
                 "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-vector-triplet-spinas.cmake")
         endif()
+        add_executable(test_sm_leptonic_current ../tests/checks/sm-leptonic-current.cpp)
+        target_link_libraries(test_sm_leptonic_current PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_leptonic_current COMMAND test_sm_leptonic_current "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
         add_executable(test_sm_pair_exchange ../tests/checks/sm-pair-exchange.cpp)
         target_link_libraries(test_sm_pair_exchange PRIVATE hepcat_sm_pair)
         add_test(NAME sm_pair_exchange COMMAND test_sm_pair_exchange "${HEPCAT_TEST_MODELS}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+        add_executable(test_sm_charged_pair_full ../tests/checks/sm-charged-pair-full.cpp)
+        target_link_libraries(test_sm_charged_pair_full PRIVATE hepcat_sm_pair)
+        set(charged_full_checks "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+        add_test(NAME sm_charged_pair_full COMMAND test_sm_charged_pair_full "${HEPCAT_TEST_MODELS}"
+            --compare "${charged_full_checks}/charged-pair-full-reference" "${charged_full_checks}/charged-pair-full-madloop")
+        add_test(NAME sm_charged_pair_full_symbolic COMMAND test_sm_charged_pair_full "${HEPCAT_TEST_MODELS}"
+            --symbolic "${charged_full_checks}/charged-pair-full-reference")
+        set_tests_properties(sm_charged_pair_full_symbolic PROPERTIES LABELS integration TIMEOUT 3600)
+        if(SPINAS_ROOT)
+            add_test(NAME sm_charged_pair_full_spinas COMMAND ${CMAKE_COMMAND}
+                "-DEXPORTER=$<TARGET_FILE:test_sm_charged_pair_full>" "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${charged_full_checks}/sm-charged-pair-full-spinas.cmake")
+        endif()
         add_executable(test_sm_neutral_pair ../tests/checks/sm-neutral-pair.cpp)
         target_link_libraries(test_sm_neutral_pair PRIVATE hepcat_sm_pair)
         add_test(NAME sm_neutral_pair COMMAND test_sm_neutral_pair "${HEPCAT_TEST_MODELS}")
@@ -297,6 +318,9 @@ if(BUILD_TESTING)
         add_test(NAME sm_neutral_pair_madloop COMMAND test_sm_neutral_pair "${HEPCAT_TEST_MODELS}"
             --madloop "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/neutral-pair-madloop")
         if(SPINAS_ROOT)
+            add_test(NAME sm_leptonic_current_spinas COMMAND ${CMAKE_COMMAND}
+                "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-leptonic-current-spinas.cmake")
             add_test(NAME sm_pair_exchange_spinas COMMAND ${CMAKE_COMMAND}
                 "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
                 "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-pair-exchange-spinas.cmake")

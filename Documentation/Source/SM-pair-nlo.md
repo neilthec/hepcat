@@ -136,3 +136,27 @@ and `pair-run --ew-rate`. At 500 GeV the cross sections in pb are
   `ctest --test-dir tests/results/build -R 'sm_ew_|sm_pair_spinas' --output-on-failure`.
   The reference directories give the commands for regenerating the
   independent inputs. They are used only in the tests.
+
+## Model-mass comparison of the charged beams
+
+The three distinct charged lepton pairs and the 18 lepton to quark
+channels give 21 annihilation processes. We tested the virtual photon
+and weak correction together for all 16 spins at 500 and 800 GeV,
+at cosines 0.4 and −0.27 respectively, with scales MZ and 2 MZ.
+The [signed Feynman comparison](../../tests/checks/charged-pair-full-reference/)
+covers 1,344 complex amplitudes. The [MadLoop comparison](../../tests/checks/charged-pair-full-madloop/)
+covers the complex tree interference and 84 averages. It uses separate
+massive subtractions, including the absorptive top conversion. We restore
+the external squared masses before scalar reduction. Fourteen of the
+84 native point and scale combinations failed the soft-pole test.
+The raw inputs and the precision replay are separate tests. See the
+MadLoop directory for the separate residuals and scripts.
+
+Build test_sm_charged_pair_full with HEPCAT_SM_PAIR enabled and run
+~~~
+ctest --test-dir "$build" -R '^sm_charged_pair_full' --output-on-failure
+~~~
+The symbolic test builds all 336 spin expressions and evaluates each
+on the four samples. The compiled SPINAS test generates a fresh project
+per flavor and scale. We compare virtual amplitudes here. For a quark
+pair the [gluon correction](SM-pair-gluon.md) is separate.

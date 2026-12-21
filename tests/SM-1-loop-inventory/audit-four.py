@@ -95,8 +95,13 @@ def sample_rows(path, family):
             group = path.parent.name
             key = row.get("channel")
             if group in {"pair-gluon-reference", "neutral-pair-reference", "neutral-pair-madloop",
-                         "exchange-pair-reference", "exchange-pair-madloop"}:
+                         "exchange-pair-reference", "exchange-pair-madloop",
+                         "charged-pair-full-reference", "charged-pair-full-madloop"}:
                 if annihilation(row["beam"], row["field"]) != family:
+                    continue
+            elif group.startswith("leptonic-current-"):
+                i, j = row["beam"], row["field"]
+                if " ".join(sorted(("n"+i, i.upper(), "N"+j, j))) != family:
                     continue
             elif group == "pair-gluon-madloop":
                 if annihilation(row["lepton"], row["quark"]) != family:
@@ -152,10 +157,11 @@ def check_samples(path, family, entry):
         spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
         if count != points*spins:
             raise ValueError(f"Incomplete gluon comparison for {family} in {path}")
-    if path.parent.name.startswith(("neutral-pair-", "exchange-pair-")):
+    if path.parent.name.startswith(("neutral-pair-", "exchange-pair-", "leptonic-current-",
+                                      "charged-pair-full-")):
         spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
         if count != 4*spins:
-            raise ValueError(f"Incomplete neutral-beam comparison for {family} in {path}")
+            raise ValueError(f"Incomplete fermion pair comparison for {family} in {path}")
     if path.parent.name.startswith("closed-hhhh-") and (family != "h h h h" or count != 12):
         raise ValueError(f"Expected 12 four-Higgs samples in {path}")
     if not count:

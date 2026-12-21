@@ -38,6 +38,7 @@
 // Append four-higgs --spinas DIR for physical hh scattering.
 // Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
+// Append leptonic-current --spinas DIR for distinct neutrino and antilepton doublets.
 // Append exchange-pair --spinas DIR for neutrinos and their charged partners.
 // Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
@@ -57,6 +58,7 @@
 #include "sm_static_spinas.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_leptonic_current.hpp"
 #include "sm_pair_exchange.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
@@ -428,6 +430,14 @@ int main(int argc, char** argv) {
                 if (i<=j) rows.push_back({ "G",i,j });
             hepcat::sm_loop::write_cubic_zero_spinas(sm,rows,argv[4]);
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="leptonic-current") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use leptonic-current --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_leptonic_current_spinas(sm,argv[4]);
+            std::cout<<"Leptonic charged currents, SPINAS and symbolic EW amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="exchange-pair") {
