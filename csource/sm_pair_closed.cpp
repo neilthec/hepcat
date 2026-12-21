@@ -1,3 +1,4 @@
+#include "sm_pair_ordered_spin.hpp"
 #include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_closed.hpp"
@@ -261,9 +262,9 @@ closed_pair_expression pair_detail::pairing::closed() const {
     for (int sign:helicity) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
-    const S s(a,a.atom("LoopS")),z(a,a.atom("LoopCosTheta"));
-    auto k=pair_detail::weak_inputs(sm,beam,field,a,s,[&](Id i){return S(a,i);},isolate);
-    const auto p=pair_detail::virtual_spin<S>(k,z,helicity).vertices();
+    const ordered_spin lines(*this,a);
+    const auto& s=lines.k.s;
+    const auto p=lines.spin.vertices();
     const auto x=project(symbolic_closure(a,sm,s).factors(),p);
     auto expression=[&](S value) {
         const auto& n=sm.particle(beam).mass;

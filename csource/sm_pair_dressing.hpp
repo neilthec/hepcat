@@ -43,7 +43,9 @@ C external_ends(const virtual_spin<T>& spin,end_shift<C> initial,end_shift<C> fi
         const auto u=trace<T>([&](mat p,mat q){
             return x.sandwich(i,i,p.at(i))*y.sandwich(j,j,q.at(j));
         });
-        const auto time=x.sandwich(i,i,unit)*y.sandwich(j,j,unit);
+        const auto time=spin.spacelike_pair?
+            x.sandwich(i,i,spin.L.at(i))*y.sandwich(j,j,spin.L.at(j))/k.s:
+            x.sandwich(i,i,unit)*y.sandwich(j,j,unit);
         const auto current=(u-time)*(g+a*b/(k.s-k.mz2))-time*a*b/k.mz2;
         result=result+current*((i?initial.right:initial.left)+(j?final.right:final.left));
     }

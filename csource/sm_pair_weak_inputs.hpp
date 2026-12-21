@@ -19,7 +19,7 @@ two_mass_parameters<T> weak_inputs(const model& sm,const std::string& beam,
                                    const std::string& field,Algebra& a,T s,Convert get,
                                    bool isolate=false) {
     const auto& f=sm.particle(beam);
-    if (f.mass!="0") return photon_detail::inputs(sm,beam,field,a,s,get);
+    if (f.mass!="0") return photon_detail::inputs(sm,beam,field,a,s,get,isolate);
     const auto& g=sm.particle(field);
     if (beam!=f.name || f.color!=1 || f.spin2!=1 || field!=g.name || g.spin2!=1 ||
         (beam==field && !isolate) || (g.color!=1 && g.color!=3))

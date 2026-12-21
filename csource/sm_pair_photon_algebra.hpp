@@ -15,10 +15,10 @@ namespace photon_detail {
 // directly from the elementary ends. No higher entries are required.
 template<class T,class Convert>
 two_mass_parameters<T> inputs(const model& sm,const std::string& beam,
-                               const std::string& field,Algebra& a,T s,Convert get) {
+                               const std::string& field,Algebra& a,T s,Convert get,bool isolate=false) {
     const auto& f=sm.particle(beam);
     const auto& g=sm.particle(field);
-    if (!(f.name==beam && field==g.name && beam!=field && f.spin2==1 && g.spin2==1 &&
+    if (!(f.name==beam && field==g.name && (beam!=field || isolate) && f.spin2==1 && g.spin2==1 &&
           f.color==1 && f.mass!="0" && g.mass!="0"))
         throw std::invalid_argument("Expected a massive lepton beam and distinct massive charged pair");
     symbolic::inputs ends(sm,a);

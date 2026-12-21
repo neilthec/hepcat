@@ -1,3 +1,4 @@
+#include "sm_pair_ordered_spin.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_weak_vertex.hpp"
 #include "sm_pair_weak_inputs.hpp"
@@ -16,9 +17,10 @@ weak_vertex_expression pair_detail::pairing::fermion_vertices() const {
     using S=photon_detail::scalar;
     Algebra a(&sm.algebra());
     auto get=[&](Id id){return S(a,id);};
-    const auto s=get(a.atom("LoopS")),pi=get(a.atom("Pi"));
-    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get,isolate);
-    const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),h);
+    const auto pi=get(a.atom("Pi"));
+    const ordered_spin lines(*this,a);
+    const auto& s=lines.k.s;
+    const auto& spin=lines.spin;
     using set=std::array<S,5>;
     set incident{},outgoing{},charged{},neutral{};
     for (const auto& c:pair_detail::vertex_paths<S>(sm,beam,field,a,get)) {

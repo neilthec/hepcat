@@ -69,6 +69,8 @@ template<class T> struct virtual_spin {
     T z,root,ki,kf;
     matrix p,L,Q,P;
     line initial,final;
+    bool spacelike_pair=false;
+    T incident_s{};
     static T dot(matrix a,matrix b) {
         return (a.a*b.d+a.d*b.a-a.b*b.c-a.c*b.b)/2;
     }
@@ -114,8 +116,10 @@ template<class T> struct virtual_spin {
         const T d=1/(k.s-k.mz2);
         const matrix unit{1,0,0,1};
         auto contract=[&](bool a,bool b) {
+            const auto transverse=spacelike_pair?
+                initial.vector(L,a)*final.vector(L,b)/k.s:initial.vector(unit,a)*final.vector(unit,b);
             return trace<T>([&](matrix X,matrix Y){return initial.vector(X,a)*final.vector(Y,b);})
-                -initial.vector(unit,a)*final.vector(unit,b);
+                -transverse;
         };
         const T v0=contract(false,false),v1=contract(false,true);
         const T v2=contract(true,false),v3=contract(true,true);
@@ -127,7 +131,8 @@ template<class T> struct virtual_spin {
         // projection is regular at s=MZ^2. Each divergence is a mass
         // times a difference of scalar ends.
         const T D=4*ai*af*k.beam_mass*k.m*initial.scalar(true)*final.scalar(true)/(k.mz2*k.s);
-        const matrix a=p-(root/2)*unit,b=Q-(root/2)*unit;
+        const matrix half=spacelike_pair?matrix{L.a/2,L.b/2,L.c/2,L.d/2}:(root/2)*unit;
+        const matrix a=p-half,b=Q-half;
         const T moment1=initial.scalar(false)*((g+d*vi*vf)*final.vector(a,false)
                                                   +d*vi*af*final.vector(a,true));
         const T moment2=final.scalar(false)*((g+d*vi*vf)*initial.vector(b,false)
@@ -140,6 +145,7 @@ template<class T> struct virtual_spin {
         return e==exchange::photon?T(0):e==exchange::weak?k.mz2:k.mh2;
     }
     T transfer(bool crossed) const {
+        if (spacelike_pair) return crossed?incident_s:-2*ki*kf*(1+z);
         if constexpr (std::is_floating_point_v<T>) {
             // Rationalize the small transfer at a forward or backward end.
             const T a=k.beam_mass*k.beam_mass,b=k.m*k.m,B=2*ki*kf;

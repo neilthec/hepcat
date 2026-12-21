@@ -1,3 +1,4 @@
+#include "sm_pair_ordered_spin.hpp"
 #include "sm_two_mass_photon.hpp"
 #include "sm_pair_photon_algebra.hpp"
 #include "sm_pair_virtual.hpp"
@@ -72,19 +73,27 @@ two_mass_expression sew_two_mass_photon(const model& sm,const std::string& beam,
 
 pair_virtual_expression sew_pair_virtual(const model& sm,const std::string& beam,
                                          const std::string& field,std::array<int,4> h) {
-    for (auto sign:h) if (sign!=1 && sign!=-1)
+    return pair_detail::pairing{sm,beam,field,h}.photons();
+}
+
+pair_virtual_expression pair_detail::pairing::photons() const {
+    using namespace photon_detail;
+    if (sm.particle(beam).mass=="0" || sm.particle(field).mass=="0")
+        throw std::invalid_argument("Expected massive charged fermions in the photonic projection");
+    for (auto sign:helicity) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
     auto get=[&](Id i){return scalar(a,i);};
-    auto atom=[&](const char* name){return get(a.atom(name));};
-    const auto s=atom("LoopS"),pi=atom("Pi"),eps=atom("LoopEpsilon");
-    const auto k=inputs(sm,beam,field,a,s,get);
-    const pair_detail::virtual_spin<scalar> spin(k,atom("LoopCosTheta"),h);
+    const auto pi=get(a.atom("Pi")),eps=get(a.atom("LoopEpsilon"));
+    const ordered_spin lines(*this,a);
+    const auto& k=lines.k;
+    const auto& s=k.s;
+    const auto& spin=lines.spin;
     const auto p=spin.vertices();
     const auto form=sew_pair_vertex();
     auto project=[&](const auto& weights,scalar m,scalar charge) {
         // Bind moments separately for the two different fermion masses.
-        std::map<Id,Id> memo{{a.atom("LoopM"),m.node}};
+        std::map<Id,Id> memo{{a.atom("LoopM"),m.node},{a.atom("LoopS"),s.node}};
         for (std::string name:{"J0","JLog","Log","MassLog"})
             memo[a.atom("Loop"+name)]=a.call("LoopPair"+name,{m.node,s.node});
         auto bind=[&](auto& self,Id id)->Id {

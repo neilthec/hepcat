@@ -1,3 +1,4 @@
+#include "sm_pair_ordered_spin.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_weak_box.hpp"
 #include "sm_pair_weak_inputs.hpp"
@@ -7,15 +8,16 @@ namespace hepcat::sm_loop {
 namespace {
 template<bool restore>
 auto weak_formula(const model& sm,const std::string& beam,const std::string& field,
-                  std::array<int,4> h,bool isolate=false) {
+                  std::array<int,4> h,bool isolate=false,bool exchange_rows=false) {
     for (int sign:h) if (sign!=1 && sign!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     using S=photon_detail::scalar;
     Algebra a(&sm.algebra());
     auto get=[&](Id id){return S(a,id);};
-    const auto s=get(a.atom("LoopS")),pi=get(a.atom("Pi"));
-    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get,isolate);
-    const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),h);
+    const auto pi=get(a.atom("Pi"));
+    const pair_detail::ordered_spin lines({sm,beam,field,h,isolate,exchange_rows},a);
+    const auto& k=lines.k;
+    const auto& spin=lines.spin;
     std::array<S,4> neutral{},charged{},all{};
     for (const auto& c:pair_detail::weak_cycles(sm,beam,field,a,k,get,isolate)) {
         auto& sum=c.charged?charged:neutral;
@@ -65,6 +67,6 @@ weak_product_expression sew_pair_weak_products(const model& sm,const std::string
     return pair_detail::pairing{sm,beam,field,h}.boxes();
 }
 weak_product_expression pair_detail::pairing::boxes() const {
-    return weak_formula<true>(sm,beam,field,helicity,isolate);
+    return weak_formula<true>(sm,beam,field,helicity,isolate,exchange_rows);
 }
 } // namespace hepcat::sm_loop

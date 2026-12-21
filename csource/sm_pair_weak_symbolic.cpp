@@ -1,3 +1,4 @@
+#include "sm_pair_ordered_spin.hpp"
 #include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_weak.hpp"
@@ -198,9 +199,9 @@ weak_pair_expression pair_detail::pairing::weak() const {
         const auto ct=sew_fermion(sm,f,fermion_sector::weak);
         return pair_detail::end_shift<S>{read(ct.left_ct),read(ct.right_ct),read(ct.mass_ct)};
     };
-    const S s=get(a.atom("LoopS"));
-    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get,isolate);
-    const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),helicity);
+    const ordered_spin lines(*this,a);
+    const auto& s=lines.k.s;
+    const auto& spin=lines.spin;
     const auto p=spin.vertices();
     const auto pieces=pair_detail::project(boson_ends(a,sm).factors(s),p);
     const S bos=pieces.photon+pieces.mixing+pieces.weak+pieces.longitudinal+pieces.higgs;

@@ -43,8 +43,10 @@
 #include "sm_static_spinas.hpp"
 #include "sm_static_gluon.hpp"
 #include "sm_gluon_triplet.hpp"
+#include "sm_gluon_lepton.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_elastic_pair.hpp"
 #include "sm_semileptonic_current.hpp"
 #include "sm_leptonic_current.hpp"
 #include "sm_pair_exchange.hpp"
@@ -131,6 +133,18 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="elastic") {
+        std::istringstream source(part);
+        std::string beam,spins,kind;
+        if (!std::getline(source,beam,'.') || !std::getline(source,spins,'.') ||
+            !std::getline(source,kind) || spins.size()!=4 || spins.find_first_not_of("+-")!=spins.npos ||
+            (kind!="born" && kind!="loop" && kind!="direct" && kind!="exchange"))
+            throw std::invalid_argument("Use elastic.e.-+-+.loop, with born, loop, direct or exchange");
+        std::array<int,4> h;
+        for (int j=0;j<4;++j) h[j]=spins[j]=='+'?1:-1;
+        const auto x=sew_elastic_pair(table,beam,h);
+        return compact(kind=="born"?x.born:kind=="direct"?x.direct:kind=="exchange"?x.exchange:x.loop,fmt);
+    }
     if (field=="semileptonic" || field=="leptonic" || field=="gluonpair" || field=="neutralpair" || field=="exchangepair") {
         std::istringstream source(part);
         std::string beam,q,spins,kind;
@@ -162,6 +176,15 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         }
         const auto x=sew_pair_gluon(table,beam,q,helicity);
         return compact(kind=="born"?x.born:x.loop,fmt);
+    }
+    if (field=="gluonlepton") {
+        const auto dot=part.find('.');
+        if (dot==part.npos || part.size()!=dot+10 || part.substr(dot+5)!=".loop" ||
+            part.substr(dot+1,4).find_first_not_of("+-")!=part.npos)
+            throw std::invalid_argument("Use gluonlepton.e.--++.loop");
+        std::array<int,4> h{};
+        for (int j=0;j<4;++j) h[j]=(part[dot+1+j]=='+'?1:-1)*(j<2?2:1);
+        return compact(gluon_leptons(table,part.substr(0,dot)).amplitude(h),fmt);
     }
     if (field=="ggg") {
         if (part.find('.')!=3 || part.substr(0,3).find_first_not_of("pm")!=std::string::npos)

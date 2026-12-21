@@ -39,11 +39,13 @@
 // Append four-higgs --spinas DIR for physical hh scattering.
 // Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
+// Append elastic-pair --spinas DIR for elastic charged-lepton scattering.
 // Append semileptonic-current --spinas DIR for both charges and massive quark doublets.
 // Append leptonic-current --spinas DIR for distinct neutrino and antilepton doublets.
 // Append exchange-pair --spinas DIR for neutrinos and their charged partners.
 // Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
+// Append gluon-lepton --spinas DIR for gg to charged or neutral lepton pairs.
 // Append three-gluon --spinas DIR for both null branches of the gluon vertex.
 // Append static-gluon --spinas DIR for massive quark color currents at k^2=0.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
@@ -62,8 +64,10 @@
 #include "sm_static_spinas.hpp"
 #include "sm_static_gluon.hpp"
 #include "sm_gluon_triplet.hpp"
+#include "sm_gluon_lepton.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_elastic_pair.hpp"
 #include "sm_semileptonic_current.hpp"
 #include "sm_leptonic_current.hpp"
 #include "sm_pair_exchange.hpp"
@@ -439,6 +443,14 @@ int main(int argc, char** argv) {
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc>2 && std::string(argv[2])=="elastic-pair") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use elastic-pair --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_elastic_pair_spinas(sm,argv[4]);
+            std::cout<<"Elastic lepton scattering, SPINAS and symbolic EW amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="semileptonic-current") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
                 throw std::invalid_argument("Use semileptonic-current --spinas DIR");
@@ -477,6 +489,14 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_pair_gluon_spinas(sm,argv[4]);
             std::cout<<"One-gluon corrections to lepton annihilation, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="gluon-lepton") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use gluon-lepton --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_gluon_lepton_spinas(sm,argv[4]);
+            std::cout<<"Gluon fusion into lepton pairs, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="three-gluon") {

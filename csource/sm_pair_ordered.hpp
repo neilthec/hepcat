@@ -12,6 +12,9 @@ struct pairing {
     const std::string& field;
     std::array<int,4> helicity;
     bool isolate=false;
+    bool exchange_rows=false;
+
+    pair_virtual_expression photons() const;
 
     weak_vertex_expression fermion_vertices() const;
     boson_vertex_expression boson_vertices() const;
