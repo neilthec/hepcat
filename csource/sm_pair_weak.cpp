@@ -135,7 +135,7 @@ moment_detail::prepared_tensor::prepared_tensor(const amp_expression& f):p(std::
 const Algebra& moment_detail::prepared_tensor::algebra() const {return p->algebra;}
 Id moment_detail::prepared_tensor::root() const {return p->root;}
 
-static ct_value evaluate_tensor_expression(const moment_detail::prepared_tensor& formula,
+static moment_detail::tensor_laurent evaluate_tensor_laurent(const moment_detail::prepared_tensor& formula,
                                           const model& sm,ew_inputs in,
                                           R s,R z,const std::map<std::string,ew_term>& shifts,
                                           std::optional<R> alpha_s={},
@@ -165,6 +165,7 @@ static ct_value evaluate_tensor_expression(const moment_detail::prepared_tensor&
             name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",9)!=name.npos ||
             pars.count(name) || shifts.count(name))
             throw std::invalid_argument("Expected a distinct finite LoopInput coefficient");
+        pars[name]=value;
         reader.cache[a.atom(name)]={value};
     }
     for (auto& [name,k]:shifts) reader.cache[a.atom(name)]={k.finite,k.uv,k.ir,0,true};
@@ -201,10 +202,11 @@ static ct_value evaluate_tensor_expression(const moment_detail::prepared_tensor&
                 if (table.rank<rank) table=tensor_moments(inv,m,in.scale,rank);
                 return table;
             };
+            V::number ir2{};
             const auto x=dyad_moments::contract(lookup,{args.begin()+4,args.begin()+split},
                 {args.begin()+split,args.begin()+end},std::max(2u,plan.degree),args[1]==0,
-                traces,linear,{args.begin()+end,args.end()});
-            return moment_detail::term{x.finite,x.uv,x.ir,0,true};
+                traces,linear,{args.begin()+end,args.end()},&ir2);
+            return moment_detail::term{x.finite,x.uv,x.ir,0,true,ir2};
         }
         const int n=head=="LoopPairB"?2:head=="LoopPairC"?3:4;
         const int offset=int(args.size())-n*(n+1)/2;
@@ -241,12 +243,31 @@ static ct_value evaluate_tensor_expression(const moment_detail::prepared_tensor&
             const auto& t=it->second;
             return i<0?t.metric:i==0?t.scalar:j==0?t.vector.at(i-1):t.tensor.at(i-1).at(j-1);
         }();
-        if (c.double_pole!=V::number{}) throw std::domain_error("Unexpected double pole for massive external pairs");
-        return moment_detail::term{c.finite,c.uv,c.ir,0,true};
+        return moment_detail::term{c.finite,c.uv,c.ir,0,true,c.double_pole};
     };
     const auto v=reader.get(root);
-    if (!std::isfinite(std::abs(v.finite)+std::abs(v.uv)+std::abs(v.ir)))
+    if (!std::isfinite(std::abs(v.finite)+std::abs(v.uv)+std::abs(v.ir)+std::abs(v.ir2)))
         throw std::domain_error("Nonfinite pair expression");
+    return {v.uv,v.ir2,v.ir,v.finite};
+}
+
+moment_detail::tensor_laurent moment_detail::tensor_event::evaluate_laurent(const prepared_tensor& f,
+        const std::map<std::string,ew_term>& shifts,const std::map<std::string,R>& inputs) {
+    return evaluate_tensor_laurent(f,sm,in,s,z,shifts,alpha_s,&tables,inputs);
+}
+moment_detail::tensor_laurent moment_detail::tensor_event::evaluate_laurent(const amp_expression& f,
+        const std::map<std::string,ew_term>& shifts,const std::map<std::string,R>& inputs) {
+    return evaluate_laurent(prepared_tensor(f),shifts,inputs);
+}
+
+static ct_value evaluate_tensor_expression(const moment_detail::prepared_tensor& formula,
+                                          const model& sm,ew_inputs in,
+                                          R s,R z,const std::map<std::string,ew_term>& shifts,
+                                          std::optional<R> alpha_s={},
+                                          moment_detail::tensor_tables* event=nullptr,
+                                          const std::map<std::string,R>& inputs={}) {
+    const auto v=evaluate_tensor_laurent(formula,sm,in,s,z,shifts,alpha_s,event,inputs);
+    if (v.ir2!=V::number{}) throw std::domain_error("Use evaluate_laurent for double poles");
     return {{},v.uv,v.ir,v.finite};
 }
 

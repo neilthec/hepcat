@@ -138,3 +138,17 @@ the pole of the coefficient with four metric pairs is
 The regression integrates each simplex monomial exactly, on both sides
 of the massive threshold. It also checks the eighth chord of a triangle
 at small invariant, where the numerical recurrence would lose precision.
+
+## Double poles and spin contractions
+
+Include `sm_tensor_event.hpp` for evaluation of complete spin polynomials.
+Call `event.evaluate_laurent(formula)` with an amplitude expression or
+a prepared tensor. The four complex fields `uv`, `ir2`, `ir` and `finite`
+keep the UV pole separate from the infrared poles. The same shift and
+model bindings are accepted as for `evaluate`. The latter rejects a
+surviving double pole. Multiplication by a polynomial in D retains terms
+through second order in epsilon, as required by the double pole.
+The integral backend already converts to the convention with
+`(4 pi)^epsilon / Gamma(1-epsilon)` removed. Adding another finite
+normalization shift would count it twice. Run the `sm_tensor_laurent`
+CTest for an analytic check of the massless integrals and spin factors.

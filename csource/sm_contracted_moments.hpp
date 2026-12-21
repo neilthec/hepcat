@@ -25,7 +25,7 @@ struct contraction {
             pieces.push_back({f.index,f.dimension,w,f.external});
     }
     ct_value apply(const pair_moments& moments,bool dual,const std::vector<R>& inv,
-                   const std::vector<R>& products) const {
+                   const std::vector<R>& products,ct_value::number* ir2=nullptr) const {
         const unsigned n=legs;
         if (n!=moments.legs || inv.size()!=n*(n-1)/2 ||
             products.size()!=linear*(2*n+linear-3)/2)
@@ -45,13 +45,15 @@ struct contraction {
         ct_value sum;
         for (const auto& t:pieces) {
             const auto& c=moments.at(t.index);
-            if (c.double_pole!=ct_value::number{})
+            if (!ir2 && c.double_pole!=ct_value::number{})
                 throw std::domain_error("Double pole in massive open-line integral");
             R w=std::ldexp(R(t.weight),2*t.dimension);
             for (auto [i,j]:t.factors) w*=gram[i][j];
+            const R d=dual?0.L:t.dimension;
+            if (ir2) *ir2+=w*c.double_pole;
             sum.uv+=w*c.uv;
-            sum.ir+=w*c.ir;
-            sum.finite+=w*(c.finite-(dual?0.L:t.dimension/2.L)*(c.uv+c.ir));
+            sum.ir+=w*(c.ir-d/2.L*c.double_pole);
+            sum.finite+=w*(c.finite-d/2.L*(c.uv+c.ir)+d*(d-1)/8.L*c.double_pole);
         }
         return sum;
     }
@@ -70,16 +72,17 @@ inline const contraction& projector(unsigned n,unsigned traces,unsigned l) {
 template<class Table>
 ct_value contract(Table lookup,const std::vector<long double>& inv,
                   const std::vector<long double>& masses,unsigned rank,bool dual,
-                  unsigned traces,unsigned linear,const std::vector<long double>& products) {
+                  unsigned traces,unsigned linear,const std::vector<long double>& products,
+                  ct_value::number* ir2=nullptr) {
     using R=long double;
     using vec=std::vector<R>;
     const unsigned n=masses.size();
     const auto& plan=projector(n,traces,linear);
     if (n!=4 || !traces || dual)
-        return plan.apply(lookup(inv,masses,rank),dual,inv,products);
+        return plan.apply(lookup(inv,masses,rank),dual,inv,products,ir2);
     if (products.size()!=linear*(linear+5)/2 || inv.size()!=6)
         throw std::invalid_argument("Malformed traced box");
-    auto sum=projector(4,0,linear).apply(lookup(inv,masses,std::max(2u,rank-2)),false,inv,products);
+    auto sum=projector(4,0,linear).apply(lookup(inv,masses,std::max(2u,rank-2)),false,inv,products,ir2);
     const vec tri{inv[1],inv[2],inv[5]},m(masses.begin()+1,masses.end());
     const auto& lower=lookup(tri,m,std::max(2u,rank-2));
     // Index 0 denotes q1, other indices are the linear insertions U_i.
@@ -117,11 +120,14 @@ ct_value contract(Table lookup,const std::vector<long double>& inv,
                 values.push_back(relative[x][1]);
                 for (unsigned t=0;t<j;++t) values.push_back(gram[x][slots[t]]);
             }
-            sum=sum+w*projector(3,a,slots.size()).apply(lower,false,tri,values);
+            ct_value::number pole{};
+            sum=sum+w*projector(3,a,slots.size()).apply(lower,false,tri,values,ir2?&pole:nullptr);
+            if (ir2) *ir2+=w*pole;
         }
     };
     for (unsigned r=0;r<traces;++r) {
         sum=masses[0]*sum;
+        if (ir2) *ir2*=masses[0];
         expand(expand,1,r,0,1);
     }
     return sum;

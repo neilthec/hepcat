@@ -19,15 +19,17 @@ struct term {
     C finite{};
     C uv{},ir{},eps{};
     bool loop=false;
+    C ir2{},eps2{};
 };
 inline term sum(term a,term b) {
-    return {a.finite+b.finite,a.uv+b.uv,a.ir+b.ir,a.eps+b.eps,a.loop||b.loop};
+    return {a.finite+b.finite,a.uv+b.uv,a.ir+b.ir,a.eps+b.eps,a.loop||b.loop,a.ir2+b.ir2,a.eps2+b.eps2};
 }
 inline term multiply(term a,term b) {
     check(!a.loop || !b.loop,"Product exceeds one-loop order");
-    return {a.finite*b.finite+a.eps*(b.uv+b.ir)+b.eps*(a.uv+a.ir),
-            a.uv*b.finite+b.uv*a.finite,a.ir*b.finite+b.ir*a.finite,
-            a.eps*b.finite+b.eps*a.finite,a.loop||b.loop};
+    return {a.finite*b.finite+a.eps*(b.uv+b.ir)+b.eps*(a.uv+a.ir)+a.eps2*b.ir2+b.eps2*a.ir2,
+            a.uv*b.finite+b.uv*a.finite,a.ir*b.finite+b.ir*a.finite+a.eps*b.ir2+b.eps*a.ir2,
+            a.eps*b.finite+b.eps*a.finite,a.loop||b.loop,
+            a.ir2*b.finite+b.ir2*a.finite,a.eps2*b.finite+b.eps2*a.finite+a.eps*b.eps};
 }
 
 struct evaluate {
@@ -48,7 +50,7 @@ struct evaluate {
     }
     R scalar(Id i) {
         const auto t=get(i);
-        check(!t.loop && t.eps==C{} && t.finite.imag()==0,"Expected a real scalar input");
+        check(!t.loop && t.eps==C{} && t.eps2==C{} && t.finite.imag()==0,"Expected a real scalar input");
         return t.finite.real();
     }
     term visit(Id i) {
@@ -60,21 +62,36 @@ struct evaluate {
             return projection(v);
         }
         if (h=="LoopS" && !n.compound) return {s};
+        if (h=="LoopEpsilon" && !n.compound) return {0,0,0,1};
         if (h=="D" && !n.compound) return {4.L,0,0,-2};
         if (h=="Power" && v.size()==2) {
             // For massive external lines the explicit photon vertex
             // poles are infrared. Tensor moments carry their own poles.
             if (a.node(v.front()).head=="LoopEpsilon") {
-                check(scalar(v.back())==-1,"Expected a single soft pole");
-                return {0,0,1,0,true};
+                const auto order=scalar(v.back());
+                if (order==-2) return {0,0,0,0,true,1};
+                if (order==-1) return {0,0,1,0,true};
+                if (order==2) return {0,0,0,0,false,0,1};
+                throw std::domain_error("Unsupported regulator power");
             }
             const auto base=get(v.front());
             check(!base.loop,"Unexpected power of a loop moment");
             const R n=scalar(v.back());
-            if (base.eps==C{}) return {validation::evaluate_scalar(a,i,pars)};
-            check(base.finite.imag()==0 && base.finite.real()>0,"Invalid dimensional power");
+            if (base.eps==C{} && base.eps2==C{}) return {validation::evaluate_scalar(a,i,pars)};
+            // Includes (D-4)^2, whose first nonzero term multiplies 1/eps^2.
+            if (n>=0 && n<=64 && n==std::floor(n)) {
+                term x{1},b=base;
+                for (unsigned k=unsigned(n);k;k>>=1) {
+                    if (k&1u) x=multiply(x,b);
+                    b=multiply(b,b);
+                }
+                return x;
+            }
+            check(base.finite.imag()==0 && base.finite.real()!=0 &&
+                (base.finite.real()>0 || n==std::floor(n)),"Invalid dimensional power");
             const R u=std::pow(base.finite.real(),n);
-            return {u,0,0,n*u*base.eps/base.finite};
+            const C r=base.eps/base.finite;
+            return {u,0,0,n*u*r,false,0,n*u*(base.eps2/base.finite+(n-1)*r*r/2.L)};
         }
         if (h=="LoopPairB" || h=="LoopPairC" || h=="LoopPairD" || h=="LoopPairMoment" ||
             h=="LoopPairJ0" || h=="LoopPairJLog" || h=="LoopPairMassLog" || h=="LoopPairLog") {
@@ -92,7 +109,7 @@ struct evaluate {
             // A massless residue has zero coefficient multiplying the
             // singular derivative of the scaleless pair. Eliminate it first.
             for (Id k:v) if (a.node(k).head=="ModelParameter" || a.node(k).head=="Power")
-                if (get(k).finite==C{} && get(k).eps==C{} && !get(k).loop) return {};
+                if (get(k).finite==C{} && get(k).eps==C{} && get(k).eps2==C{} && !get(k).loop) return {};
             term result{1.L};
             for (Id k:v) result=multiply(result,get(k));
             return result;
@@ -101,6 +118,7 @@ struct evaluate {
             auto x=get(v[0]);
             x.finite=x.finite.real();
             x.uv=x.uv.real(); x.ir=x.ir.real(); x.eps=x.eps.real();
+            x.ir2=x.ir2.real(); x.eps2=x.eps2.real();
             return x;
         }
         if (h=="LoopTadpole" && v.size()==1) {

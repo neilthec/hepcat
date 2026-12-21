@@ -24,6 +24,12 @@ public:
     const Algebra& algebra() const;
     std::uint32_t root() const;
 };
+// The integral library has already removed (4 pi)^eps / Gamma(1-eps).
+// Keep the double pole separate from a single IR
+// pole so that multiplying by a polynomial in D remains unambiguous.
+struct tensor_laurent {
+    ct_value::number uv{},ir2{},ir{},finite{};
+};
 class tensor_event {
     const model& sm;
     ew_inputs in;
@@ -32,6 +38,10 @@ class tensor_event {
 public:
     tensor_event(const model& m,ew_inputs params,long double square,long double cosine,long double strong)
         :sm(m),in(params),s(square),z(cosine),alpha_s(strong) {}
+    tensor_laurent evaluate_laurent(const amp_expression&,const std::map<std::string,ew_term>& shifts={},
+                                   const std::map<std::string,long double>& inputs={});
+    tensor_laurent evaluate_laurent(const prepared_tensor&,const std::map<std::string,ew_term>& shifts={},
+                                   const std::map<std::string,long double>& inputs={});
     ct_value evaluate(const amp_expression&);
     ct_value evaluate(const amp_expression&,const std::map<std::string,ew_term>& shifts);
     ct_value evaluate(const prepared_tensor&,const std::map<std::string,ew_term>& shifts={},
