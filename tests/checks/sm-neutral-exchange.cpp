@@ -140,6 +140,32 @@ void triangles(const model& sm,ew_inputs in) {
             close(x.left.finite,finite,"Triangle finite term",1.e-16L);
         }
     };
+    // The complete massless exchange has a restricted domain. Probe
+    // the triangle's own transfer separately, including exactly zero.
+    auto master=[&](const std::string& t,const std::string& lines) {
+        probe.vertex=amp_expression("LoopC0[0,"+t+",0,"+lines+"]",masses);
+        return evaluate_charged_exchange(probe,sm,11000,in);
+    };
+    const R logmu=std::log(in.scale*in.scale);
+    for (int sign:{-1,0,1}) {
+        const auto t="Rational["+std::to_string(sign)+",100000]";
+        const R r=sign*1.e-5L;
+        // Expand the parameter integral before integrating. The first
+        // three moments suffice on both sides of zero at this scale.
+        for (auto lines:{"0,0,1","0,1,0"}) {
+            const auto x=master(t,lines);
+            const R ir=1+r/2+r*r/3;
+            close(x.double_coefficient,0,"Regular triangle double pole");
+            close(x.left.ir,ir,"Regular triangle single pole",1.e-13L);
+            close(x.left.finite,ir*logmu+1+5*r/4+10*r*r/9,"Regular triangle finite",1.e-13L);
+        }
+        close(master(t,"1,1,1").left.finite,-.5L-r/24-r*r/180,"Equal masses at small transfer");
+    }
+    close(master("0","0,1,1").left.finite,-1,"Massless first line at zero transfer");
+    close(master("0","2,1,1").left.finite,1-2*std::log(2.L),"Unequal masses at zero transfer");
+    bool singular=false;
+    try { master("0","0,0,0"); } catch (const std::invalid_argument&) { singular=true; }
+    require(singular,"Massless singular triangle treated as regular");
     test(-10000,5.36879030486563775e-5L,9.34625814268149046e-5L);
     test(11000,{-6.55856199743825013e-4L,4.26489417834929527e-4L},
                {3.23099306595652801e-5L,2.85599332144526659e-4L});

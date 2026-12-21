@@ -141,8 +141,8 @@ static moment_detail::tensor_laurent evaluate_tensor_laurent(const moment_detail
                                           std::optional<R> alpha_s={},
                                           moment_detail::tensor_tables* event=nullptr,
                                           const std::map<std::string,R>& inputs={}) {
-    if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
-        throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
+    if (!(s>0 && std::isfinite(s) && std::abs(z)<=1) || sm.is_feynman() || sm.has_sewing_flags())
+        throw std::invalid_argument("Expected a positive transfer, physical cosine and elementary model");
     Algebra a(&formula.algebra());
     const auto root=formula.root();
     validation::parameters pars;

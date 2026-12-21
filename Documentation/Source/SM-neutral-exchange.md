@@ -103,6 +103,18 @@ For \(s\ne w\) the result through order zero is
  +\operatorname{Li}_2(r)+\log^2(1-r)
  -\log\frac{\mu^2}{w}\log(1-r)\right].
 \]
+The apparent \(1/s\) cancels at zero transfer for \(w>0\).
+For \(|s|<w/8\) the evaluator sums the series for
+\(-\log(1-r)/r\) and \(\operatorname{Li}_2(r)/r\). Both start with
+one, so the triangle at \(s=0\) is
+\[
+ \frac{1}{w}\left[\frac{1}{\epsilon}+1+\log\frac{\mu^2}{w}\right]
+ + O(\epsilon).
+\]
+The regression checks both mass orderings at zero and on either side.
+This limit concerns the scalar integral alone. The full massless exchange
+still requires a nonzero invariant.
+
 At \(s=w\), integrate \((1-x)^{-1-2\epsilon}\) before expanding.
 This introduces an additional pole. The coefficient of
 \(1/\epsilon^2\) is then \(-1/(2w)\). Taking the limit of the finite

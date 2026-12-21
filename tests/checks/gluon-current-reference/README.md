@@ -103,3 +103,20 @@ cmp "$r/circular.csv" "$w/circular.csv"
 
 The final comparisons check exact replay on the same platform.
 Roundoff can differ across builds.
+
+## Forward and backward scattering
+
+With the same two libraries, repeat the antisymmetric coefficient for
+the linear xxty polarizations of \(gg\to gZ\) at 500 GeV.
+
+~~~sh
+VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  python3 -B "$r/gluon_current.py" --forward "$w" "$w"
+cmp "$r/forward.csv" "$w/forward.csv"
+~~~
+
+The grid has \(1-|\cos\theta|=10^{-4},10^{-6},10^{-8}\). Each
+row retains the absolute change under cyclic rerouting of the loop.
+At \(10^{-10}\) this change already exceeds \(10^{-6}\) for the
+reference amplitude. Those points cannot support the same precision
+test. The standard MadLoop grid is unchanged.

@@ -293,8 +293,11 @@ void combined_weak(const hepcat::model& sm,pair_project::photonic_and_closed& p)
             weak_equal(spin.fermion_vertex,fermions.helicity(h).loop.continued);
             weak_equal(spin.boson_vertex,bosons.helicity(h).loop.continued);
             weak_equal(spin.closed,closed.helicity(h).loop);
-            const auto sum=spin.bosonic+spin.external+spin.boxes+spin.fermion_vertex
-                          +spin.boson_vertex+spin.closed;
+            // Reconstruct in weak_pair::evaluate order. Adding the box
+            // before the vertices can shift a canceled UV sum by an ulp
+            // of a large summand on platforms with 53-bit long double.
+            const auto sum=spin.bosonic+spin.external+spin.fermion_vertex
+                          +spin.boson_vertex+spin.boxes+spin.closed;
             weak_equal(spin.loop,sum);
             check(std::abs(spin.loop.uv)<=1.e-10L,"Uncanceled UV pole in weak amplitude");
             largest=std::max(largest,std::abs(spin.loop.uv));

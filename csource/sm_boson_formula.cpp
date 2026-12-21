@@ -283,7 +283,11 @@ std::array<std::string,2> daughters_of(const std::string& key) {
     auto label=[](char c){return c=='A'?"A.+":std::string(1,c);};
     return {label(key[0]),label(key[1])};
 }
-std::array<scalar,2> four_link_product(symbolic_input& d,const std::array<ends,4>& legs,
+struct four_link_terms {
+    scalar symmetric,antisymmetric;
+    bool admits_join;
+};
+four_link_terms four_link_product(symbolic_input& d,const std::array<ends,4>& legs,
                          const std::array<scalar,4>& squares,
                          scalar s,scalar t,scalar u) {
     auto& a=*arena;
@@ -297,6 +301,7 @@ std::array<scalar,2> four_link_product(symbolic_input& d,const std::array<ends,4
     opt.proper_only=true;
     const bool triple=legs[2].field=="G.+";
     std::vector<Id> total,odd;
+    bool admits_join=false;
     plan.for_each_configuration({legs[0].field,legs[1].field,legs[2].field,legs[3].field},
       [&](const configuration& c) {
         if (!c.loop.closed_fermion) return true;
@@ -352,12 +357,23 @@ std::array<scalar,2> four_link_product(symbolic_input& d,const std::array<ends,4
                 if (corners[i].leaves<8 && corners[i].leaves>corners[j].leaves)
                     parity=-parity;
             const auto term=a.mul({single,a.exact(mpq_class(1,4))});
-            total.push_back(term);
-            odd.push_back(a.mul({a.integer(-parity),a.atom("I"),term}));
+            // Reverse the closed spinor chain before including a color
+            // coefficient. The three gluon ends each change sign. A
+            // fourth vector changes sign too, an axial or scalar end
+            // does not. Classify each circulating flavor separately.
+            const auto& neutral=legs[3].field;
+            const auto& q=d.sm.particle(path.front().in);
+            const auto [l,r]=d.coupling(q,q,neutral);
+            const bool vector=d.sm.particle(neutral).spin2==2;
+            if (vector && (l+r)) total.push_back(term);
+            if (!vector || (l-r)) {
+                admits_join=true;
+                odd.push_back(a.mul({a.integer(-parity),a.atom("I"),term}));
+            }
         }
         return true;
       },opt);
-    return {scalar::get(a.add(total)),scalar::get(a.add(odd))};
+    return {scalar::get(a.add(total)),scalar::get(a.add(odd)),admits_join};
 }
 } // namespace
 
@@ -383,8 +399,12 @@ fusion_kinematics fusion_ends(symbolic_input& d,const std::string& key,const std
     const auto s=scalar::get(a.atom("LoopS")),z=scalar::get(a.atom("LoopCosTheta"));
     const auto e=root_of(s),b=e/2,x=root_of(1-z*z),m=d.mass(pair[0]),n=d.mass(pair[1]);
     const auto e3=(s+m*m-n*n)/(2*e),e4=e-e3;
-    const auto p=root_of((s-(m+n)*(m+n))*(s-(m-n)*(m-n)))/(2*e);
-    const auto t=m*m-e*(e3-p*z),u=n*n-e*(e4+p*z);
+    // An open channel with a massless daughter has |p|=E. Keep
+    // the exact zeros of the transfer at the collinear endpoints.
+    const bool null_first=!pure && pair[0]=="G.+" && !m;
+    const auto p=null_first?e3:root_of((s-(m+n)*(m+n))*(s-(m-n)*(m-n)))/(2*e);
+    const auto t=null_first?(n*n-s)*(1-z)/2:m*m-e*(e3-p*z);
+    const auto u=null_first?(n*n-s)*(1+z)/2:n*n-e*(e4+p*z);
     std::array<ends,4> legs{{{"G.+",dyad(b,0,0,b),{}},{"G.+",dyad(b,0,0,-b),{}},
         {pair[0],dyad(-e3,-p*x,0,-p*z),{}},{pair[1],dyad(-e4,p*x,0,p*z),{}}}};
     const std::array<scalar,4> energy{b,b,e3,e4};
@@ -1020,6 +1040,46 @@ std::array<four_gluon_term,3> sew_four_gluons(const model& sm,const std::string&
     return {pack(ordered[0]),pack(ordered[1]),pack(ordered[2])};
 }
 
+namespace {
+// Alternating product of four two-component matrices, in entry order
+// 11,12,21,22. Group opposite minors to avoid 24 expanded products.
+scalar alternating(const mat& z,const mat& x,const mat& y,const mat& q) {
+    auto minor=[](const mat& a,const mat& b,int i,int j) {
+        return a[i]*b[j]-a[j]*b[i];
+    };
+    scalar sum=0;
+    for (int j=1;j<=3;++j) {
+        const int k=j%3+1,l=k%3+1;
+        sum+=minor(z,x,0,j)*minor(y,q,k,l)+minor(z,x,k,l)*minor(y,q,0,j);
+    }
+    return sum;
+}
+
+// Two transverse gluon ends, the second lightlike, and a transverse
+// massive neutral end. After both vector Ward identities, Schouten
+// leaves w det(z,x,y,q) times the sum of the two cubic coefficients.
+// The spin products give ac and a(a-1) for a+b+c=1. Their sum is
+// -ab, with the minus sign removed by fermion closure. Cancel w
+// against the sewn link before evaluation. C12 weights the two
+// adjacent parameters a,b; their chord difference has square w.
+scalar axial_join(symbolic_input& d,scalar w,scalar n2,const mat& x,const ends& y,const ends& z) {
+    auto& a=*arena;
+    scalar result=0;
+    for (const auto& name:colored_fermions(d.sm)) {
+        const auto& f=d.sm.particle(name);
+        const auto [l,r]=d.coupling(f,f,z.field);
+        if (!(l-r)) continue;
+        const auto g=d.coupling(f,f,y.field).first;
+        const auto m=d.mass(name)*d.mass(name);
+        const auto moment=scalar::get(a.call("LoopPairC",{a.integer(1),a.integer(2),
+            n2.id,w.id,a.integer(0),m.id,m.id,m.id}));
+        result+=g*g*(l-r)*moment;
+    }
+    return result*alternating(z.polarization,x,y.polarization,y.p)/
+           (16*scalar::get(a.pow(a.atom("Pi"),2)));
+}
+} // namespace
+
 gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,const std::string& spin) {
     Algebra a;
     scope active(a);
@@ -1031,7 +1091,9 @@ gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,c
     const auto g=scalar::get(gluon_detail::strong_coupling(sm,a));
     const auto boxes=four_link_product(d,legs,{0,0,0,kin.n*kin.n},kin.s,kin.t,kin.u);
     scalar joined=0;
-    for (unsigned i=0;i<3;++i) {
+    // The two-gluon triangle with a purely vector neutral end
+    // vanishes by reversal. Never construct its three inverse links.
+    for (unsigned i=0;boxes.admits_join && i<3;++i) {
         const unsigned j=(i+1)%3,k=(i+2)%3;
         const auto& x=legs[i].polarization;
         const auto& y=legs[j].polarization;
@@ -1044,15 +1106,21 @@ gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,c
         ends composite{"G.+",{},{}};
         for (unsigned n=0;n<4;++n) {
             composite.p[n]=p[n]+q[n];
-            composite.polarization[n]=(a1*(p[n]-q[n])+a2*y[n]-a3*x[n])/w;
+            composite.polarization[n]=a1*(p[n]-q[n])+a2*y[n]-a3*x[n];
         }
+        if (sm.particle(legs[3].field).spin2==2) {
+            joined+=d.imaginary()*g*axial_join(d,w,kin.n*kin.n,composite.polarization,legs[k],legs[3]);
+            continue;
+        }
+        for (auto& v:composite.polarization) v=v/w;
         const auto tri=cubic_product(d,{composite,legs[k],legs[3]},
                           {w.id,a.integer(0),(kin.n*kin.n).id},ew_sector::fermions);
         joined+=d.imaginary()*g*scalar::get(tri);
     }
     auto formula=[&](scalar x){return amp_expression(a,x.id,{"0","0","0",
                                                              sm.particle(legs[3].field).mass});};
-    return {formula(boxes[0]),formula(boxes[1]+joined),formula(boxes[1]),formula(joined)};
+    return {formula(boxes.symmetric),formula(boxes.antisymmetric+joined),
+            formula(boxes.antisymmetric),formula(joined)};
 }
 
 fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std::string& spin) {
@@ -1061,7 +1129,7 @@ fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std
     symbolic_input d(sm,a);
     const auto [legs,pair,s,t,u,e,m,n,ward]=fusion_ends(d,key,spin);
     if (legs[2].field=="G.+") throw std::invalid_argument("Use sew_gluon_current for three gluons");
-    const auto box=four_link_product(d,legs,{0,0,m*m,n*n},s,t,u)[0];
+    const auto box=four_link_product(d,legs,{0,0,m*m,n*n},s,t,u).symmetric;
     // The two incoming transverse dyads select a scalar (equal axes)
     // or the divergence of an axial current (crossed axes). Reversing
     // the charged loop removes the vector current. In the axial product

@@ -91,6 +91,35 @@ int main(int argc,char** argv) {
         const auto samples=gluon_current_project::evaluate(sm,pair,grid);
 #else
         const auto samples=evaluate_gluon_current(sm,pair,grid,in,alpha);
+        if (pair=="gA") {
+            const auto q=sew_gluon_current(sm,pair,"xxtt");
+            check(q.antisymmetric.str()=="0" && q.box.str()=="0" && q.joined.str()=="0",
+                  "A vector end retained a forbidden three-gluon color coefficient");
+        } else if (pair=="gh") {
+            check(sew_gluon_current(sm,pair,"xxth").symmetric.str()=="0",
+                  "A scalar end retained a forbidden three-gluon color coefficient");
+        }
+        if (pair=="gZ") {
+            // The axial triangle is transverse after summing the complete
+            // quark multiplets. Its sewn transfer must cancel before the
+            // two adjacent gluons become collinear.
+            const auto q=sew_gluon_current(sm,pair,"xxty");
+            const R s=500.L*500;
+            for (int sign:{1,-1}) {
+                auto value=[&](R z) {
+                    moment_detail::tensor_event event(sm,in,s,sign*z,alpha);
+                    auto x=event.evaluate(q.joined);
+                    check(std::abs(x.uv)+std::abs(x.ir)<1.e-15L && std::isfinite(std::abs(x.finite)),
+                          "Axial join has a singular limit");
+                    return x.finite;
+                };
+                const auto endpoint=value(1);
+                const auto close=value(1-1.e-12L),closer=value(1-1.e-14L);
+                check(std::abs(endpoint)>1.e-5L &&
+                      std::abs(closer-endpoint)<.03L*std::abs(close-endpoint),
+                      "Axial join does not approach its collinear limit");
+            }
+        }
         // Test the Ward cancellation between the two color-odd products.
         // Check every massless leg, including the outgoing photon.
         const auto axes=fusion_axes(pair);
@@ -106,6 +135,36 @@ int main(int argc,char** argv) {
             ++nw;
         }
 #endif
+        if (pair=="gZ") {
+            std::ifstream file(std::filesystem::path(argv[2])/"gluon-current-reference/forward.csv");
+            std::string line;
+            check(bool(std::getline(file,line)),"Missing forward reference");
+            std::vector<std::pair<R,R>> points;
+            std::vector<C> expected;
+            while (std::getline(file,line)) {
+                std::replace(line.begin(),line.end(),',',' ');
+                std::istringstream row(line);
+                R energy,z,u,v,shift;
+                check(bool(row>>energy>>z>>u>>v>>shift) && shift<=2.e-8L*std::abs(C(u,v)),
+                      "Invalid forward reference");
+                points.emplace_back(energy,z);
+                expected.emplace_back(u,v);
+            }
+            check(points.size()==6,"Incomplete collinear test");
+#ifdef CHECK_SPINAS_GLUON_CURRENT
+            const auto close=gluon_current_project::evaluate(sm,pair,points);
+#else
+            const auto close=evaluate_gluon_current(sm,pair,points,in,alpha);
+#endif
+            R largest=0;
+            for (unsigned i=0;i<points.size();++i) {
+                const auto v=close.at(i).antisymmetric.linear.at("xxty");
+                const auto err=std::abs(v-expected[i]);
+                check(err<2.e-8L*std::abs(expected[i]),"Forward or backward axial current mismatch");
+                largest=std::max(largest,err);
+            }
+            std::cout<<"Six signed near-collinear gZ checks, largest absolute error "<<largest<<std::endl;
+        }
         for (std::size_t i=0;i<grid.size();++i) {
             const auto& pt=samples.at(i);
             const auto& ref=rows.at(grid[i]);

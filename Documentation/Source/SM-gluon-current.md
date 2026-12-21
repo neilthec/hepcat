@@ -56,3 +56,42 @@ It tests the [signed amplitudes](../../tests/checks/gluon-current-reference)
 and both [MadLoop color coefficients](../../tests/checks/gluon-current-madloop).
 For gh the validation UFO uses the opposite overall vertex phase.
 The unconverted numbers are preserved.
+
+## Cancel a vanishing transfer before generating code
+
+The orientation of the fermion cycle matters. The vector part of a
+neutral insertion changes sign under reversal. A scalar or axial
+insertion keeps its sign. With three gluons, the first contributes to
+the symmetric color tensor and the others to the antisymmetric tensor.
+HEPCAT tests the two chiral couplings for each circulating species.
+A purely vector insertion on a two-gluon triangle vanishes. Its
+antisymmetric box and all three joined terms are exactly zero on export.
+
+For the axial part, let the two gluon ends carry momentum matrices
+\(P,Q\), with \(P^2=w,\ Q^2=0\). Use \(X\) for the numerator of the
+combined gluon, \(Y\) for the other polarization and \(Z\) for the
+massive polarization. Write \([Z,X,Y,Q]\) for the determinant of four
+rows, each containing the entries of the corresponding two-component
+matrix in row order. Transversality gives
+\(P\cdot X=Q\cdot Y=(P+Q)\cdot Z=0\). Expanding the alternating
+product of five matrices gives
+
+\[
+ (P\cdot Q)[Z,X,Y,P-Q]+(P\cdot Y)[Z,X,P,Q]
+ -(Q\cdot X)[Z,Y,P,Q]=w[Z,X,Y,Q].
+\]
+
+After the two gluon Ward identities, the two cubic coefficients
+multiplying this structure have weights \(ac\) and \(a(a-1)\),
+where \(a+b+c=1\). Their sum is \(-ab\). The sign of a closed
+fermion cycle cancels the minus sign. The link \(1/w\) cancels
+before evaluation. The result uses the moment with weight \(ab\),
+with the shifts ordered so the corresponding squared difference is
+\(w\). This uses the complete quark multiplets of model 1. A scalar
+end can have a nonzero two-gluon residue and keeps its physical link.
+
+The regression checks the axial triangle right at both collinear
+endpoints. For the full amplitude, the tensor library requires an
+open angle. The separate near-collinear grid checks the complete
+antisymmetric coefficient, including the box, against the signed
+Feynman result in both HEPCAT and the SPINAS project.

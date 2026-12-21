@@ -150,9 +150,36 @@ def generate(folder,output):
     print("144 signed d and f amplitudes per basis, maximum residuals",np.max(errors,axis=0))
 
 
+def forward(folder,output):
+    """Repeat a signed projection with a cyclic routing check at both ends."""
+    b.check_trace()
+    boxes = b.integral_library(folder/"box.so")
+    tri = triangles(folder/"triangle.so")
+    with (output/"forward.csv").open("w") as stream:
+        writer=csv.writer(stream,lineterminator="\n")
+        writer.writerow(("energy","cosine","f_re","f_im","cyclic_difference"))
+        for delta,sign in product((1.e-4,1.e-6,1.e-8), (1,-1)):
+            z=sign*(1-delta)
+            event=b.Event(("G","Z"),500,z)
+            event.name="gZ"
+            slot=tuple(ax.index(h) for ax,h in zip(event.labels,"xxty"))
+            values=[]
+            for rotate in (False,True):
+                _,box,joined,controls,_=evaluate(event,boxes,tri,rotate)
+                if not np.isfinite(controls).all() or max(controls)>1.e-9:
+                    raise ArithmeticError("Failed forward controls")
+                values.append(box[slot]+joined[slot])
+            value=values[0]
+            difference=abs(values[1]-value)
+            if not np.isfinite(difference) or difference>2.e-8*abs(value):
+                raise ArithmeticError("Unresolved cyclic check")
+            writer.writerow((500,z,value.real,value.imag,difference))
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--forward",action="store_true")
     args = parser.parse_args()
-    generate(args.folder,args.output)
+    (forward if args.forward else generate)(args.folder,args.output)

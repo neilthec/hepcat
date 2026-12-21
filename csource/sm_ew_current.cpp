@@ -300,7 +300,11 @@ namespace {
 // Integrate the second simplex parameter analytically. Split on the
 // physical cut before quadrature, retaining the timelike boundary value.
 C triangle(R t,R a,R b,R c) {
-    check(t!=0 && a>=0 && b>=0 && b==c && a+b>0,"Unsupported neutral triangle");
+    check(a>=0 && b>=0 && b==c && a+b>0 && (t!=0 || b>0),"Unsupported neutral triangle");
+    // At t=0 the simplex reduces to -integral (1-x)/(b+(a-b)x) dx.
+    // The quadrature below already has its smooth a=b limit. Remove the
+    // integrable logarithmic endpoint as well when the first mass vanishes.
+    if (t==0 && a==0) return -1/b;
     std::vector<R> edge{0,1};
     if (b==c && b>0 && t>=4*b) {
         const auto x=2*b/t/(1+std::sqrt(1-4*b/t));
@@ -520,7 +524,22 @@ struct evaluator {
             // only on the W shell or if all three lines are massless.
             if (u==0 && (b==0 || c==0)) {
                 const R w=b+c;
-                check(t!=0 && w>=0,"Singular charged triangle");
+                check(w>=0 && (w!=0 || t!=0),"Singular charged triangle");
+                if (std::abs(t)<w/8) {
+                    // Divide out r before evaluating the two series. The
+                    // constant terms are both 1, including at zero transfer.
+                    const R r=t/w;
+                    R log_ratio=1,dilog_ratio=1,power=r;
+                    for (int n=2;n<=32;++n) {
+                        const R next=log_ratio+power/n;
+                        if (next==log_ratio) break;
+                        log_ratio=next;
+                        dilog_ratio+=power/(n*n);
+                        power*=r;
+                    }
+                    const R finite=dilog_ratio+log_ratio*(r*log_ratio+std::log(mu2/w));
+                    return {V{{},{},log_ratio/w,finite/w}};
+                }
                 if (w==0 || w==t) {
                     const R coeff=w==0?1/t:-.5L/t;
                     const C L(std::log(mu2/std::abs(t)),w==0 && t>0?pi:0);
