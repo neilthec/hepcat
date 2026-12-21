@@ -348,6 +348,11 @@ if(BUILD_TESTING)
         add_test(NAME sm_neutral_boson COMMAND test_sm_neutral_boson "${HEPCAT_TEST_MODELS}"
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
         set_tests_properties(sm_neutral_boson PROPERTIES TIMEOUT 1500)
+        add_executable(test_sm_static_null ../tests/checks/static-null-madloop/check.cpp)
+        target_link_libraries(test_sm_static_null PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_static_null COMMAND test_sm_static_null "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/static-null-madloop")
+        set_tests_properties(sm_static_null PROPERTIES TIMEOUT 600)
         add_executable(test_sm_closed_higgs ../tests/checks/closed-higgs-madloop/check.cpp)
         target_link_libraries(test_sm_closed_higgs PRIVATE hepcat_sm_pair)
         add_test(NAME sm_closed_higgs COMMAND test_sm_closed_higgs "${HEPCAT_TEST_MODELS}"

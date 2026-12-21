@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Complex threshold projections of MadLoop numerator polynomials."""
 import argparse
-from collections import defaultdict
 import csv
 from functools import lru_cache
 from itertools import product
@@ -47,16 +46,16 @@ def generate(mg,ufo):
             ml.pairs.decays.export(name,name[0]+' > '+daughters)
 
 
-def program(name,folder):
+def program(name,folder,catalog=channels,color_norm=None):
     body = (folder/'mp_compute_loop_coefs.f').read_text()
-    _, loops, groups, local = channels[name]
+    _, loops, groups, local = catalog[name]
     if f'NLOOPS={loops}, NLOOPGROUPS={groups}, NCTAMPS={local}' not in body:
         raise ValueError('Unexpected loop, group or local term count')
     declarations = body[body.index('      USE ML5_0_POLYNOMIAL_CONSTANTS'):body.index('C     BEGIN CODE')]
     functions = (folder/'loop_matrix.f').read_text()
     functions = '\n'.join(re.findall(
         r'(?ms)^      (?:INTEGER FUNCTION|SUBROUTINE) ML5_0_ML5.*?^      END *$', functions))
-    no_born = name[0]=='a'
+    no_born = color_norm is None and name[0]=='a'
     local_terms = (folder/'mp_helas_calls_ampb_1.f').read_text()
     if local:
         start = 'C     Counter-term amplitude' if no_born else 'C     Amplitude(s) for born'
@@ -84,13 +83,14 @@ def program(name,folder):
         calls = calls.replace('LOOPCOEFS(0,1,','LOOPCOEFS(0,')
         body += '      BORN=0\n      LOCAL='+('AMPL(1,1)' if local else '0')+'\n'
     else:
-        color = 24 if name=='ggg_QCD' else 4
+        color = color_norm or (24 if name=='ggg_QCD' else 4)
         body = body.replace("      IF (ANY(CF_D.NE.1)) ERROR STOP 'COLOR'","")
         # Leave the entire scaleless sector out, including its R2.
         first = 2 if name=='ggg_QCD' else 1
         body += f"""      BORN=AMP(1)
       IF (ANY(CF_D(1:NCTAMPS,1).NE.1)) ERROR STOP 'LOCAL DENOM'
       LOCAL=SUM(AMPL(1,{first}:NCTAMPS)*CF_N({first}:NCTAMPS,1))/{color}
+      WRITE(*,'(A,26ES44.33E3)') 'LOCAL',AMPL(1,:NCTAMPS)*CF_N(1:NCTAMPS,1)/{color}
       AMP(1)=1.0_16/{color}
 """
     body += base[base.index('      MP_LOOP_REQ_SO_DONE'):base.index('      WRITE(*,\'(A,4I4')]
@@ -119,9 +119,9 @@ def program(name,folder):
     return body
 
 
-def build(name):
+def build(name,catalog=channels,color_norm=None):
     folder, = Path(name,'SubProcesses').glob('P*_*')
-    (folder/'continued.f').write_text(program(name,folder))
+    (folder/'continued.f').write_text(program(name,folder,catalog,color_norm))
     with Path(name+'.build').open('w') as log:
         def call(args,cwd):
             subprocess.run(args,cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True)
@@ -203,13 +203,13 @@ def parameters(scale,f):
     return p
 
 
-def scan(name,folder,scale,f):
+def scan(name,folder,scale,f,make_inputs=parameters,make_waves=waves):
     card = Path(name,'Cards/param_card.dat')
     text = re.sub(r'(?m)# aS \(Note:.*$','# aS',card.read_text())
-    p = parameters(scale,f)
+    p = make_inputs(scale,f)
     card.write_text(re.sub(r'(?m)^(DECAY +\d+ +)\S+',r'\g<1>0.0',ml.physical.set_card(text,p)))
     rows = []
-    for i,(_,momentum,polar,_) in enumerate(waves(name,p)):
+    for i,(_,momentum,polar,_) in enumerate(make_waves(name,p)):
         rows.append(str(i))
         for k,e in zip(momentum,polar):
             for z in (*k,*e):
@@ -288,21 +288,21 @@ def soft(a,b,s,mu):
 
 
 @lru_cache(None)
-def tensor(n,degree,p,mass,mu):
+def tensor(n,degree,p,mass,mu,quadratic=None):
     """Direct simplex integration with the first two masses equal."""
     a,a1,b = mass
-    if a!=a1:
+    if n==3 and a!=a1:
         raise ValueError('Unexpected ordering')
     if n==2:
         if degree>1:
             raise ValueError('Unexpected bubble')
-        K = line(a,a,inv(p[0]),mu)[1]
+        K = (quadratic or line)(a,a1,inv(p[0]),mu)[1]
         return [(1,0,K[0])]+[(-x/2,0,-x*K[1]) for x in p[0]]
     s = inv(p[1])
     if abs(inv(p[0]))>mp.mpf('1e-40') or abs(s-inv(p[2]))>mp.mpf('1e-40'):
         raise ValueError('Unexpected triangle')
-    if a*b!=0:
-        J,K = line(a,b,s,mu)
+    if a*b!=0 or (quadratic and abs(s-a-b)>mp.mpf('1e-24')):
+        J,K = (quadratic or line)(a,b,s,mu)
         I = [0]*5
     else:
         J,K,I = soft(a,b,s,mu)
@@ -338,7 +338,7 @@ def triples(raw):
     return [mp.mpc(x,y) for x,y in zip(raw[::2],raw[1::2])]
 
 
-def integral(name,row,p,mu):
+def integral(name,row,p,mu,reduce=tensor):
     n,idx,rank,*legs = map(int,row[1:7])
     m = tuple(map(mp.mpf,row[7:10]))
     test,*c = triples(row[10:])
@@ -355,14 +355,14 @@ def integral(name,row,p,mu):
         target = ml.physical.inputs()[quarks['duscbt'[idx-5]]]
         if any(abs(mp.sqrt(x)-target)>mp.mpf('1e-28') for x in m):
             raise ValueError('Unexpected active flavor')
-    table = tensor(n,rank,tuple(p[k-1] for k in legs),m,mu)
+    table = reduce(n,rank,tuple(p[k-1] for k in legs),m,mu)
     return tuple(sum(a*b for a,b in zip(c,col))/(16*mp.pi**2) for col in zip(*table))
 
 
-def read(name,scale,f):
-    p = parameters(scale,f)
+def read(name,scale,f,make_inputs=parameters,make_waves=waves,catalog=channels,reduce=tensor):
+    p = make_inputs(scale,f)
     mu = mp.mpf(p['MU_R'])
-    grid = list(waves(name,p))
+    grid = list(make_waves(name,p))
     rows = {}
     checked = False
     groups = []
@@ -379,9 +379,9 @@ def read(name,scale,f):
             if row[0]=='GROUP':
                 if int(row[2])!=len(groups)+1:
                     raise ValueError('Group order')
-                groups.append(integral(name,row,grid[len(rows)][1],mu))
+                groups.append(integral(name,row,grid[len(rows)][1],mu,reduce))
             if row[0]=='RESULT':
-                if int(row[1])!=len(rows) or len(groups)!=channels[name][2]:
+                if int(row[1])!=len(rows) or len(groups)!=catalog[name][2]:
                     raise ValueError('Projection order')
                 key,_,_,current = grid[len(rows)]
                 B,R = triples(row[2:])

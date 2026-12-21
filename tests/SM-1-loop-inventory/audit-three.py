@@ -142,6 +142,40 @@ def threshold_records(ledger):
     print(f"{len(paths)} threshold families, {2*sum(map(len, grids.values()))} MadLoop records")
 
 
+def static_records(ledger):
+    """Require both pole scales, separate orders and all three W spin bases."""
+    base = "tests/checks/static-null-madloop/"
+    quarks = "udcsbt"
+    charged = quarks + "eml"
+    grids = {
+        "fermions": ({("A", f, "ew") for f in charged}
+                     | {("A", f, "qcd") for f in quarks}
+                     | {("G", f, "ew") for f in quarks}),
+        "vector": {(sector, p+a+b) for sector in ("bosons", "fermions", "full")
+                   for p, a, b in product("tzk", "xyz", "xyz")}}
+    paths = {" ".join(sorted((f.upper(), current, f))): "fermions"
+             for current, f, _ in grids["fermions"]}
+    paths["A W+ W-"] = "vector"
+    for k, name in paths.items():
+        if base+name+".csv" not in ledger[k]["madloop"].split(","):
+            raise ValueError(f"Missing static data for {k}")
+    for name, expected in grids.items():
+        fields = ("sector", "spin") if name == "vector" else ("current", "field", "sector")
+        found = defaultdict(set)
+        with (ROOT / (base + name + ".csv")).open(encoding="utf-8", newline="") as stream:
+            for row in csv.DictReader(stream):
+                key = tuple(row[k] for k in fields)
+                scale = float(row["mu"])
+                if key in found[scale] or not all(math.isfinite(float(x)) for k, x in row.items()
+                                                  if k not in fields):
+                    raise ValueError(f"Invalid static entry for {key}")
+                found[scale].add(key)
+        if (len(found) != 2 or max(found) != 2*min(found)
+                or any(points != expected for points in found.values())):
+            raise ValueError(f"Incomplete {name} static projections")
+    print(f"{len(paths)} static currents, {2*sum(map(len, grids.values()))} more MadLoop records")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inventory", type=Path)
@@ -193,6 +227,7 @@ def main():
     print(", ".join(f"{n} {key}" for key, n in sorted(kinematics.items())))
     continued(ledger)
     threshold_records(ledger)
+    static_records(ledger)
     if options.driver:
         for selector in sorted(selectors):
             check_selector(options.driver.resolve(), selector)
