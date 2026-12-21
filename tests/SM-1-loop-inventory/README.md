@@ -135,3 +135,19 @@ Where the tree vanishes, compare a signed amplitude or the leading
 loop square and label which was tested. A loop square cannot fix the
 phase. Phase-space integration with real radiation and infrared
 subtraction is an additional test of an observable.
+
+## Four-point coverage
+
+[Four-point evidence](four-point.tsv) lists 297 candidates, including
+40 families without a tree amplitude, and 37 separate color controls.
+The columns distinguish a structural enumeration, a partial contribution,
+a renormalized virtual calculation and the scope of each independent
+comparison. See [the audit](audit-four.py) for the status definitions.
+
+~~~sh
+python3 -B tests/SM-1-loop-inventory/audit-four.py tests/results/sm-loop-inventory
+~~~
+
+This verifies the inventory, linked files and selected reference grids.
+A recorded reference may be restricted to a crossing, a mass limit or one
+coupling order. The audit does not run the amplitude tests.

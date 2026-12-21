@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Check the four-point one-loop coverage ledger against the model 1 C++ inventory.
+
+Run from the repository root after generating the inventory in README.md.
+
+python3 -B tests/SM-1-loop-inventory/audit-four.py tests/results/sm-loop-inventory
+
+The ledger counts all-incoming families once. Its spin and crossing columns
+are targets, independent of the number of points in each reference test.
+A dash marks no dedicated evidence found. Source paths name related APIs,
+including incomplete ones. The SPINAS column identifies a virtual export
+interface, including ones that link to HEPCAT for the loop. It does not
+guarantee coverage of every channel, input mass or crossing.
+
+virtual_scope
+  assignments       structural loop inventory only
+  proper            proper bosonic products without full assembly
+  insertion         two-point insertion between external currents
+  mass-limit        a projection requiring different masses
+  numerical-loop    numerical amplitude, incomplete symbolic assembly
+  renormalized-EW   electroweak virtual API for a stated crossing
+  color-control     single adjoint excluded by color
+
+external_scope describes the strongest listed independent test or driver.
+  alternate-input   other masses or a limiting kinematics
+  model-subset      an insertion or another restricted contribution
+  model-weak        weak terms in MadLoop, signed EW terms in a separate test
+  model-weak-photo  separate weak and photonic MadLoop tests
+  model-EW          complete EW virtual interference for a sampled crossing
+
+The three charged-pair model rows use the signed electroweak reference in addition
+to the narrower MadLoop tests. A nonzero Born interference tests a projection
+of the virtual amplitude. Independent tests at alternate inputs and checks
+on individual pieces never substitute for all orders at the model masses.
+Consult the coverage and gap columns before quoting a result. This script
+checks the ledger and its evidence files. It neither replays the physics
+tests nor counts any family as validated.
+"""
+
+import argparse
+import csv
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+BOSONS = {"A", "G", "Z", "h", "W+", "W-"}
+QUARKS = set("udcsbt")
+VIRTUAL = {"assignments", "proper", "insertion", "mass-limit",
+           "numerical-loop", "renormalized-EW", "color-control"}
+EXTERNAL = {"-", "alternate-input", "model-subset", "model-weak",
+            "model-weak-photo", "model-EW"}
+PATHS = ("symbolic_source", "numerical_source", "spinas", "direct_checks",
+         "feynman", "madloop")
+
+
+def records(path):
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            if None in row or not all(row.values()):
+                raise ValueError(f"Malformed record in {path} for {row.get('family')}")
+            yield row
+
+
+def index(path, inventory=False):
+    out = {}
+    for row in records(path):
+        if inventory and row["legs"] != "4":
+            continue
+        name = row["family"]
+        if len(name.split()) != 4 or name in out:
+            raise ValueError(f"Invalid or duplicate family {name} in {path}")
+        out[name] = row
+    return out
+
+
+def sector(name):
+    legs = name.split()
+    if legs.count("G") == 1 and not any(i.lower() in QUARKS for i in legs):
+        return "control"
+    return {0: "bosons", 2: "one-pair", 4: "two-pairs"}[sum(i not in BOSONS for i in legs)]
+
+
+def sample_rows(path, family):
+    """Resolve the family key in shared reference files, not just the path."""
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            if None in row or None in row.values():
+                raise ValueError(f"Malformed reference {path}")
+            group = path.parent.name
+            key = row.get("channel")
+            if group == "ew-four-madloop":
+                if path.name.startswith("current-"):
+                    keys = {"m": "E Nm m ne", "u": "E U d ne"}
+                    if keys.get(key) != family:
+                        continue
+                else:
+                    beam = "e" if path.name.startswith("charged-") else "ne"
+                    field = "nm" if key == "cross" else key
+                    if annihilation(beam, field) != family:
+                        continue
+            elif group == "ew-pair-madloop":
+                if annihilation("ne" if key.startswith("n") else "e", key[1:]) != family:
+                    continue
+            elif group == "ew-pair-nlo-reference":
+                if annihilation("e", row["field"]) != family or float(row["me"]) != 0.0005:
+                    continue
+            elif group in {"ew-pair-weak-madloop", "ew-photonic-madloop"}:
+                if not key.startswith("e") or annihilation("e", key[1:]) != family:
+                    continue
+            elif group in {"ew-ww-box-reference", "ew-ww-full-madloop"}:
+                if family != "E W+ W- e" or row["beam"] != "e":
+                    continue
+            elif group == "open-madloop" and path.name == "virtual.csv":
+                if family != "E T e t" or key != "eett":
+                    continue
+            yield row
+
+
+def annihilation(beam, field):
+    return " ".join(sorted((beam, beam.capitalize(), field, field.capitalize())))
+
+
+def check_samples(path, family, entry):
+    # Inspect only the completeness of the named sample. The C++ comparisons
+    # test the pole coefficients, masses, spin conventions and interference.
+    grids = defaultdict(set)
+    count = 0
+    for row in sample_rows(path, family):
+        count += 1
+        if entry["external_scope"].startswith("model-") and "h1" in row:
+            point = row["energy"], row.get("cosine", row.get("costheta"))
+            spin = tuple(int(row["h" + str(i)]) for i in range(1, 5))
+            if spin in grids[point]:
+                raise ValueError(f"Duplicate spin in {family} at {point} in {path}")
+            grids[point].add(spin)
+    if not count:
+        raise ValueError(f"No reference data for {family} in {path}")
+    if any(len(slots) != int(entry["spin_slots"]) for slots in grids.values()):
+        raise ValueError(f"Missing spin rows for {family} in {path}")
+
+
+def evidence(name, entry):
+    api, sample = entry["virtual_scope"], entry["external_scope"]
+    if api not in VIRTUAL or sample not in EXTERNAL:
+        raise ValueError(f"Review the scopes of {name}")
+    if (entry["sector"] == "control") != (api == "color-control"):
+        raise ValueError(f"Inconsistent color exclusion for {name}")
+    if (sample == "-") != (entry["feynman"] == entry["madloop"] == "-"):
+        raise ValueError(f"Inconsistent independent evidence for {name}")
+    if sample.startswith("model-") and sample != "model-subset":
+        if api != "renormalized-EW" or "-" in (entry["feynman"], entry["madloop"]):
+            raise ValueError(f"Check external tests for {name}")
+    if api in ("assignments", "color-control") and any(entry[k] != "-" for k in PATHS[:3]):
+        raise ValueError(f"Review new implementation for {name}")
+    if api == "renormalized-EW" and "-" in (entry["symbolic_source"], entry["numerical_source"]):
+        raise ValueError(f"Missing virtual source for {name}")
+    for column in PATHS:
+        if entry[column] == "-":
+            continue
+        for item in entry[column].split(","):
+            path = Path(item)
+            if (path.is_absolute() or ".." in path.parts or not path.parts
+                    or path.parts[0] not in {"csource", "tests"} or "results" in path.parts):
+                raise ValueError(f"Expected a durable project path in {name} {column}")
+            path = ROOT / path
+            if not path.is_file() or not path.stat().st_size:
+                raise ValueError(f"Missing {column} for {name} at {item}")
+            if column in {"madloop", "feynman"} and path.suffix == ".csv":
+                check_samples(path, name, entry)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("inventory", type=Path)
+    directory = parser.parse_args().inventory
+    families = index(directory / "families.tsv", inventory=True)
+    ledger = index(HERE / "four-point.tsv")
+    if not families or families.keys() != ledger.keys():
+        raise ValueError(f"Unmatched families {sorted(families.keys() ^ ledger.keys())}")
+    crossings = defaultdict(Counter)
+    seen = set()
+    for row in records(directory / "crossings.tsv"):
+        name = row["family"]
+        if len(name.split()) != 4:
+            continue
+        key = name, row["incoming_indices"]
+        if name not in families or key in seen:
+            raise ValueError(f"Invalid or duplicate crossing {key}")
+        crossings[name][row["kinematics"]] += 1
+        seen.add(key)
+    for name, entry in ledger.items():
+        raw = families[name]
+        expected = dict(role=raw["role"], sector=sector(name), products=raw["amputated"],
+                        proper=raw["proper"], spin_slots=raw["spin_slots"],
+                        decays=raw["open_decays"], scatterings=raw["open_scatterings"])
+        counts = crossings[name]
+        if (int(entry["decays"]) != counts["decay"] or counts["decay"] != counts["fusion"]
+                or int(entry["scatterings"]) != counts["scattering"] or not counts):
+            raise ValueError(f"Review crossings for {name}")
+        for field, value in expected.items():
+            if entry[field] != value:
+                raise ValueError(f"{name} needs {field} = {value}")
+        if (entry["role"] == "one-adjoint") != (entry["sector"] == "control"):
+            raise ValueError(f"Color control disagrees with inventory for {name}")
+        evidence(name, entry)
+
+    physical = [r for r in ledger.values() if r["sector"] != "control"]
+    print(f"{len(ledger)} four-point families, {len(physical)} candidates, "
+          f"{len(ledger)-len(physical)} color controls")
+    print(", ".join(f"{sum(int(r[k]) for r in physical)} {k}" for k in
+                    ("products", "proper", "spin_slots", "decays", "scatterings")))
+    for column in ("sector", "role", "virtual_scope", "external_scope"):
+        counts = Counter(r[column] for r in physical)
+        print(column, ", ".join(f"{n} {k if k != '-' else 'unlisted'}"
+                                for k, n in sorted(counts.items())))
+    print("Evidence ledger only. No physics tests replayed.")
+
+
+if __name__ == "__main__":
+    main()
