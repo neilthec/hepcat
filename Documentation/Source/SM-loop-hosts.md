@@ -75,6 +75,11 @@ rates, not event generation.
   Set `--min-pair-mass` to change the cut. The real photon integral rejects
   a mass range containing an open, zero-width Z or Higgs pole. There is
   no QCD correction in this rate, even for final quarks.
+* For neutral-current production of a massive charged pair from neutrino
+  beams integrate over all photon energies and all angles. The final state
+  can be a quark pair or a different generation of charged leptons.
+  Equal-generation charged leptons have an additional charged-current
+  exchange. The single-current formula does not apply to that case.
 * Decays use the full two-body phase space with no cuts. For inclusive
   decays the real radiation is already integrated. Do not impose cuts on
   its unresolved momentum.
@@ -89,13 +94,48 @@ the cancellation of the virtual pole against the local soft coefficient
 at each sampled angle. Only the total is meaningful for this projection.
 The reported sampling uncertainty excludes the separate real quadrature.
 
+### Neutrino annihilation through a single neutral current
+
+~~~sh
+d=examples/results/loop-nu-muons
+"$b/hepcat-loop" models ne Ne m M --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+    --points 25 --iterations 3
+cmake --build "$b" --target test_sm_neutral_inclusive
+"$b/test_sm_neutral_inclusive" models 48
+~~~
+
+With no angular cuts, the spin density of the final state after integrating
+all orientations is proportional to the identity on the three spin states
+of the neutral current. This holds for the Born pair and for the pair plus
+a photon after subtraction. The ratio of their integrals is independent
+of the polarization produced by the incident neutrinos. The callback
+evaluates this ratio at the actual invariant mass, multiplies it by the
+Born distribution and adds the full virtual interference at each angle.
+The angular integral is a total rate. The distribution is not a prediction
+for an angular or photon spectrum. No QCD correction is included.
+
+The test integrates the weak part separately and checks that the photon
+correction agrees with the inclusive decay result at the same invariant.
+It also varies the soft cutoff and checks the infrared pole point by point.
+At 500 GeV for electron neutrinos to muons, the two host surveys gave
+0.44452 ± 0.00185 and 0.44942 ± 0.00698 pb. Changing the angular quadrature
+from 32 to 48 and 64 nodes gave 0.44527138, 0.44527154 and 0.44527156 pb. The
+[MadLoop checks](../../tests/checks/neutral-pair-madloop/README.md)
+are separate comparisons of virtual terms.
+
 ### Available observables
 
 The constructor records an unavailable status with a reason when a finite
 rate cannot be supplied. No two-point insertion defines a separate rate.
 The model-1 export provides the following integration paths. These are counts
 of distinct families in the constructor's crossing. They do not count
-independent Monte Carlo comparisons.
+independent Monte Carlo comparisons. We built and sampled all 128 callbacks.
+For the 49 two-body scatterings without a separate radiation integral, we
+compared one accepted weight per process with the independent references.
+The maximum relative difference was 7.22e-13. This checks the spin average
+and the identical-particle factor at that angle. See the
+[full test procedure](../../tests/SM-1-loop-inventory/README.md#check-the-particle-list-constructor).
 
 | Families | Observable |
 |---:|---|
@@ -104,11 +144,12 @@ independent Monte Carlo comparisons.
 | 28 | Open massive-current decays of Z, W, Higgs, top and antitop including EW and applicable QCD corrections |
 | 34 | Nonzero loop-induced two-body scattering, including 10 neutral boson, 6 gluon fusion to two bosons, 3 gluon current, 3 gluon fusion to charged leptons and 12 neutrino channels |
 | 15 | Born plus finite virtual interference for ZZ to ZZ or hh, hh to hh, ZZ or Zh to neutrinos, and scattering of neutrino pairs |
+| 24 | Inclusive EW production of a massive charged pair through a single neutral current from neutrino beams |
 | 21 | Inclusive EW production of a different charged fermion pair from charged-lepton beams |
 
 The vanishing one-adjoint channels, three gluon-fusion neutrino pairs and
 the charge-reversal zeros AAAh, Ahhh and GGAh receive no survey. The
-other 221 four-point families lack a finite host observable. In particular,
+other 197 four-point families lack a finite host observable. In particular,
 a virtual correction with an uncanceled infrared pole must not be used as
 an NLO cross section.
 

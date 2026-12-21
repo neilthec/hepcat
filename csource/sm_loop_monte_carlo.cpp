@@ -50,8 +50,9 @@ channel describe(const model& sm,const std::vector<std::string>& incoming) {
         return {"neutral",field,{"Z",field,sm.antiparticle(field)},true};
     if (family=="ewpair" || (family=="gluonpair" && sm.particle(pair).mass!="0"))
         return {"pair_closed",pair,{pair,sm.antiparticle(pair),field,sm.antiparticle(field)},true};
-    if ((family=="neutralpair" || family=="exchangepair") && sm.particle(field).mass=="0")
-        return {family=="neutralpair"?"neutral_pair":"exchange_pair",pair,
+    if (family=="neutralpair" || (family=="gluonpair" && sm.particle(pair).mass=="0") ||
+        (family=="exchangepair" && sm.particle(field).mass=="0"))
+        return {family=="exchangepair"?"exchange_pair":"neutral_pair",pair,
                 {pair,sm.antiparticle(pair),field,sm.antiparticle(field)},true};
     // With only photons, scalars and zero or two gluons in this
     // four-boson singlet, reversing the charged loop cancels odd
@@ -117,7 +118,9 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
         throw std::runtime_error("Missing "+c.project+" SPINAS project for the host export");
     const auto x=model_ew_inputs(sm);
     const bool decay=c.legs.size()==3;
-    const bool inclusive=c.project=="pair_closed";
+    const bool charged_beam=c.project=="pair_closed";
+    const bool final_radiation=c.project=="neutral_pair" && sm.particle(c.legs[2]).mass!="0";
+    const bool inclusive=charged_beam || final_radiation;
     const bool charged=c.project=="charged";
     const bool strong=charged && sm.particle(c.legs[1]).color==3;
     info<<"{\n  \"status\": \"available\",\n  \"provider\": "<<std::quoted(c.project)
@@ -137,7 +140,8 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
     info<<"]},\n  \"widths\": 0,\n  \"pdf\": false,\n  \"energy_GeV\": "<<(decay?mass(sm,x,c.legs[0]):500)
         <<",\n  \"abs_cos_max\": "<<(decay||inclusive?1.:.8);
     if (c.project=="four_higgs") info<<",\n  \"sampling\": \"coherent-minus-loop\"";
-    if (inclusive) info<<",\n  \"minimum_pair_mass_GeV\": 400";
+    if (final_radiation) info<<",\n  \"radiation\": \"inclusive final pair\"";
+    if (charged_beam) info<<",\n  \"minimum_pair_mass_GeV\": 400";
     info<<"\n}\n";
 #ifdef HEPCAT_SM_HOST_ROOT
     const fs::path hosts=HEPCAT_SM_HOST_ROOT;

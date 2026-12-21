@@ -157,9 +157,16 @@ python3 tests/SM-1-loop-inventory/check-host-clients.py --build "$b" \
 
 The first check writes the SPINAS projects, verifies each manifest and
 removes successful exports. The second builds and runs representative
-clients. The third builds the event weights for all 104 available host
+clients. The third builds the event weights for all 128 available host
 exports, checks their signs and exercises the angular cut. It deletes
-successful builds after each case. This check samples the callback directly
+successful builds after each case. For the 49 scattering processes whose
+observable is a two-body loop square or a finite Born interference it checks
+one matched angle against the saved MadLoop data. It also tests three
+neutrino widths and [three native Higgs widths](../checks/sm-loop-native-widths.csv).
+The latter use MG5_aMC 3.8.1 and the model-1 benchmark parameters with
+zero widths. Use the native decay driver with 10 requested starting points,
+3 iterations and the seed in each row to repeat the survey. The other
+inclusive callbacks have separate radiation checks. This check samples the callback directly
 and requires neither integration package. For independent integrated
 comparisons use the [host instructions](../../Documentation/Source/SM-loop-hosts.md).
 These tests check reproducibility and execution. Signed amplitude

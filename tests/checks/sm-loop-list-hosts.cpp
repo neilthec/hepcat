@@ -34,6 +34,9 @@ int main(int argc,char** argv) try {
     check({"e","E","m","M"},true,"minimum_pair_mass_GeV");
     check({"ne","Ne","Z"},true,R"("legs": ["Z", "ne", "Ne"])");
     check({"Z","b","B"},true,"NLO EW + QCD inclusive");
+    check({"ne","Ne","m","M"},true,"inclusive final pair");
+    check({"ne","Ne","b","B"},true,"inclusive final pair");
+    check({"ne","Ne","e","E"},false,"infrared subtraction");
     check({"e","E"},false,"two-point");
     check({"G","G","ne","Ne"},false,"vanishes");
     // Test the host selection before incurring the cost of writing

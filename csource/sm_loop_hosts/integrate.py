@@ -211,16 +211,17 @@ def main(project):
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
     p.add_argument('--output', type=Path, default=project/'integration')
     decay = data['incoming_count'] == 1
-    inclusive = data['provider'] == 'pair_closed'
+    charged_beam = data['provider'] == 'pair_closed'
+    inclusive = charged_beam or data.get('radiation') == 'inclusive final pair'
     if not decay:
         p.add_argument('--points', type=int, default=200, help='Survey proposals per iteration')
         p.add_argument('--iterations', type=int, default=4)
         p.add_argument('--seed', type=int, default=8411)
         p.add_argument('--roots', type=float, default=data['energy_GeV'], help='CM energy in GeV')
-        if inclusive:
+        if charged_beam:
             p.add_argument('--min-pair-mass', type=float, default=data['minimum_pair_mass_GeV'],
                            help='Minimum invariant mass of the final pair, in GeV')
-        else:
+        elif not inclusive:
             p.add_argument('--cut', type=float, default=data['abs_cos_max'], help='Upper bound on |cos(theta)|')
     args = p.parse_args()
     if not (args.build_only or args.calchep or args.madgraph):
@@ -249,6 +250,9 @@ def main(project):
             p.error('Set --roots above both two-particle thresholds')
         if inclusive:
             args.cut = 1.
+            if math.isclose(args.roots, data['model']['mz'], rel_tol=1e-14):
+                p.error('Choose a CM energy away from the zero-width Z pole')
+        if charged_beam:
             if not 0 <= args.min_pair_mass < args.roots:
                 p.error('The minimum pair mass must be nonnegative and below the CM energy')
             low = max(args.min_pair_mass, sum(args.masses[2:]))

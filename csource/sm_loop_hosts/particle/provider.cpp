@@ -3,6 +3,9 @@
 #include "model.hpp"
 #include "sm_ew.hpp"
 #include HC_HEADER
+#ifdef HC_NEUTRAL_PAIR
+#include "sm_massive_photon.hpp"
+#endif
 #ifdef HC_CHARGED
 #include "inclusive.hpp"
 #endif
@@ -88,7 +91,24 @@ long double averaged(long double z, int part) {
     static exchange_pair_project::process p(sm,hc_key,hc_field);
 #endif
     p.set_kinematics(e*e,z);
-    return p.amp2()+p.result().virt.finite.real();
+    const auto& v=p.result().virt;
+#ifdef HC_NEUTRAL_PAIR
+    if constexpr (hc_m[2]>0) {
+        // One neutral s-channel at Born level. With both the photon
+        // and all orientations integrated, rotational invariance makes
+        // the final-state density proportional to the spin identity.
+        // Only its ratio to Born is needed, at the actual invariant s.
+        using namespace hepcat::sm_loop;
+        static const auto rad=evaluate_massive_photon_at(
+            sew_massive_photon(sm,hc_field,"Z"),sm,e*e,model_ew_inputs(sm));
+        const auto born=p.amp2();
+        if (!(rad.born>0 && std::abs(v.ir.real()+born*rad.real.single_pole/rad.born)
+              <1.e-8L*born && std::abs(rad.double_pole)<1.e-10L*rad.born))
+            throw std::runtime_error("Uncancelled final-pair photon pole");
+        return born*(1+rad.real.finite/rad.born)+v.finite.real();
+    }
+#endif
+    return p.amp2()+v.finite.real();
 #elif defined(HC_GLUON_FUSION)
     return gluon_fusion_project::process(sm,hc_key,e,z).amp2();
 #elif defined(HC_GLUON_CURRENT)
