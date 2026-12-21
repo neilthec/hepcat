@@ -58,6 +58,12 @@ distribution. A beam label lists the real flavor first.
 
 ## Printing a large amplitude
 
+The one-loop formula driver automatically uses compact LaTeX for large
+coefficients. It tests the size before printing, since ordinary source
+line breaks leave TeX with one long math list. The direct C++ method
+`latex()` still gives the expanded expression. The choice of typesetting
+leaves the numerical amplitude and the Mathematica export unchanged.
+
 The same spinor product or loop integral can enter many terms. To write
 each repeated expression once, use the compact methods of
 [`amp_expression`](../../csource/amp_expression.hpp). They leave the

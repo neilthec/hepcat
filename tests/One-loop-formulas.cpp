@@ -96,7 +96,11 @@ using hepcat::model;
 
 namespace {
 void print(const amp_expression& a,const std::string& fmt) {
-    if(fmt=="latex") std::cout<<a.latex()<<'\n';
+    // A wrapped line in the expanded representation is still one TeX
+    // math list. Bound large lists before converting the expression to text.
+    constexpr std::size_t expanded_tex_limit = 4096;
+    if(fmt=="latex") std::cout<<(a.leaf_count() > expanded_tex_limit ?
+                                a.latex_compact() : a.latex())<<'\n';
     else if(fmt=="mathematica") std::cout<<a.mathematica()<<'\n';
     else if(fmt=="plain") std::cout<<a.plain_text()<<'\n';
     else throw std::invalid_argument("Use plain, latex or mathematica for this coefficient");

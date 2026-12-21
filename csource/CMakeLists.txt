@@ -240,6 +240,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_ew_pair_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm ewpair.e.t.-+-+.photonic mathematica)
     set_tests_properties(sm_ew_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopEpsilon")
+    add_test(NAME sm_ew_pair_tex_rows COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm ewpair.e.l.-+-+.loop latex)
+    set_tests_properties(sm_ew_pair_tex_rows PROPERTIES PASS_REGULAR_EXPRESSION " &= ")
     add_test(NAME sm_leptonic_current_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm leptonic.e.m.-+-+.loop mathematica)
     set_tests_properties(sm_leptonic_current_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
