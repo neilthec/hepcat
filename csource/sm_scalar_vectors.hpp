@@ -14,9 +14,19 @@ struct scalar_vector_formula {
 };
 scalar_vector_formula sew_scalar_vectors(const model&,const std::string& vector,
     bool longitudinal,ew_sector=ew_sector::full);
+struct vector_triplet_formula {
+    std::string spin;
+    ew_sector sector;
+    amp_expression tree,proper,shift,loop;
+};
+// Z at rest. The outgoing W- moves along +z and W+ along -z.
+vector_triplet_formula sew_vector_triplet(const model&,const std::string& spin,
+                                          ew_sector=ew_sector::full);
 struct scalar_vector_result {
     ct_value proper,shift,total;
 };
 scalar_vector_result evaluate_scalar_vectors(const scalar_vector_formula&,const model&,ew_inputs);
+scalar_vector_result evaluate_vector_triplet(const vector_triplet_formula&,const model&,ew_inputs);
+void write_vector_triplet_spinas(const model&,const std::filesystem::path&);
 void write_scalar_vectors_spinas(const model&,const std::filesystem::path&);
 } // namespace hepcat::sm_loop

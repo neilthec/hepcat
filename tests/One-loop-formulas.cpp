@@ -492,6 +492,18 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if(name=="ct") return print(end.counterterm,fmt);
         throw std::invalid_argument("Choose tree, vertex, momentum or ct");
     }
+    if (field=="ZWW") {
+        std::istringstream source(part);
+        std::string spin,kind;
+        if (!std::getline(source,spin,'.') || !std::getline(source,kind))
+            throw std::invalid_argument("Use ZWW.zLL.loop or ZWW.xLy.proper");
+        const auto f=sew_vector_triplet(table,spin);
+        if (kind=="tree") return compact(f.tree,fmt);
+        if (kind=="proper") return compact(f.proper,fmt);
+        if (kind=="ct") return compact(f.shift,fmt);
+        if (kind=="loop") return compact(f.loop,fmt);
+        throw std::invalid_argument("Choose tree, proper, ct or loop");
+    }
     if (field=="hWW" || field=="hZZ") {
         std::istringstream source(part);
         std::string spin,kind;

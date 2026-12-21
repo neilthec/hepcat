@@ -128,13 +128,16 @@ struct spin_products {
     // After opening the charged spin sums, the cyclic product acts linearly
     // on the incoming dyad. The second coefficient multiplies an orthogonal
     // direction transverse to the loop as well as all the external dyads.
-    struct state { word u; P scalar,transverse; };
+    // Store the longitudinal part separately until the next contraction.
+    // This avoids forming powers of loop momentum which cancel identically.
+    struct state { word u; P scalar,transverse,longitudinal; };
     static state step(const Input& d,const position& p,const state& src) {
         const auto& a=*p.ends.at(0);
         const bool sa=a.field=="h",si=p.in=="h",so=p.out=="h";
-        const auto& u=src.u;
+        const auto u=src.longitudinal.terms.empty()?src.u:src.u+src.longitudinal*p.before;
         const word x(a.polarization);
         state v;
+        bool projected=false;
         if (p.ends.size()==1 && !sa && !si && !so) {
             const auto neutral=charged(a.field)?(charged(p.in)?p.out:p.in):a.field;
             const auto positive=charged(a.field) ? a.field=="W+" : p.in=="W+";
@@ -143,6 +146,17 @@ struct spin_products {
             const auto common=g*dot(x,p.before+p.after);
             v.u=common*u+(g*dot(x,u))*(k-p.before)-(g*dot(p.after+k,u))*x;
             v.transverse=common*src.transverse;
+            if (d.sm.particle(p.out).mass!="0" && !src.longitudinal.terms.empty()) {
+                // Q=P+k and V is the minimal cubic spin product above.
+                // Q.V(P) = g (k^2 X.Q - (X.k)(Q.k)). Both P and Q carry
+                // the same loop momentum. This identity needs no shell.
+                const auto base=common*src.u+(g*dot(x,src.u))*(k-p.before)
+                                      -(g*dot(p.after+k,src.u))*x;
+                const auto joined=g*(dot(k,k)*dot(x,p.after)-dot(x,k)*dot(p.after,k));
+                v.longitudinal=(R(-1)/sq(d.mass(p.out)))*
+                               (dot(p.after,base)+src.longitudinal*joined);
+                projected=true;
+            }
         } else if (p.ends.size()==2 && !sa && !si && !so && p.ends[1]->field!="h") {
             const auto& b=*p.ends[1];
             const word y(b.polarization);
@@ -178,8 +192,8 @@ struct spin_products {
             }
         }
         // The two symmetric spin sums give u - P(P,u)/m^2 on a massive link.
-        if (!so && d.sm.particle(p.out).mass!="0")
-            v.u=v.u-((R(1)/sq(d.mass(p.out)))*dot(p.after,v.u))*p.after;
+        if (!so && !projected && d.sm.particle(p.out).mass!="0")
+            v.longitudinal=(R(-1)/sq(d.mass(p.out)))*dot(p.after,v.u);
         return v;
     }
 
@@ -195,7 +209,7 @@ struct spin_products {
             for (const auto& p:path) u=step(d,p,u);
             if (scalar) trace+=u.scalar;
             else if (i==5) trace+=(P(R(-1))-R(2)*P::variable(5))*u.transverse;
-            else trace+=u.u.x[i];
+            else trace+=u.u.x[i]+u.longitudinal*path.back().after.x[i];
         }
         return trace;
     }

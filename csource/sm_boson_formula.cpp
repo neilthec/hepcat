@@ -118,6 +118,7 @@ struct symmetric_product {
     std::vector<Id> args;
     using counts=std::array<unsigned,4>;
     std::map<std::pair<counts,counts>,Id> cache;
+    bool chiral_triangle=false;
     Id contract(counts powers,counts index) {
         const auto key=std::make_pair(powers,index);
         if (auto it=cache.find(key);it!=cache.end()) return it->second;
@@ -130,7 +131,14 @@ struct symmetric_product {
             if (values.size()>7) throw std::domain_error("Tensor rank exceeds seven");
             if (values.size()<2) values.resize(2,a.integer(0));
             values.insert(values.end(),args.begin(),args.end());
-            return cache[key]=a.call(shifts.size()==1?"LoopPairB":"LoopPairC",values);
+            Id product=a.call(shifts.size()==1?"LoopPairB":"LoopPairC",values);
+            // In a closed chiral vector triangle two loop entries always
+            // enclose one vector insertion along the shorter arc. Close
+            // that pair before cutting the cyclic trace. Its two-component
+            // metric trace is -2 in four dimensions and 2-D after continuation.
+            if (chiral_triangle && index[0])
+                product=a.mul({product,a.exact(mpq_class(1,2)),a.add({a.atom("D"),a.integer(-2)})});
+            return cache[key]=product;
         }
         --powers[j];
         std::vector<Id> sum;
@@ -156,7 +164,7 @@ struct symmetric_product {
             // Up to a simple pole, t^(2q) contributes
             // (-1)^q (-2 epsilon)(2-2 epsilon)...(2q-2-2 epsilon).
             const unsigned q=p[4]/2;
-            if (p[4]%2 || (q && p[5])) continue;
+            if (p[4]%2 || (q && (p[5] || chiral_triangle))) continue;
             long factor=1;
             if (q) {
                 factor=2;
@@ -208,6 +216,8 @@ Id cubic_product(symbolic_input& d,const std::array<ends,3>& legs,
             path.push_back(std::move(pos));
         }
         moment.args.insert(moment.args.end(),masses.begin(),masses.end());
+        moment.chiral_triangle=t.loop.closed_fermion && corners.size()==3 &&
+            std::none_of(legs.begin(),legs.end(),[](const ends& leg){return leg.field=="h";});
         const auto p=t.loop.closed_fermion?transfer::matter(d,path):transfer::bosons(d,path);
         const auto weight=a.exact(mpq_class(t.sign(),16*t.loop.symmetry_divisor));
         total.push_back(a.mul({weight,a.pow(a.atom("Pi"),-2),moment.reduce(p)}));
@@ -248,6 +258,49 @@ scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vect
     return {vector,sector,expr(tree.id),expr(proper),expr(local.id),expr(a.add({proper,local.id}))};
 }
 
+
+namespace {
+using dyad_entries=std::array<scalar,4>;
+scalar inner(const dyad_entries& x,const dyad_entries& y) {
+    return scalar(.5L)*(x[0]*y[3]+x[3]*y[0]-x[1]*y[2]-x[2]*y[1]);
+}
+} // namespace
+
+vector_triplet_formula sew_vector_triplet(const model& sm,const std::string& spin,ew_sector sector) {
+    if (spin.size()!=3 || spin[0]=='L' || spin[1]=='z' || spin[2]=='z' ||
+        spin.find_first_not_of("xyzL")!=spin.npos || sector<ew_sector::bosons || sector>ew_sector::full)
+        throw std::invalid_argument("Use a neutral axis x,y,z and two charged axes x,y,L");
+    Algebra a(&sm.algebra());
+    scope context(a);
+    symbolic_input d(sm,a);
+    const auto m=d.mass("W+"),h=d.mass("Z"),E=h*scalar(.5L);
+    const auto k=d.imaginary()*scalar::get(a.call("Power",{(m*m-E*E).id,a.exact(mpq_class(1,2))}));
+    const dyad_entries q{E+k,0,0,E-k},r{E-k,0,0,E+k};
+    auto axis=[&](unsigned i)->dyad_entries {
+        switch (spin[i]) {
+        case 'x': return {0,1,1,0};
+        case 'y': return {0,-d.imaginary(),d.imaginary(),0};
+        case 'z': return {1,0,0,-1};
+        default: return i==1?dyad_entries{(k+E)/m,0,0,(k-E)/m}:
+                             dyad_entries{(k-E)/m,0,0,(k+E)/m};
+        }
+    };
+    const auto u=axis(0),x=axis(1),y=axis(2);
+    const std::array<ends,3> legs{{
+        {"Z",{h,0,0,h},u},{"W-",{-q[0],0,0,-q[3]},x},{"W+",{-r[0],0,0,-r[3]},y}}};
+    const auto proper=cubic_product(d,legs,{(h*h).id,(m*m).id,(m*m).id},sector);
+    const auto shape=inner(x,y)*(inner(q,u)-inner(r,u))+
+        scalar(2)*(inner(x,r)*inner(y,u)-inner(y,q)*inner(x,u));
+    const auto gz=scalar::get(d.input.vector_triplet("Z"));
+    const auto tree=gz*shape;
+    auto shift=[&](const char* key){return scalar::get(a.atom(key));};
+    const auto local=tree*(shift("DeltaWeak")+shift("DeltaCosine")+shift("DeltaWW")+
+                           scalar(.5L)*shift("DeltaZZ"))+scalar(.5L)*d.e*shape*shift("DeltaAZ");
+    auto expr=[&](Id id) {
+        return amp_expression(a,id,{sm.particle("Z").mass,sm.particle("W+").mass,sm.particle("W-").mass});
+    };
+    return {spin,sector,expr(tree.id),expr(proper),expr(local.id),expr(a.add({proper,local.id}))};
+}
 
 struct boson_formula::data {
     model sm;

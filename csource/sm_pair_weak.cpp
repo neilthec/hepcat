@@ -226,13 +226,15 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
     return evaluate_tensor_expression(formula,sm,in,s,z,{});
 }
 
-scalar_vector_result evaluate_scalar_vectors(const scalar_vector_formula& f,const model& sm,ew_inputs in) {
+template<class Formula>
+static scalar_vector_result evaluate_three_poles(const Formula& f,const model& sm,ew_inputs in,R s) {
     const auto sub=electroweak(sm,in).on_shell(f.sector);
     const std::map<std::string,ew_term> shifts{
+        {"DeltaWeak",sub.weak},{"DeltaCosine",sub.cosine},{"DeltaAZ",sub.az},
         {"DeltaZh",sub.hh},{"DeltaWW",sub.ww},{"DeltaZZ",sub.zz},{"DeltaV",sub.vev},
         {"DeltaMZ2",sub.mz2},{"DeltaMW2",sub.mw2}};
     const auto result=[&](const amp_expression& x) {
-        return evaluate_tensor_expression(x,sm,in,in.mh*in.mh,0,shifts);
+        return evaluate_tensor_expression(x,sm,in,s,0,shifts);
     };
     const auto born=result(f.tree);
     scalar_vector_result r;
@@ -241,5 +243,11 @@ scalar_vector_result evaluate_scalar_vectors(const scalar_vector_formula& f,cons
     r.total=result(f.loop);
     r.total.tree=born.finite;
     return r;
+}
+scalar_vector_result evaluate_scalar_vectors(const scalar_vector_formula& f,const model& sm,ew_inputs in) {
+    return evaluate_three_poles(f,sm,in,in.mh*in.mh);
+}
+scalar_vector_result evaluate_vector_triplet(const vector_triplet_formula& f,const model& sm,ew_inputs in) {
+    return evaluate_three_poles(f,sm,in,in.mz*in.mz);
 }
 } // namespace hepcat::sm_loop
