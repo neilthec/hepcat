@@ -260,7 +260,7 @@ def survey_diagnostics(output):
     with (output/'madloop_status.tsv').open('w') as stream:
         writer = csv.writer(stream, delimiter='\t', lineterminator='\n')
         writer.writerow(['grid', 'samples', 'iterations', 'madloop_calls', 'stability_unknown',
-                         'stable', 'unstable', 'exceptional', 'cuttools_quadruple'])
+                         'stable', 'rescued', 'exceptional', 'cuttools_quadruple'])
         for path in grids:
             result = path.read_text()
             row = result.splitlines()[0].split()
@@ -278,9 +278,11 @@ def survey_diagnostics(output):
             writer.writerow([str(path.parent.relative_to(output/'process/SubProcesses')),
                              row[3], row[5], counts('n_evals')[0], *status[1:5],
                              counts('u_return_code')[9]])
-            flagged += status[3] + status[4]
+            # In generated loop_matrix.f, H=3 means that a stability
+            # rescue succeeded. Only H=4 signals an unsuccessful rescue.
+            flagged += status[4]
     if flagged:
-        raise RuntimeError(f'MadLoop reported {flagged} unstable or exceptional calls. '
+        raise RuntimeError(f'MadLoop reported {flagged} exceptional calls after failed rescue. '
                            f'Check {output}/madloop_status.tsv before comparing rates.')
 
 

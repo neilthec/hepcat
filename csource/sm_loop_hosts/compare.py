@@ -54,6 +54,15 @@ def compare(hosts, native, expected=('n_calchep','MadEvent')):
     label = ' '.join(data['legs'][:i])+' -> '+' '.join(data['legs'][i:])
     tested = rates(hosts, label, unit, expected)
     ref, err, count = rates(native, label, unit, ('MG5_aMC',))['MG5_aMC']
+    with (native / 'madloop_status.tsv').open() as f:
+        grids = list(csv.DictReader(f, delimiter='\t'))
+        if not grids:
+            raise ValueError('Missing native stability records')
+        for grid in grids:
+            n = int(grid['madloop_calls'])
+            counts = [int(grid[k]) for k in ('stable','rescued','stability_unknown')]
+            if int(grid['exceptional']) or min(counts) < 0 or n <= 0 or sum(counts) != n:
+                raise ValueError('Incomplete MadLoop evaluation or unsuccessful rescue')
     report = native / 'comparison.tsv'
     with report.open('w') as out:
         writer = csv.writer(out, delimiter='\t', lineterminator='\n')

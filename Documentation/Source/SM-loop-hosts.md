@@ -235,8 +235,9 @@ python3 "$tool" "$d/integration" --reference "$d/integration/native"
 
 The native runner checks the compiled input parameters and requires a
 completed survey. It writes `madloop_status.tsv` with the generator's
-helicity evaluation and stability counts. Unstable or exceptional calls
-stop the comparison. A fixed precision calculation may report stability
+helicity evaluation and stability counts. MadLoop code H=3 means that the stability rescue
+succeeded. Code H=4 means that it failed. Failed rescues and incomplete
+records stop the comparison. A fixed precision calculation may report stability
 as unknown because it does not compare two orderings. Scattering defaults
 to automatic precision recovery. When running the independent part
 separately, `--precision double` or `--precision quadruple` selects a fixed
@@ -264,6 +265,12 @@ For \(gg\to\gamma\gamma\) at 500 GeV with the default angular
 cut, 12 starting points, 3 iterations and seed 8411 gave
 \(0.34945\pm0.03882\) fb in CalcHEP (36 calls) and
 \(0.37011\pm0.03079\) fb in MadEvent (66 accepted calls).
+The native survey with automatic precision recovery gave
+\(0.36642\pm0.01378\) fb in 365 samples (10 starting points, 3 iterations,
+seed 23451). Of 6,000 helicity calls, 2,459 were stable immediately
+and 3,541 were recovered in quadruple precision. No call failed.
+The differences are 0.41 and 0.11 combined standard errors.
+
 A diagnostic native run with `--precision double --points 160 --iterations 3`
 and a separate seed of 23451 gave \(0.38869\pm0.00364\) fb in 1135 calls.
 The differences are 1.01 and 0.60 combined standard errors. These short

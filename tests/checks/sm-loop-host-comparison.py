@@ -26,6 +26,8 @@ class Matching(unittest.TestCase):
                          model={'alpha_s':.1}, energy_GeV=500, seed=400)
         (self.host/'inputs.json').write_text(json.dumps(self.data))
         self.set_reference(seed=401)
+        (self.ref/'madloop_status.tsv').write_text(
+            'madloop_calls\tstable\trescued\tstability_unknown\texceptional\n20\t19\t1\t0\t0\n')
         header = 'process\thost\tvalue_pb\terror_pb\tcalls\n'
         (self.host/'rates.tsv').write_text(header+'G G -> A A\tn_calchep\t1.03\t0.03\t200\n'
                                           'G G -> A A\tMadEvent\t1.00\t0.01\t430\n')
@@ -75,10 +77,16 @@ class Matching(unittest.TestCase):
         survey_diagnostics(self.ref)
         record = (self.ref/'madloop_status.tsv').read_text().splitlines()[1].split()
         self.assertEqual(record[1:], ['200','3','20','0','20','0','0','3'])
-        for fail in ('0,0,19,1,0', '0,0,19,0,1'):
-            result.write_text(raw.replace('0,0,20,0,0',fail))
-            with self.assertRaises(RuntimeError):
-                survey_diagnostics(self.ref)
+        result.write_text(raw.replace('0,0,20,0,0','0,0,19,1,0'))
+        survey_diagnostics(self.ref)
+        with (self.ref/'madloop_status.tsv').open() as f:
+            status, = csv.DictReader(f, delimiter='\t')
+        self.assertEqual(status['rescued'], '1')
+        result.write_text(raw.replace('0,0,20,0,0','0,0,19,0,1'))
+        with self.assertRaises(RuntimeError):
+            survey_diagnostics(self.ref)
+        with self.assertRaises(ValueError):
+            self.read()
         result.write_text(raw.replace('200 0 3','200 0 1'))
         with self.assertRaises(RuntimeError):
             survey_diagnostics(self.ref)
