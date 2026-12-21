@@ -24,6 +24,7 @@ requires continuation. Controls are excluded by color.
 import argparse
 import csv
 import math
+from itertools import product
 from collections import Counter, defaultdict
 from pathlib import Path
 import subprocess
@@ -98,6 +99,49 @@ def continued(ledger):
     print(f"{len(fields)} closed families, {2*len(expected)} continued MadLoop records")
 
 
+def threshold_records(ledger):
+    """Check every generated numerator comparison on the two null branches."""
+    base = "tests/checks/threshold-madloop/"
+    fields = {"A A A": "aaa", "A G G": "agg", "A Z Z": "azz", "A h h": "ahh",
+              "A Ne ne": "ane", "A Nm nm": "anm", "A Nl nl": "anl"}
+    flavors = "udcsbt"
+    paths = {k: "zeros" for k in fields}
+    paths["G G G"] = "triplet"
+    for f in flavors:
+        paths[" ".join(sorted((f.upper(), "G", f)))] = "static"
+    for k, name in paths.items():
+        if base+name+".csv" not in ledger[k]["madloop"].split(","):
+            raise ValueError(f"Missing threshold data for {k}")
+    grids = defaultdict(set)
+    branches = ("square", "angle")
+    signs = (-1, 1)
+    for name in fields.values():
+        if name in ("azz", "ahh"):
+            axes = range(3 if name == "azz" else 1)
+            grids["zeros"].update(product([name], ["massive"], (-1, 0, 1), axes, axes))
+        else:
+            j, k = ((-1,), (1,)) if name.startswith("an") else (signs, signs)
+            grids["zeros"].update(product([name], branches, signs, j, k))
+    grids["triplet"].update(product(flavors, branches, signs, signs, signs))
+    grids["static"].update((f,) for f in flavors)
+    for file, expected in grids.items():
+        found = defaultdict(set)
+        with (ROOT / (base + file + ".csv")).open(encoding="utf-8", newline="") as stream:
+            for r in csv.DictReader(stream):
+                scale = float(r["mu"])
+                key = (r.get("process", r.get("field")),)
+                if file != "static":
+                    key += (r["branch"], int(r["h1"]), int(r["h2"]), int(r["h3"]))
+                if key in found[scale] or not all(math.isfinite(float(x)) for k, x in r.items()
+                                                  if k not in ("process", "field", "branch")):
+                    raise ValueError(f"Invalid threshold entry for {key}")
+                found[scale].add(key)
+        if (len(found) != 2 or max(found) != 2*min(found)
+                or any(points != expected for points in found.values())):
+            raise ValueError(f"Incomplete {file} threshold projections")
+    print(f"{len(paths)} threshold families, {2*sum(map(len, grids.values()))} MadLoop records")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inventory", type=Path)
@@ -148,6 +192,7 @@ def main():
           f"{sum(int(r['spin_slots']) for r in candidates)} external spin assignments")
     print(", ".join(f"{n} {key}" for key, n in sorted(kinematics.items())))
     continued(ledger)
+    threshold_records(ledger)
     if options.driver:
         for selector in sorted(selectors):
             check_selector(options.driver.resolve(), selector)

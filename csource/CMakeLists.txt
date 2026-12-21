@@ -713,6 +713,10 @@ if(BUILD_TESTING)
     add_test(NAME sm_neutral_decay COMMAND test_sm_neutral_decay "${HEPCAT_TEST_MODELS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
     add_test(NAME sm_mixed_two COMMAND test_sm_mixed_two "${HEPCAT_TEST_MODELS}")
+    add_executable(test_sm_threshold_loop ../tests/checks/threshold-madloop/check.cpp)
+    target_link_libraries(test_sm_threshold_loop PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_threshold_loop COMMAND test_sm_threshold_loop "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/threshold-madloop")
     add_executable(test_sm_model_two ../tests/checks/model-two-reference/check.cpp)
     target_link_libraries(test_sm_model_two PRIVATE hepcat_sm_loop)
     add_test(NAME sm_model_two COMMAND test_sm_model_two "${HEPCAT_TEST_MODELS}"
