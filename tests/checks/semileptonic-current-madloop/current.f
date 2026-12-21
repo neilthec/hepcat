@@ -1,0 +1,51 @@
+C     Positive outgoing transverse up-quark momentum. Outgoing quarks keep unequal masses.
+      PROGRAM CURRENT
+      USE avh_olo_forCutTools, ONLY: olo_onshell
+      IMPLICIT NONE
+      INCLUDE 'coupl.inc'
+      INCLUDE 'nsqso_born.inc'
+      INCLUDE 'nsquaredSO.inc'
+      REAL*8 ZERO, PMASS(4), P(0:3,4), ENERGY, C
+      REAL*16 E, K, Q, A, B, R, F, EF
+      PARAMETER (ZERO=0D0)
+      REAL*8 ANS(0:3,0:MAX(NSQSO_BORN,NSQUAREDSO))
+      REAL*8 ACC(0:NSQUAREDSO)
+      INTEGER STATUS, H, HELC(4,16)
+      COMMON/@PREFIX@HELCONFIGS/HELC
+      COMPLEX*32 PARTS(2)
+      COMMON/@PREFIX@MP_AMPS/PARTS
+      COMPLEX*32 YUK(2)
+      COMMON/YUKAWA_BORN/YUK
+      CALL SETPARA('param_card.dat')
+      INCLUDE 'pmass.inc'
+      A=PMASS(2)
+      B=PMASS(4)
+      F=PMASS(3)
+      WRITE(*,'(A,9ES28.17E3)') 'INPUT', PMASS,
+     $     MDL_MZ,MDL_MW,MDL_MH,MU_R,G
+      DO
+        READ(*,*,END=100) ENERGY,C
+        E=ENERGY
+        IF (E.LE.MAX(A,B+F)) STOP 1
+        K=(E-A)*(E+A)/(2*E)
+        EF=(E*E+F*F-B*B)/(2*E)
+        Q=SQRT((EF-F)*(EF+F))
+        R=SQRT(1-REAL(C,16)**2)
+        P(:,1)=(/DBLE(K),ZERO,ZERO,DBLE(K)/)
+        P(:,2)=(/DBLE(E-K),ZERO,ZERO,-DBLE(K)/)
+        P(:,3)=(/DBLE(EF),DBLE(Q*R),ZERO,DBLE(Q*C)/)
+        P(:,4)=(/DBLE(E-EF),-P(1:3,3)/)
+        CALL @PREFIX@SLOOPMATRIXHEL_THRES(P,-1,ANS,-1D0,ACC,STATUS)
+        CALL olo_onshell(1D-10)
+        CALL @PREFIX@SLOOPMATRIXHEL_THRES(P,-1,ANS,-1D0,ACC,STATUS)
+        WRITE(*,'(A,6ES28.17E3,I6)') 'ALL',ENERGY,C,ANS(0:3,0),STATUS
+        DO H=1,16
+          CALL @PREFIX@SLOOPMATRIXHEL_THRES(P,H,ANS,-1D0,
+     $         ACC,STATUS)
+          WRITE(*,'(A,4I4,4ES28.17E3,I6)') 'FIXED', HELC(:,H),
+     $         ANS(0:3,0),STATUS
+          WRITE(*,'(A,8ES39.27E3)') 'TREE', PARTS,YUK
+        ENDDO
+      ENDDO
+ 100  CONTINUE
+      END

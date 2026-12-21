@@ -41,10 +41,10 @@ struct transfer {
     symbolic::inputs d;
 
     // Upper column/row are a neutrino and its charged partner. Lower
-    // row/column are a second neutrino and its charged partner. The
+    // row/column are the two members of the outgoing doublet. The
     // two doublets may coincide if this is the exchanged pairing.
     const model_particle &n1,&f1,&n2,&f2;
-    S t,ac,ad,m1,m2,w,g;
+    S t,ac,ad,m1,m2,n,w,g;
     const spin& crossed;
     int sign;
     S U,V,transverse,parallel;
@@ -53,7 +53,7 @@ struct transfer {
              const model_particle& n2,const model_particle& f2,const spin& state,
              S invariant,S ac,S ad,bool exchange)
         :sm(sm),a(a),d(sm,a),n1(n1),f1(f1),n2(n2),f2(f2),t(invariant),ac(ac),ad(ad),
-         m1(a,d.mass(f1.name)),m2(a,d.mass(f2.name)),crossed(state),sign(exchange?-1:1) {
+         m1(a,d.mass(f1.name)),m2(a,d.mass(f2.name)),n(a,d.mass(n2.name)),crossed(state),sign(exchange?-1:1) {
         const S mw(a,d.mass("W+"));
         w=mw*mw;
         const auto first=d.coupling(n1,f1,"W-"),second=d.coupling(f2,n2,"W+");
@@ -77,23 +77,30 @@ struct transfer {
     // Internal field shifts cancel against their two end variations.
     // Neither a relative mass change on the external spinors nor a
     // change of the external kinematics is part of this variation.
+    S field(const model_particle& state,fermion_sector sector) const {
+        const auto x=sew_fermion(sm,state.name,sector);
+        return S(a,validation_detail::import_expression(a,x.left_ct));
+    }
+
     S shifted() const {
         const auto b=pair_detail::boson_transfer(a,sm,t);
         const auto f=pair_detail::matter_transfer(a,sm,t);
-        auto shift=[&](const std::string& name){
-            const auto x=sew_fermion(sm,name,fermion_sector::full);
-            return S(a,validation_detail::import_expression(a,x.left_ct));
-        };
-        const auto first=shift(n1.name)+shift(f1.name);
-        const auto wave=sign<0?first:(first+shift(n2.name)+shift(f2.name))/2;
+        constexpr auto ew=fermion_sector::electroweak;
+        const auto first=field(n1,ew)+field(f1,ew);
+        const auto wave=sign<0?first:(first+field(n2,ew)+field(f2,ew))/2;
         return transverse*(b.transverse+f.transverse)+parallel*(b.parallel+f.parallel)+
                tree()*wave;
     }
 
-    S vertex(bool upper) const {
+    S gluon() const {
+        constexpr auto qcd=fermion_sector::qcd;
+        return vertex(false,true)+tree()*(field(n2,qcd)+field(f2,qcd))/2;
+    }
+
+    S vertex(bool upper,bool gluon=false) const {
         auto get=[&](bool along){
             return pair_detail::transfer_vertex(sm,upper?f1.name:n2.name,
-                           upper?n1.name:f2.name,upper?"W+":"W-",along);
+                           upper?n1.name:f2.name,upper?"W+":"W-",along,gluon);
         };
         const auto proper=get(false),longitudinal=get(true);
         const auto& current=upper?crossed.initial:crossed.final;
@@ -123,7 +130,7 @@ struct transfer {
     // squared masses are independent of the crossing.
     S integral(const cycle& c,unsigned mask) const {
         const S A=c.links[0].mass2,B=c.links[1].mass2,x=c.upper_mass*c.upper_mass,y=c.lower_mass*c.lower_mass;
-        const S a0=0,b0=m1*m1,a1=c.crossed?m2*m2:S(0),b1=c.crossed?S(0):m2*m2;
+        const S a0=0,b0=m1*m1,a1=c.crossed?m2*m2:n*n,b1=c.crossed?n*n:m2*m2;
         std::vector<S> entries;
         switch(mask) {
         case 0: entries={a0,b0,a1,b1,t,c.crossed?ac:ad,A,x,B,y}; break;
@@ -165,7 +172,7 @@ struct transfer {
                 const S M(a,d.mass(hi));
                 return link{b.spin2==0,M*M,up,down,
                     second?up.divergence(m1,mx):up.divergence(mx,0),
-                    left?down.divergence(0,my):down.divergence(my,m2)};
+                    left?down.divergence(n,my):down.divergence(my,m2)};
             };
             const cycle c{cross,true,mx,my,{join(false),join(true)}};
             for (unsigned mask=0;mask<4;++mask) result=result+sign*integral(c,mask);

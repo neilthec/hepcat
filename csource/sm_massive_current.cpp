@@ -199,7 +199,8 @@ struct assemble {
 enum class current_mode { decay,neutral_exchange,charged_exchange,charged_divergence };
 
 massive_current_formula make_current(const model& sm,const std::string& field,
-                                     const std::string& partner,const std::string& boson,current_mode mode) {
+                                     const std::string& partner,const std::string& boson,current_mode mode,
+                                     bool gluon=false) {
     const bool exchange=mode!=current_mode::decay;
     const bool longitudinal=mode==current_mode::charged_divergence;
     const auto& f=sm.particle(field);
@@ -207,6 +208,9 @@ massive_current_formula make_current(const model& sm,const std::string& field,
     const bool scalar=boson=="h",neutral=field==partner;
     require(f.name==field && g.name==partner && f.spin2==1 && g.spin2==1 &&
             (f.mass!="0" || g.mass!="0"),"Expected a massive fermion current");
+    if (gluon)
+        require(exchange && !neutral && f.color==3 && g.color==3,
+                "The gluon projection requires a charged quark transition");
     const bool electromagnetic=boson=="A.+";
     require(mode==current_mode::neutral_exchange ? neutral && (boson=="Z" || electromagnetic) :
             neutral ? !exchange && (boson=="Z" || scalar) : (boson=="W+" || boson=="W-"),
@@ -245,7 +249,10 @@ massive_current_formula make_current(const model& sm,const std::string& field,
         const auto& y=sm.particle(second); // k-p
         if (r.spin2!=1) {
             require(x.spin2==1 && y.spin2==1,"Expected a fermion pair");
-            if (r.color!=1) return true;
+            if (gluon?r.color!=8:r.color!=1) return true;
+            // A singlet current is unchanged by the two color insertions
+            // up to the fundamental Casimir.
+            const auto color=gluon?ar.exact(mpq_class(4,3)):ar.integer(1);
             const bool vector=r.spin2==2,light=r.mass=="0";
             if (light && neutral) {
                 charge=coupling(f,f,first)[0];
@@ -262,7 +269,7 @@ massive_current_formula make_current(const model& sm,const std::string& field,
                     // matrix. A mass joins like ends, a momentum swaps them.
                     const auto mid=j^vector^t;
                     const auto last=mid^(!scalar)^l;
-                    weights[j]=ar.mul({left[last],center[mid],right[j],
+                    weights[j]=ar.mul({color,left[last],center[mid],right[j],
                             l?ar.integer(1):d.mass(x.name),t?ar.integer(1):d.mass(y.name)});
                 }
                 graph.append((longitudinal<<7)|(vector<<3)|(light<<2)|(l<<1)|t,
@@ -270,6 +277,7 @@ massive_current_formula make_current(const model& sm,const std::string& field,
                     mass2(r),mass2(y),mass2(x),weights);
             }
         } else {
+            if (gluon) return true;
             const bool xv=x.spin2==2,yv=y.spin2==2,xl=x.mass=="0",yl=y.mass=="0";
             const auto left=coupling(f,r,third);
             const auto right=coupling(g,r,second);
@@ -294,7 +302,7 @@ massive_current_formula make_current(const model& sm,const std::string& field,
         }
         return true;
     },options);
-    require(nf && nv,"Missing proper current insertions");
+    require(gluon?nf==1 && !nv:nf && nv,"Missing proper current insertions");
     auto expr=[&](Id i){return amp_expression(ar,i,{f.mass,g.mass,sm.particle(boson).mass});};
     auto end=[&](unsigned j) {
         auto born=expr(tree[j]);
@@ -333,8 +341,8 @@ massive_current_formula sew_massive_exchange(const model& sm,const std::string& 
 }
 massive_current_formula pair_detail::transfer_vertex(const model& sm,const std::string& field,
                                                      const std::string& partner,const std::string& boson,
-                                                     bool longitudinal) {
+                                                     bool longitudinal,bool gluon) {
     return make_current(sm,field,partner,boson,longitudinal?current_mode::charged_divergence:
-                                                    current_mode::charged_exchange);
+                                                    current_mode::charged_exchange,gluon);
 }
 } // namespace hepcat::sm_loop

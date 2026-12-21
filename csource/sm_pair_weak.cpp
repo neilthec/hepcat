@@ -125,13 +125,15 @@ ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inp
 }
 
 static ct_value evaluate_tensor_expression(const amp_expression& formula,const model& sm,ew_inputs in,
-                                          R s,R z,const std::map<std::string,ew_term>& shifts) {
+                                          R s,R z,const std::map<std::string,ew_term>& shifts,
+                                          std::optional<R> alpha_s={}) {
     if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
     Algebra a;
     const auto root=validation_detail::import_expression(a,formula);
     validation::parameters pars;
-    for (const auto& [key,x]:symbolic::bindings(sm,in)) pars[key]=x;
+    const auto values=alpha_s?symbolic::bindings(sm,in,*alpha_s):symbolic::bindings(sm,in);
+    for (const auto& [key,x]:values) pars[key]=x;
     pars["LoopS"]=s;
     pars["LoopCosTheta"]=z;
     pars["Pi"]=std::acos(-1.L);
@@ -224,6 +226,11 @@ static ct_value evaluate_tensor_expression(const amp_expression& formula,const m
 
 ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,R s,R z) {
     return evaluate_tensor_expression(formula,sm,in,s,z,{});
+}
+
+ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,
+                                      R s,R z,R alpha_s) {
+    return evaluate_tensor_expression(formula,sm,in,s,z,{},alpha_s);
 }
 
 static std::map<std::string,ew_term> three_pole_shifts(const model& sm,ew_inputs in,ew_sector sector) {

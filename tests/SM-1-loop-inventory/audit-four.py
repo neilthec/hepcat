@@ -99,6 +99,9 @@ def sample_rows(path, family):
                          "charged-pair-full-reference", "charged-pair-full-madloop"}:
                 if annihilation(row["beam"], row["field"]) != family:
                     continue
+            elif group.startswith("semileptonic-current-"):
+                if semileptonic(row["beam"], row["field"]) != family:
+                    continue
             elif group.startswith("leptonic-current-"):
                 i, j = row["beam"], row["field"]
                 if " ".join(sorted(("n"+i, i.upper(), "N"+j, j))) != family:
@@ -132,6 +135,15 @@ def sample_rows(path, family):
                 if family != "E T e t" or key != "eett":
                     continue
             yield row
+
+
+def semileptonic(beam, up):
+    if beam.isupper() != up.isupper():
+        raise ValueError("Inconsistent lepton and quark charges")
+    down = {"u": "d", "c": "s", "t": "b"}[up.lower()]
+    nu = ("N" if beam.isupper() else "n") + beam.lower()
+    return " ".join(sorted((nu, beam.swapcase(), up.swapcase(),
+                            down.upper() if beam.isupper() else down)))
 
 
 def annihilation(beam, field):

@@ -12,7 +12,7 @@ bridge_factors matter_transfer(Algebra&,const model&,projection_scalar);
 bridge_factors boson_transfer(Algebra&,const model&,projection_scalar);
 massive_current_formula transfer_vertex(const model&,const std::string& field,
                                        const std::string& partner,const std::string& boson,
-                                       bool longitudinal);
+                                       bool longitudinal,bool gluon=false);
 exchange_pair_expression charged_exchange(const model&,const std::string& beam,
                                           const std::string& field,std::array<int,4> h);
 } // namespace hepcat::sm_loop::pair_detail

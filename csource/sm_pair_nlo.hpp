@@ -18,6 +18,9 @@ pair_nlo_expression sew_pair_nlo(const model&,const std::string& beam,
 // infrared simple poles remain separate. All charged masses are positive.
 ct_value evaluate_pair_nlo_expression(const amp_expression&,const model&,ew_inputs,
                                        long double s,long double cosine);
+// Explicit strong coupling for a virtual coefficient with a gluon.
+ct_value evaluate_pair_nlo_expression(const amp_expression&,const model&,ew_inputs,
+                                       long double s,long double cosine,long double alpha_s);
 
 struct pair_nlo_result {
     long double born{};
