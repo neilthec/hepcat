@@ -1,4 +1,5 @@
 #include "sm_static_moment.hpp"
+#include "sm_static_kernel.hpp"
 #include "loop_sewing.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_gluon_cut.hpp"

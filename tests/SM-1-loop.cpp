@@ -43,6 +43,7 @@
 // Append exchange-pair --spinas DIR for neutrinos and their charged partners.
 // Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
+// Append static-gluon --spinas DIR for massive quark color currents at k^2=0.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
 // Append cubic-zeros --spinas DIR for exact spin and color exclusions.
 // Append radiative-higgs --spinas DIR for h -> AA, GG and ZA.
@@ -57,6 +58,7 @@
 #include "sm_radiative_higgs.hpp"
 #include "sm_three_zero.hpp"
 #include "sm_static_spinas.hpp"
+#include "sm_static_gluon.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_leptonic_current.hpp"
@@ -463,6 +465,14 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_pair_gluon_spinas(sm,argv[4]);
             std::cout<<"One-gluon corrections to lepton annihilation, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="static-gluon") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use static-gluon --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_static_gluon_spinas(sm,argv[4]);
+            std::cout<<"Static color currents, SPINAS and symbolic Laurent amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="static-moments") {

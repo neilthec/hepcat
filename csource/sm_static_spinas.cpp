@@ -1,4 +1,5 @@
 #include "sm_static_spinas.hpp"
+#include "sm_static_kernel.hpp"
 #include "sm_linked_spinas.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include <set>
@@ -17,37 +18,13 @@ std::vector<std::string> static_charged_fields(const model& sm) {
 }
 
 static_current static_spinors(const model& sm,const static_moment_formula& f) {
-    Algebra a(&sm.algebra());
-    symbolic::inputs d(sm,a);
-    const auto& p=sm.particle(f.field);
-    const auto q=d.coupling(p,p,"A.+").first;
-    const auto m=d.mass(f.field);
-    auto u=[&](int leg,int end,int index) {
-        return a.call("LoopWave",{a.integer(leg),a.integer(1+end),a.integer(1+index)});
-    };
-    auto matrix=[&](const char* name,bool bar,int i,int j) {
-        // adj(X) interchanges the diagonal and negates the off-diagonal.
-        const int row=bar?1-j:i,col=bar?1-i:j;
-        const auto x=a.call(name,{a.integer(3),a.integer(1+row),a.integer(1+col)});
-        return bar && i!=j?a.mul({a.integer(-1),x}):x;
-    };
-    std::vector<Id> vector,magnetic;
-    // With P R=mL and L' P'=m R', the two-component Gordon identity
-    // turns 2m V(a) - 2 (p,a) S into k adj(a) and adj(k) a.
-    for (int b:{0,1}) for (int i:{0,1}) for (int j:{0,1}) {
-        vector.push_back(a.mul({u(2,b,i),matrix("LoopPolarization",b,i,j),u(1,1-b,j)}));
-        for (int k:{0,1}) magnetic.push_back(a.mul({u(2,b,i),matrix("LoopP",b,i,k),
-                        matrix("LoopPolarization",!b,k,j),u(1,b,j)}));
-    }
-    const auto factor=validation_detail::import_expression(a,f.total);
-    const std::vector<std::string> masses{p.mass,p.mass,"0"};
-    return {{a,a.mul({q,a.add(vector)}),masses},
-            {a,a.mul({q,a.exact(mpq_class(1,2)),a.pow(m,-1),factor,a.add(magnetic)}),masses}};
+    return static_detail::project(sm,f.field,"A.+",f.charge_loop,f.total);
 }
 
 namespace {
 constexpr auto header=R"cpp(#pragma once
 #include "sm_static_spinas.hpp"
+#include "sm_static_kernel.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include <spinas.h>
 #include <stdexcept>

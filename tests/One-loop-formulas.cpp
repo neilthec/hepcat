@@ -41,6 +41,7 @@
 #include "sm_radiative_higgs.hpp"
 #include "sm_three_zero.hpp"
 #include "sm_static_spinas.hpp"
+#include "sm_static_gluon.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_leptonic_current.hpp"
@@ -154,6 +155,19 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         }
         const auto x=sew_pair_gluon(table,beam,q,helicity);
         return compact(kind=="born"?x.born:x.loop,fmt);
+    }
+    if (field=="staticgluon") {
+        const auto dot=part.find('.');
+        if (dot==part.npos) throw std::invalid_argument("Use staticgluon.u.F2 or staticgluon.t.loop");
+        const auto f=sew_static_gluon(table,part.substr(0,dot));
+        const auto which=part.substr(dot+1);
+        if (which=="F2") return compact(f.total,fmt);
+        if (which=="F1") return compact(f.charge_loop,fmt);
+        if (which=="abelian") return compact(f.abelian,fmt);
+        if (which=="adjoint") return compact(f.adjoint,fmt);
+        if (which=="loop") return compact(static_gluon_spinors(table,f).loop,fmt);
+        if (which=="born") return compact(static_gluon_spinors(table,f).born,fmt);
+        throw std::invalid_argument("Use F2, F1, abelian, adjoint, loop or born");
     }
     if (field=="static") {
         const auto dot=part.find('.');
