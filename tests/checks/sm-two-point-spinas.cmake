@@ -26,11 +26,15 @@ file(APPEND "${src}/CMakeLists.txt"
     "target_link_libraries(verify PRIVATE two-core)\n"
     "add_executable(exchange \"${CMAKE_CURRENT_LIST_DIR}/sm-gluon-cut.cpp\")\n"
     "target_compile_definitions(exchange PRIVATE CHECK_SPINAS_TWO)\n"
-    "target_link_libraries(exchange PRIVATE two-core)\n")
+    "target_link_libraries(exchange PRIVATE two-core)\n"
+    "add_executable(independent \"${CMAKE_CURRENT_LIST_DIR}/model-two-reference/check.cpp\")\n"
+    "target_compile_definitions(independent PRIVATE CHECK_SPINAS_TWO)\n"
+    "target_link_libraries(independent PRIVATE two-core)\n")
 checked("${CMAKE_COMMAND}" -S "${src}" -B "${src}/build" -DCMAKE_BUILD_TYPE=Release
     "-DSPINAS_ROOT=${SPINAS_ROOT}" "-DHEPCAT_BUILD=${HEPCAT_BUILD}")
 checked("${CMAKE_COMMAND}" --build "${src}/build" --parallel 2)
 checked("${src}/build/two-run" "${root}/models")
 checked("${src}/build/verify" "${root}/models")
 checked("${src}/build/exchange" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}/gluon-cut-madloop/gauge.csv")
+checked("${src}/build/independent" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}/model-two-reference/two.csv")
 file(REMOVE_RECURSE "${src}")
