@@ -471,7 +471,8 @@ if(BUILD_TESTING)
     add_test(NAME sm_pair_gluon_neutrino_madloop COMMAND test_sm_pair_gluon "${HEPCAT_TEST_MODELS}"
         --madloop-neutrino "${decay_checks}/pair-gluon-madloop")
     add_test(NAME sm_static_moment COMMAND test_sm_static_moment "${HEPCAT_TEST_MODELS}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/static-magnetic-reference/reference.csv")
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/static-magnetic-reference/reference.csv"
+        "${decay_checks}/static-madloop/moments.csv")
     add_test(NAME sm_three_zero COMMAND test_sm_three_zero "${HEPCAT_TEST_MODELS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
     add_test(NAME sm_neutral_decay COMMAND test_sm_neutral_decay "${HEPCAT_TEST_MODELS}"

@@ -37,6 +37,35 @@ template<class F> void rejected(F call) {
     try {call();} catch(const std::invalid_argument&) {return;}
     throw std::logic_error("Accepted a singular input");
 }
+void spacelike_limit(const model& sm,const char* file) {
+    std::ifstream input(file);
+    std::string line;
+    check(std::getline(input,line) &&
+          line=="field,mass,ew_re,ew_im,gluon_re,gluon_im,ew_spread,gluon_spread",
+          "Missing MadLoop spacelike extrapolations");
+    auto pars=validation::model_parameters(sm);
+    const auto fields=static_charged_fields(sm);
+    std::set<string> remaining(fields.begin(),fields.end());
+    R ew=0,qcd=0;
+    while (std::getline(input,line)) {
+        std::replace(line.begin(),line.end(),',',' ');
+        std::istringstream row(line);
+        string name;
+        R m,a,b,c,d,u,v;
+        check(bool(row>>name>>m>>a>>b>>c>>d>>u>>v) && remaining.erase(name)==1 &&
+              (row>>std::ws).eof(),"Bad or duplicate MadLoop entry");
+        near(pars.at(sm.particle(name).mass),m,"MadLoop mass");
+        const auto x=evaluate_static_moment(sew_static_moment(sm,name),sm);
+        const R e=std::abs(x.total-x.gluon-C(a,b)),g=std::abs(x.gluon-C(c,d));
+        check(e<1.e-12L && g<1.e-12L && u>=0 && u<1.e-12L && v>=0 && v<1.e-12L,
+              "Unstable or inconsistent spacelike limit for "+name);
+        ew=std::max(ew,e);
+        qcd=std::max(qcd,g);
+    }
+    check(remaining.empty() && input.eof(),"Incomplete spacelike limit");
+    std::cout<<"MadLoop spacelike limits, maximum absolute EW difference "<<ew
+             <<", QCD "<<qcd<<'\n';
+}
 void moments() {
     const R pi=std::acos(-1.L);
     near(static_moment_integral(1,1,0,1,1),1.L/6,"Constant denominator");
@@ -127,7 +156,7 @@ void spinors(const model& sm,const static_moment_formula& f,R m,R eQ,C F2) {
 } // namespace
 
 int main(int argc,char** argv) try {
-    check(argc==3,"Supply model directory and independent moment reference");
+    check(argc==3 || argc==4,"Supply model directory and independent moment reference");
     moments();
     const model sm(argv[1],1,"SM",4);
     const auto fields=static_charged_fields(sm);
@@ -168,6 +197,7 @@ int main(int argc,char** argv) try {
         check(f.charge_loop.plain_text()=="0" && std::abs(x.charge_vertex)>0,"Charge subtraction");
     }
     check(remaining.empty() && input.eof(),"Missing reference field");
+    if (argc==4) spacelike_limit(sm,argv[3]);
     rejected([&]{sew_static_moment(sm,"ne");});
     std::cout<<"Nine Feynman magnetic projections and 216 complex spin tests. Maximum scaled error "
              <<maximum<<", maximum charge residual "<<charge_error<<'\n';

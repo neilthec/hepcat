@@ -29,5 +29,6 @@ checked("${CMAKE_COMMAND}" -S "${src}" -B "${src}/build" -DCMAKE_BUILD_TYPE=Rele
     "-DSPINAS_ROOT=${SPINAS_ROOT}" "-DHEPCAT_BUILD=${HEPCAT_BUILD}")
 checked("${CMAKE_COMMAND}" --build "${src}/build" --parallel 2)
 checked("${src}/build/moment-run" "${root}/models")
-checked("${src}/build/compare" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}/static-magnetic-reference/reference.csv")
+checked("${src}/build/compare" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}/static-magnetic-reference/reference.csv"
+    "${CMAKE_CURRENT_LIST_DIR}/static-madloop/moments.csv")
 file(REMOVE_RECURSE "${src}")

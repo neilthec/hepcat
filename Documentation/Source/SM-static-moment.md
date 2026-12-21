@@ -84,5 +84,12 @@ The [independent Feynman check](../../tests/checks/static-magnetic-reference)
 integrates the full magnetic coefficients, including photon attachments
 to both the charged vector and the partner. The electromagnetic coefficient
 includes QCD for quarks. There is no physical on-shell MadLoop three-leg
-rate at this invariant. A finite-transfer scattering comparison would
-require separating the other contributions before taking a limit.
+rate at this invariant.
+The [separate MadLoop check](../../tests/checks/static-madloop/README.md)
+uses elastic scattering to isolate the target vertex. It extracts the
+difference of magnetic and electric spin projections at seven nonzero
+spacelike transfers, then extrapolates the difference to zero. It
+retains the original CutTools diagnostics alongside a binary128 COLLIER
+reduction of the MadLoop numerator for the light masses. This is a check
+of the magnetic coefficient, including its absorptive part. It does
+not test the full elastic scattering amplitude.
