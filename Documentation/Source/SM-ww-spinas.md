@@ -6,13 +6,14 @@ the elementary interactions of model 1, diagonal quark mixing, real pole
 masses and zero widths.
 
 The generated project computes the Born amplitude from SPINAS spinors. It
-links to HEPCAT for three separate virtual contributions. The default
+links to HEPCAT for four separate virtual contributions. The default
 returns [closed fermion loops](SM-ww-closed.md) with their counterterms.
 Use `--current` for the [open charged current](SM-ww-current.md),
-and `--neutral` for the [incoming neutral vertex and shifts](SM-ww-neutral.md).
-The two open currents retain their poles. We still need the other
-virtual contributions and real radiation for the electroweak
-correction. Fixed-angle results are matrix elements before flux and
+`--neutral` for the [incoming neutral vertex and shifts](SM-ww-neutral.md)
+and `--outgoing` for the [proper bosonic vertices](SM-ww-outgoing.md).
+These three terms retain their poles. The electroweak cross section
+also requires the boxes and the subtraction and integration of
+[real photon emission](../../tests/checks/ew-ww-real/). Fixed-angle results are matrix elements before flux and
 phase space. The optional angular integral includes both factors and
 is available only for the finite closed-fermion contribution.
 
@@ -142,6 +143,12 @@ a new event invalidates all saved spin amplitudes. The
 [neutral test](../../tests/checks/sm-ww-neutral.cpp) checks the generated
 client at all 324 electron-beam spins and compares the complex
 interference projections with MadLoop.
+
+Use `ww-run --outgoing models 500 0.3` to evaluate the [bosonic W pair
+vertices](SM-ww-outgoing.md). The corresponding calls are
+`process.outgoing_amp(h)`, `process.outgoing_interference()` and
+`process.outgoing_result()`. They share the event set by
+`set_kinematics` or `set_momenta`.
 
 ## Where SPINAS enters
 

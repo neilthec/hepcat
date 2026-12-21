@@ -482,15 +482,25 @@ class formatter {
             if (count==2 && n.head=="LoopPairMassLog") name=tex?"L_{m}":"Lm";
             // Coefficient indices refer to shifts 1,...,N-1. Use the
             // standard 0 for a scalar and 00 for the metric projection.
-            if (count==9 && n.head=="LoopPairC") {
-                mpq_class i,j,k;
-                if (algebra.number(n.args[0],i) && algebra.number(n.args[1],j) && algebra.number(n.args[2],k)
-                    && (k==1 || k==2) && ((i==-1 && j==-1) ||
-                        ((i==1 || i==2) && (j==1 || j==2)))) {
-                    std::string label=(i==-1?"00":i.get_str()+j.get_str())+k.get_str();
-                    std::vector<std::string> args;
-                    for (size_t t=3;t<count;++t) args.push_back(render(n.args[t]).text);
-                    return {(tex?"C_{"+label+"}\\left(":"C"+label+"(")+join(args,",")+(tex?"\\right)":")")};
+            if (n.head=="LoopPairB" || n.head=="LoopPairC" || n.head=="LoopPairD") {
+                const int legs=n.head.back()-'A'+1;
+                const int rank=int(count)-legs*(legs+1)/2;
+                if (rank>=3 && rank<=6) {
+                    std::string label;
+                    int zeros=0;
+                    for (int t=0;t<rank;++t) {
+                        mpq_class x;
+                        if (!algebra.number(n.args[t],x) || x.get_den()!=1) break;
+                        if (x==-1 && t==zeros) {label+="0";++zeros;}
+                        else if (x>=1 && x<legs) label+=x.get_str();
+                        else break;
+                    }
+                    if (int(label.size())==rank && zeros%2==0) {
+                        std::vector<std::string> args;
+                        for (size_t k=rank;k<count;++k) args.push_back(render(n.args[k]).text);
+                        return {std::string(1,n.head.back())+(tex?"_{"+label+"}\\left(":label+"(")
+                                +join(args,",")+(tex?"\\right)":")")};
+                    }
                 }
             }
             if ((count==5 && n.head=="LoopPairB") || (count==8 && n.head=="LoopPairC") ||

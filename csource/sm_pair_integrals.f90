@@ -25,23 +25,25 @@ subroutine hepcat_pair_init() bind(C)
   call SetDeltaUV_cll(0._rk)
 end subroutine
 
-function hepcat_pair_tensor(n,degree,inv,m2,mu2,table) result(status) bind(C)
+function hepcat_pair_tensor(n,degree,inv,m2,mu2,table,dense) result(status) bind(C)
   use iso_c_binding
   use collier
   use hepcat_pair_precision
   implicit none
-  integer(c_int), value :: n,degree
+  integer(c_int), value :: n,degree,dense
   real(c_long_double), intent(in) :: inv(n*(n-1)/2), m2(n)
   real(c_long_double), value :: mu2
-  real(c_long_double), intent(out) :: table(2,4,0:16)
+  real(c_long_double), intent(out) :: table(2,4,0:*)
   integer(c_int) :: status
   integer :: mode, error, pass, i, j, at(3)
   real(rk) :: olduv, oldir, duv, dir1, dir2
   real(rk), parameter :: pi=acos(-1._rk), shift=16._rk
   complex(rk) :: s(n*(n-1)/2), masses(0:n-1)
-  complex(rk) :: coeff(0:1,0:2,0:2,0:2,0:2), uv(0:1,0:2,0:2,0:2)
-
-  complex(rk) :: tri(0:1,0:3,0:3,0:2), utri(0:1,0:3,0:3)
+  ! The first tensor index counts contracted pairs. Each other
+  ! index counts occurrences of one independent momentum shift.
+  complex(rk) :: coeff(0:degree/2,0:degree,0:merge(degree,0,n>=3),0:merge(degree,0,n>=4),0:2)
+  complex(rk) :: uv(0:degree/2,0:degree,0:merge(degree,0,n>=3),0:merge(degree,0,n>=4))
+  integer :: pairs, a1, a2, a3, width
 
   s=cmplx(inv,kind=rk)
   masses=cmplx(m2,kind=rk)
@@ -56,23 +58,18 @@ function hepcat_pair_tensor(n,degree,inv,m2,mu2,table) result(status) bind(C)
   call SetMuIR2_cll(real(mu2,rk))
   call SetDeltaUV_cll(0._rk)
   status=0
-  table=0
+  coeff=0
+  uv=0
   do pass=0,2
     call SetDeltaIR_cll(merge(shift,0._rk,pass==1),merge(shift,0._rk,pass==2))
     call InitEvent_cll()
     select case(n)
     case(2)
-      call B_cll(coeff(:,:,0,0,pass),uv(:,:,0,0),s,masses,2)
+      call B_cll(coeff(:,:,0,0,pass),uv(:,:,0,0),s,masses,degree)
     case(3)
-      if (degree==3) then
-        call C_cll(tri(:,:,:,pass),utri,s,masses,3)
-        coeff(:,:,:,0,pass)=tri(:,0:2,0:2,pass)
-        uv(:,:,:,0)=utri(:,0:2,0:2)
-      else
-        call C_cll(coeff(:,:,:,0,pass),uv(:,:,:,0),s,masses,2)
-      end if
+      call C_cll(coeff(:,:,:,0,pass),uv(:,:,:,0),s,masses,degree)
     case(4)
-      call D_cll(coeff(:,:,:,:,pass),uv,s,masses,2)
+      call D_cll(coeff(:,:,:,:,pass),uv,s,masses,degree)
     end select
     call GetErrFlag_cll(error)
     status=min(status,error)
@@ -84,12 +81,25 @@ function hepcat_pair_tensor(n,degree,inv,m2,mu2,table) result(status) bind(C)
   call SetMuUV2_cll(olduv)
   call SetMode_cll(mode)
   if (status/=0) return
+  if (dense/=0) then
+    width=degree+1
+    do a3=0,merge(degree,0,n>=4)
+      do a2=0,merge(degree-a3,0,n>=3)
+        do a1=0,degree-a3-a2
+          do pairs=0,(degree-a1-a2-a3)/2
+            call save_entry(pairs+(degree/2+1)*(a1+width*(a2+width*a3)),pairs,a1,a2,a3)
+          end do
+        end do
+      end do
+    end do
+    return
+  end if
   if (degree==3) then
     do i=0,1
-      call save_coeff(11+i,utri(1,1-i,i),tri(1,1-i,i,:))
+      call save_entry(11+i,1,1-i,i,0)
     end do
     do i=0,3
-      call save_coeff(13+i,utri(0,3-i,i),tri(0,3-i,i,:))
+      call save_entry(13+i,0,3-i,i,0)
     end do
   end if
   call save_entry(0,0,0,0,0)

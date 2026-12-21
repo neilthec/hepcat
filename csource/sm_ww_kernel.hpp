@@ -91,7 +91,7 @@ input<T> inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
 template<class T> struct point {
     using mat=dyad<T>;
     T s,scalar,photon,z,nu,higgs,born;
-    mat Q,R,K,X,Y,A,Z,J;
+    mat Q,R,K,X,Y,A,Z,J,dual_z;
     static T dot(mat a,mat b) {return (a.a*b.d+a.d*b.a-a.b*b.c-a.c*b.b)/2;}
     point(const input<T>& d,T transfer,T cosine,ww_spins h):s(transfer) {
         using std::sqrt;
@@ -124,6 +124,7 @@ template<class T> struct point {
         // Keep the divergence of the incident weak product at the
         // triangle. Only the elementary W pair has K.J identically zero.
         A=(1/s)*A;
+        dual_z=(1/(s-z2))*Z;
         Z=(1/(s-z2))*(Z-(dot(Z,K)/z2)*K);
         const mat t=states.p-Q;
         nu=-d.gw2*line.sandwich(0,0,Y*t.adj()*X)/dot(t,t);

@@ -37,4 +37,15 @@ pair_tensor pair_integrals(const std::vector<long double>& invariants,
                            const std::vector<long double>& squared_masses,
                            long double mu,bool cubic_triangle=false);
 
+// A symmetric coefficient. Index 0 counts metric pairs, indices
+// 1 to 3 count the respective chords. Ranks up to six are supported.
+using pair_indices=std::array<unsigned,4>;
+struct pair_moments {
+    unsigned legs{},rank{};
+    std::vector<pair_laurent> values;
+    const pair_laurent& at(pair_indices) const;
+};
+pair_moments tensor_moments(const std::vector<long double>& invariants,
+                            const std::vector<long double>& squared_masses,
+                            long double mu,unsigned rank);
 } // namespace hepcat::sm_loop

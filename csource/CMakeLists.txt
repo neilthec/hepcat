@@ -53,7 +53,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
     sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp sm_pair_vertex.cpp
-    sm_pair_closed.cpp sm_ww_formula.cpp sm_ww_current_formula.cpp sm_ww_neutral_formula.cpp sm_ww_spinas.cpp sm_pair_nlo_formula.cpp sm_pair_weak_symbolic.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp
+    sm_pair_closed.cpp sm_ww_formula.cpp sm_ww_current_formula.cpp sm_ww_neutral_formula.cpp sm_ww_outgoing_formula.cpp sm_ww_real.cpp sm_ww_spinas.cpp sm_pair_nlo_formula.cpp sm_pair_weak_symbolic.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp
     sm_pair_boson_vertex_formula.cpp sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
@@ -83,7 +83,7 @@ if(HEPCAT_QED_NLO OR HEPCAT_SM_PAIR)
 endif()
 if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
-        sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+        sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -211,6 +211,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_ww_neutral_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm wwneutral.e.-+00.photon mathematica)
     set_tests_properties(sm_ww_neutral_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairC")
+    add_test(NAME sm_ww_outgoing_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm wwoutgoing.e.-+00.photon mathematica)
+    set_tests_properties(sm_ww_outgoing_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairC")
     add_test(NAME sm_ww_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm ww.e.-+00.born mathematica)
     set_tests_properties(sm_ww_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopCosTheta")
@@ -273,6 +276,12 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
         add_test(NAME sm_ww_neutral_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ww --neutral)
         set_tests_properties(sm_ww_neutral_cli PROPERTIES PASS_REGULAR_EXPRESSION "-0.141488")
+        add_executable(test_sm_ww_outgoing ../tests/checks/sm-ww-outgoing.cpp)
+        target_link_libraries(test_sm_ww_outgoing PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_ww_outgoing COMMAND test_sm_ww_outgoing "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+        add_test(NAME sm_ww_outgoing_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ww --outgoing)
+        set_tests_properties(sm_ww_outgoing_cli PROPERTIES PASS_REGULAR_EXPRESSION "-0.17281483")
         add_executable(test_sm_ww_closed ../tests/checks/sm-ww-closed.cpp)
         target_link_libraries(test_sm_ww_closed PRIVATE hepcat_sm_pair)
         add_test(NAME sm_ww_closed COMMAND test_sm_ww_closed "${HEPCAT_TEST_MODELS}"
@@ -811,4 +820,16 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/check-charged-blocks.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/.." "$<TARGET_FILE:hepcat-reconstruct-charged>")
     endif()
+endif()
+
+add_executable(hepcat-ww-real ../tests/checks/ew-ww-real/generate.cpp)
+target_link_libraries(hepcat-ww-real PRIVATE hepcat_sm_loop)
+
+add_executable(hepcat-sm-loop-inventory ../tests/SM-1-loop-inventory/inventory.cpp)
+target_link_libraries(hepcat-sm-loop-inventory PRIVATE hepcat_loop_sewing)
+if(BUILD_TESTING)
+    foreach(beam e m l)
+        add_test(NAME sm_ww_real_${beam} COMMAND hepcat-ww-real "${HEPCAT_TEST_MODELS}" ${beam} --check)
+    endforeach()
+    add_test(NAME sm_loop_inventory COMMAND hepcat-sm-loop-inventory "${HEPCAT_TEST_MODELS}" --check)
 endif()

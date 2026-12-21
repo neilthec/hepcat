@@ -20,7 +20,10 @@ file(APPEND "${src}/CMakeLists.txt"
     "target_link_libraries(current PRIVATE ww-core)\n"
     "add_executable(neutral \"${CMAKE_CURRENT_LIST_DIR}/sm-ww-neutral.cpp\")\n"
     "target_compile_definitions(neutral PRIVATE CHECK_WW_SPINAS)\n"
-    "target_link_libraries(neutral PRIVATE ww-core)\n")
+    "target_link_libraries(neutral PRIVATE ww-core)\n"
+    "add_executable(outgoing \"${CMAKE_CURRENT_LIST_DIR}/sm-ww-outgoing.cpp\")\n"
+    "target_compile_definitions(outgoing PRIVATE CHECK_WW_SPINAS)\n"
+    "target_link_libraries(outgoing PRIVATE ww-core)\n")
 run_checked("${CMAKE_COMMAND}" -S "${src}" -B "${build}" -DCMAKE_BUILD_TYPE=Release
     "-DSPINAS_ROOT=${SPINAS_ROOT}" "-DHEPCAT_BUILD=${HEPCAT_BUILD}")
 run_checked("${CMAKE_COMMAND}" --build "${build}" --parallel 2)
@@ -30,6 +33,8 @@ run_checked("${build}/ww-run" --current "${root}/models" 500 0.3)
 run_checked("${build}/current" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
 run_checked("${build}/ww-run" --neutral "${root}/models" 500 0.3)
 run_checked("${build}/neutral" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
+run_checked("${build}/ww-run" --outgoing "${root}/models" 500 0.3)
+run_checked("${build}/outgoing" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
 run_checked("${build}/verify" "${root}/models" "${CMAKE_CURRENT_LIST_DIR}")
 
 # A changed mass in an internal loop requires a new export.

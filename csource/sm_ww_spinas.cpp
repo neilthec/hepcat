@@ -57,6 +57,7 @@ void emit(std::ostream& out,const std::string& beam,ew_inputs in,ww_spinas_detai
 #include "sm_ww_spinas.hpp"
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
+#include "sm_ww_outgoing.hpp"
 #include "model.hpp"
 #include <spinas.h>
 #include <algorithm>
@@ -118,7 +119,9 @@ class pair : public spinas::process {
     std::optional<ww_current> current_;
     std::optional<ww_current_result> event_;
     std::optional<ww_neutral> neutral_;
+    std::optional<ww_outgoing> outgoing_;
     std::optional<ww_neutral_result> neutral_event_;
+    std::optional<ww_outgoing_result> outgoing_event_;
     std::array<cdouble,36> born_{};
     long double s_{},z_{};
 
@@ -156,6 +159,7 @@ class pair : public spinas::process {
         loop_.reset();
         event_.reset();
         neutral_event_.reset();
+        outgoing_event_.reset();
         const auto m=in_.mw;
         if (!(std::isfinite(s) && s>4*m*m && s>4*w.mass*w.mass && std::abs(z)<1
               && s!=in_.mz*in_.mz && s!=in_.mh*in_.mh))
@@ -196,6 +200,7 @@ class pair : public spinas::process {
         loop_.reset();
         event_.reset();
         neutral_event_.reset();
+        outgoing_event_.reset();
         for (auto p:{a,b,q,r}) if (!(p[0]>0))
             throw std::invalid_argument("Require future-directed external momenta");
         for (int j=0;j<4;++j)
@@ -249,9 +254,17 @@ class pair : public spinas::process {
         return *neutral_event_;
     }
     ct_value neutral_amp(spin h) {return neutral_result().helicity(h).loop;}
+    const ww_outgoing_result& outgoing_result() {
+        require_point();
+        if (!outgoing_) outgoing_.emplace(sm_,beam,in_);
+        if (!outgoing_event_) outgoing_event_=outgoing_->evaluate(s_,z_);
+        return *outgoing_event_;
+    }
+    ct_value outgoing_amp(spin h) {return outgoing_result().helicity(h).loop;}
 
     ct_value current_interference() {return interfere(current_result());}
     ct_value neutral_interference() {return interfere(neutral_result());}
+    ct_value outgoing_interference() {return interfere(outgoing_result());}
 
   private:
     template<class Event> ct_value interfere(const Event& event) {
@@ -281,9 +294,10 @@ int main(int argc,char** argv) try {
     const bool rate=argc>1 && std::string(argv[1])=="--rate";
     const bool current=argc>1 && std::string(argv[1])=="--current";
     const bool neutral=argc>1 && std::string(argv[1])=="--neutral";
-    const int first=rate || current || neutral?2:1;
+    const bool outgoing=argc>1 && std::string(argv[1])=="--outgoing";
+    const int first=rate || current || neutral || outgoing?2:1;
     if (argc<=first || argc>first+3)
-        throw std::invalid_argument("Usage: ww-run [--current|--neutral] models [energy_GeV [cosine]]\n"
+        throw std::invalid_argument("Usage: ww-run [--current|--neutral|--outgoing] models [energy_GeV [cosine]]\n"
                                     "       ww-run --rate models [energy_GeV [order]]");
     auto number=[](const char* arg) {
         std::size_t used=0;
@@ -310,11 +324,11 @@ int main(int argc,char** argv) try {
     const auto z=argc>first+2?number(argv[first+2]):.3L;
     m.set_kinematics(E*E,z);
     const ww_project::spin h{-1,1,0,0};
-    if (current || neutral) {
-        const auto a=current?m.current_amp(h):m.neutral_amp(h);
-        const auto b=current?m.current_interference():m.neutral_interference();
+    if (current || neutral || outgoing) {
+        const auto a=current?m.current_amp(h):neutral?m.neutral_amp(h):m.outgoing_amp(h);
+        const auto b=current?m.current_interference():neutral?m.neutral_interference():m.outgoing_interference();
         std::cout<<std::setprecision(16)
-           <<(current?"Open charged current":"Incoming neutral end")<<". Includes on-shell shifts. Partial virtual result.\n"
+           <<(outgoing?"Proper bosonic W vertices":current?"Open charged current with shifts":"Incoming neutral end with shifts")<<". Partial virtual result.\n"
            <<"Beam "<<ww_project::beam<<", W- W+, energy "<<E<<" GeV, cos(theta) "<<z<<"\n"
            <<"Born amplitude (-,+,0,0)          "<<m.amp(h)<<"\n"
            <<"UV pole                           "<<a.uv<<"\n"

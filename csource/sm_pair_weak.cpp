@@ -132,6 +132,7 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
     pars["Pi"]=std::acos(-1.L);
     moment_detail::evaluate reader{a,pars,s,in.scale*in.scale,{},{}};
     std::map<std::vector<R>,pair_tensor> cache;
+    std::map<std::vector<R>,pair_moments> higher;
     std::map<std::pair<R,R>,std::array<V::number,2>> triangles;
     reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
         if (head=="LoopPairJ0" || head=="LoopPairJLog" ||
@@ -149,23 +150,40 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
             return moment_detail::term{x};
         }
         const int n=head=="LoopPairB"?2:head=="LoopPairC"?3:4;
-        const bool cubic=n==3 && args.size()==9;
-        const int offset=cubic?3:2;
+        const int offset=int(args.size())-n*(n+1)/2;
         const int split=offset+n*(n-1)/2;
-        if (int(args.size())!=split+n || (cubic && (args[0]==0 || args[1]==0 ||
-            (args[2]!=1 && args[2]!=2))) || args[0]<-1 || args[0]>=n || args[1]<-1 || args[1]>=n ||
-            args[0]!=std::floor(args[0]) || args[1]!=std::floor(args[1]) ||
-            ((args[0]<0)!=(args[1]<0)) || (args[0]==0 && args[1]!=0))
-            throw std::invalid_argument("Malformed tensor moment");
-        const int i=int(args[0]),j=int(args[1]);
+        if (offset<2 || offset>6) throw std::invalid_argument("Malformed tensor rank");
         std::vector<R> key(args.begin()+offset,args.end());
-        if (cubic) key.push_back(3); // keep old two-index calls at rank two
-        auto [it,fresh]=cache.try_emplace(key);
-        if (fresh) it->second=pair_integrals({args.begin()+offset,args.begin()+split},
-                                             {args.begin()+split,args.end()},in.scale,cubic);
-        const auto& t=it->second;
-        const auto& c=cubic?(i<0?t.metric_vector.at(int(args[2])-1):t.cubic.at(i+j+int(args[2])-3)):
-                      i<0?t.metric:i==0?t.scalar:j==0?t.vector.at(i-1):t.tensor.at(i-1).at(j-1);
+        const auto& c=[&]() -> const pair_laurent& {
+            if (offset>2) {
+                pair_indices index{};
+                int i=0;
+                while (i+1<offset && args[i]==-1 && args[i+1]==-1) {
+                    i+=2;
+                    ++index[0];
+                }
+                for (;i<offset;++i) {
+                    if (!(args[i]>=1 && args[i]<n && args[i]==std::floor(args[i])))
+                        throw std::invalid_argument("Malformed symmetric tensor index");
+                    ++index[unsigned(args[i])];
+                }
+                auto& t=higher[key];
+                if (t.rank<unsigned(offset))
+                    t=tensor_moments({args.begin()+offset,args.begin()+split},
+                                     {args.begin()+split,args.end()},in.scale,unsigned(offset));
+                return t.at(index);
+            }
+            if (args[0]<-1 || args[0]>=n || args[1]<-1 || args[1]>=n ||
+                args[0]!=std::floor(args[0]) || args[1]!=std::floor(args[1]) ||
+                ((args[0]<0)!=(args[1]<0)) || (args[0]==0 && args[1]!=0))
+                throw std::invalid_argument("Malformed tensor moment");
+            const int i=int(args[0]),j=int(args[1]);
+            auto [it,fresh]=cache.try_emplace(key);
+            if (fresh) it->second=pair_integrals({args.begin()+offset,args.begin()+split},
+                                                {args.begin()+split,args.end()},in.scale);
+            const auto& t=it->second;
+            return i<0?t.metric:i==0?t.scalar:j==0?t.vector.at(i-1):t.tensor.at(i-1).at(j-1);
+        }();
         if (c.double_pole!=V::number{}) throw std::domain_error("Unexpected double pole for massive external pairs");
         return moment_detail::term{c.finite,c.uv,c.ir,0,true};
     };

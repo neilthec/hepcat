@@ -1,0 +1,120 @@
+# Model 1 at one loop, two through four particles
+
+This inventory answers which amplitudes must be checked. It counts possible
+products of the elementary spinor amplitudes before their spin and color
+contractions, loop integration and renormalization. A nonempty list can sum
+to zero. A successful inventory test certifies **enumeration only**.
+
+## Reproduce the inventory
+
+From the checkout root, use a C++17 compiler and the
+[native build dependencies](../../csource/README.md).
+
+```sh
+b=tests/results/loop-build
+out=tests/results/sm-loop-inventory
+cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build "$b" --target hepcat-sm-loop-inventory -j2
+"$b/hepcat-sm-loop-inventory" models "$out"
+ctest --test-dir "$b" -R '^sm_loop_inventory$' --output-on-failure
+python3 -B tests/SM-1-loop-inventory/verify.py "$out"
+```
+
+The last command is an independent counting test using the standard
+library and the [marked tree check](../checks/loop-inventory/reference.py).
+It first enumerates all species assignments conserving electric charge and
+the six doublet numbers separately. These are the symmetries of the
+diagonal mixing model. It checks tree support, color exclusions, crossings
+and spin labels. For each family it opens the loop at a marked pair of ends
+and counts every way of joining them. After accounting for rotations and
+reversals, the counts must agree with C++ for each loop length, as must the
+numbers of closed fermion loops and products with weight 1/2.
+
+## Coverage
+
+The C++ program reads elementary [model 1](../../models/prtcls1.mdl),
+including all charged fermion masses. There are 30 interacting fields
+counting each antiparticle separately when distinct. The two helicities
+of the photon belong to one field, as do the two gluon helicities. The
+graviton has no interaction in the model. We scan every multiset of these
+fields, with repeated fields allowed. For a given multiset we retain each
+momentum label separately during sewing.
+
+| Legs | Multisets scanned | Single adjoint excluded | Candidates | With tree support | Without tree support | Amputated products | External spin assignments |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 465 | 3 | 20 | n/a | n/a | 142 | n/a |
+| 3 | 4,960 | 13 | 71 | 54 | 17 | 682 | 566 |
+| 4 | 40,920 | 37 | 297 | 257 | 40 | 37,806 | 4,467 |
+
+The three tables retain the 53 excluded families as controls. A single
+external gluon with no other colored leg cannot form a color singlet.
+The independent check counts 39,932 products including 1,302 in these
+controls. Other possible zeros remain in the inventory. Tree support
+means an allowed interaction or joining of two cubic products. It does
+not imply a nonvanishing Born amplitude for each helicity or color.
+For instance, a comparison of the interference with the Born amplitude
+cannot test the equal-helicity four-gluon loop.
+
+* **Two points.** The 20 candidates are the 12 fermion pairs, `A A`,
+  `A Z`, `Z Z`, `W+ W-`, `h h`, `G G`, `A h` and `Z h`. They are
+  functions of the momentum squared, including mixing. Scalar-vector
+  terms require an explicit contraction or cancellation test. The controls
+  `A G`, `G Z` and `G h` each have six products before the color trace.
+* **Three points.** Each candidate has a proper loop product. Of the 71
+  families, 39 allow a decay above threshold at the model masses.
+  Kinematic availability alone cannot decide whether the amplitude vanishes.
+* **Four points.** There are 1,553 distinct two-to-two crossings and
+  119 open decay assignments before spin selection. A proper-vertex scan
+  alone misses six families. The two gluons with a charged lepton pair
+  or a neutrino pair of any one generation require a composite branch.
+  All six remain candidates.
+
+## Read the generated tables
+
+Join the files on the space-separated `family` in all-incoming order.
+Do not count a crossed process as a second independent analytic amplitude.
+
+* `families.tsv` gives the family, tree support and possible external and
+  internal photon-Z substitutions on trees. These last two flags mark
+  where to check [field and parameter counterterms](../../Documentation/Source/SM-counterterms.md).
+  They give no numerical coefficient. Include the appropriate diagonal
+  shifts as well. A tree-free process such as `A Z h` can still receive a
+  mixing term from `Z Z h`.
+  `links1` through `links4` sum to `amputated`. A contact with its two
+  open ends joined can contribute to `links1`. `proper` counts the subset
+  with no composite branch. `external_leg` and `one_point` are separate
+  counts excluded from `amputated`. Count a one-point insertion first to
+  avoid double counting. Handle external field factors and the chosen
+  one-point subtraction in renormalization.
+* `spins.tsv` lists each incoming spin assignment for three and four
+  legs. The photon and gluon signs appear in the process names.
+  `twice_helicities` also labels the two massive fermion spins, three
+  massive vector spins and the allowed neutrino or antineutrino helicity.
+  The two-point functions have no external helicity grid.
+* `crossings.tsv` gives every distinct initial multiset, including inverse
+  reactions. `incoming_indices` lists one-based positions in `family`,
+  so `13` selects the first and third legs. The other particles are
+  conjugated on crossing. Use the HEPCAT spinor crossing convention before
+  computing physical helicities. Two-to-two scattering is possible at high
+  enough energy. For a decay or fusion the single mass must exceed the sum
+  on the other side. Threshold and closed channels remain analytic targets.
+
+## What has been tested elsewhere
+
+The following references identify existing separate checks and what they
+cover. No row of the inventory inherits a numerical pass from them.
+
+| Sector | Existing scope and boundaries |
+|---|---|
+| Two points | [Fermions](../../Documentation/Source/SM-fermion-loops.md) and [electroweak bosons](../../Documentation/Source/SM-ew.md) supply self-energies and subtractions. The [MadLoop input check](../checks/ew-madloop/README.md) probes counterterms. This leaves the full momentum dependence, scalar-vector zeros and colored functions to check separately. |
+| Three points | [Higgs decays into two neutral vectors](../checks/sm-loop-madloop/README.md) and [massive currents](../checks/massive-ew-madloop/README.md) have dedicated benchmarks. Check the actual masses in each reference. Include closed channels through analytic or crossed tests when a decay cannot be generated. |
+| Four points | [Higgs scattering](../checks/fermion-madloop/README.md) has a signed virtual check. [Distinct charged pairs](../../Documentation/Source/SM-pair-nlo.md) cover electroweak corrections with massive lepton beams. [W production](../../Documentation/Source/SM-ww-spinas.md) has separate contributions. A [selected vertex comparison](../checks/ew-ww-outgoing-madloop/README.md) does not establish the complete virtual amplitude. The [four-gluon check](../../Documentation/Source/SM-gluon-box.md) with massless flavors cannot close the massive quark case. |
+
+For a finished family, retain the symbolic coefficients, subtraction
+convention and generated SPINAS evaluation. Check the independent
+reference at matching masses, couplings, widths, helicities, color and
+kinematics. Keep the pole coefficients distinct from the finite part.
+Where the tree vanishes, compare a signed amplitude or the leading
+loop square and label which was tested. A loop square cannot fix the
+phase. Phase-space integration with real radiation and infrared
+subtraction is an additional test of an observable.

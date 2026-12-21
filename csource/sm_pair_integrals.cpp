@@ -7,7 +7,7 @@
 
 extern "C" void hepcat_pair_init();
 extern "C" int hepcat_pair_tensor(int,int,const long double*,const long double*,
-                                  long double,long double*);
+                                  long double,long double*,int);
 
 namespace hepcat::sm_loop {
 namespace pair_detail {
@@ -15,10 +15,8 @@ void pair_absorptive_cut(pair_tensor&,const std::vector<long double>&,
                          const std::vector<long double>&);
 }
 
-pair_tensor pair_integrals(const std::vector<long double>& s,
-                           const std::vector<long double>& m2,long double mu,bool cubic_triangle) {
-    if (cubic_triangle && m2.size()!=3)
-        throw std::invalid_argument("Cubic moments require a triangle");
+static void check_integral(const std::vector<long double>& s,
+                           const std::vector<long double>& m2,long double mu) {
     const auto n=m2.size();
     if (n<2 || n>4 || s.size()!=n*(n-1)/2)
         throw std::invalid_argument("Expected bubble, triangle or box invariants and masses");
@@ -30,12 +28,49 @@ pair_tensor pair_integrals(const std::vector<long double>& s,
     for (auto x:s)
         if (!std::isfinite(x)) throw std::invalid_argument("Expected finite pair invariants");
 
+}
+
+const pair_laurent& pair_moments::at(pair_indices a) const {
+    const auto [m,x,y,z]=a;
+    if (2*m+x+y+z>rank || (legs<4 && z) || (legs<3 && y))
+        throw std::invalid_argument("Invalid symmetric moment");
+    return values.at(m+(rank/2+1)*(x+(rank+1)*(y+(rank+1)*z)));
+}
+
+pair_moments tensor_moments(const std::vector<long double>& s,const std::vector<long double>& m2,
+                            long double mu,unsigned rank) {
+    check_integral(s,m2,mu);
+    if (rank<2 || rank>6) throw std::invalid_argument("Expected tensor rank two through six");
+    const auto n=unsigned(m2.size());
+    unsigned size=rank/2+1;
+    for (unsigned j=1;j<n;++j) size*=rank+1;
+    std::vector<long double> v(size*8);
+    {
+        const auto lock=integrals::lock_collier(hepcat_pair_init);
+        const int error=hepcat_pair_tensor(n,rank,s.data(),m2.data(),mu*mu,v.data(),1);
+        if (error) throw std::runtime_error("Tensor integral error "+std::to_string(error));
+    }
+    for (auto x:v) if (!std::isfinite(x)) throw std::domain_error("Nonfinite tensor integral");
+    pair_moments out{n,rank,{}};
+    for (unsigned i=0;i<size;++i) {
+        const auto* z=v.data()+8*i;
+        out.values.push_back({{z[0],z[1]},{z[2],z[3]},{z[4],z[5]},{z[6],z[7]}});
+    }
+    return out;
+}
+
+pair_tensor pair_integrals(const std::vector<long double>& s,
+                           const std::vector<long double>& m2,long double mu,bool cubic_triangle) {
+    if (cubic_triangle && m2.size()!=3)
+        throw std::invalid_argument("Cubic moments require a triangle");
+    check_integral(s,m2,mu);
+    const auto n=m2.size();
     // Each independent coefficient occupies four complex slots. The
     // Fortran bridge fills only the lower triangle, row by row.
     long double values[17*8]{};
     {
         const auto lock=integrals::lock_collier(hepcat_pair_init);
-        const int error=hepcat_pair_tensor(int(n),cubic_triangle?3:2,s.data(),m2.data(),mu*mu,values);
+        const int error=hepcat_pair_tensor(int(n),cubic_triangle?3:2,s.data(),m2.data(),mu*mu,values,0);
         if (error) throw std::runtime_error("COLLIER coefficient error "+std::to_string(error));
     }
     for (auto x:values)

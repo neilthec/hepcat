@@ -23,7 +23,8 @@ For two open lines see [electroweak four-fermion scattering](../Documentation/So
 [SPINAS output for both beams](../Documentation/Source/SM-pair-spinas.md).
 For external W bosons, see [closed fermion loops in W pair production](../Documentation/Source/SM-ww-closed.md),
 [the open charged current](../Documentation/Source/SM-ww-current.md),
-[the incoming neutral vertex and shifts](../Documentation/Source/SM-ww-neutral.md)
+[the incoming neutral vertex and shifts](../Documentation/Source/SM-ww-neutral.md),
+[the outgoing vertices and real photon emission](../Documentation/Source/SM-ww-outgoing.md)
 and [the generated W pair project](../Documentation/Source/SM-ww-spinas.md).
 The [open-line example](../Documentation/Source/SM-open-line.md) derives
 the neutral and charged current QCD corrections, includes real radiation,
