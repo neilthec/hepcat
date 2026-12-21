@@ -169,6 +169,45 @@ spin-averaged Born square. The table compares internal reference
 checks. No disagreement with a separate program is folded into the
 reference data.
 
+## A charge and spin check on the saved tables
+
+From the checkout root, with only the Python 3 standard library, run
+
+~~~sh
+python3 -B tests/checks/charged-decay-madloop/audit-spins.py
+~~~
+
+[The script](audit-spins.py) reads the restored-shell helicity tables,
+[the external top residues](residues.md) and the independent
+[two-component Feynman amplitudes](../charged-decay-reference/).
+For each allowed spin with nonzero Born amplitude it compares the
+complex single pole and finite coefficient using
+
+$$
+\frac{2 B^* V}{2 |B|^2}=\frac{V}{B}.
+$$
+
+The spin rotation and common color weight cancel in this ratio.
+Using the Born square for that spin makes the check sensitive to a
+small helicity amplitude, even when other spins dominate the sum.
+For each external top or antitop the electroweak comparison adds
+$i\,\operatorname{Im}(\delta Z_L^F-\delta Z_L^U)/2$ to the MadLoop
+finite ratio. The script reverses the antitop daughter order to
+match the signed reference.
+
+All 1,384 nonzero spin slots cover 276 signed coefficients at two scales.
+The largest absolute difference in either ratio was
+$9.78\times10^{-15}$ or less. The regression limit is $5\times10^{-13}$.
+For the 312 slots excluded by angular momentum or neutrino chirality,
+the script checks the Born square and both complex interferences
+directly to $10^{-24}$ GeV$^2$. There is no division by a small
+numerical residual in a forbidden spin slot.
+
+This is a consistency check of the saved reference calculations.
+It does not run MadLoop or HEPCAT. A common amplitude phase cancels
+in the ratio. Interference alone cannot determine the loop amplitude
+where the tree vanishes.
+
 ## Reproduction
 
 Use the [same MG5_aMC 3.8.1 installation and
