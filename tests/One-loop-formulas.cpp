@@ -33,6 +33,7 @@
 #include "qed_loop_formula.hpp"
 #include "qed_loop_symbolic.hpp"
 #include "sm_boson_formula.hpp"
+#include "sm_two_point_spinas.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
@@ -115,6 +116,7 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="two") return compact(two_point_formula(table,part),fmt);
     if (field=="ww" || field=="wwcurrent" || field=="wwneutral" || field=="wwoutgoing" || field=="wwvirtual") {
         std::istringstream source(part);
         std::string beam,spin,piece;

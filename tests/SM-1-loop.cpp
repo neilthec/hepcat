@@ -33,6 +33,7 @@
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
+// Append two --spinas DIR for all model-1 two-point products and symbolic formulas.
 // Append ew for the two-point calculation and its on-shell counterterms.
 // For summed squared amplitudes and widths, append aa, gg or za and optionally
 // mh mw mz vev alpha alpha_s mt mb mc ms mu md me mmu mtau (masses in GeV).
@@ -48,6 +49,7 @@
 #include "sm_charged_pair.hpp"
 #include "sm_pair_spinas.hpp"
 #include "sm_ww_spinas.hpp"
+#include "sm_two_point_spinas.hpp"
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
 #include "sm_ww_outgoing.hpp"
@@ -386,6 +388,14 @@ void four_fermions(const hepcat::model& sm) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc>2 && std::string(argv[2])=="two") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use two --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_two_point_spinas(sm,argv[4]);
+            std::cout<<"Two-point SPINAS project, LaTeX and Mathematica formulas in "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="ww") {
             using namespace hepcat::sm_loop;
             const hepcat::model sm(argv[1],1,"SM",4);

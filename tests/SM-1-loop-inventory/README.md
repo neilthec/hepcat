@@ -99,6 +99,23 @@ Do not count a crossed process as a second independent analytic amplitude.
   enough energy. For a decay or fusion the single mass must exceed the sum
   on the other side. Threshold and closed channels remain analytic targets.
 
+## Audit individual families
+
+[two-point.tsv](two-point.tsv) records 20 candidate two-point functions
+and three single-adjoint checks. Use the [two-point project](../../Documentation/Source/SM-two-point.md)
+to regenerate the symbolic expressions and compile the SPINAS checks.
+Two-point insertions have no standalone scattering rate.
+
+[three-point.tsv](three-point.tsv) includes 71 candidates and 13 color
+controls. Of the candidates, 39 have open decay kinematics, 24 are at
+threshold and eight are kinematically closed. The audit checks the
+inventory counts and source paths. Supplying a driver also exercises
+the indicated symbolic selectors.
+
+~~~sh
+python3 -B tests/SM-1-loop-inventory/audit-three.py tests/results/sm-loop-inventory
+~~~
+
 ## What has been tested elsewhere
 
 The following references identify existing separate checks and what they

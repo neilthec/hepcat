@@ -59,7 +59,8 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
-    sm_higgs_formula.cpp sm_boson_formula.cpp)
+    sm_higgs_formula.cpp sm_boson_formula.cpp
+    sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)
 add_executable(hepcat-loop-formulas ../tests/One-loop-formulas.cpp)
 target_link_libraries(hepcat-loop-formulas PRIVATE hepcat_qed_loop hepcat_sm_loop)
@@ -432,6 +433,22 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_ew PRIVATE hepcat_sm_loop)
     add_test(NAME sm_ew_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ew)
     add_test(NAME sm_ew COMMAND test_sm_ew "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+    foreach(t mixed-two gluon-cut gluon-quark-vacuum)
+        string(REPLACE "-" "_" name "sm_${t}")
+        add_executable(test_${name} "../tests/checks/sm-${t}.cpp")
+        target_link_libraries(test_${name} PRIVATE hepcat_sm_loop)
+    endforeach()
+    add_test(NAME sm_mixed_two COMMAND test_sm_mixed_two "${HEPCAT_TEST_MODELS}")
+    add_test(NAME sm_gluon_cut COMMAND test_sm_gluon_cut "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/gluon-cut-madloop/gauge.csv")
+    add_test(NAME sm_gluon_quark_vacuum COMMAND test_sm_gluon_quark_vacuum "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/gluon-quark-vacuum-madloop/vacuum.csv")
+    if(SPINAS_ROOT)
+        add_test(NAME sm_two_point_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-two-point-spinas.cmake")
+    endif()
+
     add_executable(test_sm_vacuum ../tests/checks/sm-vacuum.cpp)
     target_link_libraries(test_sm_vacuum PRIVATE hepcat_sm_loop hepcat_qed_loop)
     add_test(NAME sm_vacuum COMMAND test_sm_vacuum "${HEPCAT_TEST_MODELS}")
