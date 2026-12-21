@@ -7,6 +7,7 @@
 #include "sm_charged_boson.hpp"
 #include <type_traits>
 #include "sm_gluon_current.hpp"
+#include "sm_four_gluon.hpp"
 #include "sm_gluon_coupling.hpp"
 #include "higgs_decay.hpp"
 #include "sm_scalar_vectors.hpp"
@@ -375,8 +376,9 @@ struct fusion_kinematics {
 };
 fusion_kinematics fusion_ends(symbolic_input& d,const std::string& key,const std::string& spin) {
     auto& a=*arena;
-    const auto axes=fusion_axes(key);
-    const auto pair=daughters_of(key);
+    const bool pure=key=="gg";
+    const auto axes=pure?std::array<std::string,4>{"xy","xy","ty","ty"}:fusion_axes(key);
+    const auto pair=pure?std::array<std::string,2>{"G.+","G.+"}:daughters_of(key);
     if (spin.size()!=4) throw std::invalid_argument("Specify four polarization labels");
     const auto s=scalar::get(a.atom("LoopS")),z=scalar::get(a.atom("LoopCosTheta"));
     const auto e=root_of(s),b=e/2,x=root_of(1-z*z),m=d.mass(pair[0]),n=d.mass(pair[1]);
@@ -947,10 +949,82 @@ charged_boson_formula sew_charged_bosons(const model& sm,const std::string& key,
             term(p+t.joined+t.insertion+t.local),term(t.derivative)};
 }
 
+namespace {
+#include "sm_ordered_gluons.inc"
+} // namespace
+
+Id ew_detail::gluon_transverse(const model& sm,Algebra& a,Id square) {
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto g=scalar::get(gluon_detail::strong_coupling(sm,a));
+    const auto s=scalar::get(square),e=root_of(s);
+    const auto x=dyad(0,1,0,0);
+    ordered_gluons t{};
+    add_gluon_path(t,d,{{{"G.+",dyad(e,0,0,0),x},s},
+                         {{"G.+",dyad(-e,0,0,0),x},s}},g,colored_fermions(sm));
+    return (-(3*t.adjoint+t.quarks)/(2*s)).id;
+}
+
+Id ew_detail::gluon_triplet(const model& sm,Algebra& a,const std::array<triplet_leg,3>& u) {
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto g=scalar::get(gluon_detail::strong_coupling(sm,a));
+    const auto flavors=colored_fermions(sm);
+    std::array<gluon_end,3> v{};
+    for (unsigned i=0;i<3;++i) {
+        if (u[i].field!="G.+" && u[i].field!="G.-")
+            throw std::invalid_argument("Expected three gluon ends");
+        v[i].invariant=scalar::get(u[i].square);
+        auto& out=v[i].current;
+        out.field="G.+";
+        for (unsigned j=0;j<4;++j) {
+            out.p[j]=scalar::get(u[i].momentum[j]);
+            out.polarization[j]=scalar::get(u[i].polarization[j]);
+        }
+    }
+    ordered_gluons t{};
+    add_gluon_path(t,d,{v.begin(),v.end()},g,flavors);
+    for (unsigned i=0;i<3;++i) {
+        const auto& x=v[(i+1)%3].current;
+        const auto& y=v[(i+2)%3].current;
+        gluon_end contact{{"G.+",blend(x.p,1,y.p,1),{}},v[i].invariant,&x,&y};
+        add_gluon_path(t,d,{v[i],contact},g,flavors,true);
+    }
+    // The arrow acts first with the leftmost end. Undo the commutator
+    // and take the coefficient relative to +g_s J(1,2).e_3.
+    return (-(3*t.adjoint+t.quarks)/2).id;
+}
+
+std::array<four_gluon_term,3> sew_four_gluons(const model& sm,const std::string& spin) {
+    Algebra a;
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto g=scalar::get(gluon_detail::strong_coupling(sm,a));
+    const auto k=fusion_ends(d,"gg",spin);
+    std::array<ordered_gluons,3> ordered;
+    scalar mixed;
+    for (unsigned i=0;i<3;++i) {
+        std::array<unsigned,4> word{};
+        for (unsigned j=0;j<4;++j) word[j]=four_gluon_order[i][j]-'1';
+        ordered[i]=gluon_primitive(d,k,word,g);
+        mixed+=2*ordered[i].adjoint;
+    }
+    // Tr_adj(ijkl) = 3 D_ijkl + 2 sum Tr(ij)Tr(kl).
+    // Polarizing the SU(3) trace identity Tr(X^4)=Tr(X^2)^2/2
+    // makes this sum of double traces exactly the sum of the three D's.
+    auto pack=[&](const ordered_gluons& x)->four_gluon_term {
+        auto save=[&](scalar v){return amp_expression(a,v.id,{"0","0","0","0"});};
+        const auto pure=3*x.adjoint+mixed;
+        return {save(x.born),save(pure),save(x.quarks),save(x.local),save(pure+x.quarks+x.local)};
+    };
+    return {pack(ordered[0]),pack(ordered[1]),pack(ordered[2])};
+}
+
 gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,const std::string& spin) {
     Algebra a;
     scope active(a);
     symbolic_input d(sm,a);
+    if (key=="gg") throw std::invalid_argument("Use sew_four_gluons for four adjoint ends");
     const auto kin=fusion_ends(d,key,spin);
     const auto& legs=kin.legs;
     if (legs[2].field!="G.+") throw std::invalid_argument("Expected gA, gZ or gh");

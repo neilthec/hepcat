@@ -96,7 +96,7 @@ def read(process,slot,field,folder):
     return read_orders(name,folder,path,cfg,points(field),expected,wanted,len(sectors(slot)))
 
 
-def read_orders(name,folder,path,cfg,grid,expected,wanted,count):
+def read_orders(name,folder,path,cfg,grid,expected,wanted,count,allow_double=False):
     if folder:
         generate_log(name,folder,cfg,4,False,'dual_shell',path,grid=grid)
     text = path.read_text()
@@ -126,12 +126,14 @@ def read_orders(name,folder,path,cfg,grid,expected,wanted,count):
             if spin in table:
                 raise ValueError('Repeated spin')
             born,finite,pole,double,B,*values = map(float,data[4:])
-            if (len(values)!=3*count or B!=born or double or any(values[2::3])
+            if (len(values)!=3*count or B!=born
+                    or (not allow_double and (double or any(values[2::3])))
+                    or abs(double-fsum(values[2::3]))>1.e-11
                     or abs(finite-fsum(values[::3]))+abs(pole-fsum(values[1::3]))>1.e-11):
                 raise ValueError('Unrecognized order sum '+str(path))
         elif line.startswith('PHASE '):
             imag = [float(t) for t in line.split()[1:]]
-            if len(imag)!=3*count or any(imag[2::3]) or not all(map(isfinite,imag)):
+            if len(imag)!=3*count or (not allow_double and any(imag[2::3])) or not all(map(isfinite,imag)):
                 raise ValueError('Unrecognized complex part '+str(path))
             table[spin] = (born,*[complex(a,b) for a,b in zip(values,imag)])
     if set(tables)!=set(grid) or any(set(t)!=wanted for t in tables.values()):

@@ -1,5 +1,6 @@
 #pragma once
 #include "sm_boson_cycle.hpp"
+#include "sm_open_gluon.hpp"
 
 namespace hepcat::sm_loop::open_cycle {
 using namespace dyad_moments;
@@ -106,6 +107,7 @@ template<class T> struct path {
     std::vector<T> masses;
     std::vector<pencil> shifts;
     unsigned fermions=0,rank=2;
+    gluon_order octets;
     struct piece {
         T coefficient;
         bool dual;
@@ -115,7 +117,7 @@ template<class T> struct path {
     std::vector<piece> pieces;
     template<class Get>
     path(const model& sm,const symbolic::inputs& d,Get get,const loop_sewing::planner& plan,
-         const loop_sewing::cycle& cycle,const std::vector<leg>& external) {
+         const loop_sewing::cycle& cycle,const std::vector<leg>& external,bool reverse_contact=false) {
         const auto& c=cycle.corners;
         const unsigned n=c.size();
         if (n<3 || n>4 || c[0].leaves!=1 || cycle.closed_fermion)
@@ -154,13 +156,16 @@ template<class T> struct path {
                 if (ports.size()!=3) throw std::logic_error("Expected a cubic fermion end");
                 auto& b=ports[i==0?0:i==fermions?2:1];
                 const bool scalar=sm.particle(b.field).spin2==0;
+                if (b.slot>=8 && sm.particle(b.field).color==8) octets.on_quark.push_back(b.slot);
                 auto g=d.coupling(sm.particle(i?prev:external[0].field),
                                   sm.particle(i==fermions?external[1].field:lines[i]),b.field);
                 ends.push_back({b.slot,scalar,{get(g.first),get(g.second)}});
                 if (scalar) coeff=-coeff;
             } else {
                 blocks.emplace_back();
-                coeff=coeff*blocks.back().prepare<T>(sm,d,get,ports);
+                if (sm.particle(prev).color==8)
+                    coeff=coeff*octets.transport<T>(sm,d,get,ports,blocks.back(),reverse_contact);
+                else coeff=coeff*blocks.back().prepare<T>(sm,d,get,ports);
             }
         }
         if (!q.empty()) throw std::logic_error("Open momentum routing");

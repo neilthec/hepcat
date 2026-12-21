@@ -35,9 +35,9 @@ external_scope describes the strongest listed independent test or driver.
   model-EW          complete EW virtual interference for a sampled crossing
   model-QCD+EW      separate virtual QCD and complete EW interference tests
 
-The three weak-test rows use the signed electroweak reference in addition
-to the narrower MadLoop tests. A nonzero Born interference tests a projection
-of the virtual amplitude. Independent tests at alternate inputs and checks
+For a nonzero tree the interference tests a projection of the virtual
+amplitude. For tree zeros the signed coefficients and leading squares
+have separate checks. Independent tests at alternate inputs and checks
 on individual pieces never substitute for all orders at the model masses.
 Consult the coverage and gap columns before quoting a result. This script
 checks the ledger and its evidence files. It neither replays the physics
@@ -239,6 +239,16 @@ def check_boson_samples(path, family, entry):
         elif group == "gluon-quark-reference" and family.split().count("G") == 2:
             colors = 3
     points = {k[0] for k in rows}
+    if group == "gluon-elastic-madloop" and path.name == "zero-born.csv":
+        # The physical outgoing helicities have the opposite sign in
+        # the all-incoming convention. The two-in, two-out tree survives
+        # precisely when the two helicity sums agree.
+        from itertools import product
+        zeros = {h for h in product(("-2", "2"), repeat=4)
+                 if int(h[0])+int(h[1]) != int(h[2])+int(h[3])}
+        if len(rows) != 3 or len(points) != 3 or any(s != zeros for s in rows.values()):
+            raise ValueError(f"Incomplete leading loop square for {family} in {path}")
+        return
     if len(points) != 3 or len(rows) != 3*orders*colors or any(len(s) != slots for s in rows.values()):
         raise ValueError(f"Incomplete boson comparison for {family} in {path}")
     if orders == 2 and {k[1] for k in rows} != {"ew", "qcd"}:
@@ -328,6 +338,29 @@ def evidence(name, entry):
     if api in {"renormalized-EW", "renormalized-QCD", "gluon+EW", "loop-induced"} and "-" in (
             entry["symbolic_source"], entry["numerical_source"]):
         raise ValueError(f"Missing virtual source for {name}")
+    # A complete spin grid at one coupling order can hide a missing
+    # second grid. Require the independently generated comparisons too.
+    refs = {Path(p) for p in entry["feynman"].split(",")}
+    samples = {Path(p) for p in entry["madloop"].split(",")}
+    for ref in refs:
+        group = ref.parent.name
+        if group not in {"neutral-charged-reference", "charged-current-boson-reference",
+                         "gluon-quark-reference", "charged-boson-reference",
+                         "four-gluon-reference"}:
+            continue
+        if ref.parent / "circular.csv" not in refs or ref.parent / "reference.csv" not in refs:
+            raise ValueError(f"Missing signed spin basis for {name}")
+        base = group[:-len("-reference")]
+        external = ref.parent.with_name(("gluon-elastic" if base == "four-gluon" else base)
+                                        + "-madloop")
+        orders = ("",) if base in {"four-gluon", "charged-boson"} else (
+            ("ew-", "qcd-") if api == "gluon+EW" else ("ew-",))
+        required = {external / (order + grid + ".csv") for order in orders
+                    for grid in ("helicity", "averaged")}
+        if base == "four-gluon":
+            required.add(external / "zero-born.csv")
+        if not required <= samples:
+            raise ValueError(f"Missing MadLoop grids for {name}: {sorted(required - samples)}")
     for column in PATHS:
         if entry[column] == "-":
             continue

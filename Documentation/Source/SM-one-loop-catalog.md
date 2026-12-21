@@ -1,0 +1,95 @@
+# Finding a Standard Model one-loop amplitude
+
+Start with the all-incoming particle names from **model 1**. For example,
+the family for a photon and a Z scattering into a W pair is `A W+ W- Z`.
+Use a family name to locate all of the following in one row.
+
+* [Two points](../../tests/SM-1-loop-inventory/two-point.tsv) gives the
+  source of each coefficient or cancellation and its independent check.
+  [Two-point export](SM-two-point.md) covers the complete list.
+* [Three points](../../tests/SM-1-loop-inventory/three-point.tsv) distinguishes
+  real decays, analytic continuations below threshold and null transfer.
+* [Four points](../../tests/SM-1-loop-inventory/four-point.tsv) specifies the
+  crossing tested and the coupling orders, source, generated client and
+  independent comparisons. The numerical event routines use the incoming
+  and outgoing order documented by each routine. Crossing a particle also
+  changes its wave function.
+
+The 20, 71 and 297 families include allowed spin and flavor configurations
+that can cancel. The tables also retain 3, 13 and 37 color controls,
+respectively. A single adjoint with only colorless partners cannot make a
+singlet. Do not add these controls to the amplitude counts. At four points
+we count an unordered particle family once, including when two different
+crossings of it have been checked. Tree support is a separate question
+from whether a particular tree helicity vanishes.
+
+## Build and inspect
+
+Use a [binary128 COLLIER build](SM-pair-integrals.md) and the matching
+SPINAS checkout. From the HEPCAT root, with `COLLIER_ROOT` set to the
+directory with the library and `modules/collier.mod`, run
+
+~~~sh
+b=tests/results/sm-loops
+cmake -S csource -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DHEPCAT_SM_PAIR=ON -DHEPCAT_COLLIER_QUAD=ON \
+  -DCOLLIER_ROOT="$COLLIER_ROOT" -DSPINAS_ROOT="$PWD/../spinas"
+cmake --build "$b" --parallel 2 --target hepcat-sm-loop hepcat-loop-formulas hepcat-sm-loop-inventory
+ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence)$' --output-on-failure
+~~~
+
+The evidence test requires Python 3. It uses a fresh enumeration and
+checks for missing families and missing regression inputs. To repeat the
+numerical comparisons, build the corresponding test executables and
+run the tests themselves. The instructions below use test names, not
+stored output from a previous run.
+
+For example, one formula, the complete W pair export, and its checks are
+
+~~~sh
+"$b/hepcat-loop-formulas" models sm chargedboson.AZW+W-.xLtt.loop latex
+"$b/hepcat-loop-formulas" models sm chargedboson.AZW+W-.xLtt.loop mathematica
+"$b/hepcat-sm-loop" models charged-boson --spinas tests/results/charged
+cmake --build "$b" --target test_sm_charged_boson
+ctest --test-dir "$b" -R '^sm_charged_boson(_formula|_spinas)?$' --output-on-failure
+~~~
+
+For an individual spin assignment, `latex_compact()` and
+`mathematica_compact()` act on a symbolic `amp_expression`. They keep
+the mass and coupling names and the scalar or tensor integrals. A generated
+project can also give a formula with an accompanying table of external spin
+inputs. Use the table with that same formula. The SPINAS client links the
+numerical HEPCAT library where the integral or event routines are required.
+
+## Choose the calculation
+
+| External particles | Examples and instructions |
+| --- | --- |
+| Two-point amplitudes | [SM self-energies and mixed products](SM-two-point.md), [on-shell shifts](SM-counterterms.md) |
+| Three-point amplitudes | [Massive decays](SM-decay-current.md), [neutral decays](SM-neutral-decay.md), [Higgs](SM-radiative-higgs.md), [closed pairs](SM-closed-pair.md), [static moments](SM-static-moment.md), [color currents](SM-static-gluon.md) |
+| Four colorless bosons | [Neutral products](SM-neutral-boson.md), [ZZ scattering](SM-neutral-elastic.md), [Higgs scattering](SM-four-Higgs.md), [W pairs](SM-charged-boson.md) |
+| Four bosons with gluons | [Two](SM-gluon-fusion.md), [three](SM-gluon-current.md) or [four](SM-four-gluon.md) gluons |
+| A fermion pair and two bosons | [Electroweak bosons](SM-boson-pair.md), [neutrino pairs](SM-neutrino-boson.md), [gluons and leptons](SM-gluon-lepton.md), [gluons and quarks](SM-gluon-quark.md) |
+| Two fermion pairs | [Neutral currents](SM-neutral-pair.md), [elastic pairs](SM-elastic-pair.md), [leptons](SM-leptonic-current.md), [leptons and quarks](SM-semileptonic-current.md), [four quarks](SM-quark-pair.md) |
+
+For a worked export and a comparison of the Wolfram and C++ results, see
+[checking the two-boson examples](../../tests/checks/sm-boson-exports/README.md).
+
+## Meaning of the checks
+
+Use the actual model parameters, diagonal mixing and zero widths for the
+model comparisons. Legacy light-mass limits have separate examples. A
+signed coefficient comparison tests phase as well as magnitude. A MadLoop
+interference tests the Born projection of the loop. When the tree vanishes,
+look for the signed term or a leading loop square. The latter loses the
+overall phase. The [closed vertices](../../tests/checks/closed-higgs-madloop/)
+and [zero-transfer products](../../tests/checks/threshold-madloop/) use
+generated MadLoop numerators with a separate reduction. Some comparisons
+use a common integral library. Off-shell two-point terms can be tested
+through their embedded contributions and through independent two-point
+projections.
+
+These are renormalized virtual amplitudes. The single and double infrared
+poles remain explicit. A physical NLO rate generally also requires the
+corresponding real radiation, subtraction and phase-space integration.
+The [integrated examples](SM-loop-hosts.md) have a narrower scope.

@@ -45,12 +45,15 @@
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
 #include "sm_gluon_fusion.hpp"
+#include "sm_four_gluon.hpp"
 #include "sm_charged_boson.hpp"
 #include "sm_neutral_elastic.hpp"
 #include "sm_neutral_boson.hpp"
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_boson_pair.hpp"
+#include "sm_gluon_quark.hpp"
 #include "sm_neutrino_boson.hpp"
 #include "sm_quark_pair.hpp"
 #include "sm_elastic_pair.hpp"
@@ -140,6 +143,27 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="bosonpair" || field=="gluonquark") {
+        std::istringstream source(part);
+        std::string pair,f,pol,spins,kind;
+        if (!std::getline(source,pair,'.') || !std::getline(source,f,'.') ||
+            !std::getline(source,pol,'.') || !std::getline(source,spins,'.') || !std::getline(source,kind) ||
+            pol.size()!=2 || spins.size()!=2 || spins.find_first_not_of("+-")!=spins.npos ||
+            (kind!="ew" && kind!="tree" && kind!="qcd"))
+            throw std::invalid_argument("Use bosonpair.Ah.b.xh.-+.qcd or bosonpair.ZZ.e.xy.+-.ew");
+        const int h=spins[0]=='+'?1:-1,j=spins[1]=='+'?1:-1;
+        const auto x=[&]() {
+            if (field=="bosonpair") return sew_boson_pair(table,pair,f,pol[0],pol[1],h,j);
+            if (pair.size()<3 || pair.back()<'1' || pair.back()>'3')
+                throw std::invalid_argument("Use gluonquark.GG2.t.xy.+-.qcd with color 1, 2 or 3");
+            const unsigned component=pair.back()-'1';
+            pair.pop_back();
+            auto terms=sew_gluon_quark(table,pair,f,pol[0],pol[1],h,j);
+            if (component>=terms.size()) throw std::invalid_argument("One incident gluon has color 1 only");
+            return std::move(terms[component]);
+        }();
+        return compact(kind=="tree"?x.tree:kind=="ew"?x.ew:x.qcd,fmt);
+    }
     if (field=="neutrinoboson") {
         std::istringstream source(part);
         std::string pair,nu,pol,kind;
@@ -260,6 +284,22 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if (kind=="joined") return compact(x.joined,fmt);
         if (kind=="loop" || kind=="expanded") return compact(x.loop,fmt);
         throw std::invalid_argument("Choose born, cycle, joined, insertion, local, loop or expanded");
+    }
+    if (field=="fourgluon") {
+        if (part.size()<11 || part[4]!='.' || part[9]!='.')
+            throw std::invalid_argument("Use fourgluon.xxtt.1234.loop");
+        const auto x=sew_four_gluons(table,part.substr(0,4));
+        const auto label=part.substr(5,4);
+        unsigned i=0;
+        while (i<3 && label!=four_gluon_order[i]) ++i;
+        if (i==3) throw std::invalid_argument("Use 1234, 1324 or 1243");
+        const auto kind=part.substr(10);
+        if (kind=="born") return compact(x[i].born,fmt);
+        if (kind=="adjoint") return compact(x[i].adjoint,fmt);
+        if (kind=="quarks") return compact(x[i].quarks,fmt);
+        if (kind=="local") return compact(x[i].local,fmt);
+        if (kind=="loop") return compact(x[i].loop,fmt);
+        throw std::invalid_argument("Choose born, adjoint, quarks, local or loop");
     }
     if (field=="gluonfusion") {
         const auto dot=part.find('.');

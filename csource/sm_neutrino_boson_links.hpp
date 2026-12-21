@@ -16,6 +16,11 @@ struct tree_branch {
     Id strength,relative;
 };
 std::vector<tree_branch> tree_branches(const model&,Algebra&,const std::array<triplet_leg,2>&);
+// With the opposite end projected along a conserved spin product.
+// The first returns the coefficient of the stripped three-gluon current,
+// the second the relative two-point correction on the exchanged line.
+Id gluon_triplet(const model&,Algebra&,const std::array<triplet_leg,3>&);
+Id gluon_transverse(const model&,Algebra&,Id square);
 Id proper_triplet(const model&,Algebra&,const std::array<triplet_leg,3>&);
 }
 

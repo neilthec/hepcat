@@ -50,6 +50,7 @@
 // Append neutral-boson --spinas DIR for twelve induced neutral channels.
 // Append neutral-elastic --spinas DIR for two ZZ scattering channels.
 // Append charged-boson --spinas DIR for seven W pair production channels.
+// Append four-gluon --spinas DIR for four-gluon scattering.
 // Append gluon-fusion --spinas DIR for the seven colorless boson pairs.
 // Append gluon-lepton --spinas DIR for gg to charged or neutral lepton pairs.
 // Append three-gluon --spinas DIR for both null branches of the gluon vertex.
@@ -72,12 +73,15 @@
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
 #include "sm_gluon_fusion.hpp"
+#include "sm_four_gluon.hpp"
 #include "sm_charged_boson.hpp"
 #include "sm_neutral_elastic.hpp"
 #include "sm_neutral_boson.hpp"
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_boson_pair.hpp"
+#include "sm_gluon_quark.hpp"
 #include "sm_neutrino_boson.hpp"
 #include "sm_quark_pair.hpp"
 #include "sm_elastic_pair.hpp"
@@ -456,6 +460,16 @@ int main(int argc, char** argv) {
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc>2 && (std::string(argv[2])=="boson-pair" || std::string(argv[2])=="gluon-quark")) {
+            if (argc!=7 || std::string(argv[5])!="--spinas")
+                throw std::invalid_argument("Use boson-pair AZ e --spinas DIR or gluon-quark GG u --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            if (std::string(argv[2])=="gluon-quark")
+                hepcat::sm_loop::export_gluon_quark_spinas(sm,argv[3],argv[4],argv[6]);
+            else hepcat::sm_loop::export_boson_pair_spinas(sm,argv[3],argv[4],argv[6]);
+            std::cout<<"Boson fusion, all linear states and a linked SPINAS evaluator in "<<argv[6]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="neutrino-boson") {
             if (argc!=7 || std::string(argv[5])!="--spinas")
                 throw std::invalid_argument("Use neutrino-boson AZ ne --spinas DIR");
@@ -552,6 +566,14 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_charged_boson_spinas(sm,argv[4]);
             std::cout<<"W pair production, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="four-gluon") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use four-gluon --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_four_gluon_spinas(sm,argv[4]);
+            std::cout<<"Four-gluon scattering, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="gluon-fusion") {

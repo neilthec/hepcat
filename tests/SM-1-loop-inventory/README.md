@@ -125,6 +125,20 @@ the indicated symbolic selectors.
 python3 -B tests/SM-1-loop-inventory/audit-three.py tests/results/sm-loop-inventory
 ~~~
 
+## Recheck the complete inventory
+
+With the native tests enabled and Python 3 available, set `b` to the
+build directory. Recreate the list from the elementary model and
+check the evidence for all 388 families and 53 color controls.
+
+~~~sh
+cmake --build "$b" --target hepcat-sm-loop-inventory
+ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence)$' --output-on-failure
+~~~
+
+The [catalog](../../Documentation/Source/SM-one-loop-catalog.md) links
+each calculation to its own numerical tests.
+
 ## What has been tested elsewhere
 
 The following references identify existing separate checks and what they
@@ -134,7 +148,7 @@ cover. No row of the inventory inherits a numerical pass from them.
 |---|---|
 | Two points | [Fermions](../../Documentation/Source/SM-fermion-loops.md) and [electroweak bosons](../../Documentation/Source/SM-ew.md) supply self-energies and subtractions. The [MadLoop input check](../checks/ew-madloop/README.md) probes counterterms. See the signed table above, the two mixed zero tests and the separate gluon transfer checks. |
 | Three points | [Higgs decays into two neutral vectors](../checks/sm-loop-madloop/README.md) and [massive currents](../checks/massive-ew-madloop/README.md) have dedicated benchmarks. Check the actual masses in each reference. Include closed channels through analytic or crossed tests when a decay cannot be generated. |
-| Four points | [Higgs scattering](../checks/fermion-madloop/README.md) has a signed virtual check. [Distinct charged pairs](../../Documentation/Source/SM-pair-nlo.md) cover electroweak corrections with massive lepton beams. [W production](../../Documentation/Source/SM-ww-virtual.md) now has a signed virtual check and an independent [MadLoop comparison with massive on-shell shifts](../checks/ew-ww-full-madloop/README.md) for a lepton beam. The [four-gluon check](../../Documentation/Source/SM-gluon-box.md) with massless flavors cannot close the massive quark case. |
+| Four points | [Higgs scattering](../checks/fermion-madloop/README.md) has a signed virtual check. [Distinct charged pairs](../../Documentation/Source/SM-pair-nlo.md) cover electroweak corrections with massive lepton beams. [W production](../../Documentation/Source/SM-ww-virtual.md) now has a signed virtual check and an independent [MadLoop comparison with massive on-shell shifts](../checks/ew-ww-full-madloop/README.md) for a lepton beam. The [four-gluon comparison](../../Documentation/Source/SM-four-gluon.md) includes all six quark masses. It also tests the leading loop squares in all ten spin configurations for which the tree vanishes. |
 
 For a finished family, retain the symbolic coefficients, subtraction
 convention and generated SPINAS evaluation. Check the independent

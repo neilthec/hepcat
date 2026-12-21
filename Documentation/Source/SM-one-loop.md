@@ -1,5 +1,8 @@
 # Loop-induced Standard Model amplitudes in native HEPCAT
 
+Use the [model 1 catalog](SM-one-loop-catalog.md) to locate any of the
+388 two-, three- and four-point families and its validation record.
+
 For exact expressions before setting numerical inputs, see
 [one-loop formulas and SPINAS export](One-loop-formulas.md).
 
