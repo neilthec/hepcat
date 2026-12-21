@@ -17,13 +17,21 @@ HERE = Path(__file__).resolve().parent
 
 def require_evidence(folder):
     """A partial calculation must not silently replace a finished family."""
-    for name in ("three-point.tsv", "four-point.tsv"):
+    examples = {}
+    for name in ("two-point.tsv", "three-point.tsv", "four-point.tsv"):
         with (folder / name).open(encoding="utf-8", newline="") as source:
             for row in csv.DictReader(source, delimiter="\t"):
                 if row["role"] == "one-adjoint":
                     continue
-                for key in ("symbolic_source", "numerical_source", "spinas",
-                            "direct_checks", "feynman", "madloop"):
+                family = row["family"]
+                for key in row["sample_selector"].split():
+                    if key in examples:
+                        raise ValueError(f"Same formula {key} for {family} and {examples[key]}")
+                    examples[key] = family
+                refs = (("independent_evidence",) if name == "two-point.tsv"
+                        else ("feynman", "madloop"))
+                for key in ("sample_selector", "symbolic_source", "numerical_source",
+                            "spinas", "direct_checks", *refs):
                     if row[key].strip() in ("", "-"):
                         raise ValueError(f"{name} lacks {key} for {row['family']}")
                 if name == "four-point.tsv":

@@ -23,6 +23,12 @@ we count an unordered particle family once, including when two different
 crossings of it have been checked. Tree support is a separate question
 from whether a particular tree helicity vanishes.
 
+Every amplitude row includes a `sample_selector`. Copy one of the
+space-separated keys into the formula command below to get a symbolic
+example. A key selects one spin, coefficient or coupling order. Even a
+vanishing spin can be meaningful. The [export test](../../tests/SM-1-loop-inventory/README.md#export-an-example-for-any-family)
+regenerates the examples and checks the external mass rules.
+
 ## Build and inspect
 
 Use a [binary128 COLLIER build](SM-pair-integrals.md) and the matching

@@ -46,7 +46,7 @@ def main(directory):
         if name not in missing or inventory[name]["role"] != r["role"] or inventory[name]["amputated"] != r["products"]:
             raise ValueError(f"Unexpected family, role or product count for {name}")
         missing.remove(name)
-        for k in ("symbolic_source", "numerical_source", "direct_checks", "independent_evidence"):
+        for k in ("symbolic_source", "numerical_source", "spinas", "direct_checks", "independent_evidence"):
             for item in r[k].split(","):
                 if not item.startswith(("csource/", "tests/")) or ".." in Path(item).parts or not (ROOT/item).is_file():
                     raise ValueError(f"Missing source or evidence for {name} in {k}: {item}")

@@ -139,6 +139,42 @@ ctest --test-dir "$b" -R '^sm_loop_(inventory|evidence)$' --output-on-failure
 The [catalog](../../Documentation/Source/SM-one-loop-catalog.md) links
 each calculation to its own numerical tests.
 
+## Export an example for any family
+
+Choose a row in any of the three tables and copy one key from
+`sample_selector`. When there is more than one, spaces separate
+different coefficients. For example, for `G G Z h` run
+
+~~~sh
+"$b/hepcat-loop-formulas" models sm gluonfusion.Zh.yxLh.loop mathematica
+"$b/hepcat-loop-formulas" models sm gluonfusion.Zh.yxLh.loop latex
+~~~
+
+Here the two incident gluon polarizations are perpendicular. The Z is
+longitudinal. Choosing all three polarizations in the scattering plane
+would give zero for this product. The example keys pick individual
+coefficients or spin states, including genuine cancellations. See the
+SPINAS source column and catalog for the other spins and color terms.
+
+From the root with Python 3.9 or later, this separate test regenerates the
+Wolfram expressions and checks their external mass labels against model 1.
+
+~~~sh
+cmake --build "$b" --target hepcat-loop-formulas
+python3 -B tests/SM-1-loop-inventory/audit-exports.py "$b/hepcat-loop-formulas"
+~~~
+
+Use `--legs 4` for all four-point examples or `--sector two-pairs` to
+check just the four-fermion amplitudes. The other four-point sectors are
+`bosons` and `one-pair`. Add
+`--wolfram-kernel /path/to/WolframKernel --pdflatex /path/to/pdflatex`
+for full syntax checks. The kernel loads HEPCAT and reads the expressions
+under `HoldComplete`. The TeX engine typesets each formula row in a box.
+The test retains at most twelve selectors on disk at once. The labels
+must be consecutively numbered and the mass parameters must match up to
+crossing. This check cannot distinguish two particles with equal masses.
+The numerical comparisons test the actual spin assignments and signs.
+
 ## What has been tested elsewhere
 
 The following references identify existing separate checks and what they
