@@ -1,4 +1,5 @@
 #include "sm_pair_ordered_spin.hpp"
+#include "sm_massive_exchange.hpp"
 #include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_weak.hpp"
@@ -225,5 +226,22 @@ pair_detail::bridge_factors pair_detail::boson_transfer(Algebra& a,const model& 
     const loop_sewing::species ww{"W+","W-"};
     return {dg-(b.project(Ch::ww,ww,t).value-dw)/(t-b.w),
             dg+(b.project(Ch::ww,ww,t,true).value-dw)/b.w};
+}
+
+exchange_detail::projection exchange_detail::closed_bosons(
+        Algebra& a,const model& sm,Id transfer) {
+    const boson_ends x(a,sm);
+    const S s(a,transfer);
+    const loop_sewing::species zz{"Z","Z"},ww{"W+","W-"},hh{"h","h"};
+    const S z=x.real(x.project(Ch::zz,zz,x.z).value);
+    const S w=x.real(x.project(Ch::ww,ww,x.w).value);
+    const S h=x.real(x.project(Ch::hh,hh,x.h).value);
+    return {x.project(Ch::aa,{"A.+","A.-"},s).value.get(a),
+            x.project(Ch::az,{"A.+","Z"},s).value.get(a),
+            (x.project(Ch::zz,zz,s).value-z).get(a),
+            (x.project(Ch::zz,zz,s,true).value-z).get(a),
+            (x.project(Ch::ww,ww,s).value-w).get(a),
+            (x.project(Ch::ww,ww,s,true).value-w).get(a),
+            (x.project(Ch::hh,hh,s).value-h).get(a)};
 }
 } // namespace hepcat::sm_loop

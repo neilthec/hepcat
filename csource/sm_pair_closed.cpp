@@ -1,4 +1,5 @@
 #include "sm_pair_ordered_spin.hpp"
+#include "sm_massive_exchange.hpp"
 #include "sm_pair_charged_bridge.hpp"
 #include "sm_pair_ordered.hpp"
 #include "sm_pair_closed.hpp"
@@ -280,5 +281,13 @@ pair_detail::bridge_factors pair_detail::matter_transfer(Algebra& a,const model&
     const S de=c.slope/2,dz=c.real(c.zz_pole),dw=c.real(c.ww_pole);
     const S ds=-c.cw*c.cw*(dw/c.w-dz/c.z)/(2*c.sw*c.sw),dg=2*(de-ds);
     return {dg-(c.ww-dw)/(t-c.w),dg+(c.ww_parallel-dw)/c.w};
+}
+
+exchange_detail::projection exchange_detail::closed_fermions(
+        Algebra& a,const model& sm,Id transfer) {
+    const symbolic_closure x(a,sm,S(a,transfer),false,true);
+    const auto z=x.real(x.zz_pole),w=x.real(x.ww_pole);
+    return {x.aa.get(a),x.az.get(a),(x.zz-z).get(a),(x.parallel-z).get(a),
+            (x.ww-w).get(a),(x.ww_parallel-w).get(a),(x.hh-x.real(x.hh_pole)).get(a)};
 }
 } // namespace hepcat::sm_loop

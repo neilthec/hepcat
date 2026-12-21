@@ -2,6 +2,8 @@
 #include "sm_boson_formula.hpp"
 #include "sm_gluon_fusion.hpp"
 #include "sm_neutral_boson.hpp"
+#include "sm_neutral_elastic.hpp"
+#include "sm_massive_exchange.hpp"
 #include <type_traits>
 #include "sm_gluon_current.hpp"
 #include "sm_gluon_coupling.hpp"
@@ -445,8 +447,8 @@ struct neutral_frame {
     }
 };
 
-neutral_frame make_neutral_frame(symbolic_input& d,const std::string& key,const std::string& spin) {
-    const auto axes=neutral_axes(key);
+neutral_frame make_neutral_frame(symbolic_input& d,const std::string& key,const std::string& spin,
+                                 const std::array<std::string,4>& axes) {
     if (spin.size()!=4) throw std::invalid_argument("Expected four polarizations");
     neutral_frame k;
     k.s=scalar::get(arena->atom("LoopS"));
@@ -632,7 +634,7 @@ neutral_boson_formula sew_neutral_bosons(const model& sm,const std::string& key,
     Algebra a;
     scope active(a);
     symbolic_input d(sm,a);
-    const auto k=make_neutral_frame(d,key,spin);
+    const auto k=make_neutral_frame(d,key,spin,neutral_axes(key));
     const auto proper=expand?neutral_cycle<true>(d,k.legs,k.squares,k):
                              neutral_cycle<false>(d,k.legs,k.squares,k);
     const auto joined=attached_neutral(d,k,expand);
@@ -642,6 +644,72 @@ neutral_boson_formula sew_neutral_bosons(const model& sm,const std::string& key,
         return amp_expression(a,v.id,masses);
     };
     return {term(proper),term(joined),term(proper+joined)};
+}
+
+
+std::array<std::string,4> neutral_elastic_axes(const std::string& key) {
+    if (key=="ZZZZ") return {"xyL","xyL","tyL","tyL"};
+    if (key=="ZZhh") return {"xyL","xyL","h","h"};
+    throw std::invalid_argument("Expected ZZZZ or ZZhh");
+}
+
+neutral_elastic_formula sew_neutral_elastic(const model& sm,const std::string& key,
+                                            const std::string& spin,bool expand) {
+    Algebra a;
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto k=make_neutral_frame(d,key,spin,neutral_elastic_axes(key));
+    const auto proper=expand?neutral_cycle<true>(d,k.legs,k.squares,k):
+                             neutral_cycle<false>(d,k.legs,k.squares,k);
+    const auto joined=attached_neutral(d,k,expand);
+    const auto m=d.mass("Z"),z=m*m,b=d.mass("h"),h=b*b;
+    const auto g=scalar::get(d.input.vector_higgs("Z"));
+    auto shift=[&](const char* n){return scalar::get(a.atom(n));};
+    const auto dv=shift("DeltaV"),dz=shift("DeltaMZ2")/z;
+    const auto dc=(shift("DeltaMh2")+shift("DeltaTadpole")/d.v)/h-dv;
+    auto spin_dot=[&](int i,int j) {
+        return inner(k.legs[i].polarization,k.legs[j].polarization);
+    };
+    scalar born,insertion,local;
+    if (key[2]=='h') {
+        born=g*spin_dot(0,1)/d.v;
+        local=born*(dz-2*dv);
+    }
+    // Each partition has two corrected three-point ends (included in
+    // joined) and a single two-point insertion. Only vary the couplings
+    // here. The internal mass variation accompanies the two-point part.
+    for (int j=1;j<4;++j) {
+        const int l=j==1?2:1,n=j==3?2:3;
+        const auto x=k.invariant(1u|(1u<<j));
+        const auto f=exchange_detail::closed_fermions(a,sm,x.id);
+        const auto w=exchange_detail::closed_bosons(a,sm,x.id);
+        if (key[j]=='Z') {
+            const bool scalar_end=key[l]=='h';
+            const auto right=scalar_end?-d.scalar(3):g*spin_dot(l,n);
+            const auto t=-g*spin_dot(0,j)*right/(x-h);
+            born+=t;
+            insertion+=-t*(scalar::get(f.higgs)+scalar::get(w.higgs))/(x-h);
+            local+=t*((dz-dv)+(scalar_end?dc:dz-dv));
+        } else {
+            mat q{};
+            for (int r=0;r<4;++r) q[r]=k.legs[0].p[r]+k.legs[j].p[r];
+            const auto p=inner(q,k.legs[0].polarization)*inner(q,k.legs[l].polarization)/x;
+            const auto transverse=g*g*(spin_dot(0,l)-p)/(x-z);
+            const auto parallel=-g*g*p/z;
+            born+=transverse+parallel;
+            insertion+=-transverse*(scalar::get(f.zt)+scalar::get(w.zt))/(x-z)
+                       +parallel*(scalar::get(f.zp)+scalar::get(w.zp))/z;
+            local+=2*(dz-dv)*(transverse+parallel);
+        }
+    }
+    local+=born*(shift("DeltaZZ")+(key[2]=='Z'?shift("DeltaZZ"):shift("DeltaZh")));
+    auto term=[&](scalar v) {
+        std::vector<std::string> masses;
+        for (auto& e:k.legs) masses.push_back(sm.particle(e.field).mass);
+        return amp_expression(a,v.id,masses);
+    };
+    return {term(born),term(proper),term(joined),term(insertion),term(local),
+            term(proper+joined+insertion+local)};
 }
 
 gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,const std::string& spin) {
