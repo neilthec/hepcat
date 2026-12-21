@@ -39,6 +39,7 @@
 // Append four-higgs --spinas DIR for physical hh scattering.
 // Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
+// Append quark-pair u c --spinas DIR or quark-current u t --spinas DIR.
 // Append elastic-pair --spinas DIR for elastic charged-lepton scattering.
 // Append semileptonic-current --spinas DIR for both charges and massive quark doublets.
 // Append leptonic-current --spinas DIR for distinct neutrino and antilepton doublets.
@@ -71,6 +72,7 @@
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_quark_pair.hpp"
 #include "sm_elastic_pair.hpp"
 #include "sm_semileptonic_current.hpp"
 #include "sm_leptonic_current.hpp"
@@ -445,6 +447,16 @@ int main(int argc, char** argv) {
                 if (i<=j) rows.push_back({ "G",i,j });
             hepcat::sm_loop::write_cubic_zero_spinas(sm,rows,argv[4]);
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && (std::string(argv[2])=="quark-pair" || std::string(argv[2])=="quark-current")) {
+            if (argc!=7 || std::string(argv[5])!="--spinas")
+                throw std::invalid_argument("Use quark-pair u c --spinas DIR or quark-current u t --spinas DIR");
+            using namespace hepcat::sm_loop;
+            const hepcat::model sm(argv[1],1,"SM",4);
+            const auto mode=std::string(argv[2])=="quark-pair"?quark_channel::neutral:quark_channel::charged;
+            write_quark_pair_spinas(sm,argv[6],argv[3],argv[4],mode);
+            std::cout<<"Four-quark SPINAS and signed color coefficients in "<<argv[6]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="elastic-pair") {

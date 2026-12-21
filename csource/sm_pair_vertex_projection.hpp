@@ -8,7 +8,7 @@ namespace hepcat::sm_loop::photon_detail {
 inline scalar attach(Algebra& a,const pair_vertex_formula& form,const std::array<scalar,5>& weights,
                       scalar m,scalar s) {
     using S=scalar;
-    std::map<Id,Id> memo{{a.atom("LoopM"),m.get(a)}};
+    std::map<Id,Id> memo{{a.atom("LoopM"),m.get(a)},{a.atom("LoopS"),s.get(a)}};
     for (std::string name:{"J0","JLog","Log","MassLog"})
         memo[a.atom("Loop"+name)]=a.call("LoopPair"+name,{m.get(a),s.get(a)});
     auto bind=[&](auto& self,Id id)->Id {

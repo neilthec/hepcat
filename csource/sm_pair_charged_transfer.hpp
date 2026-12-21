@@ -40,7 +40,7 @@ struct transfer {
     Algebra& a;
     symbolic::inputs d;
 
-    // Upper column/row are a neutrino and its charged partner. Lower
+    // Upper column/row are the members of a charged doublet. Lower
     // row/column are the two members of the outgoing doublet. The
     // two doublets may coincide if this is the exchanged pairing.
     const model_particle &n1,&f1,&n2,&f2;
@@ -130,7 +130,8 @@ struct transfer {
     // squared masses are independent of the crossing.
     S integral(const cycle& c,unsigned mask) const {
         const S A=c.links[0].mass2,B=c.links[1].mass2,x=c.upper_mass*c.upper_mass,y=c.lower_mass*c.lower_mass;
-        const S a0=0,b0=m1*m1,a1=c.crossed?m2*m2:n*n,b1=c.crossed?n*n:m2*m2;
+        const S first(a,d.mass(n1.name));
+        const S a0=first*first,b0=m1*m1,a1=c.crossed?m2*m2:n*n,b1=c.crossed?n*n:m2*m2;
         std::vector<S> entries;
         switch(mask) {
         case 0: entries={a0,b0,a1,b1,t,c.crossed?ac:ad,A,x,B,y}; break;
@@ -153,10 +154,16 @@ struct transfer {
         return result;
     }
 
-    S boxes() const {
+    S boxes(bool adjoint=false) const {
+        const S first(a,d.mass(n1.name));
         S result{};
         pair_detail::ordered_pair_cycles(sm,n1,f1,f2,n2,[&](const auto& x,const auto& y,
                 const auto& A,const auto& B,const auto& lowerA,const auto& lowerB,bool cross) {
+            // A single adjoint link projects onto the octet tensor.
+            // Two adjoint links cannot mediate a charged transition.
+            const bool g1=sm.particle(A).color==8,g2=sm.particle(B).color==8;
+            if (g1 && g2) throw std::logic_error("Two adjoint links in a charged current");
+            if ((g1 || g2)!=adjoint) return;
             const S mx(a,d.mass(x.name)),my(a,d.mass(y.name));
             auto coupling=[&](const auto& from,const auto& to,const auto& name){
                 const auto v=d.coupling(from,to,name);
@@ -171,7 +178,7 @@ struct transfer {
                 const auto down=coupling(left?n2:f2,y,lo);
                 const S M(a,d.mass(hi));
                 return link{b.spin2==0,M*M,up,down,
-                    second?up.divergence(m1,mx):up.divergence(mx,0),
+                    second?up.divergence(m1,mx):up.divergence(mx,first),
                     left?down.divergence(n,my):down.divergence(my,m2)};
             };
             const cycle c{cross,true,mx,my,{join(false),join(true)}};

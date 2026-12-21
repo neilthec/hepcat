@@ -1,0 +1,98 @@
+#include "sm_quark_pair.hpp"
+#include "sm_gluon_cut.hpp"
+#include "sm_symbolic_inputs.hpp"
+#include "sm_semileptonic_inputs.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace hepcat::sm_loop {
+namespace {
+using R=long double;
+using spin=std::array<int,4>;
+unsigned index(spin h) {
+    unsigned i=0;
+    for (int x:h) {
+        if (x!=1 && x!=-1) throw std::invalid_argument("Expected doubled helicities +1 or -1");
+        i=i*2+(x>0);
+    }
+    return i;
+}
+quark_pair_rates products(const quark_pair_spin& x) {
+    auto dot=[](const auto& a,const auto& b) {
+        return (9*a.singlet)*b.singlet+(2*a.octet)*b.octet;
+    };
+    const auto& e=x.electroweak;
+    const auto& g=x.strong;
+    return {{dot(e,e),2*dot(e,g),dot(g,g)},
+            {2*dot(e,x.ew),2*(dot(e,x.mixed)+dot(g,x.ew)),
+             2*(dot(e,x.qcd)+dot(g,x.mixed)),2*dot(g,x.qcd)}};
+}
+} // namespace
+
+quark_pair_spin quark_pair_result::helicity(spin h) const {return amplitudes[index(h)];}
+quark_pair_rates quark_pair_result::summed(spin h) const {return products(helicity(h));}
+
+struct quark_pair::data {
+    const model& sm;
+    ew_inputs in;
+    R alpha_s;
+    std::array<R,4> m;
+    std::vector<quark_pair_expression> f;
+    data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in,R alpha_s,quark_channel channel)
+        :sm(sm),in(in),alpha_s(alpha_s) {
+        if (!(alpha_s>=0 && std::isfinite(alpha_s)))
+            throw std::invalid_argument("Expected a finite nonnegative strong coupling");
+        const auto values=symbolic::bindings(sm,in,alpha_s);
+        const auto u=values.at(sm.particle(beam).mass),v=values.at(sm.particle(field).mass);
+        auto second=[&](const std::string& name,R value) {
+            if (channel==quark_channel::neutral) return value;
+            const auto& q=pair_detail::charged::down_partner(sm,sm.particle(name));
+            return values.at(q.mass);
+        };
+        m={u,second(beam,u),v,second(field,v)};
+        for (auto x:m) if (!(x>0 && std::isfinite(x)))
+            throw std::invalid_argument("Expected positive finite quark masses");
+        f.reserve(16);
+        for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) for (int l:{-1,1})
+            f.push_back(sew_quark_pair(sm,beam,field,{i,j,k,l},channel));
+    }
+};
+
+quark_pair::quark_pair(const model& sm,const std::string& b,const std::string& f,ew_inputs in,quark_channel channel)
+    :quark_pair(sm,b,f,in,model_alpha_s(sm),channel) {}
+quark_pair::quark_pair(const model& sm,const std::string& b,const std::string& f,ew_inputs in,R a,quark_channel channel)
+    :p(std::make_shared<data>(sm,b,f,in,a,channel)) {}
+std::array<R,4> quark_pair::masses() const {return p->m;}
+quark_pair_result quark_pair::evaluate(R s,R z) const {return evaluate(s,z,p->in.scale);}
+
+quark_pair_result quark_pair::evaluate(R s,R z,R scale) const {
+    const auto& m=p->m;
+    auto in=p->in;
+    if (!(scale>0 && std::isfinite(scale) && s>std::pow(m[0]+m[1],2) && s>std::pow(m[2]+m[3],2)
+          && std::isfinite(s) && std::abs(z)<1 && s!=in.mz*in.mz && s!=in.mh*in.mh))
+        throw std::invalid_argument("Expected a positive scale and open quark pairs off singular points");
+    in.scale=scale;
+    quark_pair_result result{};
+    auto evaluate=[&](const amp_expression& x) {
+        return evaluate_pair_nlo_expression(x,p->sm,in,s,z,p->alpha_s);
+    };
+    auto real=[&](const amp_expression& x) {
+        const auto v=evaluate(x);
+        if (v.finite.imag()!=0 || v.uv!=ct_value::number{} || v.ir!=ct_value::number{})
+            throw std::runtime_error("Unexpected Born phase or pole");
+        return v.finite.real();
+    };
+    auto tree=[&](const auto& c){return quark_color<R>{real(c.singlet),real(c.octet)};};
+    auto loop=[&](const auto& c){return quark_color<ct_value>{evaluate(c.singlet),evaluate(c.octet)};};
+    for (unsigned i=0;i<p->f.size();++i) {
+        const auto& f=p->f[i];
+        auto& x=result.amplitudes[i];
+        x={tree(f.electroweak),tree(f.strong),loop(f.ew),loop(f.mixed),loop(f.qcd)};
+        const auto rates=products(x);
+        for (unsigned j=0;j<3;++j) result.average.born[j]+=rates.born[j]/36;
+        for (unsigned j=0;j<4;++j)
+            result.average.virt[j]=result.average.virt[j]+(1.L/36)*rates.virt[j];
+    }
+    return result;
+}
+} // namespace hepcat::sm_loop

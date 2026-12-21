@@ -101,6 +101,15 @@ def sample_rows(path, family):
                          "charged-pair-full-reference", "charged-pair-full-madloop"}:
                 if annihilation(row["beam"], row["field"]) != family:
                     continue
+            elif group.startswith("quark-pair-"):
+                b, f = row["beam"], row["field"]
+                if path.name.startswith("charged"):
+                    down = {"u": "d", "c": "s", "t": "b"}
+                    name = " ".join(sorted((b, down[b].upper(), f.upper(), down[f])))
+                else:
+                    name = annihilation(b, f)
+                if name != family:
+                    continue
             elif group.startswith("gluon-current-"):
                 if " ".join(sorted(("G", "G", "G", row["pair"][1]))) != family:
                     continue
@@ -178,6 +187,8 @@ def check_samples(path, family, entry):
                 and path.parent.name not in {"ew-four-madloop", "ew-pair-madloop"}):
             point = row["energy"], row.get("cosine", row.get("costheta")), row.get("mu")
             spin = tuple(int(row["h" + str(i)]) for i in range(1, 5))
+            if path.parent.name == "quark-pair-reference":
+                point += row["sector"], row["color"]
             if spin in grids[point]:
                 raise ValueError(f"Duplicate spin in {family} at {point} in {path}")
             grids[point].add(spin)
@@ -190,6 +201,15 @@ def check_samples(path, family, entry):
                  1 if path.name == "averaged.csv" else int(entry["spin_slots"]))
         if count != 3*spins:
             raise ValueError(f"Incomplete gluon fusion comparison for {family} in {path}")
+    if path.parent.name.startswith("quark-pair-"):
+        copies = 6 if path.parent.name == "quark-pair-reference" else 1
+        spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])
+        if count != 4*spins*copies:
+            raise ValueError(f"Incomplete four-quark comparison for {family} in {path}")
+        if copies == 6:
+            required = {(s, c) for s in ("ew", "mixed", "qcd") for c in ("1", "8")}
+            if len({key[:3] for key in grids}) != 4 or {key[3:] for key in grids} != required:
+                raise ValueError(f"Missing color or coupling coefficient for {family} in {path}")
     if path.parent.name.startswith("pair-gluon-"):
         points = 2 if path.parent.name.endswith("reference") else 4
         spins = 1 if path.name.endswith("averaged.csv") else int(entry["spin_slots"])

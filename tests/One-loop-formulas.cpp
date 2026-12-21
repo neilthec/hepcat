@@ -48,6 +48,7 @@
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
+#include "sm_quark_pair.hpp"
 #include "sm_elastic_pair.hpp"
 #include "sm_semileptonic_current.hpp"
 #include "sm_leptonic_current.hpp"
@@ -135,6 +136,23 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="quarkpair" || field=="quarkcurrent") {
+        std::istringstream source(part);
+        std::string beam,q,spins,kind,color;
+        if (!std::getline(source,beam,'.') || !std::getline(source,q,'.') ||
+            !std::getline(source,spins,'.') || !std::getline(source,kind,'.') ||
+            !std::getline(source,color) || spins.size()!=4 || spins.find_first_not_of("+-")!=spins.npos ||
+            (color!="1" && color!="8") ||
+            (kind!="bornEW" && kind!="bornGG" && kind!="ew" && kind!="mixed" && kind!="qcd"))
+            throw std::invalid_argument("Use quarkpair.u.c.-+-+.qcd.8 or quarkcurrent.u.t.-+-+.mixed.1");
+        std::array<int,4> h;
+        for (int j=0;j<4;++j) h[j]=spins[j]=='+'?1:-1;
+        const auto mode=field=="quarkpair"?quark_channel::neutral:quark_channel::charged;
+        const auto x=sew_quark_pair(table,beam,q,h,mode);
+        const auto& m=kind=="bornEW"?x.electroweak:kind=="bornGG"?x.strong:
+                      kind=="ew"?x.ew:kind=="mixed"?x.mixed:x.qcd;
+        return compact(color=="1"?m.singlet:m.octet,fmt);
+    }
     if (field=="elastic") {
         std::istringstream source(part);
         std::string beam,spins,kind;

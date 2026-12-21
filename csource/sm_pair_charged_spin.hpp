@@ -16,26 +16,29 @@ inline const model_particle& neutrino(const model& sm,const std::string& name) {
     return *partner;
 }
 
-// A massless neutrino and a massive antilepton have different energies.
-// E_charged + |p| = sqrt(s), exactly. For two massive daughters keep
-// each small spinor component as m/sqrt(E+|p|) even far above threshold.
-inline spin prepare(const two_mass_parameters<S>& k,S z,S m1,S n,S m2,std::array<int,4> h) {
+// The incident doublet may be fully massive. Keep E+|p| explicit
+// on both lines, including very small physical masses.
+inline spin prepare(const two_mass_parameters<S>& k,S z,S m1,S n,S m2,std::array<int,4> h,S n1=0) {
     using std::sqrt;
     spin state(k,z,h);
     const S r=state.root;
     const S c=sqrt((1+z)/2),d=sqrt((1-z)/2);
-    const S ki=(k.s-m1*m1)/(2*r);
+    const S ki=n1==0?(k.s-m1*m1)/(2*r):
+        sqrt((k.s-(n1+m1)*(n1+m1))*(k.s-(n1-m1)*(n1-m1)))/(2*r);
     const S E=(k.s+n*n-m2*m2)/(2*r);
     const S kf=n==0?E:sqrt((k.s-(n+m2)*(n+m2))*(k.s-(n-m2)*(n-m2)))/(2*r);
-    state.p={2*ki,0,0,0};
+    const S plus=n1==0?2*ki:(k.s+n1*n1-m1*m1)/(2*r)+ki;
+    state.p={plus,0,0,n1*n1/plus};
     const S x=2*kf*c*d;
     state.Q={E+kf*z,x,x,E-kf*z};
     state.P=state.Q-state.L;
-    const S large=sqrt(E+kf),small=n/large;
     using pair=std::array<S,2>;
     auto anti=[](int spin,S m,S t){return spin>0?pair{t,-m/t}:pair{m/t,-t};};
-    state.initial={m1,anti(h[1],m1,sqrt(r)),{sqrt(2*ki),0},h[1]>0?pair{1,0}:pair{0,1},{0,1}};
-    state.final={m2,h[2]>0?pair{small,large}:pair{large,small},
+    auto fermion=[](int spin,S m,S t){return spin>0?pair{m/t,t}:pair{t,m/t};};
+    const S anti_scale=n1==0?sqrt(r):sqrt((k.s-n1*n1+m1*m1)/(2*r)+ki);
+    state.initial={m1,anti(h[1],m1,anti_scale),fermion(h[0],n1,sqrt(plus)),
+                   h[1]>0?pair{1,0}:pair{0,1},h[0]>0?pair{1,0}:pair{0,1}};
+    state.final={m2,fermion(h[2],n,sqrt(E+kf)),
                  anti(h[3],m2,n==0?sqrt(r):sqrt((k.s-n*n+m2*m2)/(2*r)+kf)),
                  h[2]>0?pair{c,d}:pair{-d,c},h[3]>0?pair{c,d}:pair{-d,c}};
     state.ki=ki;
