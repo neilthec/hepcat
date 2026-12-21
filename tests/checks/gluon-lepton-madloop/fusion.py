@@ -37,7 +37,7 @@ def export(name, process):
     print('Generated',name,flush=True)
 
 
-def compile_probe(name, final, counts, driver, symmetry=1):
+def compile_probe(name, final, counts, driver, symmetry=1, flows=1):
     process,order = 'g g > '+final, 'QCD'
     loops,rational = counts
     poles = 0
@@ -50,7 +50,7 @@ def compile_probe(name, final, counts, driver, symmetry=1):
     flow = (folder/"compute_color_flows.f").read_text()
     if (f"Process: {process} WEIGHTED<=12 [ noborn = {order} ]" not in source
             or not re.search(r"DATA IDEN/\s*"+str(ident)+"/", source)
-            or not all(x in flow for x in ("NLOOPFLOWS=1)", "NLOOPAMPSO=1)",
+            or not all(x in flow for x in (f"NLOOPFLOWS={flows})", "NLOOPAMPSO=1)",
                                             "COMMON/ML5_0_0_1_JAMPL/JAMPL"))):
         raise ValueError("Unexpected process, symmetry or color normalization")
     keys = "MU MD MS MC MB MT".split()
@@ -94,11 +94,11 @@ def compile_probe(name, final, counts, driver, symmetry=1):
     return folder
 
 
-def scan(name, folder, scale, energy, angle, mode, expected):
+def scan(name, folder, scale, energy, angle, mode, expected, shell=False):
     spins = [tuple(map(int, s.split())) for s in Path(name+".spins").read_text().splitlines()]
     if sorted(spins) != expected:
         raise ValueError("Unrecognized spins in "+name)
-    path = Path(f"{name}-{scale}-{energy}-{angle}-{mode}.raw")
+    path = Path(("shell-" if shell else "")+f"{name}-{scale}-{energy}-{angle}-{mode}.raw")
     if folder:
         card = Path(name, "Cards/MadLoopParams.dat")
         text = re.sub(r"(?m)^(#\w+\n)!", r"\1", card.read_text())
@@ -110,14 +110,14 @@ def scan(name, folder, scale, energy, angle, mode, expected):
                 raise ValueError(key)
         card.write_text(text)
         with path.open("w") as log:
-            subprocess.run(["./check"], cwd=folder, input=f"{len(spins)} {energy} {angle} {scale}\n",
+            subprocess.run(["./check_shell" if shell else "./check"], cwd=folder, input=f"{len(spins)} {energy} {angle} {scale}\n",
                            text=True, stdout=log, stderr=subprocess.STDOUT, check=True)
     return path, spins
 
 
 def event(name, folder, scale, energy, angle, mode, raw_csv,
-          configurations, masses, symmetry=1, daughter_spin_unit=1):
-    path, spins = scan(name, folder, scale, energy, angle, mode, configurations)
+          configurations, masses, symmetry=1, daughter_spin_unit=1, shell=False):
+    path, spins = scan(name, folder, scale, energy, angle, mode, configurations, shell)
     text = path.read_text()
     for key, expected in [("MLReductionLib", 1), ("CTModeRun", mode), ("UseLoopFilter", "F"),
                           ("UseQPIntegrandForCutTools", "T"), ("HelicityFilterLevel", 0)]:
@@ -165,14 +165,14 @@ def event(name, folder, scale, energy, angle, mode, raw_csv,
     return rows,(name,energy,angle,mu,symmetry*total[0])
 
 
-def run(args, slots, points, label, build, check, is_zero):
+def run(args, slots, points, label, build, check, is_zero, prefix=""):
     if not (args.reuse or args.replay):
         physical.pair.four.prepare(args.mg.resolve(),args.ufo.resolve())
         setup()
         for name in slots:
             export(name,slots[name])
-    with (open('averaged.csv','w') as avg,open('helicity.csv','w') as spins,
-          open('coefficients.csv','w') as coeff):
+    with (open(prefix+'averaged.csv','w') as avg,open(prefix+'helicity.csv','w') as spins,
+          open(prefix+'coefficients.csv','w') as coeff):
         a,h,c = (csv.writer(f,lineterminator='\n') for f in (avg,spins,coeff))
         key = label+' energy cosine mu '
         a.writerow((key+'square').split())

@@ -44,6 +44,8 @@
 #include "sm_static_gluon.hpp"
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
+#include "sm_gluon_fusion.hpp"
+#include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_elastic_pair.hpp"
@@ -176,6 +178,30 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         }
         const auto x=sew_pair_gluon(table,beam,q,helicity);
         return compact(kind=="born"?x.born:x.loop,fmt);
+    }
+    if (field=="gluoncurrent") {
+        const auto dot=part.find('.');
+        if (dot==part.npos || part.size()<dot+7 || part[dot+5]!='.')
+            throw std::invalid_argument("Use gluoncurrent.gZ.xxty.f");
+        const auto x=sew_gluon_current(table,part.substr(0,dot),part.substr(dot+1,4));
+        const auto kind=part.substr(dot+6);
+        if (kind=="d") return compact(x.symmetric,fmt);
+        if (kind=="f") return compact(x.antisymmetric,fmt);
+        if (kind=="box") return compact(x.box,fmt);
+        if (kind=="joined") return compact(x.joined,fmt);
+        throw std::invalid_argument("Choose d, f, box or joined");
+    }
+    if (field=="gluonfusion") {
+        const auto dot=part.find('.');
+        if (dot==part.npos || part.size()<dot+7 || part[dot+5]!='.')
+            throw std::invalid_argument("Use gluonfusion.Zh.xyLh.loop");
+        const auto x=sew_gluon_fusion(table,part.substr(0,dot),part.substr(dot+1,4));
+        const auto kind=part.substr(dot+6);
+        if (kind=="box") return compact(x.box,fmt);
+        if (kind=="higgs") return compact(x.higgs,fmt);
+        if (kind=="axial") return compact(x.axial,fmt);
+        if (kind=="loop") return compact(x.amplitude,fmt);
+        throw std::invalid_argument("Choose box, higgs, axial or loop");
     }
     if (field=="gluonlepton") {
         const auto dot=part.find('.');

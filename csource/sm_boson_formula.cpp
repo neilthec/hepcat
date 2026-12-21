@@ -1,4 +1,8 @@
 #include "sm_boson_formula.hpp"
+#include "sm_gluon_fusion.hpp"
+#include "sm_gluon_current.hpp"
+#include "sm_gluon_coupling.hpp"
+#include "higgs_decay.hpp"
 #include "sm_scalar_vectors.hpp"
 #include "sm_loop_spin.hpp"
 #include "sm_symbolic_inputs.hpp"
@@ -91,6 +95,7 @@ struct symbolic_input {
     const model& sm;
     symbolic::inputs input;
     scalar e,gz,v;
+    bool mirror=false;
     symbolic_input(const model& m,Algebra& a):sm(m),input(m,a),
         e(scalar::get(input.e)),gz(scalar::get(input.gz)),v(scalar::get(input.v)) {}
     auto mass(const std::string& f) const {return scalar::get(input.mass(f));}
@@ -98,7 +103,8 @@ struct symbolic_input {
     auto imaginary() const {return hepcat::sm_loop::scalar::get(arena->atom("I"));}
     auto coupling(const model_particle& x,const model_particle& y,const std::string& f) const {
         const auto [l,r]=input.coupling(x,y,f);
-        return std::make_pair(hepcat::sm_loop::scalar::get(l),hepcat::sm_loop::scalar::get(r));
+        return std::make_pair(hepcat::sm_loop::scalar::get(mirror?r:l),
+                              hepcat::sm_loop::scalar::get(mirror?l:r));
     }
 };
 using transfer=spin_products<symbolic_input,ends,scalar,poly>;
@@ -131,7 +137,7 @@ struct symmetric_product {
             if (values.size()>7) throw std::domain_error("Tensor rank exceeds seven");
             if (values.size()<2) values.resize(2,a.integer(0));
             values.insert(values.end(),args.begin(),args.end());
-            Id product=a.call(shifts.size()==1?"LoopPairB":"LoopPairC",values);
+            Id product=a.call(shifts.size()==1?"LoopPairB":shifts.size()==2?"LoopPairC":"LoopPairD",values);
             // In a closed chiral vector triangle two loop entries always
             // enclose one vector insertion along the shorter arc. Close
             // that pair before cutting the cyclic trace. Its two-component
@@ -158,7 +164,7 @@ struct symmetric_product {
 
     Id reduce(const poly& numerator) {
         std::vector<Id> sum;
-        if (shifts.empty() || shifts.size()>2) throw std::domain_error("Expected bubble or triangle");
+        if (shifts.empty() || shifts.size()>3) throw std::domain_error("Expected bubble, triangle or box");
         const auto eps=a.mul({a.exact(mpq_class(1,2)),a.add({a.integer(4),a.mul({a.integer(-1),a.atom("D")})})});
         for (auto& [p,v]:numerator.terms) {
             // Up to a simple pole, t^(2q) contributes
@@ -226,6 +232,242 @@ Id cubic_product(symbolic_input& d,const std::array<ends,3>& legs,
     return a.add(total);
 }
 } // namespace
+
+
+// The same chord recursion closes a fourth massive matter link. Keep the
+// external invariants exact, especially zero determinants. Reconstructing
+// small external masses from almost equal numerical quantities spoils the
+// scalar integral at high energy.
+namespace {
+using mat=std::array<scalar,4>;
+scalar root_of(scalar x) {
+    return scalar::get(arena->call("Power",{x.id,arena->exact(mpq_class(1,2))}));
+}
+mat dyad(scalar t,scalar x,scalar y,scalar z) {
+    const auto iy=scalar::get(arena->atom("I"))*y;
+    // End zero enters the adjugate in spin_products::act. Use the
+    // raised dyad here so that a left-handed end sees the lower one.
+    return {t-z,-x+iy,-x-iy,t+z};
+}
+scalar inner(const mat&,const mat&);
+std::array<std::string,2> daughters_of(const std::string& key) {
+    // The outgoing charges must be crossed into the all-incoming data.
+    if (key=="W+W-") return {"W-","W+"};
+    if (key=="gA" || key=="gZ" || key=="gh")
+        return {"G.+",key[1]=='A'?"A.+":key.substr(1)};
+    if (key.size()!=2 || key.find_first_not_of("AZh")!=key.npos ||
+        key[0]>key[1]) throw std::invalid_argument("Expected AA, AZ, Ah, ZZ, Zh, W+W- or hh");
+    auto label=[](char c){return c=='A'?"A.+":std::string(1,c);};
+    return {label(key[0]),label(key[1])};
+}
+std::array<scalar,2> four_link_product(symbolic_input& d,const std::array<ends,4>& legs,
+                         const std::array<scalar,4>& squares,
+                         scalar s,scalar t,scalar u) {
+    auto& a=*arena;
+    auto inv=[&](mask cut) {
+        if (__builtin_popcountll(cut)==1) return squares.at(__builtin_ctzll(cut));
+        if (!(cut&1)) cut^=15;
+        return cut==3?s:cut==5?t:u;
+    };
+    loop_sewing::planner plan(d.sm);
+    loop_sewing::options opt;
+    opt.proper_only=true;
+    const bool triple=legs[2].field=="G.+";
+    std::vector<Id> total,odd;
+    plan.for_each_configuration({legs[0].field,legs[1].field,legs[2].field,legs[3].field},
+      [&](const configuration& c) {
+        if (!c.loop.closed_fermion) return true;
+        const auto& corners=c.loop.corners;
+        if (corners.size()!=4) throw std::logic_error("Expected four elementary ends");
+        symmetric_product moment{a,{},{},{}};
+        auto before=transfer::word::moving({});
+        auto prev=&corners.back();
+        std::vector<transfer::position> path;
+        std::vector<Id> masses;
+        for (auto& k:corners) {
+            mat q{};
+            for (auto b=k.shift;b;b&=b-1)
+                for (int j=0;j<4;++j) q[j]+=legs.at(__builtin_ctzll(b)).p[j];
+            const auto& end=legs.at(__builtin_ctzll(k.leaves));
+            transfer::position pos{prev->next,k.next,before,transfer::word::moving(q),{&end}};
+            if (&k!=&corners.back())
+                moment.shifts.push_back({q[0].id,q[1].id,q[2].id,q[3].id});
+            moment.args.push_back(inv(k.leaves).id);
+            masses.push_back(a.pow(d.mass(prev->next).id,2));
+            before=pos.after;
+            prev=&k;
+            path.push_back(std::move(pos));
+        }
+        for (unsigned i:{0u,1u})
+            moment.args.push_back(inv(corners[i].leaves|corners[i+1].leaves).id);
+        moment.args.insert(moment.args.end(),masses.begin(),masses.end());
+        auto p=transfer::matter(d,path,triple);
+        // Only the logarithmic rank-four part can combine an orthogonal
+        // spin contraction with a pole. A parity-odd local scalar on
+        // four vector ends is completely antisymmetric. It vanishes
+        // after interchanging the two identical commuting insertions.
+        // Project this local part before the arbitrary cyclic cut can
+        // bias it. Keep the full parity-odd nonlocal terms.
+        if (!triple && std::any_of(path.begin(),path.end(),[](const auto& pos) {
+                return pos.ends[0]->field=="W+" || pos.ends[0]->field=="W-" ||
+                       pos.ends[0]->field=="Z"; })) {
+            auto opposite=d;
+            opposite.mirror=true;
+            const auto reflected=transfer::matter(opposite,path);
+            for (auto& [k,x]:p.terms) if (k[4]) x*=scalar(.5L);
+            for (const auto& [k,x]:reflected.terms) if (k[4]) p.push(k,scalar(.5L)*x);
+        }
+        const auto w=a.exact(mpq_class(c.sign(),16*c.loop.symmetry_divisor));
+        const auto single=a.mul({w,a.pow(a.atom("Pi"),-2),moment.reduce(p)});
+        if (!triple) total.push_back(single);
+        else {
+            // The entry of the first generator acts first on the column.
+            // Tr(Tc Tb Ta)=(dabc-i fabc)/4. A reversal of the circulating
+            // arrow also reverses the generator order.
+            int parity=d.sm.particle(path.front().in).name==path.front().in?1:-1;
+            for (unsigned i=0;i<4;++i) for (unsigned j=i+1;j<4;++j)
+                if (corners[i].leaves<8 && corners[i].leaves>corners[j].leaves)
+                    parity=-parity;
+            const auto term=a.mul({single,a.exact(mpq_class(1,4))});
+            total.push_back(term);
+            odd.push_back(a.mul({a.integer(-parity),a.atom("I"),term}));
+        }
+        return true;
+      },opt);
+    return {scalar::get(a.add(total)),scalar::get(a.add(odd))};
+}
+} // namespace
+
+std::array<std::string,4> fusion_axes(const std::string& key) {
+    auto pair=daughters_of(key);
+    auto basis=[](const std::string& f){return f=="h"?"h":(f=="A.+" || f=="G.+")?"ty":"tyL";};
+    return {"xy","xy",basis(pair[0]),basis(pair[1])};
+}
+
+namespace {
+struct fusion_kinematics {
+    std::array<ends,4> legs;
+    std::array<std::string,2> pair;
+    scalar s,t,u,e,m,n;
+    bool ward;
+};
+fusion_kinematics fusion_ends(symbolic_input& d,const std::string& key,const std::string& spin) {
+    auto& a=*arena;
+    const auto axes=fusion_axes(key);
+    const auto pair=daughters_of(key);
+    if (spin.size()!=4) throw std::invalid_argument("Specify four polarization labels");
+    const auto s=scalar::get(a.atom("LoopS")),z=scalar::get(a.atom("LoopCosTheta"));
+    const auto e=root_of(s),b=e/2,x=root_of(1-z*z),m=d.mass(pair[0]),n=d.mass(pair[1]);
+    const auto e3=(s+m*m-n*n)/(2*e),e4=e-e3;
+    const auto p=root_of((s-(m+n)*(m+n))*(s-(m-n)*(m-n)))/(2*e);
+    const auto t=m*m-e*(e3-p*z),u=n*n-e*(e4+p*z);
+    std::array<ends,4> legs{{{"G.+",dyad(b,0,0,b),{}},{"G.+",dyad(b,0,0,-b),{}},
+        {pair[0],dyad(-e3,-p*x,0,-p*z),{}},{pair[1],dyad(-e4,p*x,0,p*z),{}}}};
+    const std::array<scalar,4> energy{b,b,e3,e4};
+    bool ward=false;
+    for (int j=0;j<4;++j) {
+        const scalar w=j==2?1:-1;
+        auto& pol=legs[j].polarization;
+        if (spin[j]=='q' && axes[j].size()==2) {
+            for (int i=0;i<4;++i) pol[i]=legs[j].p[i]/energy[j];
+            ward=true;
+            continue;
+        }
+        if (axes[j].find(spin[j])==std::string::npos)
+            throw std::invalid_argument("Invalid polarization for "+legs[j].field);
+        if (spin[j]=='x') pol=dyad(0,1,0,0);
+        if (spin[j]=='y') pol=dyad(0,0,1,0);
+        if (spin[j]=='t') pol=dyad(0,z,0,-x);
+        if (spin[j]=='L') {
+            const auto mass=d.mass(legs[j].field),r=w*energy[j]/mass;
+            pol=dyad(p/mass,r*x,0,r*z);
+        }
+    }
+    return {legs,pair,s,t,u,e,m,n,ward};
+}
+} // namespace
+
+gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,const std::string& spin) {
+    Algebra a;
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto kin=fusion_ends(d,key,spin);
+    const auto& legs=kin.legs;
+    if (legs[2].field!="G.+") throw std::invalid_argument("Expected gA, gZ or gh");
+    const auto g=scalar::get(gluon_detail::strong_coupling(sm,a));
+    const auto boxes=four_link_product(d,legs,{0,0,0,kin.n*kin.n},kin.s,kin.t,kin.u);
+    scalar joined=0;
+    for (unsigned i=0;i<3;++i) {
+        const unsigned j=(i+1)%3,k=(i+2)%3;
+        const auto& x=legs[i].polarization;
+        const auto& y=legs[j].polarization;
+        const auto& p=legs[i].p;
+        const auto& q=legs[j].p;
+        // Sew two cubic ends into their common transverse dyad. The
+        // three terms are the cyclic contractions of the gluon seed.
+        const auto a1=inner(x,y),a2=2*inner(x,q),a3=2*inner(y,p);
+        const auto w=i==0?kin.s:i==1?kin.u:kin.t;
+        ends composite{"G.+",{},{}};
+        for (unsigned n=0;n<4;++n) {
+            composite.p[n]=p[n]+q[n];
+            composite.polarization[n]=(a1*(p[n]-q[n])+a2*y[n]-a3*x[n])/w;
+        }
+        const auto tri=cubic_product(d,{composite,legs[k],legs[3]},
+                          {w.id,a.integer(0),(kin.n*kin.n).id},ew_sector::fermions);
+        joined+=d.imaginary()*g*scalar::get(tri);
+    }
+    auto formula=[&](scalar x){return amp_expression(a,x.id,{"0","0","0",
+                                                             sm.particle(legs[3].field).mass});};
+    return {formula(boxes[0]),formula(boxes[1]+joined),formula(boxes[1]),formula(joined)};
+}
+
+fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std::string& spin) {
+    Algebra a;
+    scope active(a);
+    symbolic_input d(sm,a);
+    const auto [legs,pair,s,t,u,e,m,n,ward]=fusion_ends(d,key,spin);
+    if (legs[2].field=="G.+") throw std::invalid_argument("Use sew_gluon_current for three gluons");
+    const auto box=four_link_product(d,legs,{0,0,m*m,n*n},s,t,u)[0];
+    // The two incoming transverse dyads select a scalar (equal axes)
+    // or the divergence of an axial current (crossed axes). Reversing
+    // the charged loop removes the vector current. In the axial product
+    // the mass-independent term sums to zero over complete doublets.
+    scalar higgs=0,axial=0;
+    const bool hh=pair[1]=="h" && pair[0]=="h";
+    const bool vv=!hh && pair[1]!="h" && pair[0]!="A.+";
+    if (!ward && spin[0]==spin[1] && (hh || vv)) {
+        const auto mh=d.mass("h");
+        const auto tail=hh?d.scalar(3):-scalar::get(d.input.vector_higgs(pair[0]))*
+                                      inner(legs[2].polarization,legs[3].polarization);
+        for (const auto& name:sew_higgs_cycles(sm,"gg").fermions) {
+            const auto& q=sm.particle(name);
+            const auto g=d.coupling(q,q,"G.+").first,y=d.coupling(q,q,"h").first;
+            const auto mq=d.mass(name),r=mq*mq;
+            const auto j=-r*scalar::get(a.call("LoopPairC",{a.integer(0),a.integer(0),
+                a.integer(0),a.integer(0),s.id,r.id,r.id,r.id}));
+            higgs+=(2*g*g*y/mq)*((1-4*r/s)*j+2*r/s);
+        }
+        higgs=higgs*tail*s/((s-mh*mh)*16*scalar::get(a.pow(a.atom("Pi"),2)));
+    }
+    if (!ward && spin[0]!=spin[1] && pair[0]=="Z" && pair[1]=="h") {
+        const auto tail=-scalar::get(d.input.vector_higgs("Z"))*
+                (legs[2].polarization[0]+legs[2].polarization[3])/(2*m*m);
+        for (const auto& name:sew_higgs_cycles(sm,"gg").fermions) {
+            const auto& q=sm.particle(name);
+            const auto g=d.coupling(q,q,"G.+").first;
+            const auto [l,r]=d.coupling(q,q,"Z");
+            const auto q2=d.mass(name)*d.mass(name);
+            const auto j=-q2*scalar::get(a.call("LoopPairC",{a.integer(0),a.integer(0),
+                a.integer(0),a.integer(0),s.id,q2.id,q2.id,q2.id}));
+            axial+=2*g*g*(l-r)*j;
+        }
+        axial=axial*tail*e*d.imaginary()*scalar(spin[0]=='x'?1:-1)/
+              (16*scalar::get(a.pow(a.atom("Pi"),2)));
+    }
+    const std::vector<std::string> masses{"0","0",sm.particle(pair[0]).mass,sm.particle(pair[1]).mass};
+    auto formula=[&](scalar x){return amp_expression(a,x.id,masses);};
+    return {formula(box),formula(higgs),formula(axial),formula(box+higgs+axial)};
+}
 
 scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vector,bool longitudinal,
                                          ew_sector sector) {

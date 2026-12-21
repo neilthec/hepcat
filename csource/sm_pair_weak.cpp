@@ -4,6 +4,7 @@
 #include "sm_triangle.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_moment_evaluator.hpp"
+#include "sm_tensor_event.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "sm_pair_integrals.hpp"
 #include "sm_contracted_moments.hpp"
@@ -126,7 +127,8 @@ ct_value evaluate_pair_weak(const amp_expression& formula,const model& sm,ew_inp
 
 static ct_value evaluate_tensor_expression(const amp_expression& formula,const model& sm,ew_inputs in,
                                           R s,R z,const std::map<std::string,ew_term>& shifts,
-                                          std::optional<R> alpha_s={}) {
+                                          std::optional<R> alpha_s={},
+                                          moment_detail::tensor_tables* event=nullptr) {
     if (!(s>0 && std::isfinite(s) && std::abs(z)<1) || sm.is_feynman() || sm.has_sewing_flags())
         throw std::invalid_argument("Expected a positive transfer, interior cosine and elementary model");
     Algebra a;
@@ -138,9 +140,11 @@ static ct_value evaluate_tensor_expression(const amp_expression& formula,const m
     pars["LoopCosTheta"]=z;
     pars["Pi"]=std::acos(-1.L);
     moment_detail::evaluate reader{a,pars,s,in.scale*in.scale,{},{}};
-    std::map<std::vector<R>,pair_tensor> cache;
-    std::map<std::vector<R>,pair_moments> higher;
-    std::map<std::pair<R,R>,std::array<V::number,2>> triangles;
+    moment_detail::tensor_tables local;
+    auto& tables=event?*event:local;
+    auto& cache=tables.low;
+    auto& higher=tables.higher;
+    auto& triangles=tables.triangles;
     for (auto& [name,k]:shifts) reader.cache[a.atom(name)]={k.finite,k.uv,k.ir,0,true};
     reader.tensor=[&](const std::string& head,const std::vector<R>& args) {
         if (head=="LoopPairJ0" || head=="LoopPairJLog" ||
@@ -231,6 +235,10 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
 ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model& sm,ew_inputs in,
                                       R s,R z,R alpha_s) {
     return evaluate_tensor_expression(formula,sm,in,s,z,{},alpha_s);
+}
+
+ct_value moment_detail::tensor_event::evaluate(const amp_expression& formula) {
+    return evaluate_tensor_expression(formula,sm,in,s,z,{},alpha_s,&tables);
 }
 
 static std::map<std::string,ew_term> three_pole_shifts(const model& sm,ew_inputs in,ew_sector sector) {

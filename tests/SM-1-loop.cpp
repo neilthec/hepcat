@@ -45,6 +45,8 @@
 // Append exchange-pair --spinas DIR for neutrinos and their charged partners.
 // Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
+// Append gluon-current --spinas DIR for gA, gZ and gh in the final state.
+// Append gluon-fusion --spinas DIR for the seven colorless boson pairs.
 // Append gluon-lepton --spinas DIR for gg to charged or neutral lepton pairs.
 // Append three-gluon --spinas DIR for both null branches of the gluon vertex.
 // Append static-gluon --spinas DIR for massive quark color currents at k^2=0.
@@ -65,6 +67,8 @@
 #include "sm_static_gluon.hpp"
 #include "sm_gluon_triplet.hpp"
 #include "sm_gluon_lepton.hpp"
+#include "sm_gluon_fusion.hpp"
+#include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_elastic_pair.hpp"
@@ -489,6 +493,22 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_pair_gluon_spinas(sm,argv[4]);
             std::cout<<"One-gluon corrections to lepton annihilation, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="gluon-current") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use gluon-current --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_gluon_current_spinas(sm,argv[4]);
+            std::cout<<"Gluon fusion with one final gluon, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="gluon-fusion") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use gluon-fusion --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_gluon_fusion_spinas(sm,argv[4]);
+            std::cout<<"Gluon fusion into boson pairs, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="gluon-lepton") {

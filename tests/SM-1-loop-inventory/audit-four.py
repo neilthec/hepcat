@@ -101,6 +101,14 @@ def sample_rows(path, family):
                          "charged-pair-full-reference", "charged-pair-full-madloop"}:
                 if annihilation(row["beam"], row["field"]) != family:
                     continue
+            elif group.startswith("gluon-current-"):
+                if " ".join(sorted(("G", "G", "G", row["pair"][1]))) != family:
+                    continue
+            elif group.startswith("gluon-boson-"):
+                label = row["pair"]
+                daughters = ["W+", "W-"] if label == "W+W-" else list(label)
+                if " ".join(sorted(["G", "G"] + daughters)) != family:
+                    continue
             elif group.startswith("gluon-lepton-"):
                 f = row["field"]
                 if " ".join(sorted(("G", "G", f, f.capitalize()))) != family:
@@ -173,6 +181,10 @@ def check_samples(path, family, entry):
             if spin in grids[point]:
                 raise ValueError(f"Duplicate spin in {family} at {point} in {path}")
             grids[point].add(spin)
+    if path.parent.name.startswith(("gluon-boson-", "gluon-current-")):
+        spins = 1 if path.name == "averaged.csv" else int(entry["spin_slots"])
+        if count != 3*spins:
+            raise ValueError(f"Incomplete boson pair comparison for {family} in {path}")
     if path.parent.name.startswith("gluon-lepton-"):
         spins = (16 if path.name == "reference.csv" else
                  1 if path.name == "averaged.csv" else int(entry["spin_slots"]))

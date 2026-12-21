@@ -67,7 +67,7 @@ struct spin_products {
     // square couplings interchange, with opposite signs on the two columns.
     // The even trace is evaluated with anticommuting chiral labels. Do not
     // assign a scheme-independent value to an anomalous odd chiral trace.
-    static P matter(const Input& d,const std::vector<position>& path) {
+    static P matter(const Input& d,const std::vector<position>& path,bool trace_outside=false) {
         require(!path.empty(),"Expected a closed matter loop");
         const auto& first=d.sm.particle(path.front().in);
         const bool reverse=first.name!=path.front().in;
@@ -85,7 +85,7 @@ struct spin_products {
                                 d.mass(to.name),{left,right},external.field=="h"});
             gluons+=d.sm.particle(external.field).name=="G.+";
         }
-        require(gluons<=2,"Supply an ordered color trace for more than two gluons");
+        require(trace_outside || gluons<=2,"Supply an ordered color trace for more than two gluons");
         if (gluons==1) return {}; // trace of one generator
         const auto imaginary=d.imaginary();
         P sum;
@@ -112,7 +112,7 @@ struct spin_products {
             }
             sum+=w[0][start][i];
         }
-        return (gluons?R(.5L):R(first.color))*sum;
+        return trace_outside?sum:(gluons?R(.5L):R(first.color))*sum;
     }
 
     static bool charged(const std::string& field) { return field=="W+" || field=="W-"; }
