@@ -785,9 +785,10 @@ void decay_spins(massive_current_result& x,bool scalar,R colors,R m,R M,R V,R k)
 }
 } // namespace
 
-static massive_current_result evaluate_pair_current(const massive_current_formula& f,const model& sm,
-                                                    R s,ew_inputs in,massive_current_options options) {
-    const bool scalar=f.boson=="h",neutral=f.field==f.partner;
+massive_current_detail::pair_ends massive_current_detail::evaluate_pair_ends(
+        const massive_current_formula& f,const model& sm,R s,ew_inputs in,
+        massive_current_options options,bool closed) {
+    const bool neutral=f.field==f.partner;
     auto ew=electroweak(sm,in).on_shell();
     change_charge(sm,in,ew,options.charge_at_mz);
     const fermion_loop matter(sm,in);
@@ -798,9 +799,14 @@ static massive_current_result evaluate_pair_current(const massive_current_formul
     const R m=ct.mass(f.field).tree.real(),M=ct.mass(f.partner).tree.real();
     const R V=std::sqrt(s);
     const bool incoming=M>m+V;
-    check((m>0 || sm.particle(f.field).mass=="0") &&
-          (M>0 || sm.particle(f.partner).mass=="0") && (V>m+M || incoming),
-          "Require an open decay and nonzero charged masses");
+    if (closed) {
+        check(!f.exchange && neutral && m>0 && M==m && V>0 && V<2*m,
+              "Expected a neutral current below pair threshold");
+    } else {
+        check((m>0 || sm.particle(f.field).mass=="0") &&
+              (M>0 || sm.particle(f.partner).mass=="0") && (V>m+M || incoming),
+              "Require an open decay and nonzero charged masses");
+    }
     evaluator eval(s,in.scale,ct,ew,shifts.at(f.field));
     eval.partner=&shifts.at(f.partner);
     auto end=[&](const massive_end& x) {
@@ -813,12 +819,7 @@ static massive_current_result evaluate_pair_current(const massive_current_formul
         }
         return massive_current_result::end{eval(x.tree)+vertex+eval(x.counterterm),momentum};
     };
-    massive_current_result out{};
-    out.left=end(f.left);
-    out.right=end(f.right);
-    out.crossed=incoming;
-    const R colors=std::abs(sm.particle(f.field).color);
-    const R c=(m*m+M*M-s)/2,delta=c*c-m*m*M*M;
+    pair_ends out{m,M,end(f.left),end(f.right)};
     if (neutral) {
         // Include the open-line correction once in every helicity.
         // Neither parent spin averaging nor phase space is needed to
@@ -837,6 +838,22 @@ static massive_current_result evaluate_pair_current(const massive_current_formul
             e->momentum=e->momentum+shift(line.momentum,line.axial_momentum);
         }
     }
+    return out;
+}
+
+static massive_current_result evaluate_pair_current(const massive_current_formula& f,const model& sm,
+                                                    R s,ew_inputs in,massive_current_options options) {
+    const bool scalar=f.boson=="h",neutral=f.field==f.partner;
+    const auto ends=massive_current_detail::evaluate_pair_ends(f,sm,s,in,options,false);
+    const auto m=ends.m,M=ends.M;
+    const R V=std::sqrt(s);
+    const bool incoming=M>m+V;
+    massive_current_result out{};
+    out.left=ends.left;
+    out.right=ends.right;
+    out.crossed=incoming;
+    const R colors=std::abs(sm.particle(f.field).color);
+    const R c=(m*m+M*M-s)/2,delta=c*c-m*m*M*M;
     // Positive q is outgoing. Crossing p changes the sign of its spin
     // sum. Average the parent only, with no final color multiplicity
     // for the decay of an incoming fermion.

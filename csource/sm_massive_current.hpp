@@ -53,6 +53,17 @@ struct massive_current_options {
 massive_current_result evaluate_massive_current(const massive_current_formula&,const model&,
                                                ew_inputs={},massive_current_options={});
 
+namespace massive_current_detail {
+// Invariant coefficients before choosing a physical decay or a
+// subthreshold spin projection. Both use the same Laurent series.
+struct pair_ends {
+    long double m,M;
+    massive_current_result::end left,right;
+};
+pair_ends evaluate_pair_ends(const massive_current_formula&,const model&,
+                             long double s,ew_inputs,massive_current_options,bool closed);
+} // namespace massive_current_detail
+
 // Transverse neutral exchange. Supply Z or A.+ and the squared invariant
 // independently of the physical internal masses. Return the on-shell
 // fermion pair coupled to a conserved current, including its diagonal

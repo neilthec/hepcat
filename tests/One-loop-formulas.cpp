@@ -35,6 +35,7 @@
 #include "sm_boson_formula.hpp"
 #include "sm_two_point_spinas.hpp"
 #include "sm_neutral_decay_spinas.hpp"
+#include "sm_closed_pair.hpp"
 #include "sm_decay_current.hpp"
 #include "sm_radiative_higgs.hpp"
 #include "sm_three_zero.hpp"
@@ -167,6 +168,19 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if (!(source>>i) || source.get()!='.' || !(source>>j) || source.peek()!=EOF)
             throw std::invalid_argument("Use radiative.za.2.2 or radiative.za");
         return compact(f.amplitude(i,j),fmt);
+    }
+    if (field=="closedpair") {
+        std::istringstream source(part);
+        std::string p,a,name;
+        int h=0,j=0;
+        if (!std::getline(source,p,'.') || !std::getline(source,a,'.')
+            || !(source>>h) || source.get()!='.' || !(source>>j) || source.get()!='.' ||
+            !std::getline(source,name) || (name!="born" && name!="ew" && name!="qcd"))
+            throw std::invalid_argument("Use closedpair.Z.t.-1.1.ew for continued spins");
+        const auto f=sew_closed_pair(table,p,a);
+        if (!f.qcd && name=="qcd") throw std::invalid_argument("There is no open colored line");
+        const auto y=closed_pair_helicity(f,table,h,j);
+        return compact(name=="born"?y.born:name=="ew"?y.ew:y.qcd,fmt);
     }
     if (field=="current") {
         std::istringstream source(part);

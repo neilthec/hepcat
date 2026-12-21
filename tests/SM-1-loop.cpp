@@ -33,6 +33,7 @@
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
+// Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
 // Append cubic-zeros --spinas DIR for exact spin and color exclusions.
@@ -61,6 +62,7 @@
 #include "sm_ww_spinas.hpp"
 #include "sm_two_point_spinas.hpp"
 #include "sm_neutral_decay_spinas.hpp"
+#include "sm_closed_pair_spinas.hpp"
 #include "sm_decay_current_spinas.hpp"
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
@@ -439,6 +441,14 @@ int main(int argc, char** argv) {
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_radiative_higgs_spinas(sm,argv[4]);
             std::cout<<"Radiative Higgs decays, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
+        if (argc>2 && std::string(argv[2])=="closed-pairs") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use closed-pairs --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_closed_pair_spinas(sm,argv[4]);
+            std::cout<<"Continued h and Z vertices, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
         if (argc>2 && std::string(argv[2])=="charged-decays") {

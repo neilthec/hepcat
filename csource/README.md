@@ -18,6 +18,7 @@ For [static electromagnetic moments](../Documentation/Source/SM-static-moment.md
 charge subtraction and the two-component magnetic vertex for all nine charged fermions.
 For [three-point exclusions](../Documentation/Source/SM-three-zero.md) see the exchange,
 color and charge tests at threshold or closed kinematics.
+For [closed top vertices](../Documentation/Source/SM-closed-pair.md) see the analytic spin projection.
 For [charged fermion decays](../Documentation/Source/SM-decay-current.md) see the
 model-mass helicity amplitudes and their rotating SPINAS project.
 For [neutral chiral decays](../Documentation/Source/SM-neutral-decay.md) see
