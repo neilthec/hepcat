@@ -36,10 +36,7 @@ struct errors {
         ++n;
         if (!std::isfinite(error)) throw std::runtime_error("Nonfinite result for "+where);
         if (error>largest) { largest=error; location=where; }
-        // At 500 GeV the longitudinal projection subtracts large terms
-        // from the unitary massive vector products. The Ward sum may be zero.
-        const bool cancelling=where.find(" high P ")!=string::npos;
-        if (error>(cancelling ? 5.e-10L : 1.e-12L)) {
+        if (error>1.e-12L) {
             failed=true;
             std::cerr<<where<<"   "<<got<<" vs "<<expected<<" diff "<<error<<'\n';
         }

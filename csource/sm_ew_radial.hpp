@@ -84,6 +84,32 @@ template<class Rules> struct radial : Rules {
 // the minus to a plus. For the photon use the open tree pairing itself.
 // No polarization state is assigned to a loop momentum.
 template<class Rules> auto cyclic(const radial<Rules>& z,bool parallel) {
+    if (parallel) {
+        // Contract P at both open ends before taking moments. For
+        // X=L^2+a, Y=R^2+b and H=L^2 R^2-(L.R)^2, the numerator
+        // times P^2 is (D-1)(R^2-L^2)^2 + H(2+R^2/a+L^2/b).
+        // Omit a reciprocal mass on a massless link. No inverse of
+        // the transfer is needed: (a-b)(B(s)-B(0))/s = 2B1-B0.
+        const auto delta=z.a-z.b;
+        const auto tad=z.left+z.right;
+        auto radial=tad;
+        if (!(delta==0)) radial=radial+delta*(2*z.t.B[1]-z.t.B[0]);
+        auto result=radial-z.dimension(radial);
+        // Cancel X or Y first. The angular average of H/P^2 on
+        // one link is -m^2(1-1/D). Equal massive links then leave
+        // only tadpoles, including at zero transfer.
+        auto rest=typename Rules::coefficient(2);
+        if (!(z.a==0)) {
+            result=result+(z.left-z.average(z.left));
+            rest=rest-z.b/z.a;
+        }
+        if (!(z.b==0)) {
+            result=result+(z.right-z.average(z.right));
+            rest=rest-z.a/z.b;
+        }
+        if (!(z.a==0) && delta==0) return result;
+        return result+(z.half*rest)*(z.t.A-z.dimension(z.t.A));
+    }
     using product=ew_detail::product<typename Rules::coefficient>;
     const auto x=product::symbol(X),y=product::symbol(Y),pp=0-product::symbol(S);
     const auto ep=product::symbol(EP),el=product::symbol(EL),er=0-ep-el;

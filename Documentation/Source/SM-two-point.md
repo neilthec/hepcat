@@ -8,6 +8,18 @@ rate or cross section. The tests compare unintegrated numerators, integrated
 coefficients, pole subtractions and insertions in other amplitudes. Each
 row records the available independent evidence and limitations.
 
+## Checking the off-shell coefficients
+
+The [signed transfer comparison](../../tests/checks/model-two-reference/)
+covers all twelve fermions, photon, photon-Z mixing, Z, W and Higgs.
+It retains the scalar term, both momentum coefficients, both vector
+projections, the pole shifts and derivatives wherever applicable.
+For an external transfer squared of zero the parallel projection
+is taken by a limit. The common reduction contracts the momentum
+before integration. This removes two powers of loop momentum from
+the longitudinal product and keeps terms proportional to the regulator
+until after multiplication by the poles.
+
 ## Build and run
 
 From the repository root with SPINAS in a neighboring checkout, set

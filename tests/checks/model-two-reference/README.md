@@ -87,8 +87,10 @@ replays all 326 full coefficients exposed by the client. The transfer
 is built from two null SPINAS particles with the appropriate crossing.
 It uses slopes only where the client returns them. The numerical test
 scales differences by the larger of one and the reference magnitude.
-The tolerance is $10^{-12}$, except for the parallel projection at
-500 GeV where it is $5\times10^{-10}$ to allow for cancellation between
-large vector terms. This includes the zero Ward sums in AA and AZ.
-The largest observed difference was $9.64\times10^{-11}$ in the AZ
-parallel projection. The open line maximum was $1.73\times10^{-15}$.
+All projections use the same tolerance of $10^{-12}$. Before integrating,
+we cancel opposite radial denominators in the longitudinal spin sum.
+For equal fermion masses the nonconserved term is proportional to
+$(g_L-g_R)(g'_L-g'_R)$, which also removes the subtraction between
+two numerically close contributions when either end is a vector.
+The direct calculation and client use these reductions. The independent
+table uses the unreduced contractions above.

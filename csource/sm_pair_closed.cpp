@@ -199,6 +199,8 @@ struct symbolic_closure {
             }
             const S k=4*coeff*(l*L+r*Rr),b=2*coeff*(l*Rr+r*L);
             auto along=[&](S t) {
+                if (m.get(a)==n.get(a))
+                    return -2*coeff*u*(l-r)*(L-Rr)*moment(0,t,u,v);
                 return (b*m*n-k*u/2)*moment(0,t,u,v)-k*(v-u)*moment(1,t,u,v)/2;
             };
             auto trans=[&](S t){

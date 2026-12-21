@@ -503,7 +503,11 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes) const {
             return;
         }
         const auto t=bubble(a,b,s,mu2,slopes);
-        const F along=(u*m*n)*t.B[0]-(k/2)*(a*t.B[0]+(b-a)*t.B[1]);
+        // Combine equal-mass links on the spinor ends before integration.
+        // The difference of the two traces factors into the differences
+        // of left and right couplings. A vector end then vanishes exactly.
+        const F along=m==n ? (-2*weight*a*(l-r)*(l2-r2))*t.B[0] :
+            (u*m*n)*t.B[0]-(k/2)*(a*t.B[0]+(b-a)*t.B[1]);
         out.parallel=out.parallel+along;
         out.transverse=out.transverse+along+k*times_s(s,t.B[1]-t.B[2]);
     };

@@ -104,7 +104,16 @@ Do not count a crossed process as a second independent analytic amplitude.
 [two-point.tsv](two-point.tsv) records 20 candidate two-point functions
 and three single-adjoint checks. Use the [two-point project](../../Documentation/Source/SM-two-point.md)
 to regenerate the symbolic expressions and compile the SPINAS checks.
-Two-point insertions have no standalone scattering rate.
+For the exact model inputs, the [independent signed table](../checks/model-two-reference/)
+covers 1,053 matter coefficients and 228 electroweak bosonic coefficients
+at spacelike, timelike and pole transfers. The generated two-point project
+replays 326 of them. Two-point insertions have no standalone scattering rate.
+
+~~~sh
+python3 -B tests/SM-1-loop-inventory/audit-two.py tests/results/sm-loop-inventory
+cmake --build "$b" --target test_sm_model_two hepcat-sm-loop -j2
+ctest --test-dir "$b" -R '^sm_(model_two|two_point_spinas)$' --output-on-failure
+~~~
 
 [three-point.tsv](three-point.tsv) includes 71 candidates and 13 color
 controls. Of the candidates, 39 have open decay kinematics, 24 are at
@@ -123,7 +132,7 @@ cover. No row of the inventory inherits a numerical pass from them.
 
 | Sector | Existing scope and boundaries |
 |---|---|
-| Two points | [Fermions](../../Documentation/Source/SM-fermion-loops.md) and [electroweak bosons](../../Documentation/Source/SM-ew.md) supply self-energies and subtractions. The [MadLoop input check](../checks/ew-madloop/README.md) probes counterterms. This leaves the full momentum dependence, scalar-vector zeros and colored functions to check separately. |
+| Two points | [Fermions](../../Documentation/Source/SM-fermion-loops.md) and [electroweak bosons](../../Documentation/Source/SM-ew.md) supply self-energies and subtractions. The [MadLoop input check](../checks/ew-madloop/README.md) probes counterterms. See the signed table above, the two mixed zero tests and the separate gluon transfer checks. |
 | Three points | [Higgs decays into two neutral vectors](../checks/sm-loop-madloop/README.md) and [massive currents](../checks/massive-ew-madloop/README.md) have dedicated benchmarks. Check the actual masses in each reference. Include closed channels through analytic or crossed tests when a decay cannot be generated. |
 | Four points | [Higgs scattering](../checks/fermion-madloop/README.md) has a signed virtual check. [Distinct charged pairs](../../Documentation/Source/SM-pair-nlo.md) cover electroweak corrections with massive lepton beams. [W production](../../Documentation/Source/SM-ww-virtual.md) now has a signed virtual check and an independent [MadLoop comparison with massive on-shell shifts](../checks/ew-ww-full-madloop/README.md) for a lepton beam. The [four-gluon check](../../Documentation/Source/SM-gluon-box.md) with massless flavors cannot close the massive quark case. |
 
