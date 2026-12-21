@@ -4,7 +4,7 @@
 #include "sm_gluon_cut.hpp"
 #include "sm_mixed_two.hpp"
 
-#include <fstream>
+#include "sm_linked_spinas.hpp"
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -44,13 +44,6 @@ void visit(const model& sm,const std::string& filter,const visitor& emit) {
         emit("GG.quarks",a.quarks);
         emit("GG.total",a.total);
     }
-}
-
-std::ofstream file(const std::filesystem::path& path) {
-    std::ofstream f;
-    f.exceptions(std::ios::badbit|std::ios::failbit);
-    f.open(path);
-    return f;
 }
 
 constexpr auto header=R"cpp(#pragma once
@@ -125,30 +118,6 @@ public:
 } // namespace two_project
 )cpp";
 
-constexpr auto build=R"cmake(cmake_minimum_required(VERSION 3.18)
-project(hepcat_two LANGUAGES CXX)
-if(NOT EXISTS "${SPINAS_ROOT}/include/spinas.h" OR NOT EXISTS "${HEPCAT_BUILD}/CMakeCache.txt")
-    message(FATAL_ERROR "Set SPINAS_ROOT and HEPCAT_BUILD")
-endif()
-load_cache("${HEPCAT_BUILD}" READ_WITH_PREFIX hc_
-    CMAKE_HOME_DIRECTORY GMP_INCLUDE_DIR GMPXX_LIBRARY GMP_LIBRARY)
-find_package(Threads REQUIRED)
-file(GLOB sources CONFIGURE_DEPENDS "${SPINAS_ROOT}/source/*.cpp")
-add_library(two-core STATIC ${sources})
-target_include_directories(two-core PUBLIC "${SPINAS_ROOT}/include" "${hc_CMAKE_HOME_DIRECTORY}"
-    "${CMAKE_CURRENT_SOURCE_DIR}")
-target_include_directories(two-core SYSTEM PUBLIC "${hc_GMP_INCLUDE_DIR}")
-target_compile_definitions(two-core PUBLIC WITH_LONG_DOUBLE)
-target_compile_features(two-core PUBLIC cxx_std_17)
-foreach(name sm_loop loop_sewing reduce)
-    find_library(lib_${name} NAMES hepcat_${name} HINTS "${HEPCAT_BUILD}" NO_DEFAULT_PATH REQUIRED)
-    target_link_libraries(two-core PUBLIC "${lib_${name}}")
-endforeach()
-target_link_libraries(two-core PUBLIC "${hc_GMPXX_LIBRARY}" "${hc_GMP_LIBRARY}" Threads::Threads)
-add_executable(two-run run.cpp)
-target_link_libraries(two-run PRIVATE two-core)
-)cmake";
-
 constexpr auto driver=R"cpp(#include "two.hpp"
 #include <iomanip>
 #include <iostream>
@@ -195,13 +164,8 @@ void write_two_point_spinas(const model& sm,const std::filesystem::path& output)
     const auto dir=output/"formulas";
     std::filesystem::create_directories(dir);
     visit(sm,"",[&](const std::string& key,const amp_expression& x) {
-        if (key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")!=key.npos)
-            throw std::invalid_argument("Invalid field in the two-point file name");
-        file(dir/(key+".wl"))<<x.mathematica_compact()<<'\n';
-        file(dir/(key+".tex"))<<x.latex_compact()<<'\n';
+        linked::formula(dir,key,x);
     });
-    file(output/"two.hpp")<<header;
-    file(output/"CMakeLists.txt")<<build;
-    file(output/"run.cpp")<<driver;
+    linked::project(output,"two",header,driver);
 }
 } // namespace hepcat::sm_loop

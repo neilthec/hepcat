@@ -34,6 +34,7 @@
 #include "qed_loop_symbolic.hpp"
 #include "sm_boson_formula.hpp"
 #include "sm_two_point_spinas.hpp"
+#include "sm_neutral_decay_spinas.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
@@ -116,6 +117,21 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="decay") {
+        std::istringstream source(part);
+        std::string parent,first,second;
+        if (!std::getline(source,parent,'.') || !std::getline(source,first,'.') ||
+            !std::getline(source,second) || second.find('.')!=second.npos)
+            throw std::invalid_argument("Use decay.Z.ne.loop or decay.h.ne.Ne");
+        if (parent=="Z" && (second=="born" || second=="vertex" || second=="shift" || second=="loop")) {
+            const auto f=sew_neutral_decay(table,first);
+            return compact(second=="born"?f.born:second=="loop"?f.loop:
+                           second=="shift"?f.shift:f.vertex,fmt);
+        }
+        const auto selection=select_decay(table,parent,first,second);
+        if (selection.zero) return print(*selection.zero,fmt);
+        throw std::invalid_argument("Spin and exchange allow the decay. Specify an amplitude.");
+    }
     if (field=="two") return compact(two_point_formula(table,part),fmt);
     if (field=="ww" || field=="wwcurrent" || field=="wwneutral" || field=="wwoutgoing" || field=="wwvirtual") {
         std::istringstream source(part);
