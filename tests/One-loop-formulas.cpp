@@ -37,6 +37,7 @@
 #include "sm_neutral_decay_spinas.hpp"
 #include "sm_decay_current.hpp"
 #include "sm_radiative_higgs.hpp"
+#include "sm_three_zero.hpp"
 #include "sm_fermion_symbolic.hpp"
 #include "sm_higgs_formula.hpp"
 #include "sm_open_line.hpp"
@@ -119,6 +120,16 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="projection") {
+        cubic_legs labels;
+        std::istringstream source(part);
+        if (!std::getline(source,labels[0],'.') || !std::getline(source,labels[1],'.') ||
+            !std::getline(source,labels[2]) || labels[2].find('.')!=std::string::npos)
+            throw std::invalid_argument("Use projection.A.Z.Z");
+        const auto x=project_cubic(table,labels);
+        if (!x.zero) throw std::invalid_argument("No exclusion applies to these external states");
+        return compact(*x.zero,fmt);
+    }
     if (field=="radiative") {
         const auto dot=part.find('.');
         const radiative_higgs f(table,part.substr(0,dot));

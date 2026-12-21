@@ -33,6 +33,7 @@
 // Use pairs --closed for the closed-fermion contribution and the partial
 // sum with the photonic result when HEPCAT_SM_PAIR is enabled.
 // Append massive for Z and h decays to bottom quarks and for top decay.
+// Append cubic-zeros --spinas DIR for exact spin and color exclusions.
 // Append radiative-higgs --spinas DIR for h -> AA, GG and ZA.
 // Append charged-decays --spinas DIR for decays with massive fermion ends.
 // Append neutral-decays --spinas DIR for Z decays to neutrinos and the five spin exclusions.
@@ -43,6 +44,7 @@
 // Zero fermion masses remove the corresponding terms. Internal widths vanish.
 #include "higgs_decay.hpp"
 #include "sm_radiative_higgs.hpp"
+#include "sm_three_zero.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "loop_sewing.hpp"
@@ -394,6 +396,23 @@ void four_fermions(const hepcat::model& sm) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc>2 && std::string(argv[2])=="cubic-zeros") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use cubic-zeros --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            std::vector<hepcat::sm_loop::cubic_legs> rows{
+                {"A","A","A"},{"A","G","G"},{"A","Z","Z"},{"A","h","h"},
+                {"Z","Z","Z"},{"Z","h","h"},{"G","W+","W-"}};
+            for (const auto& f:sm.particles()) if (f.spin2==1 && f.color==1) {
+                rows.push_back({ "G",f.name,f.antiname });
+                if (f.mass=="0") rows.push_back({ "A",f.name,f.antiname });
+            }
+            for (const std::string i:{"A","Z","h"}) for (const std::string j:{"A","Z","h"})
+                if (i<=j) rows.push_back({ "G",i,j });
+            hepcat::sm_loop::write_cubic_zero_spinas(sm,rows,argv[4]);
+            std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="radiative-higgs") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
                 throw std::invalid_argument("Use radiative-higgs --spinas DIR");
