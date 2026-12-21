@@ -60,7 +60,47 @@ struct program {
 
     explicit program(const Algebra& a) : source(a), scratch(&a) {}
 
-    void build(Id root, bool wolfram) {
+    // Split the presentation of very long sums and products. Each block
+    // uses neighboring operands in their original order and is defined
+    // before its first use. A single wide sum can need several levels.
+    // Never split the argument list of a spinor, integral or other head.
+    Id tex_rows(Id value, const std::string& local) {
+        constexpr std::size_t limit = 128;
+        if (scratch.cost(value) <= limit) return value;
+        const auto head = scratch.node(value).head;
+        if (head != "Plus" && head != "Times") return value;
+        auto name = [&](Id id) {
+            rows.push_back(id);
+            names.push_back(scratch.atom(local + std::to_string(rows.size())));
+            return names.back();
+        };
+        while (scratch.cost(value) > limit) {
+            const auto args = scratch.node(value).args;
+            std::vector<Id> chunks, block;
+            std::size_t weight = 1;
+            auto flush = [&] {
+                if (block.size() == 1) chunks.push_back(block.front());
+                else if (!block.empty()) chunks.push_back(name(scratch.raw(head, block)));
+                block.clear();
+                weight = 1;
+            };
+            for (auto child : args) {
+                // Ensure that a pass can group at least two operands.
+                // A large individual term is named as an intact unit.
+                if (scratch.cost(child) > (limit - 1) / 2) child = name(child);
+                if (scratch.cost(child) > limit - weight) flush();
+                weight += scratch.cost(child);
+                block.push_back(child);
+            }
+            flush();
+            if (chunks.empty()) break;
+            value = chunks.size() == 1 ? chunks.front() : scratch.raw(head, std::move(chunks));
+        }
+        return value;
+    }
+
+    void build(Id root, output target) {
+        const bool wolfram = target == output::wolfram;
         collect(root);
         const auto local = prefix(wolfram);
         for (Id id : order) {
@@ -71,6 +111,8 @@ struct program {
             auto args = n.args;
             for (auto& child : args) child = used.at(child).value;
             if (args != n.args) e.value = scratch.raw(n.head, std::move(args), true);
+
+            if (target == output::tex) e.value = tex_rows(e.value, local);
 
             // Keep small powers and two-term sums in place if sharing would
             // cost a complete line for very little benefit.
@@ -116,7 +158,7 @@ struct program {
 std::string format(const Algebra& a, Id root, output target) {
     program p(a);
     const bool wolfram = target == output::wolfram;
-    p.build(root, wolfram);
+    p.build(root, target);
     return wolfram ? p.mathematica() : p.display(target == output::tex);
 }
 } // namespace hepcat::compact_detail

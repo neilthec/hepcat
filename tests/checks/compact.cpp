@@ -3,6 +3,7 @@
 #include "amp_expression.hpp"
 #include "reduce.hpp"
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace {
@@ -58,7 +59,55 @@ std::string expand(std::string body) {
     return replace(body.substr(start+1,body.size()-start-3));
 }
 
+// Long, unshared sums and products can overflow TeX's math-list
+// memory even after repeated subexpressions have been extracted.
+// Re-expand each row and require the original ordering, including the
+// final incomplete block and references to an earlier block of blocks.
+void tex_blocks(const std::string& head) {
+    hepcat::Algebra graph;
+    std::vector<hepcat::Id> terms;
+    for (unsigned n=0; n<17003; ++n) terms.push_back(graph.atom("r"+std::to_string(n)));
+    const auto root=graph.raw(head,terms);
+    const amp_expression wide(graph,root,{"0"});
+    auto ordinary=wide.latex();
+    // The ordinary printer can turn spaces before '+' into newlines.
+    for (auto& c : ordinary) if (c=='\n') c=' ';
+    std::istringstream rows(wide.latex_compact());
+    std::vector<std::string> rhs;
+    std::string line;
+    const std::string local="\\mathrm{u";
+    while (std::getline(rows,line)) {
+        check(line.size()<4096,"Wide TeX expression was not split");
+        const bool final=line.find("\\mathcal{M} &= ")==0;
+        auto lhs=final ? "\\mathcal{M} &= " : local+std::to_string(rhs.size()+1)+"} &= ";
+        check(line.compare(0,lhs.size(),lhs)==0,"Wrong TeX local ordering");
+        if (!final) {
+            check(line.substr(line.size()-3)==" \\\\","Missing TeX row break");
+            line.resize(line.size()-3);
+        }
+        std::string text;
+        auto start=lhs.size();
+        while (true) {
+            auto pos=line.find(local,start);
+            if (pos==line.npos) break;
+            text+=line.substr(start,pos-start);
+            pos+=local.size();
+            auto end=line.find('}',pos);
+            const auto index=std::stoul(line.substr(pos,end-pos));
+            check(index && index<=rhs.size(),"Forward TeX reference");
+            text+=rhs[index-1];
+            start=end+1;
+        }
+        rhs.push_back(text+line.substr(start));
+    }
+    check(rhs.size()>128 && rhs.back()==ordinary,"Changed operand order in TeX");
+    check(wide.mathematica_compact()==wide.mathematica(),"TeX blocks affected Wolfram output");
+}
+
 void exercise() {
+    tex_blocks("Plus");
+    tex_blocks("Times");
+
     const amp_expression small("Plus[LoopS,Power[m,2]]", {"0","m"});
     check(small.mathematica_compact()==small.mathematica() &&
           small.latex_compact()==small.latex() && small.plain_text_compact()==small.plain_text(),

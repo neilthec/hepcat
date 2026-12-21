@@ -84,8 +84,12 @@ The `wwvirtual` selector uses these methods automatically. For example,
 Read the plain and LaTeX definitions from top to bottom. Each line may
 use earlier definitions. With definitions, the LaTeX output supplies
 rows for an `amsmath` `align*` environment. A short expression with no
-definitions remains a single formula. Very long rows may need manual
-line breaks for publication.
+definitions remains a single formula. A long sum or product can exceed
+TeX's memory limit within one row. The compact LaTeX printer groups
+consecutive terms or factors in auxiliary definitions, in the original
+order, even when no term repeats. This also applies to sums inside a
+coefficient. The groups limit the size of each arithmetic expression.
+For a manuscript, choose line breaks to fit the page.
 
 Mathematica evaluates the local assignments inside a single `Module`
 and returns the usual `{massRules, expression}`. This preserves the
