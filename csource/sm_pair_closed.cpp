@@ -1,4 +1,5 @@
 #include "sm_pair_closed.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_ww_kernel.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_photon_algebra.hpp"
@@ -35,6 +36,7 @@ struct evaluation {
         if (!(std::abs(z)<1)) throw std::invalid_argument("Require an interior polar cosine");
         closed_pair_result out{};
         for (int j=0;j<16;++j) {
+            if (!pair_detail::active_weak_spin(k,j)) continue;
             std::array<int,4> h;
             for (unsigned l=0;l<4;++l) h[l]=(j&(8>>l))?1:-1;
             const auto p=pair_detail::virtual_spin<R>(k,z,h).vertices();
@@ -65,13 +67,13 @@ struct closed_pair::data {
     electroweak ew;
     ew_constants ct;
     data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
-        :base(make_two_mass_photon(sm,beam,field,open_point(in),in)),
+        :base(pair_detail::weak_base(sm,beam,field,open_point(in),in)),
          ew(sm,in),ct(ew.on_shell(fermions)) {}
 
     evaluation at(R s) const {
         auto k=base;
         k.s=s;
-        pair_detail::require_two_mass(k);
+        pair_detail::require_weak_region(k);
         const auto& in=ew.inputs();
         const R c=in.mw/in.mz;
         const R tanw=std::sqrt((1-c)*(1+c))/c;
@@ -112,8 +114,14 @@ R flux(const two_mass_evaluator& k) {
 R closed_pair::born_rate(R s) const {
     auto k=p->base;
     k.s=s;
-    pair_detail::require_two_mass(k);
+    pair_detail::require_weak_region(k);
     const R z=1/std::sqrt(3.L);
+    if (k.beam_mass==0) {
+        // The two-mass photon helper averages over both beam spins.
+        // Use the same chiral projection as the weak interference here.
+        const evaluation tree{k,{}};
+        return flux(k)*(tree.at(-z).born+tree.at(z).born);
+    }
     return flux(k)*(k.born(-z)+k.born(z));
 }
 
@@ -243,7 +251,7 @@ closed_pair_expression sew_pair_closed(const model& sm,const std::string& beam,
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
     const S s(a,a.atom("LoopS")),z(a,a.atom("LoopCosTheta"));
-    auto k=photon_detail::inputs(sm,beam,field,a,s,[&](Id i){return S(a,i);});
+    auto k=pair_detail::weak_inputs(sm,beam,field,a,s,[&](Id i){return S(a,i);});
     const auto p=pair_detail::virtual_spin<S>(k,z,helicity).vertices();
     const auto x=project(symbolic_closure(a,sm,s).factors(),p);
     auto expression=[&](S value) {

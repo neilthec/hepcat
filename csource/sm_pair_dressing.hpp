@@ -47,6 +47,8 @@ C external_ends(const virtual_spin<T>& spin,end_shift<C> initial,end_shift<C> fi
         const auto current=(u-time)*(g+a*b/(k.s-k.mz2))-time*a*b/k.mz2;
         result=result+current*((i?initial.right:initial.left)+(j?final.right:final.left));
     }
+    // A neutral lepton has no scalar end and no relative mass shift.
+    if (k.beam_mass==0 || k.m==0) return result;
     const auto scalar=-k.beam_yukawa*k.final_yukawa*x.scalar(false)*y.scalar(false)/(k.s-k.mh2);
     return result+scalar*((initial.left+initial.right+final.left+final.right)/2+
                           initial.mass/k.beam_mass+final.mass/k.m);

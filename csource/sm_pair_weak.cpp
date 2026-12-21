@@ -1,4 +1,5 @@
 #include "sm_pair_nlo.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_triangle.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_moment_evaluator.hpp"
@@ -34,7 +35,7 @@ struct weak_pair::data {
     ew_constants ct;
     end_shift<V> initial,final;
     data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
-        :base(make_two_mass_photon(sm,beam,field,open_scale(in),in)),
+        :base(pair_detail::weak_base(sm,beam,field,open_scale(in),in)),
          closed(sm,beam,field,in),box(sm,beam,field,in),fv(sm,beam,field,in),
          bv(sm,beam,field,in),ew(sm,in),ct(ew.on_shell(ew_sector::bosons)) {
         const fermion_loop f(sm,in);
@@ -73,7 +74,7 @@ R weak_pair::scale() const {return p->ew.inputs().scale;}
 two_mass_evaluator weak_pair::kinematics(R s) const {
     auto k=p->base;
     k.s=s;
-    require_two_mass(k);
+    require_weak_region(k);
     return k;
 }
 
@@ -88,6 +89,7 @@ weak_pair_result weak_pair::evaluate(R s,R cosine) const {
     weak_pair_result result{};
     using part=weak_pair_result::spin;
     for (unsigned i=0;i<16;++i) {
+        if (!pair_detail::active_weak_spin(k,i)) continue;
         std::array<int,4> h;
         for (unsigned j=0;j<4;++j) h[j]=i&(8>>j)?1:-1;
         const virtual_spin<R> state(k,cosine,h);

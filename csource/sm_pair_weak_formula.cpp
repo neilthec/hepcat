@@ -1,4 +1,5 @@
 #include "sm_pair_weak_box.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_weak_kernel.hpp"
 
 namespace hepcat::sm_loop {
@@ -12,7 +13,7 @@ auto weak_formula(const model& sm,const std::string& beam,const std::string& fie
     Algebra a(&sm.algebra());
     auto get=[&](Id id){return S(a,id);};
     const auto s=get(a.atom("LoopS")),pi=get(a.atom("Pi"));
-    const auto k=photon_detail::inputs(sm,beam,field,a,s,get);
+    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get);
     const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),h);
     std::array<S,4> neutral{},charged{},all{};
     for (const auto& c:pair_detail::weak_cycles(sm,beam,field,a,k,get)) {

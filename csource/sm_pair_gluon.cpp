@@ -2,7 +2,7 @@
 #include "sm_linked_spinas.hpp"
 #include "sm_moment_evaluator.hpp"
 #include "sm_pair_photon_algebra.hpp"
-#include "sm_pair_vertex.hpp"
+#include "sm_pair_vertex_projection.hpp"
 #include "sm_pair_virtual_spin.hpp"
 #include "sm_triangle.hpp"
 
@@ -69,33 +69,6 @@ parameters bindings(const model& sm,ew_inputs in,R alpha_s) {
     return p;
 }
 
-// Attach the final mass to the angular moments before combining the
-// vertex with the Born projection. UV and double poles cancel separately.
-S attach(Algebra& a,const pair_vertex_formula& form,const std::array<S,5>& weights,S m,S s) {
-    std::map<Id,Id> memo{{a.atom("LoopM"),m.get(a)}};
-    for (std::string name:{"J0","JLog","Log","MassLog"})
-        memo[a.atom("Loop"+name)]=a.call("LoopPair"+name,{m.get(a),s.get(a)});
-    auto bind=[&](auto& self,Id id)->Id {
-        const auto i=memo.find(id);
-        if (i!=memo.end()) return i->second;
-        auto n=a.node(id);
-        if (n.args.empty() || n.head=="ModelParameter") return id;
-        for (auto& x:n.args) x=self(self,x);
-        return memo[id]=a.call(n.head,n.args);
-    };
-    auto read=[&](const amp_expression& x){
-        return S(a,bind(bind,validation_detail::import_expression(a,x)));
-    };
-    S result;
-    unsigned j=0;
-    const S eps(a,a.atom("LoopEpsilon"));
-    for (const auto* v:{&form.vector,&form.axial,&form.momentum,&form.scalar,&form.pseudoscalar}) {
-        if (!(read(v->uv)==0) || !(read(v->double_pole)==0))
-            throw std::logic_error("Unexpected UV or double pole on the massive line");
-        result=result+weights[j++]*(read(v->finite)+read(v->single_pole)/eps);
-    }
-    return result;
-}
 } // namespace
 
 pair_gluon_expression sew_pair_gluon(const model& sm,const std::string& beam,
@@ -114,7 +87,7 @@ pair_gluon_expression sew_pair_gluon(const model& sm,const std::string& beam,
         return {zero,zero};
     }
     const S factor(a,validation_detail::import_expression(a,norm));
-    const auto loop=factor*attach(a,sew_pair_vertex(),p.second,k.m,s);
+    const auto loop=factor*photon_detail::attach(a,sew_pair_vertex(),p.second,k.m,s);
     const auto& m=sm.particle(field).mass;
     const auto& n=sm.particle(beam).mass;
     auto expr=[&](S x){return amp_expression(a,x.get(a),{n,n,m,m});};

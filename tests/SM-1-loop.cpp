@@ -35,6 +35,7 @@
 // Append massive for Z and h decays to bottom quarks and for top decay.
 // Append cubic-scalar --spinas DIR for the on-shell Higgs self-coupling.
 // Append closed-pairs --spinas DIR for the analytic h and Z top vertices.
+// Append neutral-pair --spinas DIR for neutrino pairs into a distinct species.
 // Append pair-gluon --spinas DIR for virtual QCD with colorless beams.
 // Append static-moments --spinas DIR for the charged electromagnetic vertices.
 // Append cubic-zeros --spinas DIR for exact spin and color exclusions.
@@ -51,6 +52,7 @@
 #include "sm_three_zero.hpp"
 #include "sm_static_spinas.hpp"
 #include "sm_pair_gluon.hpp"
+#include "sm_neutral_pair.hpp"
 #include "higgs_top.hpp"
 #include "higgs_vector.hpp"
 #include "loop_sewing.hpp"
@@ -63,9 +65,9 @@
 #include "sm_ww_spinas.hpp"
 #include "sm_two_point_spinas.hpp"
 #include "sm_neutral_decay_spinas.hpp"
+#include "sm_cubic_scalar_spinas.hpp"
 #include "sm_closed_pair_spinas.hpp"
 #include "sm_decay_current_spinas.hpp"
-#include "sm_cubic_scalar_spinas.hpp"
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
 #include "sm_ww_outgoing.hpp"
@@ -421,6 +423,14 @@ int main(int argc, char** argv) {
             std::cout<<rows.size()<<" projected three-point families in "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc>2 && std::string(argv[2])=="neutral-pair") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use neutral-pair --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_neutral_pair_spinas(sm,argv[4]);
+            std::cout<<"Neutrino annihilation, SPINAS and symbolic EW amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="pair-gluon") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
                 throw std::invalid_argument("Use pair-gluon --spinas DIR");
@@ -445,6 +455,14 @@ int main(int argc, char** argv) {
             std::cout<<"Radiative Higgs decays, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
             return 0;
         }
+        if (argc>2 && std::string(argv[2])=="cubic-scalar") {
+            if (argc!=5 || std::string(argv[3])!="--spinas")
+                throw std::invalid_argument("Use cubic-scalar --spinas DIR");
+            const hepcat::model sm(argv[1],1,"SM",4);
+            hepcat::sm_loop::write_cubic_scalar_spinas(sm,argv[4]);
+            std::cout<<"On-shell three-Higgs vertex, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
+            return 0;
+        }
         if (argc>2 && std::string(argv[2])=="closed-pairs") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
                 throw std::invalid_argument("Use closed-pairs --spinas DIR");
@@ -455,14 +473,6 @@ int main(int argc, char** argv) {
         }
         if (argc>2 && std::string(argv[2])=="charged-decays") {
             if (argc!=5 || std::string(argv[3])!="--spinas")
-        if (argc>2 && std::string(argv[2])=="cubic-scalar") {
-            if (argc!=5 || std::string(argv[3])!="--spinas")
-                throw std::invalid_argument("Use cubic-scalar --spinas DIR");
-            const hepcat::model sm(argv[1],1,"SM",4);
-            hepcat::sm_loop::write_cubic_scalar_spinas(sm,argv[4]);
-            std::cout<<"On-shell three-Higgs vertex, SPINAS and symbolic amplitudes in "<<argv[4]<<'\n';
-            return 0;
-        }
                 throw std::invalid_argument("Use charged-decays --spinas DIR");
             const hepcat::model sm(argv[1],1,"SM",4);
             hepcat::sm_loop::write_decay_current_spinas(sm,argv[4]);

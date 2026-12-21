@@ -6,8 +6,9 @@
 
 namespace hepcat::sm_loop {
 
-// Neutral annihilation of a massive lepton pair into a distinct charged
-// species. On-shell charge and masses. The photonic correction on the
+// Neutral annihilation of a lepton pair, including a chiral neutrino
+// pair, into a distinct species without an exchange pairing. On-shell
+// charge and masses. The extra photonic correction on the
 // open lines and the QCD correction are separate.
 struct weak_pair_expression {
     amp_expression born,bosonic,external,boxes,fermion_vertex,boson_vertex,closed,loop;

@@ -64,7 +64,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
     sm_closed_pair.cpp sm_closed_pair_spinas.cpp
     sm_static_moment.cpp sm_static_spinas.cpp
-    sm_pair_gluon.cpp
+    sm_pair_gluon.cpp sm_neutral_pair_formula.cpp sm_neutral_pair_spinas.cpp
     sm_three_zero.cpp sm_three_zero_spinas.cpp
     sm_decay_selection.cpp sm_neutral_decay_spinas.cpp sm_decay_current.cpp sm_decay_current_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)
@@ -92,7 +92,7 @@ endif()
 if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
         sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_ww_virtual.cpp
-        sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+        sm_neutral_pair.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -229,6 +229,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_ew_pair_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm ewpair.e.t.-+-+.photonic mathematica)
     set_tests_properties(sm_ew_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopEpsilon")
+    add_test(NAME sm_neutral_pair_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm neutralpair.ne.t.-+-+.loop mathematica)
+    set_tests_properties(sm_neutral_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopEpsilon")
     add_test(NAME sm_pair_weak_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm weakpair.e.t.-+-+.bosonic mathematica)
     set_tests_properties(sm_pair_weak_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopRealPart")
@@ -259,6 +262,18 @@ if(BUILD_TESTING)
     add_test(NAME sm_model_pairs COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" pairs)
     set_tests_properties(sm_model_pairs PROPERTIES PASS_REGULAR_EXPRESSION "0.584286")
     if(HEPCAT_SM_PAIR)
+        add_executable(test_sm_neutral_pair ../tests/checks/sm-neutral-pair.cpp)
+        target_link_libraries(test_sm_neutral_pair PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_neutral_pair COMMAND test_sm_neutral_pair "${HEPCAT_TEST_MODELS}")
+        add_test(NAME sm_neutral_pair_reference COMMAND test_sm_neutral_pair "${HEPCAT_TEST_MODELS}"
+            --reference "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/neutral-pair-reference/reference.csv")
+        add_test(NAME sm_neutral_pair_madloop COMMAND test_sm_neutral_pair "${HEPCAT_TEST_MODELS}"
+            --madloop "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/neutral-pair-madloop")
+        if(SPINAS_ROOT)
+            add_test(NAME sm_neutral_pair_spinas COMMAND ${CMAKE_COMMAND}
+                "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+                "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-neutral-pair-spinas.cmake")
+        endif()
         add_executable(test_sm_pair_weak_box ../tests/checks/sm-pair-weak-box.cpp)
         target_link_libraries(test_sm_pair_weak_box PRIVATE hepcat_sm_pair)
         add_test(NAME sm_pair_weak_box COMMAND test_sm_pair_weak_box "${HEPCAT_TEST_MODELS}"
@@ -376,6 +391,10 @@ if(BUILD_TESTING)
     add_test(NAME sm_four_export COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm four.ne.e.u.d.LL.tree latex)
     set_tests_properties(sm_four_export PROPERTIES PASS_REGULAR_EXPRESSION "langle")
+    add_executable(test_sm_closed_hhh ../tests/checks/sm-closed-hhh.cpp)
+    target_link_libraries(test_sm_closed_hhh PRIVATE hepcat_sm_loop)
+    add_test(NAME sm_closed_hhh COMMAND test_sm_closed_hhh "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/closed-hhh-reference")
     add_executable(test_sm_triangle ../tests/checks/sm-triangle.cpp)
     target_link_libraries(test_sm_triangle PRIVATE hepcat_sm_loop)
     add_test(NAME sm_triangle COMMAND test_sm_triangle)
@@ -389,10 +408,6 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_massive_current PRIVATE hepcat_sm_loop)
     add_test(NAME sm_massive_current COMMAND test_sm_massive_current "${HEPCAT_TEST_MODELS}" "${EW_MASSIVE_CHECKS}")
     add_test(NAME sm_massive_current_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" massive)
-    add_executable(test_sm_closed_hhh ../tests/checks/sm-closed-hhh.cpp)
-    target_link_libraries(test_sm_closed_hhh PRIVATE hepcat_sm_loop)
-    add_test(NAME sm_closed_hhh COMMAND test_sm_closed_hhh "${HEPCAT_TEST_MODELS}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/closed-hhh-reference")
     add_test(NAME sm_massive_current_export COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm massive.W+.b.t.L.tree latex)
     set_tests_properties(sm_massive_current_export PROPERTIES PASS_REGULAR_EXPRESSION "EE.*SW")
@@ -490,6 +505,9 @@ if(BUILD_TESTING)
         add_test(NAME sm_radiative_higgs_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-radiative-higgs-spinas.cmake")
+        add_test(NAME sm_closed_hhh_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-closed-hhh-spinas.cmake")
         add_test(NAME sm_closed_pair_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-closed-pair-spinas.cmake")
@@ -503,9 +521,6 @@ if(BUILD_TESTING)
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-static-moment-spinas.cmake")
         add_test(NAME sm_three_zero_spinas COMMAND ${CMAKE_COMMAND}
-        add_test(NAME sm_closed_hhh_spinas COMMAND ${CMAKE_COMMAND}
-            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
-            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-closed-hhh-spinas.cmake")
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-three-zero-spinas.cmake")
         add_test(NAME sm_neutral_decay_spinas COMMAND ${CMAKE_COMMAND}

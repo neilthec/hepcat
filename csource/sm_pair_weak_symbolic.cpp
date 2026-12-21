@@ -1,4 +1,5 @@
 #include "sm_pair_weak.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_photon_algebra.hpp"
 #include "sm_ew_radial.hpp"
@@ -192,7 +193,7 @@ weak_pair_expression sew_pair_weak(const model& sm,const std::string& beam,const
         return pair_detail::end_shift<S>{read(ct.left_ct),read(ct.right_ct),read(ct.mass_ct)};
     };
     const S s=get(a.atom("LoopS"));
-    const auto k=photon_detail::inputs(sm,beam,field,a,s,get);
+    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get);
     const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),helicity);
     const auto p=spin.vertices();
     const auto pieces=pair_detail::project(boson_ends(a,sm).factors(s),p);

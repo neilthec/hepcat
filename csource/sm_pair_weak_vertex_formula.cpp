@@ -1,4 +1,5 @@
 #include "sm_pair_weak_vertex.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_weak_vertex_kernel.hpp"
 
 namespace hepcat::sm_loop {
@@ -10,7 +11,7 @@ weak_vertex_expression sew_pair_weak_vertices(const model& sm,const std::string&
     Algebra a(&sm.algebra());
     auto get=[&](Id id){return S(a,id);};
     const auto s=get(a.atom("LoopS")),pi=get(a.atom("Pi"));
-    const auto k=photon_detail::inputs(sm,beam,field,a,s,get);
+    const auto k=pair_detail::weak_inputs(sm,beam,field,a,s,get);
     const pair_detail::virtual_spin<S> spin(k,get(a.atom("LoopCosTheta")),h);
     using set=std::array<S,5>;
     set incident{},outgoing{},charged{},neutral{};

@@ -1,4 +1,5 @@
 #include "sm_pair_weak_box.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_weak_kernel.hpp"
 #include "sm_pair_integrals.hpp"
 
@@ -23,7 +24,7 @@ struct weak_box_pair::data {
                 throw std::invalid_argument("Expected finite real masses and couplings");
             return x.real();
         };
-        base=photon_detail::inputs(sm,beam,field,a,0.L,get);
+        base=pair_detail::weak_inputs(sm,beam,field,a,0.L,get);
         paths=pair_detail::weak_cycles(sm,beam,field,a,base,get);
     }
 };
@@ -57,7 +58,7 @@ weak_product_result::spin weak_product_result::helicity(std::array<int,4> h) con
 weak_box_result weak_box_pair::evaluate(R s,R cosine) const {
     auto k=p->base;
     k.s=s;
-    pair_detail::require_two_mass(k);
+    pair_detail::require_weak_region(k);
     if (!(std::abs(cosine)<1)) throw std::invalid_argument("Require an interior polar cosine");
     using spin=pair_detail::virtual_spin<R>;
     const spin kin(k,cosine,{-1,-1,-1,-1});
@@ -72,6 +73,7 @@ weak_box_result weak_box_pair::evaluate(R s,R cosine) const {
     }
     weak_box_result result{};
     for (unsigned i=0;i<16;++i) {
+        if (!pair_detail::active_weak_spin(k,i)) continue;
         std::array<int,4> h;
         for (unsigned j=0;j<4;++j) h[j]=(i&(8>>j))?1:-1;
         const spin state(k,cosine,h);
@@ -122,6 +124,7 @@ weak_product_result weak_box_pair::products(R s,R cosine) const {
     }
     constexpr auto pieces=std::array{&terms::upper,&terms::lower,&terms::both};
     for (unsigned i=0;i<16;++i) {
+        if (!pair_detail::active_weak_spin(k,i)) continue;
         std::array<int,4> h;
         for (unsigned j=0;j<4;++j) h[j]=(i&(8>>j))?1:-1;
         const spin state(k,cosine,h);

@@ -1,4 +1,5 @@
 #include "sm_pair_boson_vertex.hpp"
+#include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_boson_vertex_kernel.hpp"
 #include "sm_pair_integrals.hpp"
 
@@ -50,7 +51,7 @@ struct boson_vertex_pair::data {
                 throw std::invalid_argument("Expected finite real masses and couplings");
             return x.real();
         };
-        base=photon_detail::inputs(sm,beam,field,a,0.L,get);
+        base=pair_detail::weak_inputs(sm,beam,field,a,0.L,get);
         paths=pair_detail::boson_paths<R>(sm,beam,field,a,get);
     }
 };
@@ -69,11 +70,12 @@ boson_vertex_result::spin boson_vertex_result::helicity(std::array<int,4> h) con
 boson_vertex_result boson_vertex_pair::evaluate(R s,R cosine) const {
     auto k=p->base;
     k.s=s;
-    pair_detail::require_two_mass(k);
+    pair_detail::require_weak_region(k);
     if (!(std::abs(cosine)<1)) throw std::invalid_argument("Require an interior polar cosine");
     boson_vertex_result result{};
     moments tensors{s,p->scale,{}};
     for (unsigned i=0;i<16;++i) {
+        if (!pair_detail::active_weak_spin(k,i)) continue;
         std::array<int,4> h;
         for (unsigned j=0;j<4;++j) h[j]=(i&(8>>j))?1:-1;
         const spin v(k,cosine,h);
