@@ -42,6 +42,7 @@
 #include "sm_three_zero.hpp"
 #include "sm_static_spinas.hpp"
 #include "sm_static_gluon.hpp"
+#include "sm_gluon_triplet.hpp"
 #include "sm_pair_gluon.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_leptonic_current.hpp"
@@ -155,6 +156,19 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         }
         const auto x=sew_pair_gluon(table,beam,q,helicity);
         return compact(kind=="born"?x.born:x.loop,fmt);
+    }
+    if (field=="ggg") {
+        if (part.find('.')!=3 || part.substr(0,3).find_first_not_of("pm")!=std::string::npos)
+            throw std::invalid_argument("Use ggg.ppm.tree or ggg.ppp.loop");
+        const auto which=part.substr(4);
+        std::array<int,3> h{};
+        for (unsigned i=0;i<3;++i) h[i]=part[i]=='p'?1:-1;
+        const auto f=gluon_triplet_spinors(sew_gluon_triplet(table),h);
+        if (which=="tree") return compact(f.tree,fmt);
+        if (which=="proper") return compact(f.proper,fmt);
+        if (which=="shift") return compact(f.shift,fmt);
+        if (which=="loop") return compact(f.loop,fmt);
+        throw std::invalid_argument("Choose tree, proper, shift or loop");
     }
     if (field=="staticgluon") {
         const auto dot=part.find('.');

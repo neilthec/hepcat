@@ -66,6 +66,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
     sm_closed_pair.cpp sm_closed_pair_spinas.cpp
     sm_static_moment.cpp sm_static_spinas.cpp sm_static_gluon.cpp sm_static_gluon_spinas.cpp
+    sm_gluon_triplet.cpp sm_gluon_triplet_spinas.cpp
     sm_leptonic_current_formula.cpp sm_leptonic_current_spinas.cpp
     sm_pair_gluon.cpp sm_pair_exchange_formula.cpp sm_pair_charged_exchange.cpp
     sm_neutral_pair_formula.cpp sm_neutral_pair_spinas.cpp
@@ -522,7 +523,7 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_ew PRIVATE hepcat_sm_loop)
     add_test(NAME sm_ew_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ew)
     add_test(NAME sm_ew COMMAND test_sm_ew "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
-    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current radiative-higgs three-zero static-moment static-gluon pair-gluon closed-pair)
+    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current radiative-higgs three-zero static-moment static-gluon gluon-triplet pair-gluon closed-pair)
         string(REPLACE "-" "_" name "sm_${t}")
         add_executable(test_${name} "../tests/checks/sm-${t}.cpp")
         target_link_libraries(test_${name} PRIVATE hepcat_sm_loop)
@@ -553,6 +554,11 @@ if(BUILD_TESTING)
         --reference-neutrino "${decay_checks}/pair-gluon-reference/neutrino.csv")
     add_test(NAME sm_pair_gluon_neutrino_madloop COMMAND test_sm_pair_gluon "${HEPCAT_TEST_MODELS}"
         --madloop-neutrino "${decay_checks}/pair-gluon-madloop")
+    add_test(NAME sm_gluon_triplet COMMAND test_sm_gluon_triplet "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/three-gluon-reference")
+    add_test(NAME sm_gluon_triplet_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm ggg.ppp.loop mathematica)
+    set_tests_properties(sm_gluon_triplet_formula PROPERTIES PASS_REGULAR_EXPRESSION "SpinorChain")
     add_test(NAME sm_static_gluon_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm staticgluon.t.loop mathematica)
     set_tests_properties(sm_static_gluon_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopEpsilon")
@@ -590,6 +596,9 @@ if(BUILD_TESTING)
         add_test(NAME sm_static_gluon_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-static-gluon-spinas.cmake")
+        add_test(NAME sm_gluon_triplet_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-gluon-triplet-spinas.cmake")
         add_test(NAME sm_static_moment_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-static-moment-spinas.cmake")
