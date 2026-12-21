@@ -1,4 +1,5 @@
 #include "amp_expression.hpp"
+#include "compact.hpp"
 #include "reduce.hpp"
 
 #include <algorithm>
@@ -485,7 +486,7 @@ class formatter {
             if (n.head=="LoopPairB" || n.head=="LoopPairC" || n.head=="LoopPairD") {
                 const int legs=n.head.back()-'A'+1;
                 const int rank=int(count)-legs*(legs+1)/2;
-                if (rank>=3 && rank<=6) {
+                if (rank>=3 && rank<=7) {
                     std::string label;
                     int zeros=0;
                     for (int t=0;t<rank;++t) {
@@ -698,6 +699,21 @@ std::string amp_expression::format_latex(const Algebra& algebra, std::uint32_t r
         }
     }
     return text;
+}
+
+// Collect names over the whole set of definitions. Two model parameters
+// with the same short name can occur in different right hand sides.
+std::vector<std::string> compact_detail::render(const Algebra& algebra,
+                                                const std::vector<Id>& rows, bool tex) {
+    Algebra trial(&algebra);
+    const auto root = trial.raw("List", rows, true);
+    const formatter printer(trial, root, tex);
+    std::vector<std::string> result;
+    for (Id row : rows) {
+        auto value = printer.render(row).text;
+        result.push_back(tex ? std::move(value) : wrap(value));
+    }
+    return result;
 }
 
 } // namespace hepcat

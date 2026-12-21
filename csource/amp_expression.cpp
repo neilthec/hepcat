@@ -3,6 +3,7 @@
 #include "hepcat.h"
 #include "identities_detail.hpp"
 #include "mathematica.hpp"
+#include "compact.hpp"
 #include "permutation_sum.hpp"
 #include "packed_expression.hpp"
 #include "reduce.hpp"
@@ -537,6 +538,26 @@ std::string amp_expression::mathematica(bool include_mass_rules) const {
     std::lock_guard<std::mutex> guard(*kinematics_->lock);
     materialize_storage();
     return format_mathematica(*arena_, root_, kinematics_->masses, kinematics_->shells, include_mass_rules);
+}
+
+std::string amp_expression::plain_text_compact() const {
+    std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
+    return compact_detail::format(*arena_, root_, compact_detail::output::plain);
+}
+
+std::string amp_expression::latex_compact() const {
+    std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
+    return compact_detail::format(*arena_, root_, compact_detail::output::tex);
+}
+
+std::string amp_expression::mathematica_compact(bool include_mass_rules) const {
+    std::lock_guard<std::mutex> guard(*kinematics_->lock);
+    materialize_storage();
+    auto body = compact_detail::format(*arena_, root_, compact_detail::output::wolfram);
+    if (!include_mass_rules) return body;
+    return format_mathematica(*arena_, root_, kinematics_->masses, kinematics_->shells, true, body);
 }
 
 std::vector<identity_candidate> amp_expression::identity_candidates(const identity_options& options) const {

@@ -56,6 +56,55 @@ choose `beam.qq`, `beam.qg`, `beam.gq` or `beam.gg` followed by
 Use `.regular`, `.plus` and `.delta` for the three parts of the splitting
 distribution. A beam label lists the real flavor first.
 
+## Printing a large amplitude
+
+The same spinor product or loop integral can enter many terms. To write
+each repeated expression once, use the compact methods of
+[`amp_expression`](../../csource/amp_expression.hpp). They leave the
+algebra and the ordinary printers unchanged. For example, for a
+longitudinal W pair, use
+
+```cpp
+#include "model.hpp"
+#include "sm_ww_virtual.hpp"
+
+const hepcat::model sm("models", 1, "SM", 4);
+const auto a = hepcat::sm_loop::sew_ww_virtual(sm, "e", {-1, 1, 0, 0}).loop;
+const auto text = a.plain_text_compact();
+const auto tex = a.latex_compact();
+const auto wl = a.mathematica_compact();
+```
+
+The `wwvirtual` selector uses these methods automatically. For example,
+
+```sh
+"$f" models sm wwvirtual.e.-+00.loop mathematica > "$b/ww.wl"
+```
+
+Read the plain and LaTeX definitions from top to bottom. Each line may
+use earlier definitions. With definitions, the LaTeX output supplies
+rows for an `amsmath` `align*` environment. A short expression with no
+definitions remains a single formula. Very long rows may need manual
+line breaks for publication.
+
+Mathematica evaluates the local assignments inside a single `Module`
+and returns the usual `{massRules, expression}`. This preserves the
+external mass rules and any internal shell conditions. Pass `false`
+to `mathematica_compact` for the expression alone. The temporary names
+belong to the calculation. They do not assign values to notebook
+symbols. This notation assumes ordinary algebraic functions without
+side effects.
+
+The [native test](../../tests/checks/compact.cpp) expands the
+definitions in order and compares the result with the ordinary
+Mathematica output. For a separate test in a Wolfram kernel, run
+
+```sh
+cmake --build "$b" --target test_compact
+ctest --test-dir "$b" -R '^compact$' --output-on-failure
+WolframKernel -script tests/checks/compact.wls "$b/test_compact"
+```
+
 ## QED with one massive charged species
 
 The small [two-point and vertex formulas](QED-loop-symbolic.md) are useful

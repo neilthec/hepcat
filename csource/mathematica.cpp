@@ -122,7 +122,8 @@ void append(std::string& out, const Algebra& a, Id id) {
 } // namespace
 
 std::string format_mathematica(const Algebra& arena, Id root, const std::vector<Id>& masses,
-                              const std::map<std::vector<int>, Id>& shells, bool include_mass_rules) {
+                              const std::map<std::vector<int>, Id>& shells, bool include_mass_rules,
+                              const std::string& body) {
     std::string result;
     if (include_mass_rules) {
         result += "{{";
@@ -142,7 +143,8 @@ std::string format_mathematica(const Algebra& arena, Id root, const std::vector<
         }
         result += "},\n ";
     }
-    append(result, arena, root);
+    if (body.empty()) append(result, arena, root);
+    else result += body;
     if (include_mass_rules) result += '}';
     return result;
 }

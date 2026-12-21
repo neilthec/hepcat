@@ -40,7 +40,7 @@ const pair_laurent& pair_moments::at(pair_indices a) const {
 pair_moments tensor_moments(const std::vector<long double>& s,const std::vector<long double>& m2,
                             long double mu,unsigned rank) {
     check_integral(s,m2,mu);
-    if (rank<2 || rank>6) throw std::invalid_argument("Expected tensor rank two through six");
+    if (rank<2 || rank>7) throw std::invalid_argument("Expected tensor rank two through seven");
     const auto n=unsigned(m2.size());
     unsigned size=rank/2+1;
     for (unsigned j=1;j<n;++j) size*=rank+1;

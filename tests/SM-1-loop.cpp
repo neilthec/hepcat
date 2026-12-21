@@ -17,6 +17,7 @@
 // the separate massless-beam MadLoop comparison. To generate SPINAS use
 // pairs --spinas DIR (model masses) or pairs --spinas-massless DIR.
 // Use ww for the closed fermion contribution to W pair production.
+// Use ww --full for the renormalized virtual correction, including its IR pole.
 // Use ww --outgoing for the proper bosonic vertices at the W end.
 // Use ww --neutral for the incoming neutral vertices, insertions and shifts.
 // Use ww --current for the open charged-current contribution including its poles.
@@ -50,6 +51,7 @@
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
 #include "sm_ww_outgoing.hpp"
+#include "sm_ww_virtual.hpp"
 #include "sm_pair_radiation.hpp"
 #include "sm_pair_virtual.hpp"
 #include "sm_pair_closed.hpp"
@@ -394,6 +396,20 @@ int main(int argc, char** argv) {
                 return 0;
             }
 #ifdef HEPCAT_SM_PAIR
+            if (argc==4 && std::string(argv[3])=="--full") {
+                const ww_virtual process(sm,"e",in);
+                std::cout<<"e- e+ -> W- W+, renormalized electroweak virtual amplitude, zero widths\n"
+                         <<"Complex spin averages of 2 B*V before flux. Soft pole retained. Excludes real emission.\n"
+                         <<"Energy (GeV)   cos(theta)           Born          UV pole"
+                         <<"             IR pole (Re, Im)               Finite (Re, Im)\n"<<std::setprecision(9);
+                for (int E:{400,500,750}) for (long double z:{-.64L,.30L,.79L}) {
+                    const auto r=process.evaluate(E*E,z);
+                    std::cout<<std::setw(10)<<E<<std::setw(13)<<z<<std::setw(16)<<r.born
+                             <<std::setw(17)<<r.loop.uv.real()<<std::setw(32)<<r.loop.ir
+                             <<std::setw(32)<<r.loop.finite<<"\n";
+                }
+                return 0;
+            }
             if (argc==4 && std::string(argv[3])=="--outgoing") {
                 const ww_outgoing process(sm,"e",in);
                 std::cout<<"e- e+ -> W- W+, proper bosonic W pair vertices, zero widths\n"
@@ -437,7 +453,7 @@ int main(int argc, char** argv) {
                 return 0;
             }
 #endif
-            if (argc!=3) throw std::invalid_argument("Use ww, ww --current, ww --neutral, ww --outgoing or ww --spinas DIR");
+            if (argc!=3) throw std::invalid_argument("Use ww, ww --current, ww --neutral, ww --outgoing, ww --full or ww --spinas DIR");
 #ifdef HEPCAT_SM_PAIR
             const closed_ww process(sm,"e",in);
             std::cout<<"e- e+ -> W- W+ with model 1 masses, zero widths\n"

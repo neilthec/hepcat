@@ -17,7 +17,7 @@ subroutine hepcat_collier_init() bind(C)
   use collier
   use hepcat_tensor_precision
   implicit none
-  call Init_cll(7,6,'')
+  call Init_cll(7,7,'')
   call SwitchOffErrStop_cll()
   call SetMode_cll(1)
   call SetReqAcc_cll(accuracy)

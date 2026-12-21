@@ -93,6 +93,13 @@ public:
     // the expression is paired with its external and diagram-local mass rules.
     std::string mathematica(bool include_mass_rules = true) const;
 
+    // An optional presentation of the exact expression using locally defined
+    // common factors. The Mathematica result has the ordinary mass-rule pair.
+    // With definitions, LaTeX gives rows for an amsmath align environment.
+    std::string plain_text_compact() const;
+    std::string latex_compact() const;
+    std::string mathematica_compact(bool include_mass_rules = true) const;
+
     // Explore a single occurrence. The alternative shares unchanged nodes.
     std::vector<identity_candidate> identity_candidates(const identity_options& options = {}) const;
     // Measure a single edit in scratch space without retaining its alternative.

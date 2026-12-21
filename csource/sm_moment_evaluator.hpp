@@ -70,7 +70,7 @@ struct evaluate {
             const R u=std::pow(base.finite.real(),n);
             return {u,0,0,n*u*base.eps/base.finite};
         }
-        if (h=="LoopPairB" || h=="LoopPairC" || h=="LoopPairD" ||
+        if (h=="LoopPairB" || h=="LoopPairC" || h=="LoopPairD" || h=="LoopPairMoment" ||
             h=="LoopPairJ0" || h=="LoopPairJLog" || h=="LoopPairMassLog" || h=="LoopPairLog") {
             check(bool(tensor),"Pair tensor moments need the pair integration library");
             std::vector<R> args;

@@ -6,13 +6,14 @@ the elementary interactions of model 1, diagonal quark mixing, real pole
 masses and zero widths.
 
 The generated project computes the Born amplitude from SPINAS spinors. It
-links to HEPCAT for four separate virtual contributions. The default
+links to HEPCAT for the virtual contributions. The default
 returns [closed fermion loops](SM-ww-closed.md) with their counterterms.
 Use `--current` for the [open charged current](SM-ww-current.md),
 `--neutral` for the [incoming neutral vertex and shifts](SM-ww-neutral.md)
 and `--outgoing` for the [proper bosonic vertices](SM-ww-outgoing.md).
-These three terms retain their poles. The electroweak cross section
-also requires the boxes and the subtraction and integration of
+Use `--full` to include all these terms together with the boxes and
+local four-point contributions. The ultraviolet pole cancels. The
+electroweak cross section also requires subtraction and integration of
 [real photon emission](../../tests/checks/ew-ww-real/). Fixed-angle results are matrix elements before flux and
 phase space. The optional angular integral includes both factors and
 is available only for the finite closed-fermion contribution.
@@ -149,6 +150,15 @@ vertices](SM-ww-outgoing.md). The corresponding calls are
 `process.outgoing_amp(h)`, `process.outgoing_interference()` and
 `process.outgoing_result()`. They share the event set by
 `set_kinematics` or `set_momenta`.
+
+### Renormalized virtual amplitude
+
+Run `ww-run --full models 500 0.3`. Call `process.full_amp(h)` for the
+signed amplitude, `process.full_result()` for the event and
+`process.full_interference()` for the spin-averaged complex interference.
+The [virtual example](SM-ww-virtual.md) explains how to read the soft
+pole and the finite part. The original `virtual_amp(h)` and
+`virtual_amp2()` calls still refer to the closed fermion sector.
 
 ## Where SPINAS enters
 

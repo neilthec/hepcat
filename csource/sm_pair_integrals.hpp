@@ -38,7 +38,7 @@ pair_tensor pair_integrals(const std::vector<long double>& invariants,
                            long double mu,bool cubic_triangle=false);
 
 // A symmetric coefficient. Index 0 counts metric pairs, indices
-// 1 to 3 count the respective chords. Ranks up to six are supported.
+// 1 to 3 count the respective chords. Ranks up to seven are supported.
 using pair_indices=std::array<unsigned,4>;
 struct pair_moments {
     unsigned legs{},rank{};

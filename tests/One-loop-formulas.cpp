@@ -55,6 +55,7 @@
 #include "sm_ww_closed.hpp"
 #include "sm_ww_neutral.hpp"
 #include "sm_ww_outgoing.hpp"
+#include "sm_ww_virtual.hpp"
 #include "sm_charged_photon.hpp"
 #include <sstream>
 #include "sm_initial.hpp"
@@ -70,6 +71,14 @@ void print(const amp_expression& a,const std::string& fmt) {
     if(fmt=="latex") std::cout<<a.latex()<<'\n';
     else if(fmt=="mathematica") std::cout<<a.mathematica()<<'\n';
     else if(fmt=="plain") std::cout<<a.plain_text()<<'\n';
+    else throw std::invalid_argument("Use plain, latex or mathematica for this coefficient");
+}
+
+// Shared subexpressions can otherwise occupy hundreds of MB when printed.
+void compact(const amp_expression& a,const std::string& fmt) {
+    if (fmt=="latex") std::cout<<a.latex_compact()<<'\n';
+    else if (fmt=="mathematica") std::cout<<a.mathematica_compact()<<'\n';
+    else if (fmt=="plain") std::cout<<a.plain_text_compact()<<'\n';
     else throw std::invalid_argument("Use plain, latex or mathematica for this coefficient");
 }
 
@@ -106,16 +115,28 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
-    if (field=="ww" || field=="wwcurrent" || field=="wwneutral" || field=="wwoutgoing") {
+    if (field=="ww" || field=="wwcurrent" || field=="wwneutral" || field=="wwoutgoing" || field=="wwvirtual") {
         std::istringstream source(part);
         std::string beam,spin,piece;
         if (!std::getline(source,beam,'.') || !std::getline(source,spin,'.') ||
             !std::getline(source,piece,'.') || !source.eof() || spin.size()!=4 ||
             spin.substr(0,2).find_first_not_of("+-")!=std::string::npos ||
             spin.substr(2).find_first_not_of("+-0")!=std::string::npos)
-            throw std::invalid_argument("Use ww.e.-+00.loop, wwcurrent.e.-+00.loop, wwneutral.e.-+00.loop or wwoutgoing.e.-+00.loop");
+            throw std::invalid_argument("Use ww.e.-+00.loop, wwcurrent.e.-+00.loop, wwneutral.e.-+00.loop, wwoutgoing.e.-+00.loop or wwvirtual.e.-+00.loop");
         ww_spins h{};
         for (unsigned i=0;i<4;++i) h[i]=(i<2?1:2)*(spin[i]=='+'?1:spin[i]=='-'?-1:0);
+        if (field=="wwvirtual") {
+            const auto v=sew_ww_virtual(table,beam,h);
+            if (piece=="born") return compact(v.born,fmt);
+            if (piece=="loop") return compact(v.loop,fmt);
+            if (piece=="boxes") return compact(v.boxes,fmt);
+            for (auto [name,part]:{std::pair{"one",&v.one},{"two",&v.two},
+                    {"three",&v.three},{"contact",&v.contact}}) {
+                if (piece==name) return compact(part->full,fmt);
+                if (piece==std::string(name)+"_dual") return compact(part->projected,fmt);
+            }
+            throw std::invalid_argument("Choose born, loop, boxes, one, two, three or contact");
+        }
         if (field=="wwoutgoing") {
             const auto v=sew_ww_outgoing(table,beam,h);
             if (piece=="born") return print(v.born,fmt);

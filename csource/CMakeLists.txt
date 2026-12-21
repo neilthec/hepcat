@@ -14,7 +14,7 @@ add_library(hepcat_reduce
     high_energy.cpp high_energy_chart.cpp high_energy_contacts.cpp
     validation.cpp validation_checks.cpp validation_numeric.cpp validation_feynman.cpp
     validation_precision_chart.cpp validation_precision_parameters.cpp
-    collect.cpp conserved_currents.cpp permutation_sum.cpp presentation.cpp algebra.cpp amp_expression.cpp plain_text.cpp mathematica.cpp
+    collect.cpp conserved_currents.cpp permutation_sum.cpp presentation.cpp algebra.cpp amp_expression.cpp plain_text.cpp mathematica.cpp compact.cpp
     identities.cpp identity_check.cpp kinematics.cpp spinor.cpp vector_basis.cpp vector_compact.cpp)
 target_sources(hepcat_reduce PRIVATE transverse_expression.cpp)
 target_compile_features(hepcat_reduce PUBLIC cxx_std_17)
@@ -53,7 +53,8 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_fermion_loop.cpp sm_fermion_symbolic.cpp sm_counterterms.cpp sm_loop_products.cpp
     sm_ew_current.cpp sm_massive_current.cpp sm_triangle.cpp sm_massive_photon.cpp sm_charged_photon.cpp
     sm_four_fermion.cpp sm_four_integral.cpp sm_pair_formula.cpp sm_pair_radiation.cpp sm_pair_vertex.cpp
-    sm_pair_closed.cpp sm_ww_formula.cpp sm_ww_current_formula.cpp sm_ww_neutral_formula.cpp sm_ww_outgoing_formula.cpp sm_ww_real.cpp sm_ww_spinas.cpp sm_pair_nlo_formula.cpp sm_pair_weak_symbolic.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp
+    sm_pair_closed.cpp sm_ww_formula.cpp sm_ww_current_formula.cpp sm_ww_neutral_formula.cpp sm_ww_outgoing_formula.cpp sm_ww_virtual_formula.cpp
+    sm_ww_real.cpp sm_ww_spinas.cpp sm_pair_nlo_formula.cpp sm_pair_weak_symbolic.cpp sm_pair_weak_formula.cpp sm_pair_weak_vertex_formula.cpp
     sm_pair_boson_vertex_formula.cpp sm_two_mass_photon.cpp sm_pair_photon.cpp sm_pair_spinas.cpp
     sm_three_jet.cpp sm_initial.cpp
     sm_open_line.cpp sm_real_pair.cpp sm_real_transition.cpp
@@ -83,7 +84,8 @@ if(HEPCAT_QED_NLO OR HEPCAT_SM_PAIR)
 endif()
 if(HEPCAT_SM_PAIR)
     add_library(hepcat_sm_pair sm_massive_pair.cpp sm_charged_pair.cpp sm_pair_virtual.cpp sm_pair_weak_box.cpp sm_pair_weak_vertex.cpp
-        sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
+        sm_pair_boson_vertex.cpp sm_pair_weak.cpp sm_pair_nlo.cpp sm_ww_closed.cpp sm_ww_current.cpp sm_ww_neutral.cpp sm_ww_outgoing.cpp sm_ww_virtual.cpp
+        sm_pair_cut.cpp sm_pair_integrals.cpp sm_pair_integrals.f90)
     target_compile_definitions(hepcat-sm-loop PRIVATE HEPCAT_SM_PAIR)
     target_link_libraries(hepcat-sm-loop PRIVATE hepcat_sm_pair)
     set_source_files_properties(sm_pair_integrals.f90 PROPERTIES Fortran_PREPROCESS ON)
@@ -282,6 +284,12 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
         add_test(NAME sm_ww_outgoing_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ww --outgoing)
         set_tests_properties(sm_ww_outgoing_cli PROPERTIES PASS_REGULAR_EXPRESSION "-0.17281483")
+        add_executable(test_sm_ww_virtual ../tests/checks/sm-ww-virtual.cpp)
+        target_link_libraries(test_sm_ww_virtual PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_ww_virtual COMMAND test_sm_ww_virtual "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
+        add_test(NAME sm_ww_virtual_cli COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ww --full)
+        set_tests_properties(sm_ww_virtual_cli PROPERTIES PASS_REGULAR_EXPRESSION "0.066183086")
         add_executable(test_sm_ww_closed ../tests/checks/sm-ww-closed.cpp)
         target_link_libraries(test_sm_ww_closed PRIVATE hepcat_sm_pair)
         add_test(NAME sm_ww_closed COMMAND test_sm_ww_closed "${HEPCAT_TEST_MODELS}"
@@ -831,5 +839,8 @@ if(BUILD_TESTING)
     foreach(beam e m l)
         add_test(NAME sm_ww_real_${beam} COMMAND hepcat-ww-real "${HEPCAT_TEST_MODELS}" ${beam} --check)
     endforeach()
+    add_executable(test_compact ../tests/checks/compact.cpp)
+    target_link_libraries(test_compact PRIVATE hepcat_reduce)
+    add_test(NAME compact COMMAND test_compact)
     add_test(NAME sm_loop_inventory COMMAND hepcat-sm-loop-inventory "${HEPCAT_TEST_MODELS}" --check)
 endif()

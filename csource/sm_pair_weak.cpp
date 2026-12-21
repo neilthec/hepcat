@@ -4,6 +4,7 @@
 #include "sm_moment_evaluator.hpp"
 #include "sm_symbolic_inputs.hpp"
 #include "sm_pair_integrals.hpp"
+#include "sm_contracted_moments.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -149,10 +150,33 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
                 head=="LoopPairLog"?log+2.L+(q-4*m*m)*t[0]:V::number(log);
             return moment_detail::term{x};
         }
+        if (head=="LoopPairMoment") {
+            if (args.size()<4) throw std::invalid_argument("Missing contracted moment indices");
+            for (unsigned i=0;i<4;++i)
+                if (!(args[i]>=0 && args[i]<=7 && args[i]==std::floor(args[i])))
+                    throw std::invalid_argument("Invalid contracted moment index");
+            const unsigned n=args[0],traces=args[2],linear=args[3];
+            const auto& plan=dyad_moments::projector(n,traces,linear);
+            const unsigned split=4+n*(n-1)/2,end=split+n;
+            if (args[1]>1 || args.size()!=end+linear*(2*n+linear-3)/2)
+                throw std::invalid_argument("Malformed contracted tensor");
+            auto lookup=[&](const std::vector<R>& inv,const std::vector<R>& m,
+                            unsigned rank)->const pair_moments& {
+                auto key=inv;
+                key.insert(key.end(),m.begin(),m.end());
+                auto& table=higher[key];
+                if (table.rank<rank) table=tensor_moments(inv,m,in.scale,rank);
+                return table;
+            };
+            const auto x=dyad_moments::contract(lookup,{args.begin()+4,args.begin()+split},
+                {args.begin()+split,args.begin()+end},std::max(2u,plan.degree),args[1]==0,
+                traces,linear,{args.begin()+end,args.end()});
+            return moment_detail::term{x.finite,x.uv,x.ir,0,true};
+        }
         const int n=head=="LoopPairB"?2:head=="LoopPairC"?3:4;
         const int offset=int(args.size())-n*(n+1)/2;
         const int split=offset+n*(n-1)/2;
-        if (offset<2 || offset>6) throw std::invalid_argument("Malformed tensor rank");
+        if (offset<2 || offset>7) throw std::invalid_argument("Malformed tensor rank");
         std::vector<R> key(args.begin()+offset,args.end());
         const auto& c=[&]() -> const pair_laurent& {
             if (offset>2) {
