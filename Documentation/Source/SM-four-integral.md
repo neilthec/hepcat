@@ -132,3 +132,61 @@ program scalar_reference
   print *,result
 end program
 ```
+
+## Null external legs without inverse Gram factors
+
+The transverse part of a triangle contributes the metric coefficient
+\(C_{00}(0,s,0,u,v,b)\). Its UV pole is \(1/4\). The finite part
+returned by `null_triangle_metric` is
+\[
+ \frac12\int_{x,y\ge0,\ x+y\le1} dx\,dy\,
+ \log\frac{\mu^2}{u(1-x-y)+vx+by-sxy-i0}.
+\]
+The integral along a line of fixed \(x\) involves the divided
+difference of \(z\log z\). Its derivative gives the coincident limit.
+This avoids the apparent \(1/s\) of a transverse projection, including
+the case of unequal internal masses.
+
+The mixed chiral box contributes twice the coefficient
+\[
+ D_{\rm mix}(s,t,u,v,b)=t(D_0+D_1+D_3+D_{13})-2D_{00}.
+\]
+Here the chord labels are ordered as in the scalar box above. The first
+and third chord shifts are \(-p\) and \(P\), with \(2p\cdot P=t\).
+The two translated spinor sandwiches give \((1-x_2)(1-x_4)\).
+Closing the two remaining loop-momentum insertions gives the metric
+moment. For a finite box, with \(F\) the denominator before squaring,
+this becomes the simplex integral of
+\[
+ \frac{t(1-x_2)(1-x_4)+F}{F^2}=
+ \frac{(u+t)x_1+(v+t)x_3+bx_4-sx_1x_3}{F^2}.
+\]
+The implementation `null_mixed_box` integrates the partition of
+\(x_2+x_4\) analytically. The ratio \((x_2+x_4)/(x_1+x_3)\)
+can be rotated down on the \(s\) cut or up on the \(t\) cut. The two
+remaining integrals are checked under quadrature refinement. Neither
+the simplex expression nor this evaluation divides by \(s+t\).
+
+For a single photon link \(u=b=0,\ v>0\), write \(C_i\) for the
+triangle left after removing line \(i\). Integrating the simplex
+derivatives along \(x_1-x_2\) and \(x_1-x_4\) in the regulated
+integral gives
+\[
+ D_{\rm mix}=tD_0+2C_1-C_2-C_4+
+ \int_{\rm simplex}\frac{x_3(v-2s-sx_1)}{F^2}.
+\]
+The last integral is finite. The first terms carry the soft and
+collinear poles. In the fully massless case set
+\(L_j=\log(\mu^2/(-j-i0))\), \(j=s,t\), and
+\(H=-[(L_s-L_t)^2+\pi^2]/[2(s+t)]\). The Laurent coefficients are
+\[
+ \frac{2}{s},\qquad \frac{2L_t}{s},\qquad
+ \frac{L_t^2+2tH}{s}-s\,\partial_s H.
+\]
+At \(s+t=0\), \(H\) is an analytic logarithmic divided difference.
+The code evaluates its series and derivative together there and
+nearby. The nonzero \(s,t\) cuts and the physical infrared poles remain.
+The Mathematica output uses `LoopC00` and `LoopMixedD`.
+The tests compare the individual Laurent coefficients with independent
+COLLIER tensor coefficients near \(s+t=0\), check the exact limit, and
+repeat the four-fermion comparison with MadLoop.

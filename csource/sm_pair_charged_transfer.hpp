@@ -1,5 +1,6 @@
 #pragma once
 #include "sm_pair_charged_bridge.hpp"
+#include "sm_massive_exchange.hpp"
 #include "sm_pair_weak_inputs.hpp"
 #include "sm_pair_weak_kernel.hpp"
 #include "sm_fermion_symbolic.hpp"
@@ -47,7 +48,8 @@ struct transfer {
     S t,ac,ad,m1,m2,n,w,g;
     const spin& crossed;
     int sign;
-    S U,V,transverse,parallel;
+    S U,V;
+    exchange_detail::massive_link<S> link_data;
 
     transfer(const model& sm,Algebra& a,const model_particle& n1,const model_particle& f1,
              const model_particle& n2,const model_particle& f2,const spin& state,
@@ -68,11 +70,10 @@ struct transfer {
         });
         U=upper.sandwich(0,0,K);
         V=lower.sandwich(0,0,K);
-        transverse=sign*g*g*(C-U*V/t)/(t-w);
-        parallel=-sign*g*g*U*V/(t*w);
+        link_data={t,w,sign*g*g*C,sign*g*g*U*V};
     }
 
-    S tree() const {return transverse+parallel;}
+    S tree() const {return link_data.born();}
 
     // Internal field shifts cancel against their two end variations.
     // Neither a relative mass change on the external spinors nor a
@@ -88,8 +89,8 @@ struct transfer {
         constexpr auto ew=fermion_sector::electroweak;
         const auto first=field(n1,ew)+field(f1,ew);
         const auto wave=sign<0?first:(first+field(n2,ew)+field(f2,ew))/2;
-        return transverse*(b.transverse+f.transverse)+parallel*(b.parallel+f.parallel)+
-               tree()*wave;
+        return tree()*(wave+b.coupling+f.coupling)
+             + link_data.insertion(b.transverse+f.transverse,b.dyad+f.dyad);
     }
 
     S gluon() const {
@@ -98,29 +99,28 @@ struct transfer {
     }
 
     S vertex(bool upper,bool gluon=false) const {
-        auto get=[&](bool along){
-            return pair_detail::transfer_vertex(sm,upper?f1.name:n2.name,
-                           upper?n1.name:f2.name,upper?"W+":"W-",along,gluon);
-        };
-        const auto proper=get(false),longitudinal=get(true);
+        const auto proper=pair_detail::transfer_vertex(sm,upper?f1.name:n2.name,
+                           upper?n1.name:f2.name,upper?"W+":"W-",false,gluon);
         const auto& current=upper?crossed.initial:crossed.final;
         const auto& other=upper?crossed.final:crossed.initial;
         const auto& K=crossed.L;
         const auto& p=upper?crossed.p:crossed.P;
         const auto v=upper?V:U;
-        const S displacement=other.sandwich(0,0,p)-spin::dot(p,K)*v/t;
+        // Contract the p and (p-q) coefficients with the massive link.
+        // For (p-q)=+K or -K the factor 1-t/w cancels the link exactly.
+        const S displacement=other.sandwich(0,0,p)-spin::dot(p,K)*v/w;
         binder read(a,t);
         S result{};
         for (int i:{0,1}) {
             const auto& vector=i?proper.right:proper.left;
-            const auto& div=i?longitudinal.right:longitudinal.left;
             const auto C=pair_detail::trace<S>([&](mat x,mat y) {
                 return current.sandwich(i,i,x.at(i))*other.sandwich(0,0,y);
             });
-            const S T=C-current.sandwich(i,i,K.at(i))*v/t;
+            const S contraction=C-current.sandwich(i,i,K.at(i))*v/w;
             const S scalar=current.sandwich(1-i,i,identity);
-            result=result+sign*g*(T*read.read(vector.vertex)+scalar*displacement*read.read(vector.momentum))/(t-w)
-                         -sign*(upper?g:-g)*scalar*v*read.read(div.vertex)/(t*w);
+            result=result+sign*g*(contraction*read.read(vector.vertex)
+                                +scalar*displacement*read.read(vector.momentum))/(t-w)
+                         -sign*(upper?g:-g)*scalar*v*read.read(vector.displacement.value())/w;
         }
         return result;
     }

@@ -2,6 +2,7 @@
 // On a circuit each scalar end leaves the species unchanged.
 #include "sm_higgs_runtime.hpp"
 #include "sm_triangle.hpp"
+#include "sm_equal_mass_limit.hpp"
 #include <sstream>
 #include "sm_weak_sewing.hpp"
 #include "reduce.hpp"
@@ -148,13 +149,15 @@ struct circle : builder {
                 const auto u=dist(i,r),w=dist(j,r);
                 const auto pr=half(sub(add({p,x}),y)),pt=half(sub(add({p,u}),w));
                 const auto rt=half(sub(add({x,u}),dist(l,r)));
-                // Longitudinal and transverse second moments of the bubble.
+                // Retain the second parameter moment. Extracting it from
+                // (parallel-transverse)/p would fail at zero transfer.
+                const auto B11=a.call("LoopB2",{p,m2,m2});
                 const auto parallel=add({half(A),mul({half(half(p)),B})});
                 const auto transverse=div(sub(add({A,mul({m2,B})}),parallel),sub(D,one));
                 return add({mul({sub(add({y,w}),p),A}),
                     mul({sub(mul({x,u}),add({mul({pr,u}),mul({pt,x})})),B}),
                     mul({a.integer(4),rt,transverse}),
-                    mul({a.integer(4),pr,pt,div(sub(parallel,transverse),p)})});
+                    mul({a.integer(4),pr,pt,B11})});
             }
         } else if (kept.size()==3) {
             const int j=kept[1],l=kept[2];
@@ -162,14 +165,16 @@ struct circle : builder {
             if (extra.empty()) return C0;
             const int r=extra.at(0);
             const auto x=dist(i,j),y=dist(i,l),u=dist(i,r);
-            const auto xy=half(sub(add({x,y}),dist(j,l)));
+            // Shift k to the first retained line. With positive shifts
+            // D_r = D_i + u + 2 k.r. Integrate k in the original two
+            // directions, without inverting their scalar-product matrix.
             const auto xu=half(sub(add({x,u}),dist(j,r)));
             const auto yu=half(sub(add({y,u}),dist(l,r)));
-            const auto gram=sub(mul({x,y}),a.pow(xy,2));
-            const auto b=div(sub(mul({xu,y}),mul({yu,xy})),gram);
-            const auto d=div(sub(mul({yu,x}),mul({xu,xy})),gram);
-            return add({mul({sub(one,add({b,d})),bubble(j,l)}),mul({b,bubble(i,l)}),
-                        mul({d,bubble(i,j)}),mul({sub(u,add({mul({b,x}),mul({d,y})})),C0})});
+            const auto moment=[&](int index){
+                return a.call("LoopPairC",{a.integer(index),z,x,dist(j,l),y,m2,m2,m2});
+            };
+            return add({bubble(j,l),mul({u,C0}),mul({two,xu,moment(1)}),
+                        mul({two,yu,moment(2)})});
         } else if (kept.size()==4 && extra.empty()) {
             // Four on-shell identical external particles.
             const auto x=dist(0,2),y=dist(1,3);
@@ -286,7 +291,7 @@ number operator*(number x,number y) {
 }
 number power(number x,int n) {
     if (n<0) {
-        if (x.a==C{}) throw std::domain_error("Singular tree pole or Gram determinant");
+        if (x.a==C{}) throw std::domain_error("Singular scalar exchange or model input");
         if (x.uv!=C{} || x.ir!=C{} || x.finite!=C{}) throw std::logic_error("Inverse of loop integral");
         x.a=1.L/x.a;
         x.b=-x.b*x.a*x.a;
@@ -323,16 +328,46 @@ number context::master(const std::string& head,const std::vector<number>& args) 
     if (a==0) return {}; // zero Yukawa factor for a massless circulating fermion
     number out;
     if (head=="LoopTadpole") return number::shift({a,0,a*(1+std::log(mu2/a))});
-    if (head=="LoopB0") {
+    if (head=="LoopB0" || head=="LoopB2") {
         const auto s=args[0].a.real();
-        if (s==4*a) return number::shift({1,0,2+std::log(mu2/a)});
-        return number::shift(sewing_detail::bubble_moments(a,a,s,mu2)[0].value);
+        const bool second=head=="LoopB2";
+        // The slope is singular at threshold but both values exist.
+        // Integrate x^n log[(1-2x)^2] exactly at that point.
+        if (s==4*a) {
+            if (second) return number::shift({1.L/3,0,5.L/9+std::log(mu2/a)/3});
+            return number::shift({1,0,2+std::log(mu2/a)});
+        }
+        return number::shift(sewing_detail::bubble_moments(a,a,s,mu2)[second?2:0].value);
+    }
+    if (head=="LoopPairC") {
+        const auto j=args.at(0).a.real();
+        if (args.size()!=8 || (j!=1 && j!=2) || args[1].a!=C{})
+            throw std::logic_error("Expected a first triangle moment");
+        const std::array<R,4> key{args[2].a.real(),args[3].a.real(),args[4].a.real(),a};
+        auto it=triangles.find(key);
+        if (it==triangles.end()) {
+            const auto m=finite_triangle_moments(key[0],key[1],key[2],a,a,a);
+            it=triangles.emplace(key,std::array<C,2>{-m[1],-m[2]}).first;
+        }
+        out.finite=it->second[j==1?0:1];
+        return out;
     }
     const auto n=head=="LoopC0"?3u:head=="LoopD0"?6u:0u;
     if (!n) throw std::logic_error("Unknown scalar moment "+head);
     std::vector<R> s;
     for (unsigned i=0;i<n;++i) s.push_back(args[i].a.real());
-    if (provide) out.finite=provide(s,a);
+    // All internal masses are equal, so a triangle permits any
+    // permutation of its three external squares.
+    if (n==3) std::sort(s.begin(),s.end());
+    if (n==3 && s[0]==s[1] && s[0]>0 && s[2]==4*s[0]) {
+        // At the equal-external threshold the parameter change
+        // X=x+y, Y=x-y makes Delta=a-h X+h Y^2 linear in X.
+        // After X integration only a difference of bubble logs remains.
+        const auto B=[&](R t){ return master("LoopB0",{t,a,a}).finite; };
+        out.finite=(B(s[0])-B(s[2]))/s[0];
+    }
+    else if (auto limit=equal_mass_detail::coincident_chords(s,a)) out.finite=*limit;
+    else if (provide) out.finite=provide(s,a);
     else if (n==3) out.finite=finite_triangle(s[0],s[1],s[2],a,a,a);
     else out.finite=integral::moment_integral::scalar(s,a,settings).evaluate().finite;
     return out;

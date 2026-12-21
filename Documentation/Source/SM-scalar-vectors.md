@@ -40,6 +40,7 @@ symbolic calls with hepcat_sm_loop and numerical calls with hepcat_sm_pair.
 
 ~~~sh
 "$build/hepcat-loop-formulas" models sm hWW.TT.ct latex
+"$build/hepcat-loop-formulas" models sm hZZ.PP.loop mathematica
 out=tests/results/scalar-vectors
 "$build/hepcat-sm-loop" models scalar-vectors --spinas "$out"
 cmake -S "$out" -B "$out/build" -DHEPCAT_BUILD="$build" -DSPINAS_ROOT="$SPINAS_ROOT"
@@ -48,12 +49,29 @@ cmake --build "$out/build" --parallel 2
 ctest --test-dir "$build" -R '^sm_scalar_vectors' --output-on-failure
 ~~~
 
-The generated hvv_project::vertex caches both coefficients. Its amp
-method takes the two outgoing SPINAS momentum matrices followed by
-their two polarization matrices. Use bilinear products throughout.
-For any two transverse polarizations $X,Y$ and momenta $q,r$, set
-$s=M_h^2$ and $a=4M^2(X\cdot r)(Y\cdot q)/[s(s-4M^2)]$. The result is
-$a\,LL+[a(s/(2M^2)-1)-X\cdot Y]\,TT$ for these CP-even interactions.
+The generated `hvv_project::vertex` caches LL, TT and a directly sewn
+crossed momentum coefficient PP. Its `amp` method takes the two outgoing
+SPINAS momentum matrices followed by the two polarization matrices.
+For these CP-even interactions use the bilinear products
+$$
+  \mathcal M(p,q;X,Y)=- (X\cdot Y)\,TT
+   +\frac{(X\cdot q)(Y\cdot p)}{M^2}\,PP.
+$$
+The C++ function `sew_scalar_vector_momentum(sm,"Z")` returns PP.
+To isolate it at any mass ratio, put $c=M_h^2/(2M^2)-1$ and use
+$$
+ p=M\mathbf 1,\quad
+ q=M\begin{pmatrix}c&1\\c^2-1&c\end{pmatrix},\quad
+ X=\begin{pmatrix}0&0\\-2&0\end{pmatrix},\quad
+ Y=\begin{pmatrix}1&0\\2c&1\end{pmatrix}.
+$$
+These on-shell dyads satisfy $X\cdot p=Y\cdot q=X\cdot Y=0$ and
+$X\cdot q=Y\cdot p=M$. Consequently one never divides by
+$M_h^2(M_h^2-4M^2)$. The LL check is $LL=-c\,TT+(c^2-1)PP$.
+The tests also evaluate the fermion sector at $M_h=2M$ and on both sides
+of this point. The bosonic Higgs wave function retains its physical
+threshold singularity.
+
 The [independent checks](../../tests/checks/closed-hvv-reference/README.md)
 cover 24 signed projections, including the separate sectors and the
 on-shell shifts at two scales. Both calculations use COLLIER for the

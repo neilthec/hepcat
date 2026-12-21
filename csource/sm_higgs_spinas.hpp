@@ -33,8 +33,17 @@ class higgs_spinas final : public spinas::process {
         // the all-incoming invariants used in the symbolic expression.
         const ldouble m=static_cast<ldouble>(in_.mh);
         const spinas::particle a(p1,m), b(p2,m), c(p3,m), d(p4,m);
-        const auto h=in_.mh*in_.mh;
-        const higgs_kinematics k{2*(h+a.dot(b)),2*(h-a.dot(c)),2*(h-a.dot(d))};
+        // Form the transfer before squaring. Near forward scattering
+        // m^2 - p1.p3 discards the small difference in the momenta.
+        auto transfer=[&](const ldouble* q) {
+            long double r=0;
+            for (int j=0;j<4;++j) {
+                const long double dx=p1[j]-q[j];
+                r+=(j?-dx:dx)*dx;
+            }
+            return r;
+        };
+        const higgs_kinematics k{2*(in_.mh*in_.mh+a.dot(b)),transfer(p3),transfer(p4)};
         event_=higgs_4_loop(sm_,in_,k,collier_scalar_master).total;
     }
 

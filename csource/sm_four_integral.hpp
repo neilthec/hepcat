@@ -4,6 +4,16 @@
 
 namespace hepcat::sm_loop {
 
+// Finite part of C00(0,s,0,u,v,b) with UV coefficient 1/4. No
+// inverse external invariant is needed, even at zero transfer.
+std::complex<long double> null_triangle_metric(long double s,long double u,long double v,
+                                                long double b,long double mu);
+
+// d*(D0+D1+D3+D13)-2 D00. The first and third chords are -p
+// and P, with 2(p,P)=d. Return double pole, single pole and finite.
+std::array<std::complex<long double>,3> null_mixed_box(long double s,long double d,
+        long double u,long double v,long double b,long double mu);
+
 // Scalar D0 with four massless external legs. In cyclic order the
 // internal squared masses are u, 0, v, b. The invariant between u
 // and v is s, the other diagonal is t. u and v must be positive.

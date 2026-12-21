@@ -53,6 +53,13 @@ void symbolic_replay(const model& sm,const ew_inputs& in,std::array<int,4> h) {
             boxes[name]=i<0?t.metric:i==0?t.scalar:j==0?t.vector.at(i-1):t.tensor.at(i-1).at(j-1);
             return memo[id]=a.atom(name);
         }
+        if (n.head=="LoopB0Prime") {
+            const R v=arg(0),r=arg(1);
+            require(r==arg(2) && v!=0,"Unexpected angular slope");
+            // Replay against an independent equal-mass triangle moment.
+            values[name]=(2*r*soft_current_triangle(r,r,v,mu)[0]-1.L)/v;
+            return memo[id]=a.atom(name);
+        }
         if (n.head=="LoopPairJ0" || n.head=="LoopPairJLog" ||
             n.head=="LoopPairMassLog" || n.head=="LoopPairLog") {
             const R m=arg(0),v=arg(1),lm=2*std::log(mu/m);

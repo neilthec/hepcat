@@ -27,11 +27,11 @@ order. All four external spinors keep their original physical momenta
 and phases. This avoids taking a square root of a negative invariant
 when constructing the wave functions.
 
-For example, the part of a chiral current product projected along
-$K$ contains
+For example, the product of two divergences in a massive $Z$
+exchange enters its numerator as
 
 $$
- \frac{[3|K|1\rangle [2|K|4\rangle}{t}.
+ -\frac{[3|K|1\rangle [2|K|4\rangle}{M_Z^2} .
 $$
 
 In annihilation the matrix $K$ is proportional to the identity, which

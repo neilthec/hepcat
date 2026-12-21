@@ -16,8 +16,8 @@ struct ordered_spin {
                        [&](Id i){return S(a,i);},x.isolate)),
          spin(k,S(a,a.atom("LoopCosTheta")),x.helicity) {
         if (!x.exchange_rows) return;
-        if (x.beam!=x.field || !x.isolate || x.sm.particle(x.beam).mass=="0")
-            throw std::invalid_argument("Expected one ordered massive elastic current");
+        if (x.beam!=x.field || !x.isolate)
+            throw std::invalid_argument("Expected one ordered elastic current");
         std::swap(spin.initial.left,spin.final.left);
         std::swap(spin.initial.row,spin.final.row);
         const auto incident=spin.L;

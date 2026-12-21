@@ -158,23 +158,17 @@ There is only one physical chiral spin assignment. Its spinor factor
 is proportional to $\langle14\rangle[23]$ in the all-incoming
 labeling. Interchanging the two antifermion ends changes the sign of
 the square bracket and contributes another minus sign from fermion
-exchange. Write $D(s,z)$ for the direct projection in the stated
-phase convention. The direct and exchange terms then add coherently,
-$$
- t=\tfrac{s}{2}(z-1), \qquad
- \mathcal M(s,z)=D(s,z)+D(t,1+2s/t).
-$$
-The common spinor factor has the same numerical value, since
-$t[1+(1+2s/t)]=s(1+z)$. At tree level this gives
+exchange. The code swaps the two rows before contracting the spin
+indices. This keeps the external spinors and their phases fixed.
+Writing $t=s(z-1)/2$, the two pairings at tree level give
 $$
  B=-\frac{e^2\,s(1+z)}{4s_W^2c_W^2}
        \left(\frac{1}{s-M_Z^2}+\frac{1}{t-M_Z^2}\right).
 $$
-At one loop the substitution also acts on the arguments of all
-two-, three- and four-end moments. In particular, a crossed product
-can have an absorptive part even when the exchanged momentum is
-spacelike. The transformation preserves the continuation of the
-moments and never complex conjugates a physical answer.
+There is no need to divide by $t$ to construct a crossed scattering
+angle. At one loop the exchanged momentum enters the two-, three-
+and four-end moments directly. A crossed product can still have an
+absorptive part when the exchanged momentum is spacelike.
 
 ~~~cpp
 const auto y = sew_exchange_pair(sm, "ne", "ne", {-1,1,-1,1});
@@ -227,31 +221,32 @@ read from the model. Including the fermion exchange sign, the
 charged Born term is
 $$
  -\frac{g^2}{t-w}\left(C-\frac{UV}{w}\right)
- =\underbrace{-\frac{g^2}{t-w}\left(C-\frac{UV}{t}\right)}_{B_T}
-  +\underbrace{\frac{g^2UV}{tw}}_{B_\parallel}.
+ \equiv B_W.
 $$
-The two $1/t$ terms cancel at tree level. Keeping the two projections
-separate allows them to receive different two-point contributions.
-Because the masses at a charged end differ, dropping $B_\parallel$
-would remove a physical term.
+The two projections of the internal two-point function can differ.
+Write $\Pi_\parallel(t)=\Pi_T(t)-tH(t)$. HEPCAT takes $H$ directly
+from the coefficient of the two momentum insertions. For example,
+a closed fermion pair contributes its coupling and color factor times
+$B_1-B_2$, the moment with weight $u(1-u)$. Thus the calculation
+requires no division by $t$.
 
-To see how this enters the one-loop calculation, denote the
-two-point corrections by $\Pi_T$ and $\Pi_\parallel$. Their sum
-with the coupling and mass variations contributes
+Holding the external spinors and the coupling fixed gives
 $$
- B_T\left[2\frac{\delta g}{g}
-      -\frac{\Pi_T(t)-\delta w}{t-w}\right]
- +B_\parallel\left[2\frac{\delta g}{g}
-      +\frac{\Pi_\parallel(t)-\delta w}{w}\right].
+ \partial_w B_W=\frac{B_W-g^2UV/w^2}{t-w}.
 $$
-The internal field variation cancels between this insertion and
-the two ends. The two external pairs supply their left-handed
-residue shifts. For each corrected charged end, first project onto
-the transverse structures. Obtain the divergence separately by
-inserting $p-q$ into the original spinor chain before any transverse
-projection. In this step use the actual internal masses and leave
-the transfer independent of $M_W^2$. The direction of $p-q$ reverses
-between the two ends.
+The two-point contribution with its mass and coupling variations is
+$$
+ 2\frac{\delta g}{g} B_W-
+ (\Pi_T-\delta w)\,\partial_w B_W-\frac{g^2UV}{w^2}H.
+$$
+The field variation of the internal line cancels against those of
+its two ends. The two external pairs supply their left-handed residue
+shifts. For a corrected end with incoming fermion momentum $p$ and
+outgoing momentum $q$, keep the two momentum coefficients multiplying
+$p$ and $p-q$ separately. Contracting $p-q=K$ with the massive link
+gives $(1-t/w)/(t-w)=-1/w$. The sign reverses on the other end.
+All internal masses come from the model and the transfer stays
+independent of $M_W^2$.
 
 Finally the planner generates six proper cycles for this second
 ordering. Contract the spin indices before integrating and remove

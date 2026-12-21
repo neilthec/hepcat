@@ -73,6 +73,16 @@ here would miss the longitudinal term. The sign of the divergence
 reverses if the momentum transfer is taken as \(p-q\). The relative
 factor \(P\) stays the same.
 
+For the full pair amplitude the two terms combine before the transfer
+can enter a denominator. With \(s=\det(p-q)\), integration by parts
+gives
+\[
+ P-A=s\int_0^1\frac{3/2-2u(1-u)}{m^2-(s+i0)u(1-u)}\,du .
+\]
+The two projections have the same soft pole. The remaining angular
+integral is \(3J_0/2-2B_0'(s,m^2,m^2)\). The symbolic pair output
+uses these two moments directly, also for a spacelike transfer.
+
 ## Reduction and angular integrals
 
 The [open-line reduction](SM-open-line.md) repeatedly uses

@@ -132,6 +132,21 @@ void quadrature() {
     compare(finite_massless_box(0,0,1,1,1),.5L,"Coincident massive factors");
 }
 
+void regular_moments() {
+    compare(null_triangle_metric(0,1,1,1,2),std::log(2.L)/2,"C00 at zero");
+    compare(null_triangle_metric(1,0,0,0,1),C(.75L,pi/4),"C00 upper cut");
+    // At s=d=0 and equal nonzero masses on three links, the integrand
+    // is 1/(1-Y). The section of the simplex has area (1-Y)^2/2.
+    compare(null_mixed_box(0,0,1,1,1,1)[2],.25L,"mixed coincident diagonals");
+    for (R delta:{0.L,1.e-14L,-1.e-14L}) {
+        const auto x=null_mixed_box(1,-1+delta,0,0,0,1);
+        compare(x[0],2,"massless double pole at s+d=0");
+        compare(x[1],0,"massless single pole at s+d=0");
+        compare(x[2],C(.5L,-3*pi/2),"massless box at s+d=0");
+        compare(null_triangle_metric(delta,1,1,1,2),std::log(2.L)/2,"C00 near zero");
+    }
+}
+
 void invalid() {
     auto reject=[](auto fn){
         try {fn();}
@@ -153,8 +168,9 @@ void invalid() {
 int main() try {
     independent();
     quadrature();
+    regular_moments();
     invalid();
-    std::cout<<count<<" scalar box checks, maximum relative error "<<worst
+    std::cout<<count<<" box and triangle checks, maximum relative error "<<worst
              <<", "<<rejected<<" invalid or singular points rejected\n";
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<'\n';

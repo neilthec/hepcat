@@ -104,3 +104,15 @@ cmp "$w/hhhh.csv" "$r/hhhh.csv"
 
 The last command checks exact replay on the same platform. Rounding
 near zero may differ on other systems.
+
+For the near-forward and near-backward comparison, reuse the scalar
+executable above. The same pole, ordering and scale checks are applied.
+
+~~~sh
+python3 -B "$r/hhhh.py" --forward "$w/scalar" "$w/forward.csv"
+cmp "$w/forward.csv" "$r/forward.csv"
+~~~
+
+These nonzero transfers keep both independent cyclic evaluations within
+the original binary128 agreement bound. The exact zero-transfer limit
+is tested separately in the native evaluator and generated project.

@@ -80,7 +80,10 @@ The labels `double`, `single` and `photon` isolate the diagonal photon
 correction to the ends. Other integrals can carry additional poles.
 The symbolic output retains the regulated masters, renormalized
 two-point functions and counterterms. See the [exchanged currents](SM-neutral-exchange.md)
-and [scalar integrals](SM-four-integral.md).
+and [scalar and tensor integrals](SM-four-integral.md).
+The mixed chiral box uses `LoopMixedD[s,t,u,v,b]`. Triangle insertions use
+the metric coefficient `LoopC00[0,s,0,u,v,b]` directly. The integral
+definitions and endpoint limits are given in that reference.
 
 The `rate` selectors `born`, `double`, `single` and `real` return the
 integrated Born term and the poles and finite term of final radiation.

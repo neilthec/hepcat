@@ -3,7 +3,7 @@
 #include "sm_pair_photon_algebra.hpp"
 #include "sm_pair_virtual.hpp"
 #include "sm_pair_virtual_spin.hpp"
-#include "sm_pair_vertex.hpp"
+#include "sm_pair_vertex_projection.hpp"
 
 namespace hepcat::sm_loop {
 namespace {
@@ -84,7 +84,7 @@ pair_virtual_expression pair_detail::pairing::photons() const {
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
     auto get=[&](Id i){return scalar(a,i);};
-    const auto pi=get(a.atom("Pi")),eps=get(a.atom("LoopEpsilon"));
+    const auto pi=get(a.atom("Pi"));
     const ordered_spin lines(*this,a);
     const auto& k=lines.k;
     const auto& s=k.s;
@@ -92,27 +92,10 @@ pair_virtual_expression pair_detail::pairing::photons() const {
     const auto p=spin.vertices();
     const auto form=sew_pair_vertex();
     auto project=[&](const auto& weights,scalar m,scalar charge) {
-        // Bind moments separately for the two different fermion masses.
-        std::map<Id,Id> memo{{a.atom("LoopM"),m.node},{a.atom("LoopS"),s.node}};
-        for (std::string name:{"J0","JLog","Log","MassLog"})
-            memo[a.atom("Loop"+name)]=a.call("LoopPair"+name,{m.node,s.node});
-        auto bind=[&](auto& self,Id id)->Id {
-            const auto i=memo.find(id);
-            if (i!=memo.end()) return i->second;
-            auto n=a.node(id);
-            if (n.args.empty() || n.head=="ModelParameter") return id;
-            for (auto& x:n.args) x=self(self,x);
-            return memo[id]=a.call(n.head,n.args);
-        };
-        auto expr=[&](const amp_expression& x){return get(bind(bind,validation_detail::import_expression(a,x)));};
-        scalar result;
-        int i=0;
-        for (const auto* v:{&form.vector,&form.axial,&form.momentum,&form.scalar,&form.pseudoscalar})
-            result=result+weights[i++]*(expr(v->finite)+expr(v->single_pole)/eps);
-        return charge*charge*result/(16*pi*pi);
+        return charge*charge*attach_moments(a,form,weights,m,s)/(16*pi*pi);
     };
-    const auto initial=project(p.first,k.beam_mass,k.beam_charge);
-    const auto final=project(p.second,k.m,k.final_charge);
+    const auto initial=project(p.first_moments,k.beam_mass,k.beam_charge);
+    const auto final=project(p.second_moments,k.m,k.final_charge);
     const auto n2=k.beam_mass*k.beam_mass,m2=k.m*k.m;
     scalar joined;
     pair_detail::connections([&](pair_detail::connection c) {

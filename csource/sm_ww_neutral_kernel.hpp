@@ -7,7 +7,7 @@
 namespace hepcat::sm_loop::ww_detail {
 
 template<class V> struct neutral_shifts {
-    V de,ds,dW,aa,az,zz,hh,left,right,mass;
+    V de,ds,dW,aa_h,az_h,zz,hh,left,right,mass;
 };
 neutral_shifts<photon_detail::scalar> neutral_variations(Algebra&,const model&,
                                                        const std::string&,photon_detail::scalar);
@@ -34,7 +34,7 @@ void neutral_sew(ww_neutral_terms<V>& o,const input<T>& d,const point<T>& v,T z,
     two_mass_parameters<T> params{};
     params.s=s; params.beam_mass=d.mass; params.m=d.mw;
     const pair_detail::virtual_spin<T> spin(params,z,{h[0],h[1],1,-1});
-    o.bosonic=v.dress(d,r.de,r.ds,r.dW,r.aa,r.az,r.zz,r.hh,true);
+    o.bosonic=v.dress(d,r.de,r.ds,r.dW,r.aa_h,r.az_h,r.zz,r.hh,true);
     o.external=((r.left+r.right)/2+r.mass/d.mass)*v.higgs;
     for (int i:{0,1}) {
         const auto weight=d.charge*ph+(i?d.right:d.left)*weak;

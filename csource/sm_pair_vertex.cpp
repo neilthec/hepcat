@@ -1,5 +1,6 @@
 #include "sm_pair_vertex.hpp"
 #include "sm_triangle.hpp"
+#include "sm_weak_sewing.hpp"
 #include "validation_numeric.hpp"
 
 #include <array>
@@ -34,14 +35,14 @@ struct projection {
                 get(terms.scalar),get(terms.pseudoscalar)};
     }
 };
-} // namespace
 
-pair_vertex evaluate_pair_vertex(R m,R s,R mu) {
+pair_vertex evaluate(R m,R s,R mu,C& j0) {
     const R m2=m*m;
     if (!(m>0 && m2>0 && std::isfinite(m2) && std::isfinite(s) &&
           mu>0 && std::isfinite(mu) && s!=4*m2))
         throw std::invalid_argument("Require positive mass and scale, finite invariant off threshold");
     const auto triangle=soft_current_triangle(m2,m2,s,mu);
+    j0=2.L*triangle[0];
     const R lm=2*std::log(mu/m);
     // Integrating d[(u-1/2) log(mu²/b)]/du gives the remaining moment
     // without evaluating the difference 1-beta for a very light mass.
@@ -52,4 +53,18 @@ pair_vertex evaluate_pair_vertex(R m,R s,R mu) {
     return basis(values);
 }
 
+} // namespace
+
+pair_vertex evaluate_pair_vertex(R m,R s,R mu) {
+    C j0;
+    return evaluate(m,s,mu,j0);
+}
+
+std::array<open_value,5> pair_detail::vertex_moments(R m,R s,R mu) {
+    C j0;
+    const auto v=evaluate(m,s,mu,j0);
+    const auto slope=sewing_detail::bubble_moments(m*m,m*m,s,mu*mu)[0].slope.finite;
+    const open_value angular{{},{},{},1.5L*j0-2.L*slope};
+    return {v.vector,v.axial,v.momentum,v.scalar,angular};
+}
 } // namespace hepcat::sm_loop

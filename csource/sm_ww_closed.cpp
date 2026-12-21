@@ -67,7 +67,7 @@ struct fixed_energy {
     const input<R>& k;
     const ew_constants& ct;
     R s;
-    V aa,az,zz,hh;
+    V aa_h,az_h,zz,hh;
     std::map<std::pair<R,R>,moments<V>> cache;
     fixed_energy(const input<R>& in,const electroweak& ew,const ew_constants& shifts,R transfer)
         :k(in),ct(shifts),s(transfer) {
@@ -76,8 +76,8 @@ struct fixed_energy {
             s==k.mz*k.mz || s==k.mh*k.mh)
             throw std::invalid_argument("Expected open W phase space and nonresonant energy");
         auto b=[&](Ch channel){return V::variation(ew.fermion_values(channel,s).transverse);};
-        aa=b(Ch::aa);
-        az=b(Ch::az);
+        aa_h=V::variation(ew.vector_coefficients(Ch::aa,s,ew_sector::fermions).dyad);
+        az_h=V::variation(ew.vector_coefficients(Ch::az,s,ew_sector::fermions).dyad);
         zz=b(Ch::zz)-V::variation(ct.mz2);
         hh=b(Ch::hh)-V::variation(ct.mh2);
         for (const auto& f:k.paths) {
@@ -92,7 +92,7 @@ struct fixed_energy {
             ww_spins h{i,j,x,y};
             const point<R> a(k,s,cosine,h);
             const auto shifts=a.dress(k,V::variation(ct.charge),V::variation(ct.sine),
-                                      V::variation(ct.ww),aa,az,zz,hh);
+                                      V::variation(ct.ww),aa_h,az_h,zz,hh);
             V triangles{};
             for (const auto& f:k.paths)
                 triangles=triangles+join(a,f,cache.at({f.m,f.n}));

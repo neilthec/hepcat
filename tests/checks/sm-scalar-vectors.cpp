@@ -25,7 +25,7 @@ void near(C value,C expected) {
 void check_basis(const hvv_project::vertex& p,R h,R m) {
     using hvv_project::matrix;
     const R e=h/2;
-    const C k(0,std::sqrt((m-e)*(m+e))),i(0,1);
+    const C k=std::sqrt(C((e-m)*(e+m))),i(0,1);
     const matrix q(e+k,0,0,e-k),r(e-k,0,0,e+k);
     const matrix x(0,1,1,0),y(0,-i,i,0);
     const matrix X((k+e)/m,0,0,(k-e)/m),Y((k-e)/m,0,0,(k+e)/m);
@@ -43,6 +43,38 @@ void check_basis(const hvv_project::vertex& p,R h,R m) {
     throw std::runtime_error("Accepted a nontransverse vector");
 }
 #endif
+
+// At h=2M the crossed product vanishes for real momenta and LL=-TT.
+// Its coefficient remains independently measurable on complex dyads.
+// Use just the fermion sector here. The bosonic Higgs wave function
+// has a genuine two-vector branch point at this mass.
+void equal_velocity(const hepcat::model& sm) {
+    for (const std::string v:{"Z","W+"}) {
+        auto in=model_ew_inputs(sm);
+        const R m=v=="Z"?in.mz:in.mw;
+        C center;
+        for (R shift:{0.L,-1.e-10L,1.e-10L}) {
+            in.mh=2*m*(1+shift);
+#ifdef CHECK_SPINAS_HVV
+            const hvv_project::vertex p(sm,v,in,ew_sector::fermions);
+            check_basis(p,in.mh,m);
+            const auto pp=p.momentum_coefficient().total;
+            const R c=in.mh*in.mh/(2*m*m)-1;
+            using hvv_project::matrix;
+            const matrix q(m,0,0,m),r(m*c,m,m*(c*c-1),m*c);
+            const matrix x(0,0,-2,0),y(1,0,2*c,1);
+            near(p.amp(q,r,x,y).finite,pp.finite);
+#else
+            const auto pp=evaluate_scalar_vectors(sew_scalar_vector_momentum(
+                sm,v,ew_sector::fermions),sm,in).total;
+#endif
+            near(pp.tree,0);near(pp.uv,0);near(pp.ir,0);
+            if (!shift) center=pp.finite;
+            require(std::abs(center)>1.e-5L,"Missing crossed momentum structure");
+            near(pp.finite,center);
+        }
+    }
+}
 }
 int main(int argc,char** argv) try {
     require(argc==3,"Pass models and the hVV reference table");
@@ -87,5 +119,6 @@ int main(int argc,char** argv) try {
         }
     }
     require(seen.size()==24 && input.eof(),"Missing hVV entries");
-    std::cout<<"24 signed Feynman projections. Largest absolute difference "<<worst<<" GeV\n";
+    equal_velocity(sm);
+    std::cout<<"24 signed Feynman projections and six near-threshold points. Largest absolute difference "<<worst<<" GeV\n";
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

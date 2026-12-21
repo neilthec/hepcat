@@ -80,13 +80,28 @@ dyad, the primary coefficients multiply \(\langle q|a|p]\) and
 \([q|a|p\rangle\). The second pair multiplies
 \((p,a)[qp]\) and \((p,a)\langle qp\rangle\) in the same chiral
 order. A scalar has just the two like ends. The product of a dyad
-with its adjugate gives its determinant. The coefficient of the
-transverse second moment contains \(1/(D-2)\). Leave \(D=4-2\epsilon\)
-until after multiplication by the poles of the scalar integrals.
+with its adjugate gives its determinant.
+
+For the two shifted links \(k-p\) and \(k-q\), give their simplex
+parameters the names \(x\) and \(y\). The term linear in the loop
+momentum integrates to the moment of \(xp+yq\). For the product
+\(k(k,a)\) keep the moment of \((xp+yq)(xp+yq,a)\) and the term
+proportional to \(a\). To obtain the latter, take the trace using
+\(k^2=(k^2-u)+u\), where \(u\) is the squared mass of the first
+link. The first term cancels that link and leaves a bubble. Dividing
+the residual trace by \(D\) determines the coefficient of \(a\).
+Leave \(D=4-2\epsilon\) until after multiplication by the poles of
+the integrals.
+
+This procedure avoids inverse powers of \(p^2q^2-(p,q)^2\).
+A charged exchange can have a nonconserved second end. In that case
+the extra coefficient of \((p-q,a)\) is available in
+`massive_end::displacement`. Keeping this term permits direct contraction
+with the other spinors without dividing by \((p-q)^2\).
 
 The reduced coefficients contain `LoopS`, the squared mass of the
 **boson** in either crossing, tadpoles, bubble moments and
-[scalar triangles](SM-triangle.md). An on-shell photon corner with
+[triangle moments](SM-triangle.md). An on-shell photon corner with
 two adjacent massive lines requires its separate soft integral.
 Neutral vertices and their counterterms exclude the diagonal photon.
 The `photon` member supplies that [whole contribution](SM-massive-photon.md).

@@ -34,15 +34,15 @@ struct chain {
     }
 };
 
-const auto m=poly::atom(9),M=poly::atom(10),c=poly::atom(11),inv_gram=poly::atom(12,-1);
-const auto K=poly::atom(13),A=poly::atom(14);
+const auto m=poly::atom(9),M=poly::atom(10),c=poly::atom(11);
+const auto B=poly::atom(12),K=poly::atom(13),A=poly::atom(14);
 const auto kp=(k2+M*M-m1-poly::atom(1))/2,kq=(k2+m*m-m2-poly::atom(2))/2;
 const chain k("k"),p("p"),q("q"),a("a"),one("");
 poly dot(char i,char j) {
     if (j<i) std::swap(i,j);
     if (i=='a') {
         require(j!='a',"Two external insertions");
-        return j=='k'?K:A;
+        return j=='k'?K:j=='q'?B:A;
     }
     if (i==j) return i=='k'?k2:i=='p'?M*M:m*m;
     if (i=='k') return j=='p'?kp:kq;
@@ -90,42 +90,108 @@ struct ordered {
         terms[flip][w]=terms[flip][w]+weight;
     }
 };
-using projection=std::array<std::array<poly,2>,2>;
+// The ordered words contain at most k times (k,a). The simplex
+// shift is x p + y q. Store each master contribution to 1, k and
+// the symmetric product kk directly. A cancelled denominator removes
+// a corner, so its parameter vanishes before integration.
+struct components {
+    poly scalar,p,q,pp,pq,qq,metric;
+};
+using moments=std::map<unsigned,components>;
+std::array<moments,8> simplex() {
+    const auto invD=poly::atom(6,-1);
+    std::array<moments,8> table;
+    // The trace of kk is k²=d0+m0. This determines the metric
+    // coefficient without projecting along either external momentum.
+    auto& t=table[0];
+    t[0].scalar=1;
+    t[14].p=1;
+    t[15].q=1;
+    t[16].pp=1;
+    t[17].pq=1;
+    t[18].qq=1;
+    t[10].metric=invD;
+    t[0].metric=m0*invD;
+    t[16].metric=(-1)*M*M*invD;
+    t[17].metric=(-2)*c*invD;
+    t[18].metric=(-1)*m*m*invD;
+    // For a pinched triangle the origin and difference of the two
+    // surviving corners give the constant and linear bubble shifts.
+    const std::array<poly,3> mass{m0,m1,m2};
+    for (int i=0;i<3;++i) {
+        const int x=i==1,y=i==2;
+        table[7^(1<<i)][i+1]={1,x,y,x,0,y,mass[i]*invD};
+        for (int j=i+1;j<3;++j) {
+            const int dx=(j==1)-x,dy=(j==2)-y;
+            const auto gap=i?s:j==1?M*M:m*m;
+            auto& b=table[7^(1<<i)^(1<<j)];
+            const int slot=i?10:j==1?4:7;
+            b[slot]={1,x,y,x,0,y,mass[i]*invD};
+            b[slot+1]={0,dx,dy,2*x*dx,x*dy+y*dx,2*y*dy,0};
+            b[slot+2]={0,0,0,dx*dx,dx*dy,dy*dy,(-1)*gap*invD};
+            b[j+1].metric=invD;
+        }
+    }
+    return table;
+}
+
+// The independent vector structures are the spinor insertion a,
+// (p,a) and (p-q,a). Keep the last one for a nonconserved second end.
+// No projection divides by p²q²-(p,q)² or by the transfer invariant.
+using projection=std::array<std::array<basis,3>,2>;
 projection project(const chain& x,bool scalar) {
+    static const auto table=simplex();
     ordered o;
     for (const auto& [w,t]:x.entries) o.sort(w,0,t);
-    // k_parallel = alpha p + beta q, G = p² q² - (p,q)².
-    static const auto alpha=inv_gram*(m*m*kp-c*kq), beta=inv_gram*(M*M*kq-c*kp);
-    static const auto radial=(k2-alpha*kp-beta*kq)*poly::atom(7,-1);
     projection out;
     for (int j=0;j<2;++j) for (const auto& [w,t]:o.terms[j]) {
-        if (w=="a" || w=="ak") {
-            if (w=="a") out[j][0]=out[j][0]+t;
-            else {
-                out[1-j][0]=out[1-j][0]+M*alpha*t;
-                out[j][0]=out[j][0]-m*beta*t;
-                out[j][1]=out[j][1]+2*beta*t;
-            }
-            continue;
-        }
-        require(w.empty() || w=="k","Unreduced open word");
-        poly plain,contracted;
         for (const auto& [exp,coeff]:t.terms) {
             auto e=exp;
-            require(e[13]+e[14]==(scalar?0:1),"Lost a polarization end");
-            e[13]=e[14]=0;
-            (exp[13]?contracted:plain).add(e,coeff);
-        }
-        const auto b=plain+(alpha+beta)*contracted;
-        const int slot=scalar?0:1;
-        if (w.empty()) out[j][slot]=out[j][slot]+b;
-        else {
-            // <(k,a) k> = (k_parallel,a) k_parallel
-            //             + k_perp² (a-a_parallel)/(D-2).
-            const auto u=radial*contracted;
-            out[j][0]=out[j][0]+u;
-            out[j][slot]=out[j][slot]+m*(beta*b-(M*M-c)*inv_gram*u);
-            out[1-j][slot]=out[1-j][slot]+M*(alpha*b-(m*m-c)*inv_gram*u);
+            unsigned mask=0;
+            for (int r=0;r<3;++r) {
+                require(e[r]==0 || e[r]==1,"Unreduced pinched numerator");
+                if (e[r]) mask|=1u<<r;
+                e[r]=0;
+            }
+            const int qa=e[12],ka=e[13],pa=e[14];
+            require(qa+ka+pa+(w=="a" || w=="ak")==!scalar,"Lost a polarization end");
+            e[12]=e[13]=e[14]=0;
+            poly weight;
+            weight.add(e,coeff);
+            for (const auto& row:table[mask]) {
+                const auto& r=row.second;
+                auto add=[&](int flip,int slot,const poly& v) {
+                    if (v.terms.empty()) return;
+                    auto& target=out[flip][slot][row.first];
+                    target=target+weight*v;
+                };
+                if (w=="a") add(j,0,r.scalar);
+                else if (w=="ak") {
+                    add(1-j,0,M*r.p);
+                    add(j,0,(-1)*m*r.q);
+                    add(j,1,2*r.q);
+                    add(j,2,(-2)*r.q);
+                } else if (w.empty()) {
+                    add(j,!scalar,ka?r.p+r.q:r.scalar);
+                    if (ka || qa) add(j,2,(-1)*(ka?r.q:r.scalar));
+                } else {
+                    require(w=="k","Unreduced open word");
+                    if (ka) {
+                        add(j,0,r.metric);
+                        add(j,1,m*(r.pq+r.qq));
+                        add(1-j,1,M*(r.pp+r.pq));
+                        add(j,2,(-1)*m*r.qq);
+                        add(1-j,2,(-1)*M*r.pq);
+                    } else {
+                        add(j,!scalar,m*r.q);
+                        add(1-j,!scalar,M*r.p);
+                        if (qa) {
+                            add(j,2,(-1)*m*r.q);
+                            add(1-j,2,(-1)*M*r.p);
+                        }
+                    }
+                }
+            }
         }
     }
     return out;
@@ -163,30 +229,25 @@ struct assemble {
     symbolic::inputs d;
     Id zero,inv;
     std::array<Id,2> masses;
-    std::array<pair,2> sum;
+    std::array<std::array<Id,3>,2> sum;
     bool scalar;
 
     assemble(const model& sm,const std::string& f,const std::string& g,bool h)
       : a(&sm.algebra()),d(sm,a),zero(a.integer(0)),inv(a.atom("LoopS")),
-        masses{d.mass(f),d.mass(g)},sum{pair{zero,zero},pair{zero,zero}},scalar(h) {}
+        masses{d.mass(f),d.mass(g)},scalar(h) {
+            for (auto& row:sum) row.fill(zero);
+        }
 
     // Cache only basis reductions that do not depend on a mass, a
     // coupling or even a model. The key records the spin products.
     template<typename Build>
     void append(unsigned key,Build build,Id u,Id v,Id w,pair weights) {
         if (weights[0]==zero && weights[1]==zero) return;
-        using tensor=std::array<std::array<basis,2>,2>;
-        static thread_local std::map<unsigned,tensor> cache;
+        static thread_local std::map<unsigned,projection> cache;
         const auto code=key*2+scalar;
-        if (!cache.count(code)) {
-            const auto result=project(build(),scalar);
-            tensor terms;
-            for (int i=0;i<2;++i) for (int j=0;j<2;++j)
-                terms[i][j]=reduce(result[i][j],true);
-            cache.emplace(code,std::move(terms));
-        }
+        if (!cache.count(code)) cache.emplace(code,project(build(),scalar));
         const auto& terms=cache.at(code);
-        for (int flip=0;flip<2;++flip) for (int slot=0;slot<2;++slot) {
+        for (int flip=0;flip<2;++flip) for (int slot=0;slot<3;++slot) {
             auto integral=insert(a,terms[flip][slot],u,v,w,inv,masses);
             if (integral==zero) continue;
             for (int j=0;j<2;++j) {
@@ -316,8 +377,11 @@ massive_current_formula make_current(const model& sm,const std::string& field,
         const auto ct=ar.add({validation_detail::import_expression(ar,var),
             ar.mul({tree[j],half,fields}),scalar||!neutral?zero:
             ar.mul({half,mixed,ar.atom(electromagnetic?"DeltaZA":"DeltaAZ")})});
-        return massive_end{born,expr(ar.mul({norm,graph.sum[j][0]})),
-                          expr(ar.mul({norm,graph.sum[j][1]})),expr(ct)};
+        massive_end result{born,expr(ar.mul({norm,graph.sum[j][0]})),
+                            expr(ar.mul({norm,graph.sum[j][1]})),expr(ct),std::nullopt};
+        if (mode==current_mode::charged_exchange)
+            result.displacement=expr(ar.mul({norm,graph.sum[j][2]}));
+        return result;
     };
     std::optional<massive_photon_formula> photon;
     if (neutral) photon=sew_massive_photon(sm,field,boson);

@@ -48,6 +48,12 @@ struct ew_projection {
     ew_term transverse,parallel;
 };
 
+// The unprojected vector insertion in the two-spinor basis. The
+// coefficient of the two momentum insertions is computed directly.
+struct ew_vector_coefficients {
+    ew_term transverse,dyad;
+};
+
 struct ew_constants {
     ew_term tadpole;                     // delta t = -T
     ew_term mw2,mz2,mh2;                 // mass-squared shifts
@@ -66,6 +72,8 @@ class electroweak {
     const ew_inputs& inputs() const { return in; }
     ew_self_energy self_energy(ew_channel,long double s,ew_sector=ew_sector::full) const;
     ew_projection fermion_values(ew_channel,long double s) const;
+    ew_vector_coefficients vector_coefficients(ew_channel,long double s,
+                                               ew_sector=ew_sector::full) const;
     ew_term one_point(ew_sector=ew_sector::full) const;
     ew_constants on_shell(ew_sector=ew_sector::full) const;
     ew_function renormalized(ew_channel,long double s,ew_sector=ew_sector::full) const;
@@ -89,8 +97,8 @@ class electroweak {
     };
     std::array<insertion,5> two;
     insertion one;
-    ew_self_energy boson(ew_channel,long double) const;
-    ew_self_energy fermion(ew_channel,long double,bool slopes=true) const;
+    ew_self_energy boson(ew_channel,long double,ew_term* dyad=nullptr) const;
+    ew_self_energy fermion(ew_channel,long double,bool slopes=true,ew_term* dyad=nullptr) const;
 };
 } // namespace sm_loop
 } // namespace hepcat

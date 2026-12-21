@@ -9,11 +9,9 @@
 
 namespace hepcat::sm_loop::current_reduction {
 // Three inverse denominators, three squared masses, the invariant,
-// D and (D-2). Only two external directions are available. Negative
-// powers occur only on monomials. Leave D free through integration.
-// Slots 9,10 are the external masses m_q,m_p. Slots 11 and 12
-// hold (p,q) and the inverse Gram determinant. The last two slots
-// temporarily distinguish (k,a) and (p,a) before transverse averaging.
+// D and (D-2). Leave D free through integration. Slots 9,10 are the
+// external masses m_q,m_p. Slot 11 is (p,q). The last three slots
+// distinguish (q,a), (k,a) and (p,a) before taking parameter moments.
 using powers=std::array<int,15>;
 struct poly {
     std::map<powers,mpq_class> terms;
@@ -54,7 +52,10 @@ const auto m2=poly::atom(8);
 const auto s=poly::atom(5),D=poly::atom(6);
 // Remaining integrals are C(p^2,s,q^2), three tadpoles and B_j for j=0,1,2.
 // B_j contains x^j, with x on the second line. Slot 13 has no integral.
-using basis=std::array<poly,14>;
+// Slots 14 through 18 are x, y, x^2, xy, y^2 on the triangle.
+// These parameter moments have no inverse kinematic prefactors.
+// 19 and 20 are direct metric coefficients C00 and B00(s,v,b).
+using basis=std::array<poly,21>;
 inline basis reduce(const poly& numerator,bool massive=false) {
     basis out;
     auto mass=[](int i){return i==2?m2:i?m1:m0;};
@@ -109,10 +110,8 @@ inline basis reduce(const poly& numerator,bool massive=false) {
     return out;
 }
 
-// Keep the Gram determinant and the polarisation average outside
-// each group of terms that shares them. Otherwise a single master
-// can print hundreds of copies of the same kinematic polynomial.
-inline Id collect(Algebra& a,const poly& p,const std::array<Id,13>& vars) {
+// Factor common monomials before printing the coefficient of each master.
+inline Id collect(Algebra& a,const poly& p,const std::array<Id,12>& vars) {
     if (p.terms.empty()) return a.integer(0);
     std::vector<Id> factors;
     powers lo=p.terms.begin()->first,hi=lo;
@@ -124,9 +123,8 @@ inline Id collect(Algebra& a,const poly& p,const std::array<Id,13>& vars) {
         if (lo[i]) factors.push_back(a.pow(vars[i],lo[i]));
     if (p.terms.size()==1) factors.push_back(a.exact(p.terms.begin()->second));
     else {
-        // Group first by the inverse Gram power, then the scalar
-        // product and D. Every recursive call loses one variable.
-        unsigned slot=12;
+        // Every recursive call loses one variable.
+        unsigned slot=vars.size()-1;
         while (slot>2 && lo[slot]==hi[slot]) --slot;
         if (slot<=2) throw std::logic_error("Unreduced triangle coefficient");
         std::map<int,poly> pieces;
@@ -153,13 +151,22 @@ inline Id insert(Algebra& a,const basis& coefficients,Id u,Id v,Id b,Id invarian
     const auto m=masses?masses->at(0):zero,M=masses?masses->at(1):zero;
     const auto q2=a.pow(m,2),p2=a.pow(M,2);
     const auto c=a.mul({a.exact(mpq_class(1,2)),a.add({p2,q2,a.mul({a.integer(-1),invariant})})});
-    const auto gram=a.add({a.mul({p2,q2}),a.mul({a.integer(-1),a.pow(c,2)})});
-    std::array<Id,13> vars{zero,zero,zero,u,v,invariant,dim,a.add({dim,a.integer(-2)}),b,m,M,c,gram};
+    std::array<Id,12> vars{zero,zero,zero,u,v,invariant,dim,a.add({dim,a.integer(-2)}),b,m,M,c};
     // Combine equal moments and equal masses before building the
     // expression. D/(D-2) = 1+2/(D-2), also before taking any limits.
     std::map<Id,poly> by_master;
     for (unsigned i=0;i<coefficients.size();++i) {
+        if (coefficients[i].terms.empty()) continue;
         Id master=a.integer(1);
+        if (i==19) master=a.call("LoopC00",{p2,invariant,q2,u,v,b});
+        if (i==20) master=a.call("LoopB00",{invariant,v,b});
+        if (i>=14 && i<=18) {
+            // LoopPairC multiplies the actual chords (-p,-q), so its
+            // vector moments have the opposite sign to x and y.
+            static constexpr int index[][2]={{1,0},{2,0},{1,1},{1,2},{2,2}};
+            const auto& k=index[i-14];
+            master=a.call("LoopPairC",{a.integer(k[0]),a.integer(k[1]),p2,invariant,q2,u,v,b});
+        }
         if (!i) master=a.call("LoopC0",{p2,invariant,q2,u,v,b});
         if (i>=1 && i<=3) {
             const auto mass=i==1?u:i==2?v:b;
@@ -171,7 +178,7 @@ inline Id insert(Algebra& a,const basis& coefficients,Id u,Id v,Id b,Id invarian
         auto& p=by_master[master];
         for (const auto& [index,w]:coefficients[i].terms) {
             auto e=index;
-            if (e[13] || e[14]) throw std::logic_error("Unprojected vector");
+            if (e[12] || e[13] || e[14]) throw std::logic_error("Unprojected vector");
             if ((e[3]>0 && u==zero) || (e[4]>0 && v==zero) || (e[8]>0 && b==zero)) continue;
             if (masses) {
                 if ((m==zero && e[9]>0) || (M==zero && e[10]>0)) continue;
@@ -184,7 +191,7 @@ inline Id insert(Algebra& a,const basis& coefficients,Id u,Id v,Id b,Id invarian
             }
             for (unsigned j:{4u,5u,8u,10u}) for (unsigned k=3;k<j;++k)
                 if (vars[k]==vars[j]) { e[k]+=e[j]; e[j]=0; break; }
-            auto coeff=w;
+            auto coeff=i==14 || i==15?-w:w;
             while (e[6]>0 && e[7]==-1) {
                 --e[6];
                 auto t=e; t[7]=0;

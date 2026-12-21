@@ -36,7 +36,7 @@ neutral_pair_expression pair_detail::pairing::neutral() const {
         throw std::logic_error("Inconsistent weak and photon Born projections");
     const S pi(a,a.atom("Pi"));
     const auto g=k.final_charge*k.final_charge/(16*pi*pi)*
-                 photon_detail::attach(a,sew_pair_vertex(),p.second,k.m,s);
+                 photon_detail::attach_moments(a,sew_pair_vertex(),p.second_moments,k.m,s);
     const auto total=a.add({validation_detail::import_expression(a,w.loop),g.get(a)});
     return {std::move(w.born),expr(g.get(a)),std::move(w.loop),expr(total)};
 }

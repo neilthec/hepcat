@@ -61,6 +61,32 @@ singularities that require a Laurent expansion. Use the corresponding
 current routine for the complete virtual amplitude. A singular Landau
 point or an unresolved near pinch may also raise an exception.
 
+## Moments in the same variables
+
+The function `finite_triangle_moments(p2,s,q2,u,v,w)` returns the
+six integrals with weights \(1,b,c,b^2,bc,c^2\), in that order.
+For the shifts \(0,-p,-q\), the terms proportional to \(p\) and
+\(q\) carry the weights \(b\) and \(c\). The symbolic `LoopPairC`
+coefficients multiply the actual shifts. Thus `LoopPairC[1,0,...]`
+is minus the integral with weight \(b\), while `LoopPairC[1,2,...]`
+is the integral with weight \(bc\). The inner integration keeps each
+weight through the endpoint logarithms, including the imaginary parts
+on a cut. The outer quadrature tests convergence of all six integrals.
+
+When a massless link and both adjacent massive links can be on shell
+at the soft endpoint, call
+`soft_triangle_moments(p2,s,q2,u,v,w,mu)` with the unsquared scale.
+Its first array contains the single infrared pole coefficients and
+its second the finite parts. For a massless first link, \(u=0\),
+\(v=p^2\), \(w=q^2\), set \(b=r(1-z)\), \(c=rz\). Then
+\[
+ \Delta=r^2[(1-z)v+zw-z(1-z)s].
+\]
+Each factor of \(b\) or \(c\) removes the divergence at \(r=0\).
+For the other soft corners the same argument applies after permuting
+the three weights. This prescription requires both adjacent masses to
+be nonzero.
+
 ## Checks
 
 [The regression](../../tests/checks/sm-triangle.cpp) checks the analytic

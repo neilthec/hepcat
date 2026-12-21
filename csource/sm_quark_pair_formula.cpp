@@ -193,10 +193,10 @@ struct quark_sewing {
         const auto wg=spin.vertices();
         const auto form=sew_pair_vertex();
         auto line=[&](const std::array<S,5>& w,S mass) {
-            return photon_detail::attach(a,form,w,mass,s);
+            return photon_detail::attach_moments(a,form,w,mass,s);
         };
-        const auto x=line(wg.first,n),y=line(wg.second,m);
-        const auto mix1=cf*unit*g*g*(line(wa.first,n)+line(wa.second,m));
+        const auto x=line(wg.first_moments,n),y=line(wg.second_moments,m);
+        const auto mix1=cf*unit*g*g*(line(wa.first_moments,n)+line(wa.second_moments,m));
         const auto mix8=mixed_cycles+unit*(q1*q1*x+q2*q2*y)+weak_current(p,lines);
         // The Abelian coefficient already contains the real wave
         // shift, for CF-CA/2. Supply the remaining CA/2 exactly once.

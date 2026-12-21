@@ -10,6 +10,9 @@ namespace hepcat::sm_loop {
 // is kept separate, including the two external field subtractions.
 struct massive_end {
     amp_expression tree,vertex,momentum,counterterm;
+    // In a charged transfer the other end need not be conserved. Keep
+    // the coefficient of (p-q,a) independently of that of (p,a).
+    std::optional<amp_expression> displacement;
 };
 struct massive_current_formula {
     std::string field,partner,boson;

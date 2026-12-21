@@ -39,7 +39,8 @@ struct ww_neutral::data {
         using Ch=ew_channel;
         auto d=V::variation;
         auto pair=[&](Ch c){return d(ew.self_energy(c,s,ew_sector::bosons).transverse.value);};
-        return {d(ct.charge),d(ct.sine),d(ct.ww),pair(Ch::aa),pair(Ch::az),
+        auto current=[&](Ch c){return d(ew.vector_coefficients(c,s,ew_sector::bosons).dyad);};
+        return {d(ct.charge),d(ct.sine),d(ct.ww),current(Ch::aa),current(Ch::az),
                 pair(Ch::zz)-d(ct.mz2),pair(Ch::hh)-d(ct.mh2),
                 d(beam_shift.left),d(beam_shift.right),d(beam_shift.mass)};
     }

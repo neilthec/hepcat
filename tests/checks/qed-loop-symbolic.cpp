@@ -120,6 +120,26 @@ int main(int argc,char** argv) try {
                              &f.pv_subtracted.A,&f.pv_subtracted.B,&f.pv_subtracted.Pi})
                 close(evaluate_two_point(*expr,cubic,p,2).uv,0,"UV cancellation");
         }
+        // The photon insertion is multiplied by 1/s. A rounded
+        // subtraction at zero can therefore mimic a pole. Check the
+        // finite limit for a nontrivial subtraction scale and both
+        // directions of approach to the origin.
+        const parameters small{1,unit_charge,.5L,8,2};
+        const two_point current(cubic,catalog,small);
+        for (real s:{-1.e-20L,1.e-20L,-1.e-13L,1.e-13L}) {
+            // 8 times the integral of x^2 (1-x)^2 from zero to one.
+            const real slope=4.L/15;
+            const real pv=slope*(1-2.L/64+1.L/127);
+            const auto symbolic=f.evaluate_regulated(small,s);
+            close(symbolic.on_shell.Pi/s,slope,"symbolic photon slope");
+            close(symbolic.pv_subtracted.Pi/s,pv,"symbolic PV slope");
+            for (auto route:{method::sewing,method::dispersion}) {
+                const auto x=current.evaluate(s,route,scheme);
+                close(x.on_shell.Pi/s,slope,"photon slope");
+                close(x.dimensional.on_shell.Pi/s,slope,"dimensional photon slope");
+                close(x.pv_subtracted.Pi/s,pv,"PV photon slope");
+            }
+        }
         // Set lambda to zero before expanding the pole derivative in epsilon.
         const parameters soft{1,unit_charge,0,0,1};
         const auto z=evaluate_two_point(f.delta2,cubic,soft,1);

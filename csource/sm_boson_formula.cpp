@@ -707,13 +707,12 @@ neutral_elastic_formula sew_neutral_elastic(const model& sm,const std::string& k
         } else {
             mat q{};
             for (int r=0;r<4;++r) q[r]=k.legs[0].p[r]+k.legs[j].p[r];
-            const auto p=inner(q,k.legs[0].polarization)*inner(q,k.legs[l].polarization)/x;
-            const auto transverse=g*g*(spin_dot(0,l)-p)/(x-z);
-            const auto parallel=-g*g*p/z;
-            born+=transverse+parallel;
-            insertion+=-transverse*(scalar::get(f.zt)+scalar::get(w.zt))/(x-z)
-                       +parallel*(scalar::get(f.zp)+scalar::get(w.zp))/z;
-            local+=2*(dz-dv)*(transverse+parallel);
+            const auto p=inner(q,k.legs[0].polarization)*inner(q,k.legs[l].polarization);
+            const exchange_detail::massive_link<scalar> link{x,z,g*g*spin_dot(0,l),g*g*p};
+            born+=link.born();
+            insertion+=link.insertion(scalar::get(f.zt)+scalar::get(w.zt),
+                                      scalar::get(f.zh)+scalar::get(w.zh));
+            local+=2*(dz-dv)*link.born();
         }
     }
     local+=born*(shift("DeltaZZ")+(key[2]=='Z'?shift("DeltaZZ"):shift("DeltaZh")));
@@ -853,8 +852,10 @@ tree_sum combine_vector_pairs(symbolic_input& d,const neutral_frame& k,bool vari
                 if (!variation_only && ((field==photon && x2.end.field=="Z") ||
                         (field=="Z" && x2.end.field==photon))) {
                     const auto z=d.mass("Z");
-                    const auto transverse=inner(p,r)-inner(p,q)*inner(r,q)/x;
-                    sum.insertion+=-g*transverse*full(f.mixed,b.mixed)/(x*(x-z*z));
+                    // A photon branch here joins an equal-mass pair
+                    // with transverse external ends, so its contraction
+                    // with the transfer vanishes before dividing by x.
+                    sum.insertion+=-g*inner(p,r)*full(f.mixed_h,b.mixed_h)/(x-z*z);
                 }
                 continue;
             }
@@ -862,20 +863,19 @@ tree_sum combine_vector_pairs(symbolic_input& d,const neutral_frame& k,bool vari
             if(field=="h") {
                 term=-g/(x-h*h);
                 if(!variation_only) sum.insertion+=-term*full(f.higgs,b.higgs)/(x-h*h);
+            } else if (field==photon) {
+                term=g*inner(p,r)/x;
+                if (!variation_only) sum.insertion+=-term*full(f.photon_h,b.photon_h);
             } else {
-                const auto pq=inner(p,q)*inner(r,q)/x;
-                const auto tr=g*(inner(p,r)-pq)/(x-m*m);
-                const auto par=field==photon?scalar(0):-g*pq/(m*m);
-                term=tr+par;
-                if(!variation_only) {
-                    if(field==photon) sum.insertion+=-tr*full(f.photon,b.photon)/x;
-                    else {
-                        const bool wline=charged(field);
-                        if(wline) sum.derivative+=tr/(x-m*m)-par/(m*m);
-                        const auto st=wline?full(f.wt,b.wt):full(f.zt,b.zt);
-                        const auto sp=wline?full(f.wp,b.wp):full(f.zp,b.zp);
-                        sum.insertion+=-tr*st/(x-m*m)+par*sp/(m*m);
-                    }
+                const exchange_detail::massive_link<scalar> link{x,m*m,g*inner(p,r),
+                                                                 g*inner(p,q)*inner(r,q)};
+                term=link.born();
+                if (!variation_only) {
+                    const bool wline=charged(field);
+                    if (wline) sum.derivative+=link.mass_variation();
+                    const auto st=wline?full(f.wt,b.wt):full(f.zt,b.zt);
+                    const auto sh=wline?full(f.wh,b.wh):full(f.zh,b.zh);
+                    sum.insertion+=link.insertion(st,sh);
                 }
             }
             sum.born+=term;
@@ -1077,11 +1077,13 @@ fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std
             const auto& q=sm.particle(name);
             const auto g=d.coupling(q,q,"G.+").first,y=d.coupling(q,q,"h").first;
             const auto mq=d.mass(name),r=mq*mq;
-            const auto j=-r*scalar::get(a.call("LoopPairC",{a.integer(0),a.integer(0),
+            // Multiply the open spin product into its coefficient
+            // before forming the sum. Both s and mq cancel exactly.
+            const auto triangle=scalar::get(a.call("LoopPairC",{a.integer(0),a.integer(0),
                 a.integer(0),a.integer(0),s.id,r.id,r.id,r.id}));
-            higgs+=(2*g*g*y/mq)*((1-4*r/s)*j+2*r/s);
+            higgs+=2*g*g*y*mq*(2-(s-4*r)*triangle);
         }
-        higgs=higgs*tail*s/((s-mh*mh)*16*scalar::get(a.pow(a.atom("Pi"),2)));
+        higgs=higgs*tail/((s-mh*mh)*16*scalar::get(a.pow(a.atom("Pi"),2)));
     }
     if (!ward && spin[0]!=spin[1] && pair[0]=="Z" && pair[1]=="h") {
         const auto tail=-scalar::get(d.input.vector_higgs("Z"))*
@@ -1103,8 +1105,8 @@ fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std
     return {formula(box),formula(higgs),formula(axial),formula(box+higgs+axial)};
 }
 
-scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vector,bool longitudinal,
-                                         ew_sector sector) {
+static scalar_vector_formula scalar_pair(const model& sm,const std::string& vector,
+                                         bool longitudinal,bool momentum,ew_sector sector) {
     if ((vector!="W+" && vector!="Z") || sector<ew_sector::bosons || sector>ew_sector::full)
         throw std::invalid_argument("Expected a massive SM vector and a valid sector");
     Algebra a(&sm.algebra());
@@ -1114,15 +1116,28 @@ scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vect
     const auto k=d.imaginary()*scalar::get(a.call("Power",{(m*m-E*E).id,a.exact(mpq_class(1,2))}));
     std::array<ends,3> legs{};
     legs[0].field="h"; legs[1].field=vector; legs[2].field=sm.antiparticle(vector);
-    legs[0].p={h,0,0,h};
-    legs[1].p={-E-k,0,0,-E+k};
-    legs[2].p={-E+k,0,0,-E-k};
-    if (longitudinal) {
-        legs[1].polarization={(k+E)/m,0,0,(k-E)/m};
-        legs[2].polarization={(k-E)/m,0,0,(k+E)/m};
-    } else legs[1].polarization=legs[2].polarization={0,1,1,0};
+    const auto c=scalar(2)*E*E/(m*m)-scalar(1);
+    if (momentum) {
+        // Complex on-shell dyads. With outgoing p and q choose
+        // X.p=Y.q=X.Y=0 and X.q=Y.p=m. The product of the two
+        // crossed sandwiches isolates the momentum coefficient even
+        // when c=+1 or -1. No inversion of an LL/TT basis is needed.
+        legs[1].p={-m,0,0,-m};
+        legs[2].p={-m*c,-m,m*(scalar(1)-c*c),-m*c};
+        for (int i=0;i<4;++i) legs[0].p[i]=-legs[1].p[i]-legs[2].p[i];
+        legs[1].polarization={0,0,-2,0};
+        legs[2].polarization={1,0,scalar(2)*c,1};
+    } else {
+        legs[0].p={h,0,0,h};
+        legs[1].p={-E-k,0,0,-E+k};
+        legs[2].p={-E+k,0,0,-E-k};
+        if (longitudinal) {
+            legs[1].polarization={(k+E)/m,0,0,(k-E)/m};
+            legs[2].polarization={(k-E)/m,0,0,(k+E)/m};
+        } else legs[1].polarization=legs[2].polarization={0,1,1,0};
+    }
     const auto proper=cubic_product(d,legs,{(h*h).id,(m*m).id,(m*m).id},sector);
-    const auto dot=longitudinal?scalar(2)*E*E/(m*m)-scalar(1):scalar(-1);
+    const auto dot=momentum?scalar(0):longitudinal?c:scalar(-1);
     const auto tree=scalar::get(d.input.vector_higgs(vector))*dot;
     auto shift=[&](const char* key){return scalar::get(a.atom(key));};
     const bool charged=vector=="W+";
@@ -1134,6 +1149,15 @@ scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vect
     return {vector,sector,expr(tree.id),expr(proper),expr(local.id),expr(a.add({proper,local.id}))};
 }
 
+
+scalar_vector_formula sew_scalar_vectors(const model& sm,const std::string& vector,bool longitudinal,
+                                         ew_sector sector) {
+    return scalar_pair(sm,vector,longitudinal,false,sector);
+}
+scalar_vector_formula sew_scalar_vector_momentum(const model& sm,const std::string& vector,
+                                                 ew_sector sector) {
+    return scalar_pair(sm,vector,false,true,sector);
+}
 
 namespace {
 using dyad_entries=std::array<scalar,4>;

@@ -851,6 +851,8 @@ if(BUILD_TESTING)
             add_test(NAME sm_four_higgs_${source} COMMAND test_sm_four_higgs "${HEPCAT_TEST_MODELS}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/closed-hhhh-${source}/hhhh.csv")
         endforeach()
+        add_test(NAME sm_four_higgs_forward COMMAND test_sm_four_higgs "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/closed-hhhh-reference/forward.csv")
         if(SPINAS_ROOT)
             add_test(NAME sm_four_higgs_spinas COMMAND ${CMAKE_COMMAND}
                 "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"

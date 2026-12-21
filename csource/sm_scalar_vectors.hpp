@@ -14,6 +14,9 @@ struct scalar_vector_formula {
 };
 scalar_vector_formula sew_scalar_vectors(const model&,const std::string& vector,
     bool longitudinal,ew_sector=ew_sector::full);
+// Coefficient of (X.q)(Y.p)/M^2 for polarizations X and Y of p and q.
+scalar_vector_formula sew_scalar_vector_momentum(const model&,const std::string& vector,
+                                                ew_sector=ew_sector::full);
 struct vector_triplet_formula {
     std::string spin;
     ew_sector sector;

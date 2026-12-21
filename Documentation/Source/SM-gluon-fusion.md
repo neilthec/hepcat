@@ -78,3 +78,8 @@ averages over the incident spins and colors. Neither the symmetry
 factor of identical final particles nor the phase space is included.
 This checks gluon fusion only. Other crossings have different physical
 continuations.
+
+For scalar exchange combine the factor of $s$ from the external spin
+products with the quark coefficient before exporting. With $r=m_q^2$
+the product is $2g^2 y m_q[2-(s-4r)C_0]$ in the conventions above.
+Only the exchanged Higgs denominator remains in that factor.

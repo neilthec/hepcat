@@ -134,11 +134,26 @@ symbolic_term bubble(unsigned n,bool prime,R s,R u,R v,R mu2) {
     return {weight,0,C(finite,imag)};
 }
 
+// Integral of -x^n log(1-z x(1-x)). For |z| <= 1/2 the expansion
+// parameter is at most 1/8. Integrate each power exactly with the beta
+// integral and keep B_n(0) separate until the charge subtraction.
+R shifted_bubble(unsigned n,R z) {
+    R step=z/((n+2)*(n+3)),result=step;
+    for (unsigned k=1;k<=64;++k) {
+        step*=z*k*(n+k+1)/((n+2*k+2)*(n+2*k+3));
+        const R next=result+step;
+        if (next==result) break;
+        result=next;
+    }
+    return result;
+}
+
 // Retain the epsilon coefficient of a tree factor until it has multiplied
 // every UV and IR pole. No products of two integrated loops are admitted.
 struct term {
     C uv{},ir{},finite{},eps{};
     bool loop=false;
+    C origin{}; // momentum-independent part of an equal-mass bubble
 };
 struct evaluator {
     const Algebra& a;
@@ -165,7 +180,8 @@ struct evaluator {
             term z{};
             for (auto k:v) {
                 const auto x=get(k);
-                z={z.uv+x.uv,z.ir+x.ir,z.finite+x.finite,z.eps+x.eps,z.loop||x.loop};
+                z={z.uv+x.uv,z.ir+x.ir,z.finite+x.finite,z.eps+x.eps,z.loop||x.loop,
+                   z.origin+x.origin};
             }
             return z;
         }
@@ -176,13 +192,20 @@ struct evaluator {
                 require(!z.loop || !x.loop,"Two-loop product in QED coefficient");
                 z={z.uv*x.finite+z.finite*x.uv,z.ir*x.finite+z.finite*x.ir,
                    z.finite*x.finite+z.eps*(x.uv+x.ir)+x.eps*(z.uv+z.ir),
-                   z.finite*x.eps+z.eps*x.finite,z.loop||x.loop};
+                   z.finite*x.eps+z.eps*x.finite,z.loop||x.loop,
+                   z.origin*x.finite+z.finite*x.origin};
             }
             return z;
         }
         if (v.size()==3 && (h=="LoopB0" || h=="LoopB1" || h=="LoopB2" ||
                             h=="LoopB0Prime" || h=="LoopB1Prime")) {
-            const auto f=bubble(h[5]-'0',h.size()>6,scalar(v[0]),scalar(v[1]),scalar(v[2]),mu2);
+            const unsigned n=h[5]-'0';
+            const R s=scalar(v[0]),u=scalar(v[1]),w=scalar(v[2]);
+            if (h.size()==6 && u>0 && u==w && std::abs(s)<=u/2) {
+                const auto origin=bubble(n,false,0,u,w,mu2);
+                return {origin.uv,origin.ir,shifted_bubble(n,s/u),0,true,origin.finite};
+            }
+            const auto f=bubble(n,h.size()>6,s,u,w,mu2);
             return {f.uv,f.ir,f.finite,0,true};
         }
         return {0,0,validation::evaluate_scalar(a,i,pars)};
@@ -258,8 +281,9 @@ symbolic_term evaluate_two_point(const amp_expression& expr,const model& cubic,p
     pars["LoopLambda"]=p.photon_mass;
     if (p.pv_mass>std::max(p.mass,p.photon_mass) && std::isfinite(p.pv_mass)) pars["LoopPV"]=p.pv_mass;
     const auto t=evaluator{a,std::move(pars),p.scale*p.scale,{}}.get(root);
-    for (C z:{t.uv,t.ir,t.finite}) require(std::isfinite(std::abs(z)),"Nonfinite QED coefficient");
-    return {t.uv,t.ir,t.finite};
+    const C finite=t.finite+t.origin;
+    for (C z:{t.uv,t.ir,finite}) require(std::isfinite(std::abs(z)),"Nonfinite QED coefficient");
+    return {t.uv,t.ir,finite};
 }
 
 dimensional_result two_point_formula::evaluate(parameters p,real s) const {

@@ -24,14 +24,17 @@ inline C inner(const matrix& a,const matrix& b) {
 
 class vertex {
     R h,m;
-    scalar_vector_result ll,tt;
+    scalar_vector_result ll,tt,pp;
 public:
     vertex(const hepcat::model& sm,const std::string& v,ew_inputs in,ew_sector sector=ew_sector::full)
         :h(in.mh),m(v=="Z"?in.mz:in.mw),
          ll(evaluate_scalar_vectors(sew_scalar_vectors(sm,v,true,sector),sm,in)),
-         tt(evaluate_scalar_vectors(sew_scalar_vectors(sm,v,false,sector),sm,in)) {}
+         tt(evaluate_scalar_vectors(sew_scalar_vectors(sm,v,false,sector),sm,in)),
+         pp(evaluate_scalar_vectors(sew_scalar_vector_momentum(sm,v,sector),sm,in)) {}
     vertex(const hepcat::model& sm,const std::string& v):vertex(sm,v,model_ew_inputs(sm)) {}
     const scalar_vector_result& coefficient(bool longitudinal) const {return longitudinal?ll:tt;}
+
+    const scalar_vector_result& momentum_coefficient() const {return pp;}
 
     // Two outgoing momenta, with their transverse polarization dyads.
     // In the CP-even model the two coefficients span the full vertex.
@@ -41,10 +44,7 @@ public:
               std::abs(inner(q+r,q+r)-s)<1.e-10L*s && std::abs(inner(q,x))<1.e-10L*m &&
               std::abs(inner(r,y))<1.e-10L*m))
             throw std::invalid_argument("Expected three poles and transverse spin dyads");
-        if (s==4*w) throw std::domain_error("Degenerate vector pair");
-        const C longitudinal=inner(x,r)*inner(y,q)*(4*w/(s*(s-4*w)));
-        return ct_value(longitudinal)*ll.total+
-               ct_value(longitudinal*(s/(2*w)-1)-inner(x,y))*tt.total;
+        return ct_value(inner(x,r)*inner(y,q)/w)*pp.total-ct_value(inner(x,y))*tt.total;
     }
 };
 } // namespace hvv_project
@@ -72,9 +72,9 @@ int main(int argc,char** argv) try {
 void write_scalar_vectors_spinas(const model& sm,const std::filesystem::path& output) {
     const auto dir=output/"formulas";
     std::filesystem::create_directories(dir);
-    for (const std::string v:{"Z","W+"}) for (bool l:{true,false}) {
-        const auto x=sew_scalar_vectors(sm,v,l);
-        const std::string id=(v=="Z"?"hZZ.":"hWW.")+std::string(l?"LL":"TT");
+    for (const std::string v:{"Z","W+"}) for (const std::string spin:{"LL","TT","PP"}) {
+        const auto x=spin=="PP"?sew_scalar_vector_momentum(sm,v):sew_scalar_vectors(sm,v,spin=="LL");
+        const std::string id=(v=="Z"?"hZZ.":"hWW.")+spin;
         linked::formula(dir,id+".tree",x.tree);
         linked::formula(dir,id+".proper",x.proper);
         linked::formula(dir,id+".ct",x.shift);

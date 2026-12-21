@@ -117,9 +117,24 @@ void poles(const hepcat::model& sm,ew_inputs p) {
             if (ch!=Ch::hh) {
                 auto a=ew.self_energy(ch,0,part);
                 c.term(name+" no kinematic pole",a.parallel.value,a.transverse.value);
+                auto difference=[](T t,T u,R x){
+                    return T{t.uv-x*u.uv,t.ir-x*u.ir,t.finite-x*u.finite};
+                };
+                const auto at_zero=ew.vector_coefficients(ch,0,part);
+                c.term(name+" zero-transfer moment",at_zero.dyad,
+                       difference(a.transverse.slope,a.parallel.slope,1));
+                for (R x:{-2*w,3*z}) {
+                    const auto v=ew.vector_coefficients(ch,x,part);
+                    const auto ordinary=ew.self_energy(ch,x,part);
+                    c.term(name+" transverse",v.transverse,ordinary.transverse.value);
+                    c.term(name+" dyad",difference(v.transverse,v.dyad,x),ordinary.parallel.value);
+                }
             }
         }
     }
+    const auto threshold=ew.vector_coefficients(Ch::aa,4*w,Sec::bosons);
+    c.term("Photon insertion at the charged vector threshold",threshold.transverse,
+           {4*w*threshold.dyad.uv,4*w*threshold.dyad.ir,4*w*threshold.dyad.finite});
     const auto b=ew.on_shell(Sec::bosons);
     const R f=p.alpha/(4*pi);
     c.check("W soft pole",b.ww.ir,-2*f);

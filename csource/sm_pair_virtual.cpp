@@ -24,8 +24,8 @@ void add(integrated_photon& sum,R weight,const integrated_photon& x) {
 struct vertices {
     R charge2;
     std::array<open_value,5> ends;
-    vertices(R coupling,const pair_vertex& v)
-        :charge2(coupling*coupling),ends{v.vector,v.axial,v.momentum,v.scalar,v.pseudoscalar} {}
+    vertices(R coupling,R mass,R s,R scale)
+        :charge2(coupling*coupling),ends(pair_detail::vertex_moments(mass,s,scale)) {}
     correction apply(const std::array<R,5>& weights) const {
         correction total;
         for (unsigned i=0;i<5;++i) {
@@ -45,8 +45,8 @@ struct virtual_pair {
     vertices first,second;
     virtual_pair(const two_mass_evaluator& param,R scale)
         :k(param),mu(scale),
-         first(k.beam_charge,evaluate_pair_vertex(k.beam_mass,k.s,mu)),
-         second(k.final_charge,evaluate_pair_vertex(k.m,k.s,mu)) {}
+         first(k.beam_charge,k.beam_mass,k.s,mu),
+         second(k.final_charge,k.m,k.s,mu) {}
 
     pair_virtual_result at(R cosine) const {
         using namespace pair_detail;
@@ -74,8 +74,8 @@ struct virtual_pair {
             const auto p=spin.vertices();
             auto& out=result.amplitudes[index];
             out.born=p.tree;
-            out.initial=first.apply(p.first);
-            out.final=second.apply(p.second);
+            out.initial=first.apply(p.first_moments);
+            out.final=second.apply(p.second_moments);
             auto& joined=out.interference;
             for (const auto& item:tensors) {
                 spin.sew(item.link,[&](int i,int j,R coeff) {

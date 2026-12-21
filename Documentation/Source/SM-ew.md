@@ -35,6 +35,17 @@ int main() {
 }
 ~~~
 
+When sewing the insertion between two ends, use
+`ew.vector_coefficients(ew_channel::zz, s)` to obtain `transverse`
+and `dyad`. Both are `ew_term` values. For the momentum dyad $K$,
+$s=\det K$, they obey $\Pi_\parallel=\Pi_T-sH$ with
+$H$ given by `dyad`. The calculation collects the coefficient of the
+two momentum insertions under the integral. This also works at zero
+transfer without dividing by $s$. Choose `aa`, `az`, `zz` or `ww`,
+and optionally supply a sector as in `self_energy`. For `aa` and
+`az` the parallel part vanishes, so a photon denominator multiplying
+the two-point insertion cancels before numerical evaluation.
+
 With model 1 the bosonic photon slope is −0.00152192503. The complete
 finite W mass-squared subtraction is about 91.7528 GeV².
 Only the real part of the subtracted insertion vanishes at the pole.

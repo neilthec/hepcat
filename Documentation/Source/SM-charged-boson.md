@@ -36,8 +36,21 @@ and local variation symbols until evaluation. The component selectors are
 * `loop` for the sum of the last four contributions.
 * `expanded` to expose the spin polynomials inside the sewn products.
 
-Both projections of a massive link are required even for real external
-poles. With a Higgs end, a cyclic choice of the first cut places a
+For a massive link with $x=\det K$ and $w=M^2$, let $A$ contract
+the two ends directly and $B$ contract each end with $K$. Include
+the same coupling factors in both. The tree product and the two-point
+insertion use
+$$
+ T=\frac{A-B/w}{x-w},\qquad
+ I=-(\Pi_T-\delta w)\frac{T+B/w^2}{x-w}
+    +\frac{B}{w^2}H .
+$$
+Here $\Pi_\parallel=\Pi_T-xH$. The radial integrals supply $H$
+directly, so the formula stays regular at $x=0$ for massive exchange.
+The photon still has its physical $1/x$ pole. Its conserved ends
+remove the longitudinal term.
+
+With a Higgs end, a cyclic choice of the first cut places a
 scalar spin at the cut when possible, reducing the intermediate rank.
 
 ## Generate and check the numerical code

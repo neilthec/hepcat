@@ -20,7 +20,6 @@ using S=photon_detail::scalar;
 using Ch=ew_channel;
 constexpr auto fermions=ew_sector::fermions;
 
-using pair_detail::dress;
 using pair_detail::project;
 
 R open_point(const ew_inputs& in) {
@@ -35,7 +34,7 @@ R open_point(const ew_inputs& in) {
 
 struct evaluation {
     two_mass_evaluator k;
-    closed_pair_factors<V> coefficients;
+    pair_detail::regular_dressing<V> coefficients;
     closed_pair_result at(R z) const {
         if (!(std::abs(z)<1)) throw std::invalid_argument("Require an interior polar cosine");
         closed_pair_result out{};
@@ -44,8 +43,8 @@ struct evaluation {
             std::array<int,4> h;
             for (unsigned l=0;l<4;++l) h[l]=(j&(8>>l))?1:-1;
             const auto p=pair_detail::virtual_spin<R>(k,z,h).vertices();
-            const auto x=project(coefficients,p);
-            const V total=x.photon+x.mixing+x.weak+x.longitudinal+x.higgs;
+            const auto x=project(coefficients.diagnostic,p);
+            const V total=coefficients.total(p);
             out.amplitudes[j]={p.tree,x.photon,x.mixing,x.weak,x.longitudinal,x.higgs,total};
             const R weight=2*k.weight*p.tree;
             out.born+=k.weight*p.tree*p.tree;
@@ -81,24 +80,25 @@ struct closed_pair::data {
         const auto& in=ew.inputs();
         const R c=in.mw/in.mz;
         const R tanw=std::sqrt((1-c)*(1+c))/c;
-        auto value=[&](Ch ch){return ew.fermion_values(ch,s);};
+        auto value=[&](Ch ch){return ew.vector_coefficients(ch,s,fermions);};
         const auto zz=value(Ch::zz);
         auto d=[](ew_term t){return V::variation(t);};
-        const auto f=dress(s,k.mz2,k.mh2,tanw,d(ct.charge),d(ct.sine),d(ct.cosine),
-            d(ct.vev),d(ct.mz2),d(value(Ch::aa).transverse),d(value(Ch::az).transverse),
-            d(zz.transverse),d(zz.parallel),d(value(Ch::hh).transverse)-d(ct.mh2));
+        const auto factors=pair_detail::regular<V>(s,k.mz2,k.mh2,tanw,d(ct.charge),d(ct.sine),d(ct.cosine),
+            d(ct.vev),d(ct.mz2),d(value(Ch::aa).dyad),d(value(Ch::az).dyad),
+            d(zz.transverse),d(zz.dyad),d(ew.fermion_values(Ch::hh,s).transverse)-d(ct.mh2));
+        const auto& f=factors.diagnostic;
         for (const auto& x:{f.photon,f.mixing,f.weak,f.longitudinal,f.higgs}) {
             if (!(std::isfinite(std::abs(x.finite)) && std::abs(x.uv)+std::abs(x.ir)<1.e-10L))
                 throw std::runtime_error("Nonfinite or unsubtracted closed-pair coefficient");
         }
-        return {k,f};
+        return {k,factors};
     }
 };
 
 closed_pair::closed_pair(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
     :p(std::make_shared<data>(sm,beam,field,in)) {}
 
-closed_pair_factors<V> closed_pair::factors(R s) const {return p->at(s).coefficients;}
+closed_pair_factors<V> closed_pair::factors(R s) const {return p->at(s).coefficients.diagnostic;}
 closed_pair_result closed_pair::evaluate(R s,R z) const {return p->at(s).at(z);}
 closed_pair_result::spin closed_pair_result::helicity(std::array<int,4> h) const {
     unsigned j=0;
@@ -146,8 +146,8 @@ struct symbolic_closure {
     symbolic::inputs ends;
     loop_sewing::planner planner;
     S s,w,z,h,sw,cw,unit;
-    S slope,aa,az,zz,parallel,ww_pole,zz_pole,hh,hh_pole,ww_slope;
-    S ww,ww_parallel;
+    S slope,zz,ww_pole,zz_pole,hh,hh_pole,ww_slope;
+    S ww,ww_dyad,zz_dyad,aa_dyad,az_dyad;
     bool external_w,transfer_w;
 
     S get(Id i) const {return {a,i};}
@@ -203,25 +203,24 @@ struct symbolic_closure {
                     return -2*coeff*u*(l-r)*(L-Rr)*moment(0,t,u,v);
                 return (b*m*n-k*u/2)*moment(0,t,u,v)-k*(v-u)*moment(1,t,u,v)/2;
             };
-            auto trans=[&](S t){
-                return along(t)+k*t*(moment(1,t,u,v)-moment(2,t,u,v));
-            };
+            auto dyad=[&](S t){return k*(moment(1,t,u,v)-moment(2,t,u,v));};
+            auto trans=[&](S t){return along(t)+t*dyad(t);};
             switch(channel) {
             case Ch::aa:
                 slope=slope+k*moment(0,0,u,v)/6;
-                aa=aa+trans(s);
+                aa_dyad=aa_dyad+dyad(s);
                 break;
-            case Ch::az: az=az+trans(s); break;
+            case Ch::az: az_dyad=az_dyad+dyad(s); break;
             case Ch::zz:
                 zz=zz+trans(s);
-                parallel=parallel+along(s);
+                zz_dyad=zz_dyad+dyad(s);
                 zz_pole=zz_pole+trans(z);
                 break;
             case Ch::ww:
                 ww_pole=ww_pole+trans(w);
                 if (transfer_w) {
                     ww=ww+trans(s);
-                    ww_parallel=ww_parallel+along(s);
+                    ww_dyad=ww_dyad+dyad(s);
                 }
                 if (external_w) {
                     auto prime=[&](int j) {
@@ -240,10 +239,10 @@ struct symbolic_closure {
         });
     }
 
-    closed_pair_factors<S> factors() const {
+    pair_detail::regular_dressing<S> factors() const {
         const S de=slope/2,dw=real(ww_pole),dz=real(zz_pole);
         const S dc=(dw/w-dz/z)/2,ds=-cw*cw*dc/(sw*sw),dv=dw/(2*w)+ds-de;
-        return dress(s,z,h,sw/cw,de,ds,dc,dv,dz,aa,az,zz,parallel,hh-real(hh_pole));
+        return pair_detail::regular(s,z,h,sw/cw,de,ds,dc,dv,dz,aa_dyad,az_dyad,zz,zz_dyad,hh-real(hh_pole));
     }
 };
 } // namespace
@@ -253,7 +252,7 @@ photon_detail::scalar ww_detail::symbolic_shifts(Algebra& a,const model& sm,
     const symbolic_closure c(a,sm,p.s,true);
     const S de=c.slope/2,dz=c.real(c.zz_pole),dw=c.real(c.ww_pole);
     const S ds=-c.cw*c.cw*(dw/c.w-dz/c.z)/(2*c.sw*c.sw);
-    return p.dress(k,de,ds,-c.real(c.ww_slope),c.aa,c.az,c.zz-dz,c.hh-c.real(c.hh_pole));
+    return p.dress(k,de,ds,-c.real(c.ww_slope),c.aa_dyad,c.az_dyad,c.zz-dz,c.hh-c.real(c.hh_pole));
 }
 
 closed_pair_expression sew_pair_closed(const model& sm,const std::string& beam,
@@ -268,7 +267,8 @@ closed_pair_expression pair_detail::pairing::closed() const {
     const ordered_spin lines(*this,a);
     const auto& s=lines.k.s;
     const auto p=lines.spin.vertices();
-    const auto x=project(symbolic_closure(a,sm,s).factors(),p);
+    const auto c=symbolic_closure(a,sm,s).factors();
+    const auto x=project(c.diagnostic,p);
     auto expression=[&](S value) {
         const auto& n=sm.particle(beam).mass;
         const auto& m=sm.particle(field).mass;
@@ -276,20 +276,20 @@ closed_pair_expression pair_detail::pairing::closed() const {
     };
     return {expression(p.tree),expression(x.photon),expression(x.mixing),expression(x.weak),
             expression(x.longitudinal),expression(x.higgs),
-            expression(x.photon+x.mixing+x.weak+x.longitudinal+x.higgs)};
+            expression(c.total(p))};
 }
 pair_detail::bridge_factors pair_detail::matter_transfer(Algebra& a,const model& sm,S t) {
     const symbolic_closure c(a,sm,t,false,true);
     const S de=c.slope/2,dz=c.real(c.zz_pole),dw=c.real(c.ww_pole);
     const S ds=-c.cw*c.cw*(dw/c.w-dz/c.z)/(2*c.sw*c.sw),dg=2*(de-ds);
-    return {dg-(c.ww-dw)/(t-c.w),dg+(c.ww_parallel-dw)/c.w};
+    return {dg,c.ww-dw,c.ww_dyad};
 }
 
 exchange_detail::projection exchange_detail::closed_fermions(
         Algebra& a,const model& sm,Id transfer) {
     const symbolic_closure x(a,sm,S(a,transfer),false,true);
     const auto z=x.real(x.zz_pole),w=x.real(x.ww_pole);
-    return {x.aa.get(a),x.az.get(a),(x.zz-z).get(a),(x.parallel-z).get(a),
-            (x.ww-w).get(a),(x.ww_parallel-w).get(a),(x.hh-x.real(x.hh_pole)).get(a)};
+    return {x.aa_dyad.get(a),x.az_dyad.get(a),(x.zz-z).get(a),x.zz_dyad.get(a),
+            (x.ww-w).get(a),x.ww_dyad.get(a),(x.hh-x.real(x.hh_pole)).get(a)};
 }
 } // namespace hepcat::sm_loop

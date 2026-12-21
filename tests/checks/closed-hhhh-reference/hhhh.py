@@ -333,5 +333,8 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--forward",action="store_true",help="approach forward and backward scattering")
     args = parser.parse_args()
+    if args.forward:
+        grid = [(300,".999999999"),(500,".9999999999"),(800,".99999999999")]
     generate(args.executable,args.output)

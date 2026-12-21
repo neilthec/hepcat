@@ -539,6 +539,8 @@ class formatter {
                                n.head=="LoopRenAZ" || n.head=="LoopRenAA"))
                 name=tex?"\\widehat{\\Sigma}_{"+n.head.substr(7)+"}":"SigmaRen"+n.head.substr(7);
             if (count == 6 && n.head == "LoopC0") name = tex ? "C_0" : "C0";
+            if (count == 6 && n.head == "LoopC00") name = tex ? "C_{00}" : "C00";
+            if (count == 5 && n.head == "LoopMixedD") name = tex ? "D_{\\mathrm{mix}}" : "Dmix";
             if (count == 10 && n.head == "LoopD0") name = tex ? "D_0" : "D0";
             if (!name.empty()) {
                 std::vector<std::string> args;

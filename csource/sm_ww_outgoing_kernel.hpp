@@ -99,7 +99,7 @@ template<class T,class V> struct outgoing_factors {
                 if (i==2) return p.R;
                 if (i==8) return p.X;
                 if (i==9) return p.Y;
-                if (i==10 && neutral==0) return p.A;
+                if (i==10 && neutral==0) return p.photon_link();
                 if (i==10 && neutral==1) return dual?p.dual_z:p.Z;
                 throw std::logic_error("Unsupported external dyad");
             };

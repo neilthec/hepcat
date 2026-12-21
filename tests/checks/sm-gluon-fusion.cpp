@@ -81,6 +81,13 @@ std::map<sample,data> read(const std::filesystem::path& dir,R scale) {
 int main(int argc,char** argv) {
     check(argc==3,"Supply model and checks directories");
     const hepcat::model sm(argv[1],1,"SM",4);
+    // In gg -> hh the scalar exchange can only have a Higgs pole.
+    // In particular, cancel the s from the gluons before emission.
+    const auto exchange=sew_gluon_fusion(sm,"hh","xxhh").higgs;
+    const auto wl=exchange.mathematica(false);
+    check(wl.find("LoopPairC")!=std::string::npos &&
+          wl.find("Power[HEPCATNative`Symbols`LoopS, -1]")==std::string::npos,
+          "Unexpected scalar projection in gluon fusion");
     auto in=model_ew_inputs(sm);
     const R a=model_alpha_s(sm);
     const auto all=read(argv[2],in.mz);

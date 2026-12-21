@@ -267,3 +267,33 @@ states still requires the other composite branches, external fermion
 products, internal gluon color sums, a prescription for anomalous chiral
 traces and general infrared subtraction. Enumerating the cycles alone
 does not supply those results.
+
+## Inspect inverse factors
+
+For a symbolic coefficient, replace the print format with `denominators`.
+For instance, run this command with the executable from the build directory.
+
+~~~sh
+hepcat-loop-formulas models sm hhhh.loop denominators
+~~~
+
+The two columns are the exponent and its base in the original HEPCAT
+expression. Each distinct negative power occurs once, before the printers
+abbreviate repeated factors. An empty report is possible for a polynomial.
+The traversal includes integral arguments. It lists model normalizations,
+external spinor normalizations, and regulator poles as well as propagators.
+It cannot classify an arbitrary pole as physical by inspection.
+
+In this example the only inverse factors involving scattering invariants
+are powers of the three Higgs exchange denominators. The first moments
+of a triangle and the second moment of a bubble are evaluated directly.
+See the [forward scattering checks](SM-four-Higgs.md) and the
+[full inventory command](../../tests/SM-1-loop-inventory/README.md).
+
+For the complete model-1 table, use `audit-denominators.py` followed
+by `check-angular-poles.py` as shown in the inventory instructions.
+The latter compares the zero of each angular factor with the allowed
+exchange shells for the external particles. It varies the masses to
+distinguish poles that nearly coincide at the nominal masses. The
+test does not establish the residues or classify angle-independent
+factors.

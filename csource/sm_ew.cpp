@@ -397,17 +397,18 @@ struct numeric_rules {
     R a,b,s;
     F left,right;
     bubble t;
-    numeric_rules(R a,R b,R s,R mu2):a(a),b(b),s(s),left(tad(a,mu2)),right(tad(b,mu2)),
-                                 t(a,b,s,mu2) {}
+    numeric_rules(R a,R b,R s,R mu2,bool slopes=true)
+        :a(a),b(b),s(s),left(tad(a,mu2)),right(tad(b,mu2)),t(a,b,s,mu2,slopes) {}
 };
 using closure=ew_detail::radial<numeric_rules>;
+using dyadic=ew_detail::radial<numeric_rules,true>;
 
 const auto x=product::symbol(X),y=product::symbol(Y),pp=0-product::symbol(S);
 const auto el=product::symbol(EL);
 
 } // namespace
 
-ew_self_energy electroweak::boson(ew_channel channel,R s) const {
+ew_self_energy electroweak::boson(ew_channel channel,R s,T* dyad) const {
     const R mu2=sq(in.scale);
     using B=boson_product;
     ew_self_energy result{};
@@ -443,16 +444,20 @@ ew_self_energy electroweak::boson(ew_channel channel,R s) const {
             break;
         }
         case B::mixed: {
-            const closure pair(a,b,s,mu2);
+            // A value-only insertion is well-defined even when the
+            // derivative has a threshold singularity.
+            const closure pair(a,b,s,mu2,dyad==nullptr);
             const auto contraction=1+(1/a)*square(el);
             across=pair.close(contraction,false);
             along=pair.close(contraction,true);
+            if (dyad) *dyad=*dyad+(loop*k)*dyadic(pair).close(contraction,false).value;
             break;
         }
         case B::vectors: {
-            const closure pair(a,b,s,mu2);
+            const closure pair(a,b,s,mu2,dyad==nullptr);
             across=cyclic(pair,false);
             along=cyclic(pair,true);
+            if (dyad) *dyad=*dyad+(loop*k)*cyclic(dyadic(pair),false).value;
             break;
         }
         }
@@ -484,7 +489,7 @@ ew_projection electroweak::fermion_values(ew_channel channel,R s) const {
     return {x.transverse.value,x.parallel.value};
 }
 
-ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes) const {
+ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes,T* dyad) const {
     const R mu2=sq(in.scale);
     ew_self_energy out{};
     // Project the actual two-component spin closures onto a null dyad
@@ -500,6 +505,7 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes) const {
         if (!a && !b && !s) {
             // The scaleless slope is zero only after identifying both poles.
             out.transverse.slope=out.transverse.slope+T{k/6,-k/6,0};
+            if (dyad) *dyad=*dyad+T{k/6,-k/6,0};
             return;
         }
         const auto t=bubble(a,b,s,mu2,slopes);
@@ -508,6 +514,7 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes) const {
         // of left and right couplings. A vector end then vanishes exactly.
         const F along=m==n ? (-2*weight*a*(l-r)*(l2-r2))*t.B[0] :
             (u*m*n)*t.B[0]-(k/2)*(a*t.B[0]+(b-a)*t.B[1]);
+        if (dyad) *dyad=*dyad+k*(t.B[1]-t.B[2]).value;
         out.parallel=out.parallel+along;
         out.transverse=out.transverse+along+k*times_s(s,t.B[1]-t.B[2]);
     };
@@ -528,6 +535,18 @@ ew_self_energy electroweak::fermion(ew_channel channel,R s,bool slopes) const {
         } else pair(m,n,nc,l,r,l2,r2);
     }
     return out;
+}
+
+ew_vector_coefficients electroweak::vector_coefficients(ew_channel channel,R s,ew_sector which) const {
+    require(std::isfinite(s),"Nonfinite invariant");
+    require(channel>=ew_channel::aa && channel<=ew_channel::ww,"Expected two vector ends");
+    require(which>=ew_sector::bosons && which<=ew_sector::full,"Invalid EW sector");
+    ew_vector_coefficients c{};
+    if (which!=ew_sector::fermions)
+        c.transverse=boson(channel,s,&c.dyad).transverse.value;
+    if (which!=ew_sector::bosons)
+        c.transverse=c.transverse+fermion(channel,s,false,&c.dyad).transverse.value;
+    return c;
 }
 
 ew_self_energy electroweak::self_energy(ew_channel channel,R s,ew_sector which) const {

@@ -88,9 +88,10 @@ struct boson_ends {
         c1=get(a.exact(2*(aa[1]+aa[2])));
     }
 
+    template<bool Dyadic=false>
     jet project(Ch ch,const loop_sewing::species& legs,S s,bool parallel=false,
                 bool slope=false) const {
-        using radial=ew_detail::radial<exact_rules>;
+        using radial=ew_detail::radial<exact_rules,Dyadic>;
         using P=ew_detail::product<S>;
         const S D=get(a.atom("D")),v=get(ends.v);
         const P el=P::symbol(ew_detail::EL);
@@ -102,6 +103,7 @@ struct boson_ends {
             const S weight=unit*get(a.exact(mpq_class(1,c.symmetry_divisor)));
             auto local=[&](S x){sum=sum+jet{weight*x,0};};
             const bool single=c.corners.size()==1;
+            if (Dyadic && single) return true; // no external momentum on a tadpole
             if (!single && c.corners.size()!=2) throw std::logic_error("Invalid two-end product");
             if (ch==Ch::hh) {
                 if (u!=r) throw std::invalid_argument("Unexpected mixed scalar closure");
@@ -154,12 +156,12 @@ struct boson_ends {
         return {de,ds,dc,dv,dz,external_w?-real(charged.slope):S(0)};
     }
 
-    closed_pair_factors<S> factors(S s) const {
+    pair_detail::regular_dressing<S> factors(S s) const {
         const loop_sewing::species aa{"A.+","A.-"},az{"A.+","Z"},zz{"Z","Z"},hh{"h","h"};
         const auto [de,ds,dc,dv,dz,dW]=on_shell(false);
-        return pair_detail::dress(s,z,h,sw/cw,de,ds,dc,dv,dz,
-            project(Ch::aa,aa,s).value,project(Ch::az,az,s).value,project(Ch::zz,zz,s).value,
-            project(Ch::zz,zz,s,true).value,project(Ch::hh,hh,s).value-real(project(Ch::hh,hh,h).value));
+        return pair_detail::regular(s,z,h,sw/cw,de,ds,dc,dv,dz,
+            project<true>(Ch::aa,aa,s).value,project<true>(Ch::az,az,s).value,project(Ch::zz,zz,s).value,
+            project<true>(Ch::zz,zz,s).value,project(Ch::hh,hh,s).value-real(project(Ch::hh,hh,h).value));
     }
 };
 } // namespace
@@ -170,8 +172,8 @@ ww_detail::neutral_shifts<S> ww_detail::neutral_variations(Algebra& a,const mode
     const auto ct=b.on_shell(true);
     const auto lepton=sew_fermion(sm,beam,fermion_sector::full);
     auto read=[&](const amp_expression& x){return S(a,validation_detail::import_expression(a,x));};
-    return {ct.de,ct.ds,ct.dW,b.project(Ch::aa,{"A.+","A.-"},s).value,
-            b.project(Ch::az,{"A.+","Z"},s).value,b.project(Ch::zz,{"Z","Z"},s).value-ct.dz,
+    return {ct.de,ct.ds,ct.dW,b.project<true>(Ch::aa,{"A.+","A.-"},s).value,
+            b.project<true>(Ch::az,{"A.+","Z"},s).value,b.project(Ch::zz,{"Z","Z"},s).value-ct.dz,
             b.project(Ch::hh,{"h","h"},s).value-b.real(b.project(Ch::hh,{"h","h"},b.h).value),
             read(lepton.left_ct),read(lepton.right_ct),read(lepton.mass_ct)};
 }
@@ -204,8 +206,7 @@ weak_pair_expression pair_detail::pairing::weak() const {
     const auto& s=lines.k.s;
     const auto& spin=lines.spin;
     const auto p=spin.vertices();
-    const auto pieces=pair_detail::project(boson_ends(a,sm).factors(s),p);
-    const S bos=pieces.photon+pieces.mixing+pieces.weak+pieces.longitudinal+pieces.higgs;
+    const S bos=boson_ends(a,sm).factors(s).total(p);
     const S ext=pair_detail::external_ends(spin,shifts(beam),shifts(field));
     const S box=read(boxes().loop.total);
     const S fv=read(fermion_vertices().loop.continued);
@@ -224,8 +225,7 @@ pair_detail::bridge_factors pair_detail::boson_transfer(Algebra& a,const model& 
     const auto ct=b.on_shell(false);
     const S dg=2*(ct.de-ct.ds),dw=2*b.w*(ct.dv+ct.de-ct.ds);
     const loop_sewing::species ww{"W+","W-"};
-    return {dg-(b.project(Ch::ww,ww,t).value-dw)/(t-b.w),
-            dg+(b.project(Ch::ww,ww,t,true).value-dw)/b.w};
+    return {dg,b.project(Ch::ww,ww,t).value-dw,b.project<true>(Ch::ww,ww,t).value};
 }
 
 exchange_detail::projection exchange_detail::closed_bosons(
@@ -236,12 +236,12 @@ exchange_detail::projection exchange_detail::closed_bosons(
     const S z=x.real(x.project(Ch::zz,zz,x.z).value);
     const S w=x.real(x.project(Ch::ww,ww,x.w).value);
     const S h=x.real(x.project(Ch::hh,hh,x.h).value);
-    return {x.project(Ch::aa,{"A.+","A.-"},s).value.get(a),
-            x.project(Ch::az,{"A.+","Z"},s).value.get(a),
+    return {x.project<true>(Ch::aa,{"A.+","A.-"},s).value.get(a),
+            x.project<true>(Ch::az,{"A.+","Z"},s).value.get(a),
             (x.project(Ch::zz,zz,s).value-z).get(a),
-            (x.project(Ch::zz,zz,s,true).value-z).get(a),
+            x.project<true>(Ch::zz,zz,s).value.get(a),
             (x.project(Ch::ww,ww,s).value-w).get(a),
-            (x.project(Ch::ww,ww,s,true).value-w).get(a),
+            x.project<true>(Ch::ww,ww,s).value.get(a),
             (x.project(Ch::hh,hh,s).value-h).get(a)};
 }
 } // namespace hepcat::sm_loop

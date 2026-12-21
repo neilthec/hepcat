@@ -6,7 +6,7 @@
 namespace hepcat::sm_loop::pair_detail {
 using projection_scalar=photon_detail::scalar;
 struct bridge_factors {
-    projection_scalar transverse,parallel;
+    projection_scalar coupling,transverse,dyad;
 };
 bridge_factors matter_transfer(Algebra&,const model&,projection_scalar);
 bridge_factors boson_transfer(Algebra&,const model&,projection_scalar);

@@ -89,7 +89,15 @@ The real part of each mass shift is subtracted at its own pole. The
 field shifts of the two ends cancel those on the internal link.
 The transverse mixing term includes both orders of the two distinct
 currents with a common $1/(s-M_Z^2)$. The longitudinal coefficient
-multiplies the regular product proportional to $m_i m_f/(s M_Z^2)$.
+multiplies a product of axial ends contracted with the unit time
+matrix in the center-of-mass frame. For an elastic crossed pair, the
+unit spatial matrix instead has entries $\sin(\theta/2)$,
+$-\cos(\theta/2)$, $-\cos(\theta/2)$ and $-\sin(\theta/2)$.
+These expressions keep even the individual projections free of
+inverse transfer factors. The exported sum combines the two terms. It uses the coefficient of the two momentum insertions
+described in [the massive-link contraction](SM-charged-boson.md).
+A photon end gives $\Pi_T=sH$ by current conservation. The mixed
+insertion therefore has only the $Z$ denominator.
 The terms in the Higgs self-energy independent of $s$ cancel in its pole subtraction. The charge, weak
 angle and vacuum expectation value shifts are fixed by the same
 two-point sewing. The five [subtracted coefficients and their independent

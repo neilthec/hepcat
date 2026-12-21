@@ -91,7 +91,8 @@ input<T> inputs(const model& sm,const std::string& beam,Algebra& a,Get get) {
 template<class T> struct point {
     using mat=dyad<T>;
     T s,scalar,photon,z,nu,higgs,born;
-    mat Q,R,K,X,Y,A,Z,J,dual_z;
+    mat Q,R,K,X,Y,electric,Z,J,dual_z;
+    mat photon_link() const {return (1/s)*electric;}
     static T dot(mat a,mat b) {return (a.a*b.d+a.d*b.a-a.b*b.c-a.c*b.b)/2;}
     point(const input<T>& d,T transfer,T cosine,ww_spins h):s(transfer) {
         using std::sqrt;
@@ -117,13 +118,12 @@ template<class T> struct point {
         };
         J=dot(X,Y)*(Q-R)+2*dot(R,X)*Y-2*dot(Q,Y)*X;
         const T z2=d.mz*d.mz;
-        A=source(d.charge,d.charge);
+        electric=source(d.charge,d.charge);
         Z=source(d.left,d.right);
-        photon=d.e*dot(A,J)/s;
+        photon=d.e*dot(electric,J)/s;
         z=d.gz*dot(Z,J)/(s-z2);
         // Keep the divergence of the incident weak product at the
         // triangle. Only the elementary W pair has K.J identically zero.
-        A=(1/s)*A;
         dual_z=(1/(s-z2))*Z;
         Z=(1/(s-z2))*(Z-(dot(Z,K)/z2)*K);
         const mat t=states.p-Q;
@@ -137,13 +137,15 @@ template<class T> struct point {
     // its two ends and the two-point product. ZWW and the incident
     // Z end contain opposite powers of the cosine of the weak angle.
     template<class V>
-    V dress(const input<T>& d,V de,V ds,V external,V aa,V az,V zz,V hh,bool neutral_only=false) const {
+    V dress(const input<T>& d,V de,V ds,V external,V aa_h,V az_h,V zz,V hh,bool neutral_only=false) const {
         const T z2=d.mz*d.mz;
-        const T mixed_a=photon*(d.gz/d.e)*s/(s-z2);
+        // The two photon insertions enter through H, since T=s*H.
+        // Use the original spinor contraction for the mixed term.
+        const T mixed_a=d.gz*dot(electric,J)/(s-z2);
         const T mixed_z=z*(d.e/d.gz);
         const T weak=z+higgs+(neutral_only?T{}:nu);
         return external*(photon+weak)+2*de*photon+2*(de-ds)*weak
-            -2*(d.e/d.gz)*ds*mixed_a-aa*photon/s-az*(mixed_a+mixed_z)/s
+            -2*(d.e/d.gz)*ds*mixed_a-aa_h*photon-az_h*(mixed_a+mixed_z)
             -zz*z/(s-z2)-hh*higgs/(s-d.mh*d.mh);
     }
 };
@@ -167,7 +169,7 @@ V join(const point<T>& p,const path<T>& f,const moments<V>& c) {
     auto tr=[](mat x){return x.a+x.d;};
     const mat X=f.reverse?p.Y:p.X,Y=f.reverse?p.X:p.Y;
     const mat basis[]{f.reverse?p.Q:p.R,p.K};
-    const mat J=f.neutral==0?p.A:p.Z;
+    const mat J=f.neutral==0?p.photon_link():p.Z;
     const auto scalar=[&](mat u,mat v){return tr(Y*u.adj()*X*v.adj());};
     const auto left=[&](mat u,mat v,mat w){return tr(Y*u.adj()*X*v.adj()*J*w.adj());};
     V value{};

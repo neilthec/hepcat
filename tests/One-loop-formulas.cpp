@@ -88,14 +88,34 @@
 #include <sstream>
 #include "sm_initial.hpp"
 #include "sm_three_jet.hpp"
+#include "reduce.hpp"
 #include <iostream>
+#include <set>
 #include <stdexcept>
 
 using hepcat::amp_expression;
 using hepcat::model;
 
 namespace {
+// Report each distinct inverse once, before either compact printer
+// introduces temporary names. Also inspect arguments of integral heads.
+// A negative exponent alone does not establish a singularity.
+void denominators(const amp_expression& amp) {
+    hepcat::Algebra algebra;
+    const auto root=hepcat::validation_detail::import_expression(algebra,amp);
+    std::set<unsigned> seen;
+    auto inspect=[&](auto& self,unsigned k)->void {
+        if (!seen.insert(k).second) return;
+        const auto& node=algebra.node(k);
+        mpq_class exponent;
+        if (node.head=="Power" && algebra.number(node.args[1],exponent) && exponent<0)
+            std::cout<<exponent<<'\t'<<algebra.format(node.args[0])<<'\n';
+        for (auto child:node.args) self(self,child);
+    };
+    inspect(inspect,root);
+}
 void print(const amp_expression& a,const std::string& fmt) {
+    if (fmt=="denominators") return denominators(a);
     // A wrapped line in the expanded representation is still one TeX
     // math list. Bound large lists before converting the expression to text.
     constexpr std::size_t expanded_tex_limit = 4096;
@@ -108,6 +128,7 @@ void print(const amp_expression& a,const std::string& fmt) {
 
 // Shared subexpressions can otherwise occupy hundreds of MB when printed.
 void compact(const amp_expression& a,const std::string& fmt) {
+    if (fmt=="denominators") return denominators(a);
     if (fmt=="latex") std::cout<<a.latex_compact()<<'\n';
     else if (fmt=="mathematica") std::cout<<a.mathematica_compact()<<'\n';
     else if (fmt=="plain") std::cout<<a.plain_text_compact()<<'\n';
@@ -718,9 +739,11 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
     if (field=="hWW" || field=="hZZ") {
         std::istringstream source(part);
         std::string spin,kind;
-        if (!std::getline(source,spin,'.') || !std::getline(source,kind) || (spin!="LL" && spin!="TT"))
-            throw std::invalid_argument("Use hWW.LL.loop or hZZ.TT.proper");
-        const auto f=sew_scalar_vectors(table,field=="hZZ"?"Z":"W+",spin=="LL");
+        if (!std::getline(source,spin,'.') || !std::getline(source,kind) ||
+            (spin!="LL" && spin!="TT" && spin!="PP"))
+            throw std::invalid_argument("Use hWW.LL.loop, hZZ.TT.proper or hZZ.PP.loop");
+        const auto v=field=="hZZ"?"Z":"W+";
+        const auto f=spin=="PP"?sew_scalar_vector_momentum(table,v):sew_scalar_vectors(table,v,spin=="LL");
         if (kind=="tree") return compact(f.tree,fmt);
         if (kind=="proper") return compact(f.proper,fmt);
         if (kind=="ct") return compact(f.shift,fmt);

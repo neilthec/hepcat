@@ -29,7 +29,29 @@ void check(bool b,const std::string& text) { if (!b) throw std::invalid_argument
 
 using namespace current_reduction;
 const auto kp=(k2-m1-poly::atom(1))/2,kq=(k2-m2-poly::atom(2))/2;
-const auto transverse=(k2+4*kp*kq*poly::atom(5,-1))*poly::atom(7,-1);
+// Keep one contraction orthogonal to both null endpoints intact. The
+// coefficient of its spinor insertion is the metric moment itself.
+// Projecting through k_perp^2 instead would introduce a false 1/s.
+const auto transverse=poly::atom(13);
+basis reduce_null(const poly& terms) {
+    poly scalar;
+    basis moments;
+    for (const auto& [powers,weight]:terms.terms) {
+        auto e=powers;
+        if (!e[13]) {
+            scalar.add(e,weight);
+            continue;
+        }
+        if (e[13]!=1 || e[0]>1 || e[1] || e[2])
+            throw std::logic_error("Unexpected pinch in null metric moment");
+        auto& c=moments[e[0]?20:19]; // B00 from pinching the common link, or C00
+        e[13]=e[0]=0;
+        c.add(e,weight);
+    }
+    auto result=reduce(scalar);
+    for (int i:{19,20}) result[i]=result[i]+moments[i];
+    return result;
+}
 
 // q is the outgoing fermion, p the incoming one. The transverse
 // insertion a is orthogonal to both. Project onto the tree spinor
@@ -147,9 +169,9 @@ neutral_formula sew_neutral_exchange(const model& sm,const std::string& field,
     loop_sewing::planner plan(sm);
     loop_sewing::options options;
     options.proper_only=true;
-    static const auto conserving=reduce(through_fermion(false));
-    static const auto reversed=reduce(through_fermion(true));
-    static const auto vectors=reduce(through_vectors());
+    static const auto conserving=reduce_null(through_fermion(false));
+    static const auto reversed=reduce_null(through_fermion(true));
+    static const auto vectors=reduce_null(through_vectors());
     plan.for_each_cycle(legs,[&](const auto& cycle){
         check(cycle.corners.size()==3,"Unexpected neutral cycle");
         const auto& first=cycle.corners[0].next;
@@ -234,8 +256,8 @@ charged_formula sew_charged_exchange(const model& sm,const std::string& field,
     loop_sewing::planner plan(sm);
     loop_sewing::options options;
     options.proper_only=true;
-    static const auto ff=reduce(through_fermion(false)),aa=reduce(through_fermion(false,true));
-    static const auto vv=reduce(through_vectors()),va=reduce(through_vectors(true));
+    static const auto ff=reduce_null(through_fermion(false)),aa=reduce_null(through_fermion(false,true));
+    static const auto vv=reduce_null(through_vectors()),va=reduce_null(through_vectors(true));
     plan.for_each_cycle(legs,[&](const auto& cycle){
         check(cycle.corners.size()==3,"Unexpected charged cycle");
         const auto& first=cycle.corners[0].next;
@@ -356,6 +378,7 @@ struct evaluator {
     R transfer=0;
     std::map<Id,term> values;
     std::map<std::array<Id,3>,std::array<ew_function,4>> pairs;
+    std::map<std::array<R,6>,std::array<triangle_moments,2>> current_moments;
     evaluator(R s,R scale,const sm_counterterms& c,const ew_constants& e,const fermion_constants& ferm)
         : invariant(s),mu2(scale*scale),ct(c),ew(e),f(ferm) {}
     V operator()(const amp_expression& expression) {
@@ -379,6 +402,11 @@ struct evaluator {
                             h=="LoopRenWW"?ew_channel::ww:ew_channel::az;
             return {V::variation(self->renormalized(kind,scalar(0)).value)};
         }
+        if (h=="LoopMixedD") {
+            check(v.size()==5,"Malformed mixed box");
+            const auto k=null_mixed_box(scalar(0),scalar(1),scalar(2),scalar(3),scalar(4),std::sqrt(mu2));
+            return {V{{},{},k[1],k[2]},{},{},k[0]};
+        }
         if (h=="LoopD0") {
             check(v.size()==10 && scalar(0)==0 && scalar(1)==0 && scalar(2)==0 &&
                   scalar(3)==0 && scalar(7)==0,"Expected massless external legs and first internal fermion");
@@ -389,6 +417,10 @@ struct evaluator {
                 return {V{{},{},k[1],k[2]},{},{},k[0]};
             }
             return {V{{},{},{},finite_massless_box(s,t,u,w,b)}};
+        }
+        if (h=="LoopC00") {
+            check(v.size()==6 && scalar(0)==0 && scalar(2)==0,"Expected two null triangle ends");
+            return {V{{},.25L,{},null_triangle_metric(scalar(1),scalar(3),scalar(4),scalar(5),std::sqrt(mu2))}};
         }
         if (h=="LoopB00") {
             const auto z=sewing_detail::bubble_moments(scalar(1),scalar(2),scalar(0),mu2);
@@ -449,6 +481,25 @@ struct evaluator {
         if (h=="LoopTadpole") {
             const R u=scalar(0);
             return {V{{},u,{},u?u*(1+std::log(mu2/u)):0}};
+        }
+        if (h=="LoopPairC") {
+            check(v.size()==8,"Malformed current triangle");
+            const R i=scalar(0),j=scalar(1);
+            check((i==1 || i==2) && (j==0 || j==2 || (i==1 && j==1)),
+                  "Malformed current triangle moment");
+            const R p=scalar(2),t=scalar(3),q=scalar(4),u=scalar(5),b=scalar(6),c=scalar(7);
+            const std::array<R,6> key{p,t,q,u,b,c};
+            auto it=current_moments.find(key);
+            if (it==current_moments.end()) {
+                std::array<triangle_moments,2> value{};
+                if ((u==0 && b==p && c==q) || (b==0 && u==p && c==t) || (c==0 && u==q && b==t))
+                    value=soft_triangle_moments(p,t,q,u,b,c,std::sqrt(mu2));
+                else value[1]=finite_triangle_moments(p,t,q,u,b,c);
+                it=current_moments.emplace(key,value).first;
+            }
+            const int index=j?int(1+i+j):int(i);
+            const R sign=j?1:-1;
+            return {V{{},{},sign*it->second[0][index],sign*it->second[1][index]}};
         }
         if (h=="LoopC0") {
             check(v.size()==6,"Malformed triangle");

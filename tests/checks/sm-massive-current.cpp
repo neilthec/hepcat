@@ -1,6 +1,8 @@
 // CTest passes the models and massive-ew-madloop directories.
 #include "model.hpp"
+#include "reduce.hpp"
 #include "sm_massive_current.hpp"
+#include "sm_triangle.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
@@ -55,12 +57,56 @@ void check(const result& x,const std::string& name) {
         close(sum[i],total(x)[i],5.e-11L*x.born,name+" spinor sum "+std::to_string(i));
 }
 
+// A kinematic projector can fail only at an endpoint, long before
+// generic sample points notice it. Inspect the expression itself and
+// keep independent small-transfer tests for its integral coefficients.
+void check_current_basis(const massive_current_formula& f) {
+    Algebra a;
+    bool moments=false;
+    std::set<Id> visited;
+    auto walk=[&](auto& self,Id id)->void {
+        if (!visited.insert(id).second) return;
+        const auto& n=a.node(id);
+        if (n.head=="LoopPairC") moments=true;
+        mpq_class power;
+        if (n.head=="Power" && a.number(n.args[1],power) && power<0) {
+            const auto& base=a.node(n.args.front());
+            require(base.head!="Plus","Inverse polynomial in a massive vertex");
+        }
+        for (const auto j:n.args) self(self,j);
+    };
+    for (const auto* end:{&f.left,&f.right})
+        for (const auto* x:{&end->vertex,&end->momentum})
+            walk(walk,validation_detail::import_expression(a,*x));
+    require(moments,"Missing direct triangle moments");
+}
+
+void soft_limit() {
+    // At zero transfer and equal adjacent squared masses of one,
+    // Delta=r^2. The linear parameter integrals are -1/2, and
+    // the quadratic ones -1/6 and -1/12. A different soft corner
+    // permutes the weights but keeps the same physical IR residue.
+    for (R t:{0.L,1.e-15L,-1.e-15L}) {
+        const auto x=soft_triangle_moments(1,t,1,0,1,1,1);
+        const auto y=soft_triangle_moments(1,1,t,1,0,1,1);
+        const R expected[]={0,-.5L,-.5L,-1.L/6,-1.L/12,-1.L/6};
+        for (unsigned j=0;j<6;++j) {
+            close(std::abs(x[0][j]-(j==0?.5L:0.L)),0,1.e-13L,"Soft residue");
+            close(std::abs(x[1][j]-expected[j]),0,1.e-13L,"Soft moment");
+            close(std::abs(y[0][j]-((j==0 || j==1 || j==3)?.5L:0.L)),0,
+                  1.e-13L,"Permuted soft residue");
+        }
+        close(std::abs(y[1][4]+.25L),0,1.e-13L,"Permuted mixed moment");
+    }
+}
+
 void reference(const model& sm,const std::string& root) {
     std::map<std::string,massive_current_formula> formulas;
     formulas.emplace("Zb",sew_massive_current(sm,"b","Z"));
     formulas.emplace("hb",sew_massive_current(sm,"b","h"));
     formulas.emplace("tbW",sew_massive_current(sm,"b","t","W+"));
     formulas.emplace("Wtb",sew_massive_current(sm,"t","b","W-"));
+    for (const auto& entry:formulas) check_current_basis(entry.second);
     std::map<key,result> evaluated;
     std::set<std::pair<key,std::pair<int,int>>> seen;
     size_t expected=0;
@@ -202,6 +248,7 @@ void scan(const model& sm) {
 int main(int argc,char** argv) try {
     require(argc==3,"Supply models and massive-ew-madloop directories");
     model sm(argv[1],1,"SM",4);
+    soft_limit();
     reference(sm,argv[2]);
     std::cout<<"24 MadLoop totals and 108 helicities, max relative errors "
              <<worst_total<<" and "<<worst_spin<<std::endl;

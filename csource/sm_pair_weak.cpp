@@ -45,15 +45,16 @@ struct weak_pair::data {
         initial=shifts(f,beam);
         final=shifts(f,field);
     }
-    closed_pair_factors<V> factors(R s) const {
+    regular_dressing<V> factors(R s) const {
         const auto& in=ew.inputs();
         const R c=in.mw/in.mz,tw=std::sqrt((1-c)*(1+c))/c;
-        auto value=[&](Ch ch){return ew.self_energy(ch,s,ew_sector::bosons);};
+        auto value=[&](Ch ch){return ew.vector_coefficients(ch,s,ew_sector::bosons);};
         auto d=[](ew_term t){return V::variation(t);};
         const auto zz=value(Ch::zz);
-        return dress(s,base.mz2,base.mh2,tw,d(ct.charge),d(ct.sine),d(ct.cosine),
-            d(ct.vev),d(ct.mz2),d(value(Ch::aa).transverse.value),d(value(Ch::az).transverse.value),
-            d(zz.transverse.value),d(zz.parallel.value),d(value(Ch::hh).transverse.value)-d(ct.mh2));
+        const auto h=ew.self_energy(Ch::hh,s,ew_sector::bosons);
+        return regular<V>(s,base.mz2,base.mh2,tw,d(ct.charge),d(ct.sine),d(ct.cosine),
+            d(ct.vev),d(ct.mz2),d(value(Ch::aa).dyad),d(value(Ch::az).dyad),
+            d(zz.transverse),d(zz.dyad),d(h.transverse.value)-d(ct.mh2));
     }
 };
 
@@ -102,8 +103,7 @@ weak_pair_result weak_pair::evaluate(R s,R cosine) const {
         v.boxes=box.amplitudes[i].loop.total;
         v.fermion_vertex=fv.amplitudes[i].loop.continued;
         v.boson_vertex=bv.amplitudes[i].loop.continued;
-        const auto x=project(c,state.vertices());
-        v.bosonic=x.photon+x.mixing+x.weak+x.longitudinal+x.higgs;
+        v.bosonic=c.total(state.vertices());
         v.external=external_ends(state,p->initial,p->final);
         v.loop=v.bosonic+v.external+v.fermion_vertex+v.boson_vertex+v.boxes+v.closed;
         // Check each complex amplitude before spin sums. Keep the raw

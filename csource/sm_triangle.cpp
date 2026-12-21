@@ -116,6 +116,90 @@ struct chart {
         return C(std::copysign(log,m),pi*zeros)/root;
     }
 
+    // Keep the simplex parameters on the scalar integral. In the inner
+    // coordinate r=hX its polynomial is c+k*r+s*r^2. No division by
+    // the determinant of the two external momenta is involved.
+    std::array<C,3> weighted(point x,R k) const {
+        const R h=inverse?x.from():1;
+        const R c=start(x),e=finish(x),d=disc(x);
+        if (h*(std::abs(k)+std::abs(s)*h)<.35L*std::abs(c)) {
+            // In this smooth corner the endpoint-log formulas lose
+            // digits in the first and second moments.
+            static const auto nodes=loop_sewing::integral::unit_rule(14);
+            std::array<C,3> out{};
+            for (const auto& [t,w]:nodes) {
+                const R r=t*h,value=h*w/std::fma(r,std::fma(s,r,k),c);
+                out[0]+=value; out[1]+=r*value; out[2]+=r*r*value;
+            }
+            return out;
+        }
+        const auto zeroth=(*this)(x);
+        if (d>=0) {
+            // When the second root is remote, (r-root)/Delta is
+            // smooth even on the cut. Integrate the remaining linear
+            // denominator with log1p, also covering s=0 exactly.
+            const R b=(k+std::copysign(std::sqrt(d),k))/2;
+            if (std::abs(s*h)<.5L*std::abs(b)) {
+                const R root=-c/b,z=h*s/b;
+                R first,second;
+                if (std::abs(z)<.01L) {
+                    R a=0,beta=0;
+                    for (int n=10;n>=0;--n) {
+                        a=1.L/(n+1)-z*a;
+                        beta=1.L/(n+2)-z*beta;
+                    }
+                    first=h*a/b;
+                    second=h*h*beta/b;
+                } else {
+                    first=std::log1p(z)/s;
+                    second=(h-b*first)/s;
+                }
+                const C one=root*zeroth+first;
+                return {zeroth,one,root*one+second};
+            }
+        }
+        if (s==0) throw std::domain_error("Degenerate triangle polynomial");
+        const C logarithm(std::log(std::abs(e))-std::log(std::abs(c)),
+                          pi*((c<0)-(e<0)));
+        const C one=(logarithm-k*zeroth)/(2*s);
+        return {zeroth,one,(h-c*zeroth-k*one)/s};
+    }
+
+    triangle_moments moments(const std::vector<std::pair<R,R>>& rule,
+                             R b,R l,std::array<int,3> label) const {
+        triangle_moments sum{},loss{};
+        for (std::size_t j=1;j<edges.size();++j) {
+            const R lo=edges[j-1],hi=edges[j],half=(hi-lo)/2;
+            for (auto [z,weight]:rule) {
+                const R y=z*z*z,delta=half*y*y;
+                for (point x:{point{lo,delta},point{hi,-delta}}) {
+                    const R t=x.from(),h=inverse?t:1;
+                    const auto values=weighted(x,inverse?std::fma(b,t,l):std::fma(l,t,b));
+                    const auto a0=values[0],a1=values[1],a2=values[2];
+                    // In the original order each weight is affine
+                    // in r with a common denominator 1+t.
+                    const R offset[]={inverse?1:t,0,h},slope[]={0,1,-1};
+                    const R den=1+t;
+                    const int i=label[1],k=label[2];
+                    auto one=[&](int u) {return (offset[u]*a0+slope[u]*a1)/den;};
+                    auto two=[&](int u,int v) {
+                        return (offset[u]*offset[v]*a0+
+                            (offset[u]*slope[v]+offset[v]*slope[u])*a1+
+                            slope[u]*slope[v]*a2)/(den*den);
+                    };
+                    const triangle_moments term{a0,one(i),one(k),two(i,i),two(i,k),two(k,k)};
+                    for (unsigned r=0;r<sum.size();++r) {
+                        const C value=term[r]*(6*weight*delta/(z*den))-loss[r];
+                        const auto next=sum[r]+value;
+                        loss[r]=(next-sum[r])-value;
+                        sum[r]=next;
+                    }
+                }
+            }
+        }
+        return sum;
+    }
+
     C integrate(const std::vector<std::pair<R,R>>& rule) const {
         C sum{},loss{};
         for (std::size_t j=1;j<edges.size();++j) {
@@ -179,7 +263,8 @@ C symmetric_triangle(R s,R a) {
 }
 } // namespace
 
-C finite_triangle(R p2,R s,R q2,R u,R v,R w) {
+template<bool moments>
+static auto integrate_triangle(R p2,R s,R q2,R u,R v,R w) {
     for (R t:{p2,s,q2,u,v,w})
         if (!std::isfinite(t)) throw std::invalid_argument("Nonfinite scalar triangle input");
     if (std::min({u,v,w})<0) throw std::invalid_argument("Negative squared internal mass");
@@ -188,14 +273,16 @@ C finite_triangle(R p2,R s,R q2,R u,R v,R w) {
         (v==0 && p2==u && s==w) || (w==0 && q2==u && s==v))
         throw std::domain_error("Infrared divergent triangle requires a Laurent expansion");
 
-    if (p2==s && q2==s && s>0 && u==v && v==w) return symmetric_triangle(s,u);
+    if constexpr (!moments)
+        if (p2==s && q2==s && s>0 && u==v && v==w) return symmetric_triangle(s,u);
 
     // Put the largest timelike cut on the inner variable. A
     // just-closed threshold then sits at t=0 rather than inside
     // the outer interval where two logarithmic roots would coalesce.
-    if (p2>s) { std::swap(u,w); std::swap(s,p2); }
-    if (q2>s) { std::swap(u,v); std::swap(s,q2); }
-    if (v<w) { std::swap(v,w); std::swap(p2,q2); }
+    std::array<int,3> order{0,1,2};
+    if (p2>s) { std::swap(u,w); std::swap(s,p2); std::swap(order[0],order[2]); }
+    if (q2>s) { std::swap(u,v); std::swap(s,q2); std::swap(order[0],order[1]); }
+    if (v<w) { std::swap(v,w); std::swap(p2,q2); std::swap(order[1],order[2]); }
     // Work in scaled units. A power of two leaves all exact shells intact.
     const auto largest=std::max({std::abs(p2),std::abs(s),std::abs(q2),u,v,w});
     const R scale=std::scalbn(1.L,std::ilogb(largest));
@@ -208,13 +295,41 @@ C finite_triangle(R p2,R s,R q2,R u,R v,R w) {
     using loop_sewing::integral::unit_rule;
     static const std::array rules{unit_rule(24),unit_rule(48),unit_rule(96),
                                   unit_rule(192),unit_rule(384)};
-    C prev{};
-    for (const auto& rule:rules) {
-        const C value=-(left.integrate(rule)+right.integrate(rule));
-        if (rule.size()>24 && std::isfinite(std::abs(value)) &&
-            std::abs(value-prev)<=2.e-13L*std::max(.1L,std::abs(value))) return value/scale;
-        prev=value;
+    if constexpr (moments) {
+        std::array<int,3> label{};
+        for (int i=0;i<3;++i) label[order[i]]=i;
+        triangle_moments prev{};
+        for (const auto& rule:rules) {
+            auto x=left.moments(rule,b,l,label);
+            const auto y=right.moments(rule,b,l,label);
+            bool converged=rule.size()>24;
+            for (unsigned j=0;j<x.size();++j) {
+                x[j]=-x[j]-y[j];
+                converged=converged && std::abs(x[j]-prev[j])<=
+                    2.e-13L*std::max(.1L,std::abs(x[j]));
+            }
+            if (converged) {
+                for (auto& z:x) z/=scale;
+                return x;
+            }
+            prev=x;
+        }
+    } else {
+        C prev{};
+        for (const auto& rule:rules) {
+            const C value=-(left.integrate(rule)+right.integrate(rule));
+            if (rule.size()>24 && std::isfinite(std::abs(value)) &&
+                std::abs(value-prev)<=2.e-13L*std::max(.1L,std::abs(value))) return value/scale;
+            prev=value;
+        }
     }
     throw std::runtime_error("Finite scalar triangle quadrature did not converge");
+}
+
+C finite_triangle(R p2,R s,R q2,R u,R v,R w) {
+    return integrate_triangle<false>(p2,s,q2,u,v,w);
+}
+triangle_moments finite_triangle_moments(R p2,R s,R q2,R u,R v,R w) {
+    return integrate_triangle<true>(p2,s,q2,u,v,w);
 }
 } // namespace hepcat::sm_loop

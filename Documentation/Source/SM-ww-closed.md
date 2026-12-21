@@ -45,6 +45,13 @@ The expression retains the model parameters, squared collision energy
 `LoopS`, scattering cosine `LoopCosTheta`, dimension `D` and the one-loop
 moments.
 
+The vacuum insertion between two electromagnetic ends carries a
+factor of $s$. For both $\gamma\gamma$ and $\gamma Z$ insertions
+HEPCAT takes the remaining coefficient directly from
+[the two-point moments](SM-ew.md). The first insertion leaves a single
+photon pole. The second leaves only $1/(s-M_Z^2)$. This applies to the
+symbolic expression and the numerical evaluation.
+
 ## How the contraction works
 
 With $X,Y$ the two outgoing W spin products, take $X$ at the first

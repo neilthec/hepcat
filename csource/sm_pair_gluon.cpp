@@ -87,7 +87,7 @@ pair_gluon_expression sew_pair_gluon(const model& sm,const std::string& beam,
         return {zero,zero};
     }
     const S factor(a,validation_detail::import_expression(a,norm));
-    const auto loop=factor*photon_detail::attach(a,sew_pair_vertex(),p.second,k.m,s);
+    const auto loop=factor*photon_detail::attach_moments(a,sew_pair_vertex(),p.second_moments,k.m,s);
     const auto& m=sm.particle(field).mass;
     const auto& n=sm.particle(beam).mass;
     auto expr=[&](S x){return amp_expression(a,x.get(a),{n,n,m,m});};
@@ -150,7 +150,7 @@ pair_gluon_result pair_gluon::evaluate(R s,R cosine) const {
         throw std::invalid_argument("Require open pairs away from zero-width neutral poles");
     auto point=k;
     point.s=s;
-    const auto v=evaluate_pair_vertex(k.m,s,scale);
+    const auto v=pair_detail::vertex_moments(k.m,s,scale);
     pair_gluon_result result{};
     for (unsigned key=0;key<16;++key) {
         spin h;
@@ -160,12 +160,12 @@ pair_gluon_result pair_gluon::evaluate(R s,R cosine) const {
         auto& out=result.amplitudes[key];
         out.born=p.tree;
         unsigned j=0;
-        for (const auto* f:{&v.vector,&v.axial,&v.momentum,&v.scalar,&v.pseudoscalar}) {
-            const auto x=factor*p.second[j++];
-            out.loop.uv+=x*f->uv;
-            out.loop.double_pole+=x*f->double_pole;
-            out.loop.single_pole+=x*f->single_pole;
-            out.loop.finite+=x*f->finite;
+        for (const auto& f:v) {
+            const auto x=factor*p.second_moments[j++];
+            out.loop.uv+=x*f.uv;
+            out.loop.double_pole+=x*f.double_pole;
+            out.loop.single_pole+=x*f.single_pole;
+            out.loop.finite+=x*f.finite;
         }
         const R weight=k.weight*out.born;
         result.born+=weight*out.born;

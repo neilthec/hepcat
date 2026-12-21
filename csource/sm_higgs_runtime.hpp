@@ -1,5 +1,6 @@
 #pragma once
 #include "sm_higgs_formula.hpp"
+#include <array>
 #include <map>
 
 namespace hepcat::sm_loop::higgs_runtime {
@@ -25,6 +26,7 @@ class context {
     boson_loops::higgs_result finish(number,number,number,std::size_t) const;
   private:
     std::map<std::string,number> values;
+    mutable std::map<std::array<long double,4>,std::array<number::C,2>> triangles;
     scalar_master provide;
     loop_sewing::integral::settings settings;
 };

@@ -210,3 +210,31 @@ python3 -B tests/SM-1-loop-inventory/audit-four.py tests/results/sm-loop-invento
 This verifies the inventory, linked files and selected reference grids.
 A recorded reference may be restricted to a crossing, a mass limit or one
 coupling order. The audit does not run the amplitude tests.
+
+## Review denominators in the symbolic examples
+
+~~~sh
+python3 -B tests/SM-1-loop-inventory/audit-denominators.py "$b/hepcat-loop-formulas" > "$b/denominators.tsv"
+python3 -B tests/SM-1-loop-inventory/check-angular-poles.py "$b/denominators.tsv"
+~~~
+
+The first command uses the same selectors as the export test and supports its single
+multiplicity or sector filters. The columns give the family, selector,
+exponent and unabridged base. A blank exponent and base record a selector
+with no negative powers. Use a TSV reader that handles quoted fields.
+These are occurrences in the symbolic expression graph. A kinematic
+factor in a helicity normalization, a physical exchange denominator and
+a parameter inside an integral have different meanings. The listing
+alone cannot certify regularity. The current, mixed-box, exchange and
+four-Higgs regressions test the reductions at exceptional momenta.
+
+The second command needs the full table. For every inverse factor
+containing `LoopCosTheta`, it finds its zero before choosing a scattering
+angle. It looks for the same exchange shell in three independent sets
+of test masses, allowing for the possible crossings of the family and
+for an induced vertex at one end. The other end must have an elementary
+coupling in model 1. Nonlinear angular dependence, an unrecognized zero
+or a missing example fails the check. This tests the location of the
+pole. The signed comparisons still have to check the residue and the
+external spin and color conventions. Factors independent of the angle
+remain in the table for separate inspection.

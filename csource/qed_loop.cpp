@@ -283,6 +283,13 @@ enum class field { angle_square, like, transverse };
 // explicit. Use factored forms even as the roots coalesce.
 value log_moment(field f, real z,real l) {
     const bool photon=f==field::transverse;
+    // The photon insertion multiplies a physical 1/s pole. Preserve
+    // the first power of s even far below the precision of 1-s/m^2.
+    if (photon && std::abs(z)<=.5L)
+        return integrate([&](real x) {
+            const real t=x*(1-x);
+            return -t*std::log1p(-z*t);
+        });
     const real top=photon?4:sq(1+l);
     const real low=photon?0:sq(1-l);
     real mid=0,half=0,displace=0;
@@ -456,12 +463,25 @@ result two_point::evaluate(real s,method route,spin_scheme scheme) const {
         const value light=z==ref?value(light_ref):base(light_mass,z);
         const real finite_ref=light_ref+local;
         const real pv_ref=regulated(ref,light_ref).real();
-        const auto sub=light-light_ref; // heavy-mass limit after subtraction
+        auto sub=light-light_ref; // heavy-mass limit after subtraction
         const auto dr=light+local;
         put(dim.finite,dr);
         const auto pv=z==ref?value(pv_ref):regulated(z,light);
         put(res.regulated,pv);
-        put(res.pv_subtracted,pv-pv_ref);
+        auto sub_pv=pv-pv_ref;
+        if (photon && std::abs(z)<=.5L) {
+            // Subtract the spectral kernel at the integrand level. The
+            // direct route uses the independent log1p integral above.
+            auto difference=[&](real mass) {
+                if (direct) return w*log_moment(f,z/mass,mass);
+                return integrate([&](real v) {
+                    return 2*v*rho(mass,v)*z/(T(mass)-z*(1-v)*(1+v));
+                });
+            };
+            sub=direct?light:difference(1);
+            sub_pv=sub-2.L*difference(R*R)+difference(2*R*R-1);
+        }
+        put(res.pv_subtracted,sub_pv);
         if(photon) {
             dim.delta3_pole=-unit_factor*pole;
             dim.delta3_finite=-unit_factor*finite_ref;
@@ -478,7 +498,7 @@ result two_point::evaluate(real s,method route,spin_scheme scheme) const {
             pv_slope+=2*unit_factor*pv_d;
             res.delta2+=unit_factor*((odd?pv_ref:0)+2*pv_d);
         }
-        put(dim.on_shell,dr-finite_ref);
+        put(dim.on_shell,photon?sub:dr-finite_ref);
         put(res.on_shell,sub);
     };
     compute(field::angle_square);

@@ -183,7 +183,7 @@ void moments(std::map<std::string,C>& p,R s,R m,R mu) {
 
 // b=(1-u)M^2+u m^2-s u(1-u). Split the integral at the minimum
 // above threshold. Each half has its own rapidity, with the same -i0.
-void transition_moments(std::map<std::string,C>& p,R s,R m,R M,R mu) {
+void transition_moments(std::map<std::string,C>& p,R s,R m,R M,R mu,bool quadratic=false) {
     const R m2=m*m,M2=M*M,threshold=(m+M)*(m+M);
     require(s!=threshold,"Singular pair threshold");
     p["LoopMassLog"]=std::log(mu*mu/(m*M));
@@ -193,20 +193,23 @@ void transition_moments(std::map<std::string,C>& p,R s,R m,R M,R mu) {
         // including the Jacobian, and form b as two positive terms.
         auto moment=[&](int n) {
             C total{};
+            const R scale=quadratic && n!=2?m2+M2+std::abs(s):1;
             for (bool right:{false,true}) {
                 const R a=right?m:M,b=right?M:m;
                 const R r=a*a/(m2+M2+std::abs(s)),l=std::log1p(.5L/r);
                 total+=integral([&](R t) {
-                    const R z=r*std::expm1(l*t),jac=l*(z+r);
+                    const R z=r*std::expm1(l*t),jac=scale*l*(z+r);
                     const R y=(1-z)*a-z*b,den=y*y+z*(1-z)*(threshold-s);
                     if (n==0) return jac/den;
                     if (n==1) return (right?1-z:z)*jac/den;
+                    if (n==4) return (right?1-z:z)*(right?1-z:z)*jac/den;
                     const R log=std::log(mu*mu/den);
                     return n==2?jac*log:jac*log/den;
                 });
             }
-            return total;
+            return total/scale;
         };
+        if (quadratic) p["LoopJ2"]=moment(4);
         p["LoopJ0"]=moment(0);
         p["LoopJ1"]=moment(1);
         p["LoopLog"]=moment(2);
@@ -226,6 +229,7 @@ void transition_moments(std::map<std::string,C>& p,R s,R m,R M,R mu) {
     const C j1=(std::log(m2/M2)-slope*j)/(2*s);
     p["LoopJ0"]=j;
     p["LoopJ1"]=j1;
+    if (quadratic) p["LoopJ2"]=(1.L-slope*j1-M2*j)/s;
     p["LoopLog"]=std::log(mu*mu/m2)+2-slope*j1-2*M2*j;
     p["LoopJLog"]=jl;
 }
@@ -288,6 +292,38 @@ std::array<C,2> soft_current_triangle(R u,R v,R w,R mu) {
     else transition_moments(terms,w,std::sqrt(v),std::sqrt(u),mu);
     const auto j=terms.at("LoopJ0");
     return {j/2.L,terms.at("LoopJLog")/2.L};
+}
+
+// A soft corner has barycentric weights (1-r,r(1-z),rz) in
+// the order i,j,k. Each power of r removes the soft endpoint pole.
+// Integrate it analytically before evaluating the angular moments.
+std::array<triangle_moments,2> soft_triangle_moments(
+        R p2,R s,R q2,R u,R v,R w,R mu) {
+    int i,j,k;
+    R gap;
+    if (!u && p2==v && q2==w) { i=0; j=1; k=2; gap=s; }
+    else if (!v && p2==u && s==w) { i=1; j=0; k=2; gap=q2; }
+    else if (!w && q2==u && s==v) { i=2; j=0; k=1; gap=p2; }
+    else throw std::invalid_argument("Expected a soft triangle");
+    const R mass[]={u,v,w};
+    require(mass[j]>0 && mass[k]>0,"Collinear pole in massive soft triangle");
+    std::map<std::string,C> f;
+    transition_moments(f,gap,std::sqrt(mass[k]),std::sqrt(mass[j]),mu,true);
+    const C a=f.at("LoopJ0"),b=f.at("LoopJ1"),c=f.at("LoopJ2");
+    const C scalar=f.at("LoopJLog")/2.L;
+    C first[3]{},second[3][3]{};
+    first[i]=scalar+a;
+    first[j]=b-a;
+    first[k]=-b;
+    second[i][i]=scalar+1.5L*a;
+    second[i][j]=second[j][i]=(b-a)/2.L;
+    second[i][k]=second[k][i]=-b/2.L;
+    second[j][k]=second[k][j]=(c-b)/2.L;
+    second[j][j]=b-(a+c)/2.L;
+    second[k][k]=-c/2.L;
+    triangle_moments ir{a/2.L};
+    if (i) ir[i]=ir[2*i+1]=ir[0];
+    return {ir,triangle_moments{scalar,first[1],first[2],second[1][1],second[1][2],second[2][2]}};
 }
 
 static open_line sew_line(const model& sm,const std::string& field,const std::string& other,

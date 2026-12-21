@@ -108,6 +108,10 @@ template<class T> struct virtual_spin {
         // Transverse projections. The mixed current is normalized with
         // the Z denominator and includes both assignments of the ends.
         T photon,mixing,weak;
+        T weak_born,axial_product;
+        // The last coefficient multiplies the finite angular moment
+        // (pseudoscalar-axial)/s instead of the pseudoscalar projection.
+        std::array<T,5> first_moments,second_moments;
     };
     projection vertices() const {
         const T vi=(k.beam_left+k.beam_right)/2,ai=(k.beam_left-k.beam_right)/2;
@@ -116,29 +120,44 @@ template<class T> struct virtual_spin {
         const T d=1/(k.s-k.mz2);
         const matrix unit{1,0,0,1};
         auto contract=[&](bool a,bool b) {
-            const auto transverse=spacelike_pair?
-                initial.vector(L,a)*final.vector(L,b)/k.s:initial.vector(unit,a)*final.vector(unit,b);
-            return trace<T>([&](matrix X,matrix Y){return initial.vector(X,a)*final.vector(Y,b);})
-                -transverse;
+            return trace<T>([&](matrix X,matrix Y){return initial.vector(X,a)*final.vector(Y,b);});
         };
         const T v0=contract(false,false),v1=contract(false,true);
         const T v2=contract(true,false),v3=contract(true,true);
         const T vv=(g+d*vi*vf)*v0,va=d*vi*af*v1;
-        const T av=d*ai*vf*v2,aa=d*ai*af*v3;
+        // Vector ends are conserved. Only the axial pair contributes
+        // to the product of divergences. Retain it without dividing
+        // by the transfer when contracting the full massive link.
+        const T av=d*ai*vf*v2;
+        const T axial=4*ai*af*k.beam_mass*k.m*initial.scalar(true)*final.scalar(true);
+        const T aa_full=d*(ai*af*v3+axial/k.mz2);
+        const T weak_born=d*vi*vf*v0+va+av+aa_full;
         const T mix=d*(k.beam_charge*(vf*v0+af*v1)+k.final_charge*(vi*v0+ai*v2));
         const T S=-k.beam_yukawa*k.final_yukawa*initial.scalar(false)*final.scalar(false)/(k.s-k.mh2);
-        // The complete longitudinal part after subtracting the time
-        // projection is regular at s=MZ^2. Each divergence is a mass
-        // times a difference of scalar ends.
-        const T D=4*ai*af*k.beam_mass*k.m*initial.scalar(true)*final.scalar(true)/(k.mz2*k.s);
+        // For the individual projections, form the unit dyad directly.
+        // In the elastic pairing L=2|p| sin(theta/2) N with det N=-1.
+        // It has a finite directional limit even at zero transfer.
+        T D{};
+        if (!(axial==0)) {
+            auto axis=unit;
+            if (spacelike_pair) {
+                using std::sqrt;
+                const T c=sqrt((1+z)/2),d=sqrt((1-z)/2);
+                axis={d,-c,-c,-d};
+            }
+            D=(spacelike_pair?1:-1)*ai*af*initial.vector(axis,true)*final.vector(axis,true)/k.mz2;
+        }
+        const T aa=aa_full-D;
         const matrix half=spacelike_pair?matrix{L.a/2,L.b/2,L.c/2,L.d/2}:(root/2)*unit;
         const matrix a=p-half,b=Q-half;
         const T moment1=initial.scalar(false)*((g+d*vi*vf)*final.vector(a,false)
                                                   +d*vi*af*final.vector(a,true));
         const T moment2=final.scalar(false)*((g+d*vi*vf)*initial.vector(b,false)
                                                   +d*ai*vf*initial.vector(b,true));
-        return {vv+va+av+aa+S+D,{vv+va,av+aa,moment1,S,D},{vv+av,va+aa,moment2,S,D},
-                g*v0,mix,d*vi*vf*v0+va+av+aa};
+        return {weak_born+g*v0+S,{vv+va,av+aa,moment1,S,D},{vv+av,va+aa,moment2,S,D},
+                g*v0,mix,weak_born-D,weak_born,axial,
+                {vv+va,av+aa_full,moment1,S,axial/k.mz2},
+                {vv+av,va+aa_full,moment2,S,axial/k.mz2}};
     }
 
     T mass2(exchange e) const {

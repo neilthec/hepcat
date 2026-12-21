@@ -1,5 +1,6 @@
 #pragma once
 #include "sm_open_line.hpp"
+#include <array>
 
 namespace hepcat::sm_loop {
 
@@ -19,5 +20,11 @@ using pair_vertex_formula=pair_vertex_terms<open_series>;
 // Symbolic inputs are LoopM, LoopS and the equal-mass open-line moments.
 pair_vertex_formula sew_pair_vertex();
 pair_vertex evaluate_pair_vertex(long double m,long double s,long double mu);
+
+namespace pair_detail {
+// Same order as virtual_spin::projection::first_moments. Keep the
+// independent projected form factors available to diagnostic callers.
+std::array<open_value,5> vertex_moments(long double m,long double s,long double mu);
+}
 
 } // namespace hepcat::sm_loop

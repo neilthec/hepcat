@@ -37,8 +37,12 @@ template<class R> product<R> square(const product<R>& p) { return p*p; }
 
 // The same determinant algebra and pinches for numerical moments with
 // slopes and for exact algebra nodes. Only the moment operations differ.
-template<class Rules> struct radial : Rules {
+// Dyadic retains the coefficient of (e,P)^2 before any projection.
+// With the radial continuation (e,P)^2=-s in the parallel projection.
+template<class Rules,bool Dyadic=false> struct radial : Rules {
     using Rules::Rules;
+    // Reuse the already integrated bubble for a different contraction.
+    template<bool Other> explicit radial(const radial<Rules,Other>& x):Rules(x) {}
     using Rules::a;
     using Rules::b;
     using Rules::left;
@@ -49,12 +53,15 @@ template<class Rules> struct radial : Rules {
     F moment(power n,bool parallel) const {
         const int k=n[EL],r=n[EP];
         if (n[X] && n[Y]) return {}; // no scale survives
-        if (!parallel && r) return {};
+        if (Dyadic ? k+r==0 : !parallel && r) return {};
         if (k+r!=0 && k+r!=2) throw std::logic_error("Expected a pair of external ends");
-        auto pp=[&](F f){return parallel ? (-1)*this->times(f) : F{};};
+        auto pp=[&](F f){
+            if constexpr (Dyadic) return f;
+            return parallel ? (-1)*this->times(f) : F{};
+        };
         F f{};
         if (!n[X] && !n[Y]) {
-            if (k==2) f=(-this->half)*t.A+pp(t.B[2]);
+            if (k==2) f=(Dyadic ? F{} : (-this->half)*t.A)+pp(t.B[2]);
             else if (k==1) f=(-1)*pp(t.B[1]);
             else f=r ? pp(t.B[0]) : t.B[0];
         } else {
@@ -63,7 +70,7 @@ template<class Rules> struct radial : Rules {
             const int degree=n[X]+n[Y];
             if (degree!=1 && !(degree==2 && k==0)) throw std::logic_error("Unexpected pinched moment");
             if (degree==2) f=(x?a-b:b-a)*f-this->times(f);
-            if (k==2) f=(x ? pp(f) : F{})-(x?b:a)*this->average(f);
+            if (k==2) f=(x ? pp(f) : F{})-(Dyadic ? F{} : (x?b:a)*this->average(f));
             else if (k==1) f=x ? (-1)*pp(f) : F{};
             else if (r) f=pp(f);
         }
@@ -83,8 +90,8 @@ template<class Rules> struct radial : Rules {
 // a test dyad u as u-L(L,u)/m^2. Rotation to the radial contour changes
 // the minus to a plus. For the photon use the open tree pairing itself.
 // No polarization state is assigned to a loop momentum.
-template<class Rules> auto cyclic(const radial<Rules>& z,bool parallel) {
-    if (parallel) {
+template<class Rules,bool Dyadic> auto cyclic(const radial<Rules,Dyadic>& z,bool parallel) {
+    if (parallel && !Dyadic) {
         // Contract P at both open ends before taking moments. For
         // X=L^2+a, Y=R^2+b and H=L^2 R^2-(L.R)^2, the numerator
         // times P^2 is (D-1)(R^2-L^2)^2 + H(2+R^2/a+L^2/b).

@@ -3,6 +3,7 @@
 #include "exchange_pair.hpp"
 #endif
 #include "sm_pair_exchange.hpp"
+#include "sm_massive_exchange.hpp"
 #include "model.hpp"
 #include "validation_numeric.hpp"
 #include <algorithm>
@@ -35,6 +36,38 @@ void compare(C x,C y,R scale,const string& name) {
         throw std::runtime_error(name);
     }
     worst=std::max(worst,error);
+}
+
+// Use the actual spacelike transfer of the two-point moments as a
+// witness. For neither neutrino pairing can it be a photon pole.
+void no_transfer_pole(const exchange_pair_expression& x) {
+    Algebra a;
+    const auto loop=validation_detail::import_expression(a,x.exchange);
+    const auto born=validation_detail::import_expression(a,x.exchange_born);
+    std::map<Id,bool> memo;
+    std::set<Id> transfers,denominators;
+    auto visit=[&](auto& self,Id i)->bool {
+        if (auto it=memo.find(i);it!=memo.end()) return it->second;
+        const auto& n=a.node(i);
+        bool angle=n.head=="LoopCosTheta";
+        for (Id j:n.args) angle=self(self,j) || angle;
+        if ((n.head=="LoopB0" || n.head=="LoopB1" || n.head=="LoopB2") &&
+            memo.at(n.args.at(0))) transfers.insert(n.args.front());
+        mpq_class exponent;
+        if (n.head=="Power" && a.number(n.args[1],exponent) && exponent<0)
+            denominators.insert(n.args.front());
+        return memo[i]=angle;
+    };
+    visit(visit,loop);
+    visit(visit,born);
+    require(!transfers.empty(),"No crossed transfer found in the loop");
+    auto factors=[&](auto& self,Id i)->void {
+        require(!transfers.count(i),"Unexpected inverse transfer on a massive link");
+        const auto& n=a.node(i);
+        if (n.head=="Times") for (Id j:n.args) self(self,j);
+        if (n.head=="Power") self(self,n.args.front());
+    };
+    for (Id i:denominators) factors(factors,i);
 }
 
 struct samples {
@@ -130,6 +163,14 @@ int main(int argc,char** argv) try {
     const R cw=in.mw/in.mz,M=in.mz*in.mz;
     const R g2=std::acos(-1.L)*in.alpha/(cw*cw*(1-cw*cw));
     const auto x=sew_exchange_pair(sm,"ne","ne",physical);
+    no_transfer_pole(x);
+    no_transfer_pole(sew_exchange_pair(sm,"ne","e",{-1,1,-1,-1}));
+    // Check the continuation exactly at t=0, including the coefficient
+    // not accessible from a difference of the two projections there.
+    const exchange_detail::massive_link<R> link{0,2,7,3};
+    compare(link.born(),-2.75L,1,"Zero-transfer Born");
+    compare(link.mass_variation(),1.L,1,"Zero-transfer mass variation");
+    compare(link.insertion(3,5),.75L,1,"Zero-transfer insertion");
     auto value=[&](const amp_expression& a){return evaluate_pair_nlo_expression(a,sm,in,s,z).finite;};
     compare(value(x.direct_born),-g2*s*(1+z)/(s-M),1,"Direct Born");
     compare(value(x.exchange_born),-g2*s*(1+z)/(t-M),1,"Exchange Born");

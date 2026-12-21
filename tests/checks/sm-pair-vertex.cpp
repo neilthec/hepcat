@@ -123,8 +123,12 @@ void test(const model& sm,const std::string& name,R m,ew_inputs in) {
     check(zero.vector.finite+m*zero.momentum.finite,0,"Charge");
     check(-m*zero.momentum.finite,2,"Magnetic moment");
     check(zero.axial.finite,zero.pseudoscalar.finite,"Zero transfer axial divergence");
+    check(m*m*pair_detail::vertex_moments(m,0,in.scale)[4].finite,7.L/6,
+          "Unprojected axial moment at zero transfer");
     for (R s:{-250000.L,2*m*m,160000.L,250000.L,562500.L}) {
         const auto v=evaluate_pair_vertex(m,s,in.scale);
+        const auto angular=pair_detail::vertex_moments(m,s,in.scale)[4];
+        check(s*angular.finite,v.pseudoscalar.finite-v.axial.finite,"Axial angular moment");
         if (s>4*m*m) timelike(m,s,in.scale,v);
         if (s<0 || s>4*m*m) published(m,s);
         const auto g=evaluate_open_line(z,sm,s,in);

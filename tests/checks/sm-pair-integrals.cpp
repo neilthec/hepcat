@@ -118,6 +118,26 @@ void cubic(list s,list m,R mu) {
             u*c.tensor[1][1]+b.tensor[0][0]-d.tensor[0][0],1);
 }
 
+// Separate tensor coefficients from COLLIER versus the direct null
+// integrals. Approach s+d=0 from the physical side in both crossings.
+void null_moments() {
+    const R mu=91;
+    for (auto [u,v,b]:std::vector<std::array<R,3>>{{8100,8100,0},{6400,6400,30000},
+                                                     {0,8100,0},{0,0,0}}) {
+        for (R s:{40000.L,-40000.L}) {
+            const auto tri=pair_integrals({0,s,0},{b,u,v},mu);
+            compare("null C00",tri.metric,{.25L,0,0,null_triangle_metric(s,b,u,v,mu)},1);
+            for (R d:{s>0?-14000.L:15000.L,-s+.001L}) {
+                const auto box=pair_integrals({0,0,0,0,s,d},{u,0,v,b},mu);
+                const auto weighted=d*(box.scalar+box.vector[0]+box.vector[2]+box.tensor[0][2])
+                                    -2*box.metric;
+                const auto x=null_mixed_box(s,d,u,v,b,mu);
+                compare("mixed D",weighted,{0,x[0],x[1],x[2]},1/std::abs(s));
+            }
+        }
+    }
+}
+
 void bubble() {
     const R mu=91.188L,s=250000,a=29929,b=6467;
     auto x=pair_integrals({s},{a,b},mu);
@@ -144,6 +164,7 @@ void reject() {
 int main() try {
     reject();
     bubble();
+    null_moments();
     const R h=173.L*173,w=80.419L*80.419L,z=91.188L*91.188L;
     for (R mu:{91.188L,182.376L}) {
         // The two external chords can be independent even with zero Gram.

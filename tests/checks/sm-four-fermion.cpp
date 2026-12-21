@@ -158,6 +158,16 @@ void guards(const model& sm) {
     const auto z=sew_four_fermion(sm,"ne","m");
     ew_inputs in;
     in.masses.fill(0); in.masses[0]=173;
+    const auto& ch=z.channels.at(0);
+    require(ch.boxes.mathematica().find("LoopMixedD[")!=std::string::npos &&
+            ch.vertices.mathematica().find("LoopC00[")!=std::string::npos,
+            "Missing regular metric moments in symbolic output");
+    // Keep the full physical domain check. A nearly collinear point
+    // with an almost zero Gram determinant still has a finite value.
+    for (const R t:{-1.e-7L,-40000.L+1.e-7L}) {
+        const auto x=evaluate_four_fermion(z,sm,40000,t,in);
+        require(std::isfinite(x.finite),"Nonfinite near-collinear amplitude");
+    }
     auto reject=[](auto f) {
         try {f();} catch(const std::invalid_argument&) {return;}
         throw std::runtime_error("Invalid exchange inputs accepted");

@@ -2,6 +2,7 @@
 // amplitude itself, including its absorptive part and pole coefficients.
 #include "sm_higgs_formula.hpp"
 #include "sm_scalar_master.hpp"
+#include "reduce.hpp"
 #ifdef CHECK_SPINAS_FOUR_HIGGS
 #include "sm_higgs_spinas.hpp"
 #endif
@@ -10,6 +11,7 @@
 #include <iomanip>
 #include <iostream>
 #include <set>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 
@@ -21,6 +23,28 @@ int main(int argc,char** argv) try {
     if (argc!=3) throw std::invalid_argument("Supply the model directory and a four-Higgs reference");
     const hepcat::model sm(argv[1],1,"SM",4);
     const higgs_formula f(sm,4);
+    // Inspect the final symbolic DAG, including subexpressions used by
+    // generated C++. Negative powers involving a scattering variable must
+    // refer to a physical one-Higgs channel, never a Gram determinant.
+    hepcat::Algebra algebra;
+    const auto id=hepcat::validation_detail::import_expression(algebra,f.renormalized());
+    std::set<unsigned> allowed;
+    for (const char* name:{"s12","s13","s14"})
+        allowed.insert(algebra.add({algebra.atom(name),algebra.mul({algebra.integer(-1),
+                       algebra.pow(algebra.atom("Mh"),2)})}));
+    std::map<unsigned,bool> deps;
+    auto check=[&](auto& self,unsigned k)->bool {
+        if (auto it=deps.find(k);it!=deps.end()) return it->second;
+        const auto& node=algebra.node(k);
+        bool varies=node.head=="s12" || node.head=="s13" || node.head=="s14";
+        for (auto arg:node.args) varies|=self(self,arg);
+        mpq_class q;
+        if (varies && node.head=="Power" && algebra.number(node.args[1],q) &&
+             q<0 && !allowed.count(node.args[0]))
+            throw std::runtime_error("Nonexchange denominator: "+algebra.format(node.args[0]));
+        return deps[k]=varies;
+    };
+    check(check,id);
     std::ifstream file(argv[2]);
     std::string line;
     if (!std::getline(file,line) || line.find("energy,cosine,mu,born,")!=0)
@@ -75,6 +99,56 @@ int main(int argc,char** argv) try {
     if (seen.size()!=12 || !file.eof()) throw std::runtime_error("Expected twelve independent rows");
     for (auto [e,z,n]:seen) if (!seen.count({e,-z,3-n}) || !seen.count({e,z,3-n}))
         throw std::runtime_error("Missing angle or scale partner");
+    // Check the actual singular surface as well as the independent
+    // near-endpoint samples. Recompute both orderings and approach from
+    // finite transverse momentum, keeping the physical external masses.
+    R continuity=0;
+    for (R e:{300.L,500.L,800.L}) {
+        auto in=model_ew_inputs(sm);
+        const R s=e*e,q=s/4-in.mh*in.mh;
+        auto evaluate=[&](R t,bool swap) {
+#ifdef CHECK_SPINAS_FOUR_HIGGS
+            higgs_spinas proc(sm,in);
+            const R p=std::sqrt(q),pz=p+t/(2*p),x=std::sqrt(-t*(1+t/(4*q)));
+            const R a[]={e/2,0,0,p},b[]={e/2,0,0,-p};
+            const R c[]={e/2,x,0,pz},d[]={e/2,-x,0,-pz};
+            proc.set_momenta(a,b,swap?d:c,swap?c:d);
+            return proc.result();
+#else
+            const R u=-4*q-t;
+            return f.evaluate(in,{s,swap?u:t,swap?t:u},collier_scalar_master).total;
+#endif
+        };
+        const auto exact=evaluate(0,false);
+        for (R t:{0.L,-1.e-19L,-1.e-12L,-1.e-8L}) for (bool swap:{false,true}) {
+            const auto value=evaluate(t,swap);
+            compare(value.uv,0); compare(value.ir,0);
+            const R error=std::abs(value.finite-exact.finite);
+            if (!(error<3.e-12L)) throw std::runtime_error("Discontinuous zero transfer");
+            continuity=std::max(continuity,error);
+        }
+    }
+    // At the external threshold both transfers vanish. Check the
+    // value and the approach from above, allowing the square-root cut.
+    {
+        const auto in=model_ew_inputs(sm);
+        auto at=[&](R p){
+            const R e=std::sqrt(in.mh*in.mh+p*p);
+#ifdef CHECK_SPINAS_FOUR_HIGGS
+            higgs_spinas proc(sm,in);
+            const R a[]={e,0,0,p},b[]={e,0,0,-p};
+            proc.set_momenta(a,b,a,b);
+            return proc.result();
+#else
+            return f.evaluate(in,{4*e*e,0,-4*p*p},collier_scalar_master).total;
+#endif
+        };
+        const auto limit=at(0);
+        compare(limit.uv,0); compare(limit.ir,0);
+        if (!(std::abs(at(.0003L).finite-limit.finite)<1.e-6L))
+            throw std::runtime_error("Incorrect two-Higgs threshold value");
+    }
+    std::cout<<"24 forward and backward evaluations, maximum change "<<continuity<<'\n';
     std::cout<<"12 signed scattering comparisons and exchanges. Maximum error "<<worst
              <<", UV remainder "<<uv<<'\n';
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

@@ -275,24 +275,26 @@ struct dressing {
             } else {
                 const auto& y=x.polarization;
                 const auto source=mat{k.get(y[0]),k.get(y[1]),k.get(y[2]),k.get(y[3])}.adj();
-                const auto longitudinal=(k.dot(source,k.K)/s)*k.K,transverse=source-longitudinal;
-                const auto full=m==0?transverse:transverse+(1-s/m)*longitudinal;
-                const auto B=-a*k.vector(g,transverse)/den;
-                const auto L=m==0?S(0):a*k.vector(g,longitudinal)/m;
-                born=B+L;
+                // Photon sources join two equal-mass physical ends. The
+                // divergence vanishes there and at a fermion photon end.
+                const auto along=k.dot(source,k.K);
+                const auto full=m==0?source:source-(along/m)*k.K;
+                const exchange_detail::massive_link<S> link{s,m,-a*k.vector(g,source),
+                                                              -a*along*k.vector(g,k.K)};
+                born=m==0?link.A/den:link.born();
                 if (!only_tree) {
                     coupling delta;
                     for (int i:{0,1}) delta[i]=variation(r,c,field,i,g[i],false)+g[i]*(rho[i]+sigma[i])/2;
                     v=-a*(k.vector(delta,full)+vertex({field,s,k.K,full},r,c,k.c2,k.r2,k.p,k.q,fold))/den;
-                    if (m==0) v=v-B*vacuum(&exchange_detail::projection::photon)/s;
+                    if (m==0) v=v-born*vacuum(&exchange_detail::projection::photon_h);
                     else {
                         const auto T=charged(field)?&exchange_detail::projection::wt:&exchange_detail::projection::zt;
-                        const auto P=charged(field)?&exchange_detail::projection::wp:&exchange_detail::projection::zp;
-                        v=v-B*vacuum(T)/den+L*vacuum(P)/m;
+                        const auto H=charged(field)?&exchange_detail::projection::wh:&exchange_detail::projection::zh;
+                        v=v+link.insertion(vacuum(T),vacuum(H));
                     }
                     if (!charged(field))
-                        v=v+a*k.vector(k.couplings(m==0?"Z":"A.+"),transverse)*
-                                vacuum(&exchange_detail::projection::mixed)/(s*(s-k.mz2));
+                        v=v+a*k.vector(k.couplings(m==0?"Z":"A.+"),source)*
+                                vacuum(&exchange_detail::projection::mixed_h)/(s-k.mz2);
                 }
             }
             total=total+born;

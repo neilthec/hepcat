@@ -179,3 +179,14 @@ with electron spatial momenta \(-k\) and \(+k\) along the third axis.
 For a time probe preserving spin, \((V,T)=(2m,-2k^2/m)\).
 For a transverse spin flip, \((V,T)=(2k,2k)\).
 Multiplying by \(-e\) restores the normalization of `one_loop`.
+
+## Small momentum transfer
+
+For the on-shell photon subtraction, the almost equal constant parts
+of the two bubbles must cancel before rounding. The symbolic evaluator
+keeps the origin value separate and integrates the powers of
+$-\log[1-(s/m^2)x(1-x)]$ as beta integrals near zero. The two numerical
+checks use a logarithm evaluated with `log1p` and a subtraction inside
+the dispersion integral, respectively. At $m=1$ and $e=4\pi$,
+$\Pi_R(s)/s$ approaches $4/15$ from both signs of $s$. The exact
+subtraction $\Pi_R(0)=0$ leaves the physical photon pole intact.

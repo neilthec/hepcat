@@ -41,81 +41,21 @@ struct box {
         auto single=z,both=metric;
         if (b!=zero) {
             const auto c=C(s,b,u,v);
-            const auto moment=plus({A(b),neg(times({half,plus({A(u),A(v)})})),
-                times({sub(b,times({half,plus({u,v,s})})),z}),
-                times({sub(u,b),B(zero,u,b)}),times({sub(v,b),B(zero,v,b)}),
-                times({sub(u,b),sub(v,b),c})});
             single=plus({z,times({b,c})});
-            const auto transverse=times({inv(sub(a.atom("D"),a.integer(2))),
-                                          plus({single,times({inv(s),moment})})});
+            const auto transverse=a.call("LoopC00",{zero,s,zero,b,u,v});
             both=plus({metric,times({b,transverse})});
         }
         if (u==zero || v==zero) return times({inv(plus({u,v})),single});
         return times({inv(u),inv(v),sub(times({plus({u,v}),single}),both)});
     }
 
-    // Coefficients of (1,D0,D1,D2,D3). Dot products are affine in
-    // the inverse denominators. Their products require at most two
-    // cancellations in the metric part of the spin sum.
-    using row=std::array<Id,5>;
-    row diff(row x,const row& y) {
-        for (int i=0;i<5;++i) x[i]=sub(x[i],y[i]);
-        return x;
-    }
-    row scale(Id c,row x) {
-        for (auto& entry:x) entry=times({c,entry});
-        return x;
-    }
     Id metric(bool equal) {
+        // In the translated loop momentum, the chiral brackets pull
+        // out (1-x1)(1-x3). Closing the two remaining insertions
+        // gives the metric moment. Neither step needs dual momenta.
+        if (!equal) return twice(a.call("LoopMixedD",{s,d,u,v,b}));
         const auto d0=a.call("LoopD0",{zero,zero,zero,zero,s,d,u,zero,v,b});
-        const std::array<Id,4> masses{u,zero,v,b};
-        // 4 (p-k,P+k) from the two antisymmetric spinor pairs.
-        if (equal) return twice(plus({times({sub(d,b),d0}),neg(C(s,b,u,v)),neg(C(s,zero,u,v))}));
-        const std::array<Id,4> gap{s,d,s,d};
-        std::array<row,5> moment{};
-        moment[0][0]=d0;
-        for (int i=0;i<4;++i) {
-            const int j=i^2,l=i^1,r=l^2;
-            moment[0][1+i]=moment[1+i][0]=C(gap[l],masses[j],masses[l],masses[r]);
-            for (int k=i+1;k<4;++k) {
-                const int h=k==j?l:j,t=k==r?l:r;
-                moment[1+i][1+k]=moment[1+k][1+i]=B(k==j?gap[l]:zero,masses[h],masses[t]);
-            }
-        }
-        // If the same denominator occurs twice, the remaining
-        // triangle has a linear numerator. Project it along the
-        // two remaining null differences. Its perpendicular part
-        // integrates to zero.
-        for (int i=0;i<4;++i) {
-            const int j=i^2,l=i^1,r=l^2;
-            const auto& f=moment[1+i];
-            const auto t=plus({twice(f[j+1]),neg(f[l+1]),neg(f[r+1]),
-                    times({plus({twice(masses[j]),neg(masses[l]),neg(masses[r])}),f[0]})});
-            moment[i+1][i+1]=plus({f[j+1],times({plus({masses[j],gap[i],neg(masses[i])}),f[0]}),
-                                     times({gap[i],inv(gap[l]),t})});
-        }
-        auto contract=[&](const row& x,const row& y) {
-            std::vector<Id> terms;
-            for (int i=0;i<5;++i) for (int j=0;j<5;++j)
-                if (x[i]!=zero && y[j]!=zero)
-                    terms.push_back(times({x[i],y[j],moment[i][j]}));
-            return a.add(terms);
-        };
-
-        // k = alpha p + beta P + gamma (p-q) + k_perp.
-        // x,y,z denote twice its three scalar products. The mixed
-        // chiral product contracts to 2d(1-alpha)(1+beta) in this
-        // plane. Its trace is 4, fixing the perpendicular piece.
-        const row x{u,one,neg(one),zero,zero},y{sub(b,u),neg(one),zero,zero,one},
-                  z{plus({s,u,neg(v)}),one,zero,neg(one),zero},unit{one,zero,zero,zero,zero};
-        const auto w=plus({s,d}),scale0=times({half,inv(w)});
-        const auto gamma=scale(scale0,diff(diff(x,y),scale(neg(times({d,inv(s)})),z)));
-        const auto alpha=scale(inv(d),diff(y,scale(neg(s),gamma)));
-        const auto beta=scale(inv(d),diff(x,scale(s,gamma)));
-        const auto radial=plus({times({u,d0}),moment[0][1],
-                    neg(times({half,plus({contract(x,alpha),contract(y,beta),contract(z,gamma)})}))});
-        return twice(sub(times({d,contract(diff(unit,alpha),diff(unit,scale(neg(one),beta)))}),
-                         times({s,inv(w),radial})));
+        return twice(plus({times({sub(d,b),d0}),neg(C(s,b,u,v)),neg(C(s,zero,u,v))}));
     }
     Id coefficient(bool crossed,bool right) {
         const auto value=plus({metric(crossed==right),longitudinal()});
