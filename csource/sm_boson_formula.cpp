@@ -302,6 +302,70 @@ vector_triplet_formula sew_vector_triplet(const model& sm,const std::string& spi
     return {spin,sector,expr(tree.id),expr(proper),expr(local.id),expr(a.add({proper,local.id}))};
 }
 
+
+// A null momentum can remain nonzero at equal masses on the complex
+// shell. K=(0,k,ik,0), k=m/2. Let q=p+K, r=-p and p=m 1.
+// X is the spin dyad obtained by a rotation-free boost from rest.
+vector_triplet_formula sew_photon_triplet(const model& sm,const std::string& spin,ew_sector sector) {
+    if (spin.size()!=3 || std::string("tzk").find(spin[0])==spin.npos ||
+        spin.find_first_not_of("xyz",1)!=spin.npos || sector<ew_sector::bosons || sector>ew_sector::full)
+        throw std::invalid_argument("Use photon axes t,z or k (Ward test) and two spin axes x,y,z");
+    Algebra a(&sm.algebra());
+    scope context(a);
+    symbolic_input d(sm,a);
+    const auto m=d.mass("W+"),i=d.imaginary(),half=scalar(.5L);
+    const dyad_entries q{m,m,0,m},r{-m,0,0,-m};
+    auto axis=[&](unsigned j)->dyad_entries {
+        switch (spin[j]) {
+        case 'x': return {0,1,1,0};
+        case 'y': return {0,-i,i,0};
+        case 't': return {1,0,0,1};
+        case 'k': return {0,1,0,0};
+        default: return {1,0,0,-1};
+        }
+    };
+    const auto u=axis(0),y=axis(2);
+    auto x=axis(1);
+    x[0]+=half*x[2];x[3]+=half*x[2];x[1]+=half*half*x[2];
+    const std::array<ends,3> legs{{
+        {"A.+",{0,m,0,0},u},{"W-",{-q[0],-m,0,-q[3]},x},{"W+",{m,0,0,m},y}}};
+    const auto proper=cubic_product(d,legs,{a.integer(0),(m*m).id,(m*m).id},sector);
+    const auto shape=inner(x,y)*(inner(q,u)-inner(r,u))+
+        scalar(2)*(inner(x,r)*inner(y,u)-inner(y,q)*inner(x,u));
+    const auto photon=scalar::get(d.input.vector_triplet("A.+"));
+    const auto tree=photon*shape;
+    auto shift=[&](const char* key){return scalar::get(a.atom(key));};
+    const auto local=tree*(shift("DeltaEOverE")+shift("DeltaWW")+half*shift("DeltaAA"))+
+                     half*d.gz*shape*shift("DeltaZA");
+    auto expr=[&](Id id) {
+        return amp_expression(a,id,{"0",sm.particle("W-").mass,sm.particle("W+").mass});
+    };
+    return {spin,sector,expr(tree.id),expr(proper),expr(local.id),expr(a.add({proper,local.id}))};
+}
+
+
+// Divide out e M once and use three linearly independent projections
+// at k=M/2. Charge normalization of the moments is expanded to first order.
+static_vector_formula sew_static_vector(const model& sm,ew_sector sector) {
+    const auto t=sew_photon_triplet(sm,"tzz",sector);
+    const auto z=sew_photon_triplet(sm,"zxz",sector);
+    const auto x=sew_photon_triplet(sm,"txx",sector);
+    Algebra a(&sm.algebra());
+    scope context(a);
+    symbolic_input d(sm,a);
+    const auto unit=scalar::get(d.input.vector_triplet("A.+"))*d.mass("W+");
+    auto read=[&](const vector_triplet_formula& f) {
+        return scalar::get(validation_detail::import_expression(a,f.loop))/unit;
+    };
+    const auto f1=scalar(-.5L)*read(t),f2=scalar(2)*read(z);
+    const auto f3=f2-scalar(9)*f1-scalar(4)*read(x);
+    const auto dm=f2-scalar(2)*f1;
+    auto expr=[&](scalar x) {
+        return amp_expression(a,x.id,{"0",sm.particle("W-").mass,sm.particle("W+").mass});
+    };
+    return {sector,expr(f1),expr(f2),expr(f3),expr(dm),expr(f3-dm)};
+}
+
 struct boson_formula::data {
     model sm;
     Algebra a;

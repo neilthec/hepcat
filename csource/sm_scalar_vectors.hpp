@@ -22,6 +22,20 @@ struct vector_triplet_formula {
 // Z at rest. The outgoing W- moves along +z and W+ along -z.
 vector_triplet_formula sew_vector_triplet(const model&,const std::string& spin,
                                           ew_sector=ew_sector::full);
+// Photon at a nonzero complex null transfer between massive vector poles.
+vector_triplet_formula sew_photon_triplet(const model&,const std::string& spin,
+                                         ew_sector=ew_sector::full);
+// Corrections only. The tree values are (1,2,0) and (2,-1).
+struct static_vector_formula {
+    ew_sector sector;
+    amp_expression f1,f2,f3,dipole,quadrupole;
+};
+struct static_vector_result {
+    ct_value f1,f2,f3,dipole,quadrupole;
+};
+static_vector_formula sew_static_vector(const model&,ew_sector=ew_sector::full);
+static_vector_result evaluate_static_vector(const static_vector_formula&,const model&,ew_inputs);
+void write_static_vector_spinas(const model&,const std::filesystem::path&);
 struct scalar_vector_result {
     ct_value proper,shift,total;
 };

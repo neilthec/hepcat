@@ -497,12 +497,21 @@ void sm(const std::string& path,const std::string& what,const std::string& fmt) 
         if(name=="ct") return print(end.counterterm,fmt);
         throw std::invalid_argument("Choose tree, vertex, momentum or ct");
     }
-    if (field=="ZWW") {
+    if (field=="AWW" && part.find('.')==std::string::npos) {
+        const auto f=sew_static_vector(table);
+        if (part=="f1") return compact(f.f1,fmt);
+        if (part=="f2") return compact(f.f2,fmt);
+        if (part=="f3") return compact(f.f3,fmt);
+        if (part=="dipole") return compact(f.dipole,fmt);
+        if (part=="quadrupole") return compact(f.quadrupole,fmt);
+        throw std::invalid_argument("Choose f1, f2, f3, dipole or quadrupole");
+    }
+    if (field=="ZWW" || field=="AWW") {
         std::istringstream source(part);
         std::string spin,kind;
         if (!std::getline(source,spin,'.') || !std::getline(source,kind))
-            throw std::invalid_argument("Use ZWW.zLL.loop or ZWW.xLy.proper");
-        const auto f=sew_vector_triplet(table,spin);
+            throw std::invalid_argument("Use ZWW.zLL.loop or AWW.txx.proper");
+        const auto f=field=="ZWW"?sew_vector_triplet(table,spin):sew_photon_triplet(table,spin);
         if (kind=="tree") return compact(f.tree,fmt);
         if (kind=="proper") return compact(f.proper,fmt);
         if (kind=="ct") return compact(f.shift,fmt);

@@ -34,7 +34,7 @@ L dimension(L x) {
 void compare(const char* test,L a,L b,R typical) {
     for (auto part:{&L::uv,&L::double_pole,&L::ir,&L::finite}) {
         const R scale=std::max({typical,std::abs(a.*part),std::abs(b.*part)});
-        const R error=std::abs(a.*part-b.*part)/scale;
+        const R error=scale==0 && a.*part==b.*part ? 0 : std::abs(a.*part-b.*part)/scale;
         if (!(error<3.e-9L)) {
             std::cerr<<test<<" got "<<a.*part<<" expected "<<b.*part
                      <<" scaled difference "<<error<<'\n';
@@ -146,6 +146,31 @@ int main() try {
     bubble();
     const R h=173.L*173,w=80.419L*80.419L,z=91.188L*91.188L;
     for (R mu:{91.188L,182.376L}) {
+        // The two external chords can be independent even with zero Gram.
+        // Check every choice of the coincident-invariant pair, both the
+        // soft endpoint and the open and closed cuts.
+        for (auto [a,b]:{std::pair<R,R>{w,0},{25,4},{w,z},{h,9},{9,h},{9,0}}) {
+            list s{0,w,w},m{a,a,b};
+            for (int j=0;j<3;++j) {
+                contractions(s,m,mu);
+                cubic(s,m,mu);
+                std::rotate(s.begin(),s.begin()+1,s.end());
+                std::rotate(m.begin(),m.begin()+1,m.end());
+            }
+        }
+        // s far smaller than both equal internal masses. There is
+        // no usable forward recurrence in 1/s in this limit.
+        const auto heavy=tensor_moments({0,1.e-11L,1.e-11L},{w,w,w},mu,7);
+        compare("heavy seventh chord",heavy.at({0,7,0,0}),{0,0,0,1/(72*w)},1/w);
+        compare("heavy third metric",heavy.at({3,0,1,0}),
+                {-w*w/96,0,0,-w*w/96*(std::log(mu*mu/w)+1.5L)},w*w/96);
+        const auto soft=tensor_moments({0,w,w},{w,w,0},mu,7);
+        compare("soft triangle",soft.at({0,0,0,0}),
+                {0,0,1/(2*w),std::log(mu*mu/w)/(2*w)},1/w);
+        compare("soft seventh chord",soft.at({0,7,0,0}),
+                {0,0,0,1/(56*w)},1/w);
+        compare("soft seventh spectator",soft.at({0,0,7,0}),
+                {0,0,-1/(2*w),-(std::log(mu*mu/w)/2+363.L/140)/w},1/w);
         cubic({-12000,-8000,-9000},{w,z,h},mu);
         cubic({w,w,250000},{h,25,h},mu);
         cubic({w,w,562500},{0,1,0},mu);

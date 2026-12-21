@@ -226,13 +226,26 @@ ct_value evaluate_pair_nlo_expression(const amp_expression& formula,const model&
     return evaluate_tensor_expression(formula,sm,in,s,z,{});
 }
 
-template<class Formula>
-static scalar_vector_result evaluate_three_poles(const Formula& f,const model& sm,ew_inputs in,R s) {
-    const auto sub=electroweak(sm,in).on_shell(f.sector);
-    const std::map<std::string,ew_term> shifts{
+static std::map<std::string,ew_term> three_pole_shifts(const model& sm,ew_inputs in,ew_sector sector) {
+    const auto sub=electroweak(sm,in).on_shell(sector);
+    return {
         {"DeltaWeak",sub.weak},{"DeltaCosine",sub.cosine},{"DeltaAZ",sub.az},
+        {"DeltaEOverE",sub.charge},{"DeltaAA",sub.aa},{"DeltaZA",sub.za},
         {"DeltaZh",sub.hh},{"DeltaWW",sub.ww},{"DeltaZZ",sub.zz},{"DeltaV",sub.vev},
         {"DeltaMZ2",sub.mz2},{"DeltaMW2",sub.mw2}};
+}
+
+static_vector_result evaluate_static_vector(const static_vector_formula& f,const model& sm,ew_inputs in) {
+    const auto shifts=three_pole_shifts(sm,in,f.sector);
+    auto result=[&](const amp_expression& x) {
+        return evaluate_tensor_expression(x,sm,in,in.mw*in.mw,0,shifts);
+    };
+    return {result(f.f1),result(f.f2),result(f.f3),result(f.dipole),result(f.quadrupole)};
+}
+
+template<class Formula>
+static scalar_vector_result evaluate_three_poles(const Formula& f,const model& sm,ew_inputs in,R s) {
+    const auto shifts=three_pole_shifts(sm,in,f.sector);
     const auto result=[&](const amp_expression& x) {
         return evaluate_tensor_expression(x,sm,in,s,0,shifts);
     };
