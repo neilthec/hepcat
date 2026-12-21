@@ -134,7 +134,7 @@ struct symmetric_product {
             std::vector<Id> values(2*index[0],a.integer(-1));
             for (unsigned i=1;i<=shifts.size();++i)
                 values.insert(values.end(),index[i],a.integer(i));
-            if (values.size()>7) throw std::domain_error("Tensor rank exceeds seven");
+            if (values.size()>8) throw std::domain_error("Tensor rank exceeds eight");
             if (values.size()<2) values.resize(2,a.integer(0));
             values.insert(values.end(),args.begin(),args.end());
             Id product=a.call(shifts.size()==1?"LoopPairB":shifts.size()==2?"LoopPairC":"LoopPairD",values);

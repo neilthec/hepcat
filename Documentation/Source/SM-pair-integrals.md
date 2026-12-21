@@ -121,3 +121,20 @@ before accepting the moments. Only the imaginary parts of the finite
 coefficients change. Pole coefficients and real parts are untouched.
 The [massive weak example](SM-pair-weak-box.md) includes a comparison
 with binary128 reference integrals and MadLoop.
+
+## Four massive spin sums
+
+The largest supported symmetric tensor degree is eight. A cycle with
+four longitudinal vector spin sums can require all eight entries.
+Each metric pair counts twice. Both numerical entry points initialize
+the same integral library with that limit, irrespective of call order.
+
+For a check with equal masses squared $w$ and lightlike external legs,
+the pole of the coefficient with four metric pairs is
+\[
+ \frac{1}{32}\int_{x_i\geq0}d^4x\,
+ \delta(1-\sum x_i)(w-sx_0x_2-tx_1x_3)^2 .
+\]
+The regression integrates each simplex monomial exactly, on both sides
+of the massive threshold. It also checks the eighth chord of a triangle
+at small invariant, where the numerical recurrence would lose precision.

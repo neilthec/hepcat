@@ -187,7 +187,7 @@ static ct_value evaluate_tensor_expression(const amp_expression& formula,const m
         const int n=head=="LoopPairB"?2:head=="LoopPairC"?3:4;
         const int offset=int(args.size())-n*(n+1)/2;
         const int split=offset+n*(n-1)/2;
-        if (offset<2 || offset>7) throw std::invalid_argument("Malformed tensor rank");
+        if (offset<2 || offset>8) throw std::invalid_argument("Malformed tensor rank");
         std::vector<R> key(args.begin()+offset,args.end());
         const auto& c=[&]() -> const pair_laurent& {
             if (offset>2) {

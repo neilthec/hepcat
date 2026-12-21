@@ -16,7 +16,7 @@ subroutine hepcat_pair_init() bind(C)
   use collier
   use hepcat_pair_precision
   implicit none
-  call Init_cll(7,7,'')
+  call Init_cll(7,8,'')
   call SwitchOffErrStop_cll()
   call SetMode_cll(1)
   call SetReqAcc_cll(accuracy)

@@ -164,6 +164,18 @@ int main() try {
         compare("heavy seventh chord",heavy.at({0,7,0,0}),{0,0,0,1/(72*w)},1/w);
         compare("heavy third metric",heavy.at({3,0,1,0}),
                 {-w*w/96,0,0,-w*w/96*(std::log(mu*mu/w)+1.5L)},w*w/96);
+        // Check the highest chord and trace independently. For the box,
+        // the pole of four metric pairs is the integral of F^2/32 over
+        // the unit simplex, F=w-s x0 x2-t x1 x3.
+        const auto eighth=tensor_moments({0,1.e-11L,1.e-11L},{w,w,w},mu,8);
+        compare("heavy eighth chord",eighth.at({0,8,0,0}),{0,0,0,-1/(90*w)},1/w);
+        for (R s:{-5000.L,90000.L}) {
+            const R t=-8000.L;
+            const auto box=tensor_moments({0,0,0,0,s,t},{w,w,w,w},mu,8);
+            const auto p=box.at({4,0,0,0});
+            const R pole=(w*w/6-w*(s+t)/60+(4*(s*s+t*t)+2*s*t)/5040)/32;
+            compare("four metric pairs",{p.uv,p.double_pole,p.ir,0},{pole,0,0,0},pole);
+        }
         const auto soft=tensor_moments({0,w,w},{w,w,0},mu,7);
         compare("soft triangle",soft.at({0,0,0,0}),
                 {0,0,1/(2*w),std::log(mu*mu/w)/(2*w)},1/w);
