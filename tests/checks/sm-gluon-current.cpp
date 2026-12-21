@@ -151,19 +151,28 @@ int main(int argc,char** argv) {
                 expected.emplace_back(u,v);
             }
             check(points.size()==6,"Incomplete collinear test");
+            points.emplace_back(500,1);
+            points.emplace_back(500,-1);
 #ifdef CHECK_SPINAS_GLUON_CURRENT
             const auto close=gluon_current_project::evaluate(sm,pair,points);
 #else
             const auto close=evaluate_gluon_current(sm,pair,points,in,alpha);
 #endif
             R largest=0;
-            for (unsigned i=0;i<points.size();++i) {
+            for (unsigned i=0;i<expected.size();++i) {
                 const auto v=close.at(i).antisymmetric.linear.at("xxty");
                 const auto err=std::abs(v-expected[i]);
                 check(err<2.e-8L*std::abs(expected[i]),"Forward or backward axial current mismatch");
                 largest=std::max(largest,err);
             }
-            std::cout<<"Six signed near-collinear gZ checks, largest absolute error "<<largest<<std::endl;
+            const auto right=close.at(6).antisymmetric.linear.at("xxty");
+            const auto left=close.at(7).antisymmetric.linear.at("xxty");
+            check(std::abs(right)>.1L && std::abs(right+left)<1.e-7L*std::abs(right),
+                  "Collinear gZ exchange symmetry failed");
+            for (const auto& projection:{&close.at(6),&close.at(7)})
+                check(std::isfinite(projection->averaged()),"Nonfinite endpoint spin sum");
+            std::cout<<"Six signed near-collinear gZ checks, largest absolute error "<<largest
+                     <<", endpoint exchange residual "<<std::abs(right+left)<<std::endl;
         }
         for (std::size_t i=0;i<grid.size();++i) {
             const auto& pt=samples.at(i);

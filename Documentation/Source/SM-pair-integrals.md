@@ -152,3 +152,56 @@ The integral backend already converts to the convention with
 `(4 pi)^epsilon / Gamma(1-epsilon)` removed. Adding another finite
 normalization shift would count it twice. Run the `sm_tensor_laurent`
 CTest for an analytic check of the massless integrals and spin factors.
+
+## Collinear four-point integrals
+
+When three external particles are massless and the four internal
+squared masses have the same positive value \(m^2\), a collinear
+configuration need not make the integral singular. The momentum
+basis used to solve for its coefficients can still become singular.
+For ranks up to four, HEPCAT integrates the moments directly in
+this region. This calculation uses a Fortran real kind with at least
+32 decimal digits for the divided differences, independently of the
+precision of the installed tensor provider.
+
+Rotate the parameters so that \(h=s_{30}\) is the only possibly
+nonzero external square. Put \(s=s_{02}\) and \(t=s_{13}\). The
+polynomial in the integral is
+\[
+ \Delta=m^2-s x_0 x_2-t x_1 x_3-h x_0 x_3-i0,\qquad
+ \sum_j x_j=1 .
+\]
+With \(g=0,1,2\) contracted pairs the finite weights are
+\(1/\Delta^2,-1/(2\Delta),\log(\mu^2/\Delta)/4\), respectively.
+Each occurrence of the \(j\)th shift supplies another \(-x_j\).
+The last weight also contributes a UV coefficient \(1/24\)
+after integration.
+
+* Near \(t=0\), set \(x_0=u\). Divide the other three parameters by
+  \(1-u\). At fixed \(u\), omitting the term \(-t x_1 x_3\) leaves
+  an affine function on a triangle. Interchanging the chord labels
+  treats \(s=0\) in the same way.
+* Near \(s+t=h\), put \(x_0=u v,\ x_1=u(1-v),\
+  x_2=(1-u)(1-w),\ x_3=(1-u)w\). The polynomial becomes
+  \(m^2-u(1-u)(sv+tw)-(h-s-t)x_0 x_3-i0\).
+
+The affine part can be integrated over the triangle or the square
+using divided differences of primitives of the three weights.
+Repeated nodes implement the powers of the parameters. Near
+coincident nodes we use the convergent logarithm or inverse-power
+series. For a displacement \(\delta=t\) or \(h-s-t\) with
+\(|\delta|\leq 0.0003m^2\) we retain the correction by expanding
+the weight through at most fourth order in \(\delta x_i x_j\).
+The external momenta stay at their requested values. The remaining
+integration pairs \(u\) and \(1-u\) and continues
+\(u=v+i v(1-2v)\) on \(0<v<1/2\). Successive quadratures must
+agree or the integral is reported as unresolved. Exactly on a
+two-particle threshold we leave the physical cut to the ordinary
+integral provider. Massless internal lines and higher ranks do
+not use this expansion.
+
+The regression integrates the original three-dimensional simplex
+independently at spacelike and coincident momenta. It checks the
+signs, the UV coefficient, nonzero displacements and the rotation of
+the labels. The three-gluon example tests the continuation to a
+physical channel.

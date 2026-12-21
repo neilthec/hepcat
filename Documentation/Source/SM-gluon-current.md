@@ -91,7 +91,10 @@ with the shifts ordered so the corresponding squared difference is
 end can have a nonzero two-gluon residue and keeps its physical link.
 
 The regression checks the axial triangle right at both collinear
-endpoints. For the full amplitude, the tensor library requires an
-open angle. The separate near-collinear grid checks the complete
+endpoints. For vector and axial ends the
+[direct box integral](SM-pair-integrals.md#collinear-four-point-integrals)
+also permits exact forward and backward scattering with massive quarks.
+For a scalar end use an open angle to avoid a physical pole.
+The separate near-collinear grid checks the complete
 antisymmetric coefficient, including the box, against the signed
 Feynman result in both HEPCAT and the SPINAS project.

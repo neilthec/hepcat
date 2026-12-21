@@ -217,7 +217,11 @@ static moment_detail::tensor_laurent evaluate_tensor_laurent(const moment_detail
         if (offset<2 || offset>8) throw std::invalid_argument("Malformed tensor rank");
         std::vector<R> key(args.begin()+offset,args.end());
         const auto& c=[&]() -> const pair_laurent& {
-            if (offset>2) {
+            // At a collinear end keep one table for all contractions,
+            // including the scalar. These massive box moments are regular.
+            const bool endpoint=n==4 && std::abs(z)==1 && args[split]>0 &&
+                std::all_of(args.begin()+split,args.end(),[&](R m){return m==args[split];});
+            if (offset>2 || endpoint) {
                 pair_indices index{};
                 int i=0;
                 while (i+1<offset && args[i]==-1 && args[i+1]==-1) {
@@ -225,14 +229,16 @@ static moment_detail::tensor_laurent evaluate_tensor_laurent(const moment_detail
                     ++index[0];
                 }
                 for (;i<offset;++i) {
+                    if (offset==2 && args[i]==0) continue;
                     if (!(args[i]>=1 && args[i]<n && args[i]==std::floor(args[i])))
                         throw std::invalid_argument("Malformed symmetric tensor index");
                     ++index[unsigned(args[i])];
                 }
                 auto& t=higher[key];
-                if (t.rank<unsigned(offset))
+                const unsigned rank=endpoint?std::max(4u,unsigned(offset)):unsigned(offset);
+                if (t.rank<rank)
                     t=tensor_moments({args.begin()+offset,args.begin()+split},
-                                     {args.begin()+split,args.end()},in.scale,unsigned(offset));
+                                     {args.begin()+split,args.end()},in.scale,rank);
                 return t.at(index);
             }
             if (args[0]<-1 || args[0]>=n || args[1]<-1 || args[1]>=n ||

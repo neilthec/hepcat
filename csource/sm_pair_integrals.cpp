@@ -2,6 +2,7 @@
 #include "collier_lock.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -167,6 +168,56 @@ int null_pair(const std::vector<real>& s,const std::vector<real>& m) {
     }
     return -1;
 }
+
+extern "C" int hepcat_collinear_box(real,real,real,real,real,real,int,int,const int*,real*);
+
+// With three null legs and equal internal masses the three collinear
+// surfaces are s=0, t=0, s+t=h. Rotate the simplex parameters with
+// the invariants. The spin matrices keep their actual external momenta.
+std::optional<pair_moments> collinear_box(const std::vector<real>& v,
+        const std::vector<real>& m,real mu,unsigned rank) {
+    if (rank>4 || m.size()!=4 || !(m[0]>0) || m[1]!=m[0] || m[2]!=m[0] || m[3]!=m[0] ||
+        std::count(v.begin(),v.begin()+4,0.L)<3) return {};
+    unsigned start=0;
+    for (unsigned i=0;i<4;++i) if (v[i]) start=(i+1)%4;
+    const real h=v[(start+3)%4];
+    real s=v[4+(start%2)],t=v[5-(start%2)];
+    int inv[4];
+    for (unsigned j=0;j<4;++j) inv[(j+start)%4]=int(j);
+    if (std::abs(s)<std::abs(t)) {
+        std::swap(s,t);
+        for (auto& j:inv) j=3-j;
+    }
+    const int chart=std::abs(t)<=std::abs(h-(s+t))?1:2;
+    const real delta=chart==1?t:h-(s+t);
+    if (std::abs(delta)>.0003L*m[0]) return {};
+    // A two-particle threshold is not an artificial Gram zero.
+    for (real x:{s,t,h}) if (x==4*m[0]) return {};
+    const unsigned width=rank+1,stride=rank/2+1;
+    pair_moments out{4,rank,{}};
+    out.values.resize(stride*width*width*width);
+    real buf[2*3*5*5*5]{};
+    const real scale=std::max({m[0],std::abs(s),std::abs(t),std::abs(h)});
+    for (int order:{16,24,36,52}) {
+        if (!hepcat_collinear_box(s,t,h,m[0],mu,delta,order,chart,inv,buf))
+            throw std::domain_error("Invalid box quadrature");
+        bool stable=true;
+        for (unsigned k=0;k<=rank;++k) for (unsigned j=0;j+k<=rank;++j)
+            for (unsigned i=0;i+j+k<=rank;++i) for (unsigned g=0;2*g+i+j+k<=rank;++g) {
+                const auto p=buf+2*(g+3*(i+5*(j+5*k)));
+                const complex value(p[0],p[1]);
+                auto& dst=out.values[g+stride*(i+width*(j+width*k))];
+                const real base=g==2?1:g==1?1/scale:1/scale/scale;
+                if (!std::isfinite(std::abs(value)))
+                    throw std::domain_error("Nonfinite collinear box integral");
+                if (std::abs(dst.finite-value)>5.e-13L*std::max(base,std::abs(value))) stable=false;
+                dst.finite=value;
+                if (g==2) dst.uv=1.L/24;
+            }
+        if (order>16 && stable) return out;
+    }
+    throw std::domain_error("Collinear box integral did not converge");
+}
 } // namespace
 
 const pair_laurent& pair_moments::at(pair_indices a) const {
@@ -192,6 +243,7 @@ pair_moments tensor_moments(const std::vector<long double>& s,const std::vector<
                 out.values[g+(rank/2+1)*(x+(rank+1)*y)]=c.coefficient(g,x,y);
         return out;
     }
+    if (auto box=collinear_box(s,m2,mu,rank)) return std::move(*box);
     std::vector<long double> v(size*8);
     {
         const auto lock=integrals::lock_collier(hepcat_pair_init);
@@ -225,6 +277,22 @@ pair_tensor pair_integrals(const std::vector<long double>& s,
         }
         if (cubic_triangle)
             for (unsigned j=0;j<=3;++j) a.cubic[j]=c.coefficient(0,3-j,j);
+        return a;
+    }
+    if (auto box=collinear_box(s,m2,mu,2)) {
+        pair_tensor a{};
+        a.scalar=box->at({});
+        a.metric=box->at({1});
+        for (unsigned i=0;i<3;++i) {
+            pair_indices f{};
+            ++f[1+i];
+            a.vector[i]=box->at(f);
+            for (unsigned j=0;j<3;++j) {
+                ++f[1+j];
+                a.tensor[i][j]=box->at(f);
+                --f[1+j];
+            }
+        }
         return a;
     }
     // Each independent coefficient occupies four complex slots. The

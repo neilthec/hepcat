@@ -17,8 +17,12 @@ std::vector<gluon_current_point> evaluate_gluon_current(const model& sm,const st
         std::vector<moment_detail::tensor_event> points;
         for (auto i=start;i<std::min(start+4,grid.size());++i) {
             const auto [e,z]=grid[i];
-            if (!(e>threshold && std::isfinite(e) && std::abs(z)<1))
-                throw std::invalid_argument("Expected an open two-body point");
+            // With three on-shell gluons a scalar end can retain
+            // a massless exchange. The conserved vector and axial
+            // currents have already canceled the corresponding link.
+            if (!(e>threshold && std::isfinite(e) &&
+                  (std::abs(z)<1 || (std::abs(z)==1 && sm.particle(pair=="gA"?"A.+":pair.substr(1)).spin2==2))))
+                throw std::invalid_argument("Expected a physical two-body point away from exchange poles");
             points.emplace_back(sm,in,e*e,z,alpha);
         }
         for (char a:axes[0]) for (char b:axes[1]) for (char c:axes[2]) for (char d:axes[3]) {

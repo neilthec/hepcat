@@ -2,6 +2,7 @@
 // without using any amplitude. All identities are checked as Laurent series.
 #include "sm_pair_integrals.hpp"
 #include "sm_four_integral.hpp"
+#include "loop_integral.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -120,6 +121,40 @@ void cubic(list s,list m,R mu) {
 
 // Separate tensor coefficients from COLLIER versus the direct null
 // integrals. Approach s+d=0 from the physical side in both crossings.
+// Integrate over an undeformed simplex for spacelike data. No reduction,
+// tensor provider, angular limit or divided differences in this check.
+void collinear_moments() {
+    const auto nodes=hepcat::loop_sewing::integral::unit_rule(16);
+    const R m=4,mu=3;
+    for (list s:{list{0,0,0,-2,-5,0},list{0,0,0,-2,-.0007L,-5},
+                 list{0,0,0,-7,-3,-4},list{0,-7.0004L,0,0,-4,-3},
+                 list{-1,0,0,0,0,-3},list{0,0,0,0,0,0}}) {
+        const auto box=tensor_moments(s,list(4,m),mu,4);
+        const auto low=pair_integrals(s,list(4,m),mu);
+        compare("collinear D",box.at({}),low.scalar,1/(m*m));
+        compare("collinear D00",box.at({1}),low.metric,1/m);
+        for (unsigned g=0;g<=2;++g) for (unsigned a=0;a+2*g<=4;++a)
+        for (unsigned b=0;a+b+2*g<=4;++b) for (unsigned c=0;a+b+c+2*g<=4;++c) {
+            R sum=0;
+            for (auto [u,x]:nodes) for (auto [v,y]:nodes) for (auto [w,z]:nodes) {
+                const R p=u,q=(1-u)*v,r=(1-u)*(1-v)*w,t=(1-u)*(1-v)*(1-w);
+                const R d=m-p*q*s[0]-q*r*s[1]-r*t*s[2]-t*p*s[3]-p*r*s[4]-q*t*s[5];
+                const R f=g==0?1/(d*d):g==1?-1/(2*d):std::log(mu*mu/d)/4;
+                sum+=x*y*z*(1-u)*(1-u)*(1-v)*f*std::pow(-q,int(a))*
+                         std::pow(-r,int(b))*std::pow(-t,int(c));
+            }
+            const auto value=box.at({g,a,b,c});
+            if (std::abs(value.finite-sum)>5.e-12L*std::abs(sum)) {
+                std::cerr<<"D "<<g<<" "<<a<<b<<c<<" "<<s[4]<<" "<<s[5]
+                         <<" "<<s[3]<<" got "<<value.finite<<" direct "<<sum
+                         <<" diff "<<std::abs(value.finite-sum)<<'\n';
+                throw std::runtime_error("Independent collinear quadrature disagrees");
+            }
+            compare("collinear D moments",value,{g==2?1.L/24:0,0,0,sum},std::abs(sum));
+        }
+    }
+}
+
 void null_moments() {
     const R mu=91;
     for (auto [u,v,b]:std::vector<std::array<R,3>>{{8100,8100,0},{6400,6400,30000},
@@ -162,6 +197,7 @@ void reject() {
 } // namespace
 
 int main() try {
+    collinear_moments();
     reject();
     bubble();
     null_moments();
