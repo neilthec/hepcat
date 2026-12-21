@@ -474,6 +474,10 @@ class formatter {
                 return {"("+label+"_{"+render(n.args[0]).text+"})_{"+
                     render(n.args[1]).text+render(n.args[2]).text+"}"};
             }
+            if (tex && count==5 && n.head=="LoopStatic")
+                return {"J_{"+render(n.args[0]).text+","+render(n.args[1]).text+"}\\left("+
+                        render(n.args[2]).text+","+render(n.args[3]).text+","+
+                        render(n.args[4]).text+"\\right)"};
             if (tex && count==2 && n.head=="LoopSimplex")
                 return {"\\int_{\\Delta_{"+render(n.args[0]).text+"}}\\! [dx]\\,\\left("+
                         render(n.args[1]).text+"\\right)"};

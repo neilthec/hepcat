@@ -62,6 +62,7 @@ add_library(hepcat_sm_loop higgs_triangle.cpp higgs_top.cpp higgs_vector.cpp
     sm_gluon_loop.cpp sm_gluon_box.cpp sm_dipoles.cpp
     sm_higgs_formula.cpp sm_boson_formula.cpp
     sm_mixed_two.cpp sm_gluon_cut.cpp sm_two_point_spinas.cpp
+    sm_static_moment.cpp sm_static_spinas.cpp
     sm_three_zero.cpp sm_three_zero_spinas.cpp
     sm_decay_selection.cpp sm_neutral_decay_spinas.cpp sm_decay_current.cpp sm_decay_current_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)
@@ -436,7 +437,7 @@ if(BUILD_TESTING)
     target_link_libraries(test_sm_ew PRIVATE hepcat_sm_loop)
     add_test(NAME sm_ew_example COMMAND hepcat-sm-loop "${HEPCAT_TEST_MODELS}" ew)
     add_test(NAME sm_ew COMMAND test_sm_ew "${HEPCAT_TEST_MODELS}" "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
-    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current radiative-higgs three-zero)
+    foreach(t mixed-two gluon-cut gluon-quark-vacuum decay-selection neutral-decay decay-current radiative-higgs three-zero static-moment)
         string(REPLACE "-" "_" name "sm_${t}")
         add_executable(test_${name} "../tests/checks/sm-${t}.cpp")
         target_link_libraries(test_${name} PRIVATE hepcat_sm_loop)
@@ -454,6 +455,8 @@ if(BUILD_TESTING)
             --madloop "${decay_checks}/charged-decay-madloop" "${group}")
     endforeach()
     add_test(NAME sm_decay_selection COMMAND test_sm_decay_selection "${HEPCAT_TEST_MODELS}")
+    add_test(NAME sm_static_moment COMMAND test_sm_static_moment "${HEPCAT_TEST_MODELS}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/static-magnetic-reference/reference.csv")
     add_test(NAME sm_three_zero COMMAND test_sm_three_zero "${HEPCAT_TEST_MODELS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks")
     add_test(NAME sm_neutral_decay COMMAND test_sm_neutral_decay "${HEPCAT_TEST_MODELS}"
@@ -470,6 +473,9 @@ if(BUILD_TESTING)
         add_test(NAME sm_decay_current_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-decay-current-spinas.cmake")
+        add_test(NAME sm_static_moment_spinas COMMAND ${CMAKE_COMMAND}
+            "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
+            "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-static-moment-spinas.cmake")
         add_test(NAME sm_three_zero_spinas COMMAND ${CMAKE_COMMAND}
             "-DHEPCAT_BUILD=${CMAKE_BINARY_DIR}" "-DEXPORTER=$<TARGET_FILE:hepcat-sm-loop>"
             "-DSPINAS_ROOT=${SPINAS_ROOT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-three-zero-spinas.cmake")
