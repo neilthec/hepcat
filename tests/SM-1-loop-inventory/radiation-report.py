@@ -14,7 +14,7 @@ import argparse
 from collections import Counter
 import csv
 import json
-from math import fsum, hypot, isclose, isfinite, pi, sqrt
+from math import fsum, hypot, isclose, isfinite, log, pi, sqrt
 from pathlib import Path
 import sys
 
@@ -182,9 +182,41 @@ def check_jets(ref, data, out):
     events = read_table(ref/'events.csv', ',')
     require(len(events) == out['angles'] == len({r['cosine'] for r in events}),
             'incomplete jet angular scan')
-    peak = max(number(r,'max_error_over_B') for r in events)
+    control = read_table(ref/'averaged.csv', ',')
+    n = len(events)
+    require(len(control)==n and n>=2 and n%2==0, 'missing paired jet samples')
+    cut = data['abs_cos_max']
+    energy, scale = data['energy_GeV'], data['model']['scale']
+    norm = data['model']['alpha_s']/(2*pi)
+    peak, poles, weights = 0., 0., []
+    for j,(hc,mg) in enumerate(zip(events,control)):
+        z = number(hc,'cosine')
+        require(0<=z<cut and j//2<=z/(1-z)*(n//2)*(1-cut)/cut<j//2+1 and
+                z==number(mg,'cosine') and number(hc,'energy')==number(mg,'energy')==energy
+                and isclose(number(mg,'mu'),scale,rel_tol=1.e-12),'jet grid mismatch')
+        born = number(mg,'born')
+        require(born>0 and number(hc,'born')>0, 'nonpositive jet Born contribution')
+        delta = max(abs(number(hc,k)-number(mg,l)) for k,l in
+                    zip(('born','virt','pole','double'),('born','re','ir_re','ir2_re')))/born
+        require(isclose(delta,number(hc,'max_error_over_B'),abs_tol=1.e-16),
+                'inconsistent four-gluon point comparison')
+        peak = max(peak, delta)
+        # After adding the two beam and two final-state terms, the logs
+        # of the soft slicing cutoff drop out of the single pole.
+        t,u = (1-z)/2,(1+z)/2
+        angular = 6*((1+u*u)*log(t)+(1+t*t)*log(u))/(1+t*t+u*u)
+        c1 = norm*(22-angular+24*log(scale/energy))
+        for v,p1,p2 in [(hc,'pole','double'),(mg,'ir_re','ir2_re')]:
+            poles = max(poles,abs(number(v,p1)/number(v,'born')+c1),
+                        abs(number(v,p2)/number(v,'born')+12*norm))
+        weights.append(number(mg,'re')*(1-z)**2/(1-cut))
+    out['max_pole_over_born'] = poles
     require(peak < 2.e-8 and isclose(peak, number(virt,'max_error_over_B'), abs_tol=1.e-16),
             'four-gluon virtual check failed')
+    err = sqrt(fsum((a-b)**2 for a,b in zip(weights[::2],weights[1::2])))/n
+    require(isclose(fsum(weights)/n,number(virt,'mean'),rel_tol=1e-10,abs_tol=1e-12)
+            and isclose(err,number(virt,'error'),rel_tol=1e-10,abs_tol=1e-12),
+            'inconsistent jet angular integral')
     require(0 < real['accepted'] <= real['draws'] == out['angles']*out['real_per_angle'],
             'missing resolved event checks')
     phase = 389379338.*data['abs_cos_max']/(32*pi*data['energy_GeV']**2)

@@ -90,8 +90,8 @@ class RadiationReports(unittest.TestCase):
                                      'SM-1-loop-inventory/radiation-survey.py'))
         rows = [survey['benchmark_settings'](i,*row)
                 for i,row in enumerate(survey['families']())]
-        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:127,64:45})
-        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:189,64:5,128:3})
+        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:47})
+        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:163,64:31,128:3})
         self.assertEqual(sum('jet_draws' in r for r in rows), 1)
         for r in rows:
             self.assertNotEqual(r['reference_seed'],r['seed'])
@@ -171,18 +171,30 @@ class RadiationReports(unittest.TestCase):
 
     def test_four_gluons_require_diagnostics(self):
         for folder in (self.host,self.ref):
-            (folder/'inputs.json').write_text(json.dumps(dict(self.data,legs=['G']*4,masses=[0.]*4,seed=11)))
+            (folder/'inputs.json').write_text(json.dumps(dict(self.data,legs=['G']*4,masses=[0.]*4,seed=11,
+                                                model=dict(scale=500,alpha_s=.1))))
         self.host_rates('G G -> G G',shared=2.)
         def check():
             return TOOLS['check'](118,'fourgluon','G G G G',self.host,self.ref,self.args)
         self.assertEqual(check()[0]['status'],'MISSING')
         phase=389379338.*.8/(32*TOOLS['pi']*500**2)
-        table(self.ref/'events.csv', 'cosine max_error_over_B', [(.1,1.e-12),(.7,1.e-12)])
+        from math import log, pi
+        events,control = [],[]
+        for z,weight in [(.1,-1),(.7,1)]:
+            t,u = (1-z)/2,(1+z)/2
+            p1 = .1/(2*pi)*(6*((1+u*u)*log(t)+(1+t*t)*log(u))/(1+t*t+u*u)-22)
+            p2 = -.6/pi
+            row = [500.,z,1.,weight*.2/(1-z)**2,p1,p2]
+            events.append(row+[0.])
+            control.append(row+[500.])
+        fields = 'energy cosine born virt pole double max_error_over_B'
+        table(self.ref/'events.csv',fields,events)
+        table(self.ref/'averaged.csv','energy cosine born re ir_re ir2_re mu',control)
         table(self.ref/'rates.tsv','value_pb error_pb angles real_per_angle seed',
               [(-50.,phase,2,10,12)])
         diag=dict(real=dict(born=1.,hard=1.,unresolved=-2.-50./phase,error=0.,
                             accepted=17,draws=20,max_real_relative=3.e-12),
-                  virtual=dict(mean=0.,error=1.,max_error_over_B=1.e-12))
+                  virtual=dict(mean=0.,error=1.,max_error_over_B=0.))
         (self.ref/'diagnostics.json').write_text(json.dumps(diag))
         self.assertEqual(check()[0]['status'],'MISSING')
         for error in (0.,-2.,2.):
@@ -191,6 +203,11 @@ class RadiationReports(unittest.TestCase):
                 self.assertEqual(check()[0]['status'],'INVALID')
         out, points = check()
         self.assertEqual((out['status'], points, out['real_checks']),('PASS', [], 17))
+        self.assertLess(out['max_pole_over_born'],1.e-14)
+        events[0][5] = control[0][5] = p2+0.01
+        table(self.ref/'events.csv',fields,events)
+        table(self.ref/'averaged.csv','energy cosine born re ir_re ir2_re mu',control)
+        self.assertEqual(check()[0]['status'],'FAILED')
         diag['real']['accepted']=0
         (self.ref/'diagnostics.json').write_text(json.dumps(diag))
         self.assertEqual(check()[0]['status'],'INVALID')

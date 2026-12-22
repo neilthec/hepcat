@@ -42,12 +42,12 @@ def benchmark_settings(index, kind, legs):
     settings = dict(points=12 if kind=='gluonquark' else 24, iterations=3,
                     seed=8411 if kind=='gluonquark' else 13471, radiation_samples=32,
                     reference_points=16, reference_samples=1024,
-                    reference_seed=134 if currents else 8827+index, reference_real_seed=87631+index)
-    if currents or mixed:
+                    reference_seed=8827+index, reference_real_seed=87631+index)
+    if currents or mixed or index in (65,182):
         settings.update(points=64, seed=20241+index)
     # Follow-up independent grids for the least precise controls
     # and the largest discrepancy in the initial comparison.
-    if index in (11,15,53,69):
+    if currents or index in (11,15,53,65,69,182):
         settings.update(reference_points=64, reference_seed=11537+index,
                         reference_real_seed=145637+index)
     # All three same-generation charged exchanges rise rapidly near
