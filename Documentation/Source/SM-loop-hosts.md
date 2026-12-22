@@ -199,6 +199,11 @@ rate.
 
 For a survey of all 197 families, use the
 [reproduction commands](../../tests/SM-1-loop-inventory/README.md#reproduce-the-197-family-survey).
+The [complete radiation table](../../tests/SM-1-loop-inventory/radiation-rates.tsv)
+reports both host integrals and a separate MadGraph and MadLoop integral
+for each crossing. It includes 6,176 two-body checks and 299,080 real-emission
+checks. The launcher never uses these results as input.
+
 For one exported project, set `UFO` to the extracted
 [loop_qcd_qed_sm directory](../../tests/checks/sm-loop-madloop/README.md#running-the-test).
 Use a full

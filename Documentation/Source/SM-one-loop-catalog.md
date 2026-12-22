@@ -214,4 +214,6 @@ projections.
 These are renormalized virtual amplitudes. The single and double infrared
 poles remain explicit. A physical NLO rate generally also requires the
 corresponding real radiation, subtraction and phase-space integration.
-The [integrated examples](SM-loop-hosts.md) have a narrower scope.
+See [host integration](SM-loop-hosts.md) for the observable assigned
+to the chosen crossing of each family, and the [197 radiation comparisons](../../tests/SM-1-loop-inventory/radiation-rates.tsv)
+for the pointwise residuals and integrated results.

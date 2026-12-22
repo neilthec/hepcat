@@ -237,6 +237,10 @@ subtraction is an additional test of an observable.
 The columns distinguish a structural enumeration, a partial contribution,
 a renormalized virtual calculation and the scope of each independent
 comparison. See [the audit](audit-four.py) for the status definitions.
+The `gap` column describes the scope of those virtual comparisons.
+The [separate integral and radiation checks](radiation-rates.tsv)
+use `incoming_family` to identify the same rows and `process` for
+the crossing integrated.
 
 ~~~sh
 python3 -B tests/SM-1-loop-inventory/audit-four.py tests/results/sm-loop-inventory
@@ -371,3 +375,57 @@ Its `reference_real_seed` is derived from `reference_seed`.
 For the other rows `reference_samples` counts real samples per
 radiation channel per reference angle. For a gluon beam the angular
 strata and the azimuthal averages take multiple evaluations per draw.
+
+### Results of the radiation survey
+
+The [197 signed rates](radiation-rates.tsv) use model 1 at 500 GeV,
+zero widths and no parton distributions. For the veto the projected
+two-body cosine satisfies `|z| < 0.8`. The maximum energy of a radiated
+photon or gluon is 10 GeV. The four-gluon row uses at least two anti-kt
+jets of radius 0.4 with transverse momentum above 150 GeV. Its two host
+rates share a resolved contribution and its uncertainty. No other
+crossing is inferred from a successful row.
+
+| Integration | Median error divided by absolute integral | Within two combined errors | Largest absolute pull |
+|---|---:|---:|---:|
+| SPINAS in n_calchep | 5.4% | 194/197 | 2.68 |
+| SPINAS in MadEvent | 6.9% | 184/197 | 2.40 |
+| MadGraph real and MadLoop virtual | 1.9% | Reference | Reference |
+
+Rates and sampling errors are in pb. Each pull is the host integral
+minus the reference divided by the quadrature sum of their errors.
+The two hosts use the same SPINAS weight. The reference uses external
+matrix elements with independently matched massive counterterms.
+The veto subtraction is implemented twice. The jet comparison shares
+the slicing and measurement code. This is a separate Monte Carlo
+integration of the same observable, without a stock MadFKS run.
+In 110 cases the reference fixed-order sum is negative. These signed
+integrals test the code. They are unsuitable as positive event rates.
+
+We checked 6,176 two-body angles, 1,986 individual veto emissions and
+297,094 resolved five-gluon events. The maximum difference in the Born,
+virtual and subtraction coefficients normalized to the Born square
+was 1.13e-12. The maximum relative difference
+in real squares was 4.92e-10. For veto samples
+`max_pole_over_born` records the single-pole cancellation. Both programs
+also test the gluon beam double pole at runtime within 1e-7 of the Born
+square. The four-gluon row records the larger residual of the two poles.
+
+#### Sampling and follow-up
+
+The [earlier large differences](radiation-convergence.tsv) give
+18 comparisons with at least one absolute pull above three from the
+preliminary and intermediate runs. They document why some sectors
+required more sampling. For example, at index 107 the two points
+in the last angular interval had cosines 0.606 and 0.657, missing
+the rapid rise toward 0.8. The reference changed from 14.34 ± 1.11
+to 19.84 ± 0.23 pb with finer strata. At index 95, after sampling
+directly over the accepted interval and increasing the statistics,
+the CalcHEP estimate changed from −9.052 ± 0.024 to −8.8483 ± 0.0037
+pb. We retained the same cuts. These follow-ups mean the distribution
+of final pulls cannot be used as an independent goodness-of-fit test.
+
+To repeat a pilot run, omit `--benchmark` and pass the settings from
+that row as options. For example, `reference_real_seed` becomes
+`--reference-real-seed`. Include `--map-cut` only for `True`.
+Use a separate records directory to keep the two studies distinct.

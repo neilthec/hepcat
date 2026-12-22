@@ -1,4 +1,4 @@
-"""Exercise rejection paths with synthetic, explicitly artificial survey data."""
+"""Check the published benchmark and exercise rejection paths with artificial data."""
 import csv
 import json
 from pathlib import Path
@@ -142,6 +142,42 @@ class RadiationReports(unittest.TestCase):
         (self.host/'inputs.json').write_text(json.dumps(dict(good,seed=0)))
         with self.assertRaisesRegex(ValueError,'benchmark seed'):
             audit()
+
+    def test_published_radiation_grid(self):
+        # This is the small, versioned regression fixture. Independent runs
+        # never read it. Validate the association of process and settings.
+        import math
+        inventory = SURVEY['families']()
+        path = Path(__file__).resolve().parents[1]/'SM-1-loop-inventory/radiation-rates.tsv'
+        rows = TOOLS['read_table'](path)
+        self.assertEqual(len(rows), len(inventory))
+        for i, ((kind,legs), row) in enumerate(zip(inventory,rows)):
+            with self.subTest(index=i):
+                self.assertEqual((int(row['index']), row['group'], row['incoming_family']),
+                                 (i,kind,legs))
+                process = dict(self.data,legs=row['process'].replace(' -> ',' ').split())
+                self.assertEqual(TOOLS['process'](process,legs),row['process'])
+                settings = SURVEY['benchmark_settings'](i,kind,legs)
+                for key,value in settings.items():
+                    self.assertEqual(row[key], str(value))
+                self.assertEqual(row['map_cut'],str(settings.get('map_cut',False)))
+                self.assertEqual(int(row['virtual_checks']), settings['reference_points'])
+                if kind=='fourgluon':
+                    self.assertEqual(int(row['reference_real_seed']),settings['reference_seed'] ^ 0x629ad73b)
+                    self.assertTrue(0 < int(row['real_checks']) <= settings['jet_draws'])
+                else:
+                    self.assertIn(int(row['real_checks']), (6,12))
+                for x in ('max_virtual_over_born','max_real_relative','max_pole_over_born'):
+                    self.assertTrue(0 <= float(row[x]) < 1.e-7)
+                self.assertGreater(float(row['mg_error_pb']),0)
+                for host in TOOLS['HOSTS']:
+                    self.assertGreater(int(row[host+'_calls']),0)
+                    self.assertGreater(float(row[host+'_error_pb']),0)
+                    pull = ((float(row[host+'_pb'])-float(row['mg_pb']))/
+                            math.hypot(float(row[host+'_error_pb']),float(row['mg_error_pb'])))
+                    self.assertAlmostEqual(pull,float(row[host+'_pull']),places=12)
+                    self.assertLessEqual(abs(pull),4.)
+
 
     def test_cut_mapping(self):
         tool = SURVEY
