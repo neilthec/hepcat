@@ -173,6 +173,15 @@ and samples the exact real spin sum minus the local subtraction. The
 sample count is per radiator. Increase it together with the host survey
 size and check convergence with independent seeds.
 
+For a total rate use `--map-cut` to sample only the accepted angular
+interval. The integration variable \(x\) still runs from \(-1\) to \(1\).
+The host evaluates at \(z=cx\) and multiplies the integrand by \(c\),
+where \(c\) is the upper bound on \(|z|\). This avoids sampling a
+discontinuity inside the last accepted VEGAS cell. Pointwise calls to
+`hc_event` and `hc_event_part` keep the physical angle and return zero outside
+the cut. With the map enabled the host coordinates alone cannot be used
+to histogram the physical angle.
+
 For incident gluons the initial collinear subtraction uses the MSbar
 prescription at the model Z mass. The four-gluon calculation has its own
 jet definition, soft and collinear slicing parameters and resolved integral.

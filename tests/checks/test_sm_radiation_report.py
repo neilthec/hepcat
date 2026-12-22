@@ -90,13 +90,30 @@ class RadiationReports(unittest.TestCase):
                                      'SM-1-loop-inventory/radiation-survey.py'))
         rows = [survey['benchmark_settings'](i,*row)
                 for i,row in enumerate(survey['families']())]
-        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:47})
+        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:20,160:27})
         self.assertEqual(Counter(r['reference_points'] for r in rows), {16:163,64:31,128:3})
         self.assertEqual(sum('jet_draws' in r for r in rows), 1)
+        self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 27)
         for r in rows:
             self.assertNotEqual(r['reference_seed'],r['seed'])
             self.assertTrue(1 <= r['seed'] <= 30080)
             self.assertTrue(r['reference_points']%2==0)
+
+    def test_cut_mapping(self):
+        tool = runpy.run_path(str(Path(__file__).resolve().parents[1]/
+                                  'SM-1-loop-inventory/radiation-survey.py'))
+        data = dict(self.data, map_cut=True)
+        def direct(p,part):
+            z=p[11]/(p[8]**2-.105**2)**.5
+            return 1.+part if abs(z)<.8 else 0.
+        def mapped(p,part):
+            return .8*(1.+part)
+        lib=SimpleNamespace(hc_event_part=direct,hc_mapped_part=mapped)
+        tool['check_angular_map'](lib,data)
+        TOOLS['same_inputs'](TOOLS['physical'](data),self.data)
+        lib.hc_mapped_part=direct
+        with self.assertRaises(ValueError):
+            tool['check_angular_map'](lib,data)
 
     def test_signed_rate(self):
         out, points = self.check()

@@ -30,6 +30,7 @@ extern "C" double hc_jet_error_pb() {
 #ifdef HC_NEUTRINO_BOSON
 #include "selection.hpp"
 #endif
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <cstdlib>
@@ -168,7 +169,7 @@ long double averaged(long double z, int part) {
 #error "Missing SM loop integration kernel"
 #endif
 }
-long double event(const double* p, int part) {
+long double event(const double* p, int part, bool map_cut) {
     // Both workers use future-directed four-momenta, beams first. The
     // invariants also work in a frame boosted along the incident axis.
     auto dot=[](const double* p,const double* q){
@@ -188,13 +189,19 @@ long double event(const double* p, int part) {
     const auto ea=energy(0),eb=energy(2);
     const auto z=(ea*eb-dot(p,p+8))/std::sqrt((ea*ea-hc_m[0]*hc_m[0])*(eb*eb-hc_m[2]*hc_m[2]));
     if (!(std::abs(z)<=1+1e-7)) throw std::invalid_argument("Invalid CM angle in host");
+    // At fixed beam energy the two-body measure is flat in the
+    // production cosine. Integrate directly over the accepted interval
+    // to avoid a step at the boundary of a VEGAS cell. This is a change
+    // of variable in the total integral only.
+    if (map_cut)
+        return hc_cut*averaged(hc_cut*std::clamp(z,-1.,1.),part)/hc_symmetry;
     if (std::abs(z)>=hc_cut) return 0;
     return averaged(z,part)/hc_symmetry;
 }
 #endif
 } // namespace
 
-extern "C" double hc_event_part(const double* momenta, int part) try {
+static double weight_at(const double* momenta, int part, bool map_cut) try {
 #if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
     if (part < 0 || part > 2) throw std::invalid_argument("Invalid integration component");
 #else
@@ -203,7 +210,7 @@ extern "C" double hc_event_part(const double* momenta, int part) try {
 #if defined(HC_RADIATIVE) || defined(HC_NEUTRAL) || defined(HC_CHARGED)
     const double weight=squared();
 #else
-    const double weight=event(momenta,part);
+    const double weight=event(momenta,part,map_cut);
 #endif
 #if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
     if (!std::isfinite(weight) || (part != 0 && weight < 0))
@@ -222,6 +229,16 @@ extern "C" double hc_event_part(const double* momenta, int part) try {
     std::cerr<<"SM one-loop integration stopped. "<<x.what()<<std::endl;
     std::exit(EXIT_FAILURE);
 }
+
+extern "C" double hc_event_part(const double* momenta, int part) {
+    return weight_at(momenta,part,false);
+}
+
+#if defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
+extern "C" double hc_mapped_part(const double* momenta, int part) {
+    return weight_at(momenta,part,true);
+}
+#endif
 
 extern "C" double hc_event(const double* momenta) {
     return hc_event_part(momenta, 0);

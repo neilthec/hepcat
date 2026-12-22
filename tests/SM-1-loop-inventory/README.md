@@ -336,7 +336,9 @@ precision guarantee.
 
 `--benchmark` selects the sample sizes and seeds only. No stored
 amplitudes, rates or event records are read. It uses the larger surveys
-where we repeated a sector or reference grid. The host and reference
+where we repeated a sector or reference grid. For the 27 leptonic, semileptonic and
+same-generation exchange channels we integrate directly over the
+accepted angular interval with `--map-cut`. The host and reference
 share the measurement. They use different amplitude calculations and
 draws. For more precise calculations omit `--benchmark` and increase
 `--points`, `--iterations`, `--radiation-samples`, `--reference-points`

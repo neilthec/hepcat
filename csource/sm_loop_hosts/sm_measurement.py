@@ -1,7 +1,7 @@
 """Coordinates and input checks shared by two independent integration paths."""
 from math import isfinite, nextafter
 
-SAMPLING = {'spin_workers', 'seed', 'points', 'iterations', 'samples', 'radiation_samples', 'jet_seed', 'jet_draws', 'run_card'}
+SAMPLING = {'map_cut', 'spin_workers', 'seed', 'points', 'iterations', 'samples', 'radiation_samples', 'jet_seed', 'jet_draws', 'run_card'}
 
 
 def require(ok, message):

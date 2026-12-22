@@ -43,7 +43,9 @@ def benchmark_settings(index, kind, legs):
                     seed=8411 if kind=='gluonquark' else 13471, radiation_samples=32,
                     reference_points=16, reference_samples=1024,
                     reference_seed=8827+index, reference_real_seed=87631+index)
-    if currents or mixed or index in (65,182):
+    if currents:
+        settings.update(points=160, iterations=4, seed=24453+index, map_cut=True)
+    elif mixed or index in (65,182):
         settings.update(points=64, seed=20241+index)
     # Follow-up independent grids for the least precise controls
     # and the largest discrepancy in the initial comparison.
@@ -58,9 +60,36 @@ def benchmark_settings(index, kind, legs):
     return settings
 
 
+def check_angular_map(library,info):
+    """Test the change of variables without assuming a particular matrix element."""
+    q,cut = info['energy_GeV'],info['abs_cos_max']
+    def pair(i,z):
+        m,n = info['masses'][i:i+2]
+        e = (q*q+(m-n)*(m+n))/(2*q)
+        k = math.sqrt((e-m)*(e+m))
+        x = k*math.sqrt(1-z*z)
+        return [e,x,0.,k*z,q-e,-x,0.,-k*z]
+    def at(z):
+        return (ctypes.c_double*16)(*pair(0,1.),*pair(2,z))
+    direct,mapped = library.hc_event_part,library.hc_mapped_part
+    for callback in (direct,mapped):
+        callback.argtypes = [ctypes.POINTER(ctypes.c_double),ctypes.c_int]
+        callback.restype = ctypes.c_double
+    # z=0 is fixed by the map. The same radiation samples must appear
+    # on both sides, including for the two separately integrated signs.
+    for part in (0,1,2):
+        if not math.isclose(mapped(at(0.),part),cut*direct(at(0.),part),rel_tol=2e-12):
+            raise ValueError('Wrong angular Jacobian')
+    edge = at((1+cut)/2)
+    if direct(edge,1)!=0 or not mapped(edge,1)>0:
+        raise ValueError('Direct and remapped cuts are inconsistent')
+
+
 def probe(path):
     info = json.loads((path/'inputs.json').read_text())
     library = ctypes.CDLL((path/'provider/build/location').read_text())
+    if info.get('map_cut'):
+        check_angular_map(library,info)
     if info['provider'] == 'four_gluon':
         if not (path/'radiation.json').exists():
             raise ValueError('Missing resolved jet integration')
@@ -149,7 +178,7 @@ def main():
             option = '--'+name.replace('_','-')
             if option in flags:
                 p.error('Omit --benchmark to override '+option)
-            extra.extend([option,str(value)])
+            extra.extend([option] if value is True else [option,str(value)])
     print(key,legs,flush=True)
     directory=args.output.resolve()
     build=args.build.resolve()

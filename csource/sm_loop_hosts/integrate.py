@@ -125,6 +125,8 @@ quit
 
 def configure(args, folder):
     part = f'#define HC_COMPONENT {args.component}\n' if hasattr(args, 'component') else ''
+    if getattr(args,'map_cut',False):
+        part += '#define HC_MAP_CUT\n'
     (folder/'inputs.h').write_text(part + 'static const double hc_m[]={' + numbers(args.masses) + '};\n')
 
 
@@ -242,6 +244,8 @@ def main(project):
     p.add_argument('--calchep', type=Path)
     if data.get('radiation') in ('massive subtraction','gluon jets'):
         compare.nlo_reference.add_options(p)
+        p.add_argument('--map-cut', action='store_true',
+                       help='Map the two-body angular integral to the accepted range')
     p.add_argument('--native-ufo', type=Path,
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
     p.add_argument('--output', type=Path, default=project/'integration')
@@ -272,6 +276,10 @@ def main(project):
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    if getattr(args,'map_cut',False):
+        if data.get('sampling') != 'signed smooth':
+            p.error('The angular map requires a signed radiation survey')
+        data['map_cut'] = True
     if data['provider'] == 'charged_boson':
         if not 1 <= args.spin_workers <= 81:
             p.error('Use between 1 and 81 spin workers')
