@@ -1,0 +1,117 @@
+"""Independent MadLoop and MadGraph comparison of a radiative host observable.
+
+The generator and HELAS trees run only here, after the SPINAS integration.
+The external matrix elements are integrated with the specified veto or jet
+measurement. These are not the defaults of an inclusive MadFKS run.
+"""
+import csv
+import ctypes
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+CHECKS = Path(__file__).resolve().parents[2] / 'tests/checks'
+
+
+def add_options(p):
+    p.add_argument('--reference-points', type=int, default=32,
+                   help='Even number of independent MadLoop angles for a radiative rate')
+    p.add_argument('--reference-samples', type=int, default=1024,
+                   help='MadGraph real samples per angle for a radiation veto')
+
+
+def run(args, data, out, seed):
+    angles, samples = args.reference_points, args.reference_samples
+    if angles < 4 or angles % 2 or samples < 2:
+        raise ValueError('Supply an even number of at least four angles and at least two real draws')
+    inputs = (args.output/'inputs.json').resolve()
+    out = out.resolve()
+    def invoke(script, *extra):
+        subprocess.run([sys.executable, '-B', CHECKS/script, '--output', out, *extra], check=True)
+
+    mg = ['--mg', args.madgraph.resolve(), '--ufo', args.native_ufo.resolve()]
+    common = ['--points', str(angles), '--seed', str(seed)]
+    if data['provider'] == 'four_gluon':
+        invoke('gluon-elastic-madloop/compare.py', *mg, *common, '--inputs', inputs)
+        return
+    common += ['--energy', str(data['energy_GeV']), '--cut', str(data['abs_cos_max'])]
+    with tempfile.TemporaryDirectory(prefix='virtual-', dir=out.parent) as tmp:
+        virtual = Path(tmp)/'reference'
+        provider = data['provider']
+        if provider in ('boson_pair', 'charged_boson', 'gluon_quark'):
+            kind = 'gluon' if provider == 'gluon_quark' else 'boson'
+            script = CHECKS/f'sm-{kind}-madloop-mc.py'
+            options = [*mg, '--channel', ''.join(data['legs'][:2]), '--field', data['legs'][2]]
+        else:
+            script = CHECKS/'sm-four-fermion-madloop.py'
+            # This script reads the physical crossing from the manifest alone.
+            (Path(tmp)/'integration.json').write_text(inputs.read_text())
+            options = ['--project', tmp, '--reference-only', '--madgraph', mg[1], '--native-ufo', mg[3]]
+        subprocess.run([sys.executable, '-B', script, *options, *common, '--output', virtual], check=True)
+        invoke('sm-radiation-reference.py', *mg, '--inputs', inputs,
+               '--virtual', virtual/'virtual.csv', '--samples', str(samples), '--seed', str(seed+32117))
+        (out/'virtual.csv').write_bytes((virtual/'virtual.csv').read_bytes())
+    check_points(args.output, out, angles, data)
+
+
+def check_points(directory, out, count, data):
+    location = Path((directory/'provider/build/location').read_text().strip()).resolve(strict=True)
+    if not location.is_relative_to(directory.resolve()):
+        raise ValueError('The event library must belong to this host integration')
+    lib = ctypes.CDLL(str(location))
+    ptr = ctypes.POINTER(ctypes.c_double)
+    coeff = lib.hc_coefficients
+    coeff.argtypes = [ctypes.c_double, ptr]
+    radiate = lib.hc_radiation_check
+    radiate.argtypes = [ctypes.c_double]*4 + [ctypes.c_int, ptr]
+    worst = 0.
+    def record(label, z, fraction, value, ref, norm):
+        nonlocal worst
+        delta = abs(value-ref)/norm
+        writer.writerow([label, z, fraction, value, ref, delta])
+        if not (math.isfinite(delta) and norm > 0 and delta < 1.e-7):
+            raise ValueError(f'{label} comparison failed at {z}, {fraction}. Inspect {out}/points.tsv')
+        worst = max(worst, delta)
+
+    with (out/'points.tsv').open('w') as report:
+        writer = csv.writer(report, delimiter='\t', lineterminator='\n')
+        writer.writerow(['term', 'cosine', 'fraction', 'spinas', 'reference', 'normalized_error'])
+        with (out/'integrand.csv').open() as stream:
+            rows = list(csv.DictReader(stream))
+        if len(rows) != count:
+            raise ValueError('Incomplete virtual grid')
+        for row in rows:
+            z = float(row['cosine'])
+            x = (ctypes.c_double*7)()
+            if coeff(z, x):
+                raise ValueError(f'Virtual callback failed at {z}')
+            for j,key in enumerate(('born','virtual','pole','soft','integrated_pole')):
+                record(key, z, '', x[j], float(row[key]), float(row['born']))
+        with (out/'real.tsv').open() as stream:
+            real = list(csv.DictReader(stream, delimiter='\t'))
+        expected = {(z, b, w) for b in (['A','G'] if data['real_gluon'] else ['A'])
+                    for z in (-.4,.3) for w in (min(.023,.6*data['maximum_radiated_fraction']),1.e-4,1.e-6)}
+        for row in real:
+            z, w, label = float(row['z']), float(row['fraction']), row['boson']
+            expected.remove((z, label, w))
+            r = (ctypes.c_double*3)()
+            if radiate(z, w, .32, 1.78, int(label=='G'), r):
+                raise ValueError(f'Real callback failed at {z}, {w}')
+            value = float(row['real'])
+            record('real '+label, z, w, r[0], value, value)
+        if expected:
+            raise ValueError('Missing real-emission probes')
+    print(f'Checked {count} virtual and {len(real)} real points. Largest normalized difference {worst:.3g}.')
+
+
+def result(native):
+    with (native/'rates.tsv').open() as f:
+        row, = csv.DictReader(f, delimiter='\t')
+    value, error = float(row['value_pb']), float(row['error_pb'])
+    count = int(row['angles'])
+    if not (math.isfinite(value) and math.isfinite(error) and error > 0 and count >= 4
+            and 0 < float(row['real_per_angle']) < math.inf):
+        raise ValueError('Invalid MadLoop and MadGraph integration record')
+    return value, error, count

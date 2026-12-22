@@ -47,7 +47,7 @@ def probe(path):
             if abs(x[2]+x[4])>1.e-7*x[0]:
                 raise ValueError('Failed IR cancellation')
             for g in range(1 + int(info['real_gluon'])):
-                for frac in (.023, 1.e-4, 1.e-6):
+                for frac in (min(.023,.60*info['maximum_radiated_fraction']), 1.e-4, 1.e-6):
                     r = (3*ctypes.c_double)()
                     if radiate(z,frac,.32,1.78,g,r) or not all(map(math.isfinite,r)):
                         raise ValueError('Nonfinite real emission')

@@ -91,6 +91,24 @@ class Matching(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             survey_diagnostics(self.ref)
 
+    def test_signed_radiative_rate(self):
+        self.data.update(weight='NLO EW with radiation veto', radiation='massive subtraction',
+                         maximum_radiated_fraction=.04, sampling='signed smooth')
+        (self.host/'inputs.json').write_text(json.dumps(self.data))
+        self.set_reference()
+        path = self.host/'rates.tsv'
+        path.write_text(path.read_text().replace('\t1.03\t','\t-1.03\t').replace('\t1.00\t','\t-1.00\t'))
+        native = self.ref/'rates.tsv'
+        native.write_text('value_pb\terror_pb\tangles\treal_per_angle\tseed\n-1.0\t.04\t16\t1024\t133\n')
+        self.assertAlmostEqual(float(self.read()[0]['pull']), -.6)
+        self.set_reference(maximum_radiated_fraction=.05)
+        with self.assertRaises(ValueError):
+            self.read()
+        self.set_reference()
+        native.write_text(native.read_text().replace('1024','0'))
+        with self.assertRaises(ValueError):
+            self.read()
+
     def test_no_born_only(self):
         with self.assertRaises(ValueError):
             native_driver(dict(self.data, weight='Born + 2 Re(Born* virtual)'))

@@ -227,6 +227,20 @@ extern "C" double hc_event(const double* momenta) {
     return hc_event_part(momenta, 0);
 }
 
+#ifdef HC_FOUR_GLUON
+extern "C" int hc_gluon_virtual(double cosine,double out[4]) try {
+    const auto v=hepcat::sm_loop::gluon_virtual(model_point(),hc_energy,cosine);
+    out[0]=v.born;
+    out[1]=v.qcd_finite;
+    out[2]=v.qcd_single;
+    out[3]=v.qcd_double;
+    return 0;
+} catch (const std::exception& x) {
+    std::cerr<<x.what()<<std::endl;
+    return 1;
+}
+#endif
+
 #ifdef HC_MASSIVE_IR
 // Diagnostic API with the same generated matrix elements as the hosts.
 extern "C" int hc_coefficients(double cosine,double out[7]) try {

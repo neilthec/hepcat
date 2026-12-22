@@ -239,6 +239,8 @@ def main(project):
     p.add_argument('--models', type=Path, default=ROOT/'models')
     p.add_argument('--madgraph', type=Path)
     p.add_argument('--calchep', type=Path)
+    if data.get('radiation') in ('massive subtraction','gluon jets'):
+        compare.nlo_reference.add_options(p)
     p.add_argument('--native-ufo', type=Path,
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
     p.add_argument('--output', type=Path, default=project/'integration')

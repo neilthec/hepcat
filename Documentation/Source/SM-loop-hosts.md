@@ -186,6 +186,50 @@ negative correction, especially for light quarks. A negative fixed-order
 sum is a diagnostic of the expansion and cannot serve as a physical event
 rate.
 
+### Compare radiation at individual points and after integration
+
+Set `UFO` to the extracted `loop_qcd_qed_sm` directory. Use a full
+checkout with `tests/checks`, NumPy, mpmath, SymPy, GNU Fortran with
+quadruple precision and the matching model-1 parameters. From the root,
+
+~~~sh
+d=examples/results/loop-aa-electrons
+"$b/hepcat-loop" models A A e E --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" \
+  --madgraph "$MG" --native-ufo "$UFO" --points 20 --iterations 3 \
+  --reference-points 16 --reference-samples 512
+cat "$d/integration/native/comparison.tsv"
+~~~
+
+These modest settings are a reproducibility check. Raise the sample counts
+to quote a precision rate. In this example the host uses 32 draws per
+radiator at each Born angle. MadLoop supplies the independent virtual
+interference at 16 random angles, with two draws per stratum. A separate
+MadGraph standalone program evaluates 512 real emissions per angle. Its
+driver reconstructs the on-shell momenta in binary128 from the beam
+energy, the emitted momentum, the pair direction and the UFO masses.
+This protects the comparison inside narrow collinear cones.
+
+`native/points.tsv` compares the Born term, finite interference, pole
+coefficients, integrated subtraction and real matrix elements, including
+a soft sequence down to \(2E/\sqrt{s}=10^{-6}\). Virtual differences are
+normalized to the Born square. Real differences use the real square.
+`native/integrand.csv` records how the pole-free rate is assembled.
+The signed integrated difference and its combined sampling uncertainty
+appear in `native/comparison.tsv`. The MadGraph and MadLoop calculation
+uses the same observable and a separate numerical integration. This
+checks the external matrix elements without assuming that an inclusive
+MadFKS run has the same measurement. For four gluons both calculations
+use the same slicing formula and jet selection, with independent matrix
+elements and a separate real sample. The jet test saves its event
+checks and a diagnostic summary.
+
+These comparisons are optional. Neither MadLoop nor the validation
+drivers enter the symbolic constructor or the SPINAS weight. To add
+a reference to an existing pair of host surveys, run
+`python3 csource/sm_loop_hosts/compare.py "$d/integration" --madgraph "$MG" --native-ufo "$UFO"`.
+Keep the generated provider until this check is finished.
+
 ### Inclusive decays
 
 The inclusive decay calculation combines the project’s virtual interference

@@ -284,3 +284,15 @@ Each index maps the inventory labels to a new construction and runs both hosts.
 The additional probes test the poles and approach to the soft limit in
 `integration/points.tsv`. Four gluons have a separate jet integral. An
 independent reference run is needed to check the matrix elements themselves.
+
+Add `--native-ufo "$UFO" --reference-points 16 --reference-samples 1024`
+to request fresh MadLoop and MadGraph calculations. See the
+[host instructions](../../Documentation/Source/SM-loop-hosts.md#compare-radiation-at-individual-points-and-after-integration)
+and the [four-fermion example](../checks/sm-four-fermion-host.md).
+For a distributed run, save the list as `families.tsv` and keep the compact
+host and independent records under `reports/JOB/INDEX/` and `references/JOB/INDEX/`
+in a scratch directory. The job numbers are integers. Run
+`python3 tests/SM-1-loop-inventory/radiation-report.py DIRECTORY --require-complete`
+to audit inputs, pole cancellation, real-emission probes and integrated
+differences. A newer incomplete job supersedes any earlier result for
+that family, so a stale report cannot turn a failed run into a pass.
