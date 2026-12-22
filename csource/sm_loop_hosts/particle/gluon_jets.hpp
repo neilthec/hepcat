@@ -19,10 +19,17 @@ constexpr real pi=3.1415926535897932384626433832795L;
 struct settings {
     real roots,cut,alpha_s,mu_r,mu_f;
     real soft=.001L,collinear=.000001L,radius=.4L;
+    real second_jet_fraction=1;
+    bool count_jets=false;
+    // At Born level both jets have equal pT, also after the longitudinal
+    // boost in the beam convolution. Count each jet or the dijet event.
+    constexpr int born_weight() const { return count_jets?2:1; }
     void check() const {
         if (!(roots>0 && cut>0 && cut<1 && alpha_s>0 && mu_r>0 && mu_f>0 &&
               radius>0 && radius<=1 && soft>0 && soft<.1L &&
               collinear>0 && collinear<soft*.05L && soft<cut*cut &&
+              second_jet_fraction>=.5L && second_jet_fraction<=1 &&
+              (!count_jets || second_jet_fraction==1) &&
               std::isfinite(roots+mu_r+mu_f+alpha_s)))
             throw std::invalid_argument("Invalid gluon jet scales, cuts or slicing parameters");
         // Keep in sync with check_jet_resolution in sm_measurement.py.
@@ -156,7 +163,10 @@ inline real inclusive(const settings& s,real z,const host_virtual& v,real hard_v
             throw std::domain_error("Gluon jet counterterm quadrature failed to converge");
         last={key,avg};
     }
-    return v.born*(1+(hard_value+last.value)/mean_born(s))+v.qcd_finite;
+    // The resolved integral already counts jets. All two-body terms
+    // (including both factorization remnants) share the Born weight.
+    const auto n=s.born_weight();
+    return v.born*(n+(hard_value+n*last.value)/mean_born(s))+n*v.qcd_finite;
 }
 
 inline real error_pb(const settings& s,const estimate& e) {
@@ -213,19 +223,36 @@ inline real five_gluons(real alpha_s,const invariants& m) {
 }
 
 inline real pt2(const momentum& p) {return sq(p[1])+sq(p[2]);}
-// With three massless daughters and R<=1, at most one pair can be
-// closer than R. If merged by anti-kt with four-momentum addition,
-// its pT equals that of the opposing unmerged gluon.
-inline bool two_jets(const settings& s,const event& p) {
-    const real threshold=1-sq(s.cut);
-    if (pt2(p[2])>threshold && pt2(p[3])>threshold) return true;
-    if (std::max(pt2(p[2]),pt2(p[3]))<=threshold) return false;
-    const int i=pt2(p[2])<pt2(p[3])?2:3;
-    const auto& a=p[i]; const auto& k=p[4];
-    const real cosine=(a[1]*k[1]+a[2]*k[2])/std::sqrt(pt2(a)*pt2(k));
+inline bool merge(const settings& s,const momentum& a,const momentum& k) {
+    const real product=pt2(a)*pt2(k);
+    if (product==0) return false;
+    const real cosine=(a[1]*k[1]+a[2]*k[2])/std::sqrt(product);
     if (cosine<=std::cos(s.radius)) return false;
     const auto dy=std::atanh(a[3]/a[0])-std::atanh(k[3]/k[0]);
     return sq(dy)+sq(std::acos(std::min(1.L,cosine)))<sq(s.radius);
+}
+
+// With three massless daughters and R<=1, a pair closer than R has
+// positive transverse dot product. The opposing gluon has greater pT
+// than either, so only the two softer daughters can merge. Four-momentum
+// addition gives the merged jet the pT of the leading gluon.
+inline int jet_weight(const settings& s,const event& p) {
+    const real threshold=1-sq(s.cut);
+    int i=2,j=3,k=4;
+    if (pt2(p[i])<pt2(p[j])) std::swap(i,j);
+    if (pt2(p[j])<pt2(p[k])) std::swap(j,k);
+    if (pt2(p[i])<pt2(p[j])) std::swap(i,j);
+    if (pt2(p[i])<=threshold) return 0;
+    if (!s.count_jets && pt2(p[j])>threshold*sq(s.second_jet_fraction)) return 1;
+    if (merge(s,p[j],p[k])) return s.born_weight();
+    return s.count_jets ? 1+(pt2(p[j])>threshold)+(pt2(p[k])>threshold) : 0;
+}
+
+// Preserve the dijet predicate for callers that need the event selection
+// independently of the inclusive counting convention.
+inline bool two_jets(settings s,const event& p) {
+    s.count_jets=false;
+    return jet_weight(s,p)!=0;
 }
 
 // Hard non-collinear phase space. The smallest-pT gluon is assigned
@@ -239,10 +266,12 @@ inline real hard_point(const settings& s,const std::array<real,4>& r,const Matri
     const real y=.5L*std::exp(-ly*r[1]),u=.5L*std::exp(-ly*r[2]);
     const auto p=momenta(x,y,u,2*pi*r[3]);
     if (pt2(p[4])>std::min(pt2(p[2]),pt2(p[3])) ||
-        std::min(p[2][0],p[3][0])<s.soft || !two_jets(s,p)) return 0;
+        std::min(p[2][0],p[3][0])<s.soft) return 0;
+    const auto weight=jet_weight(s,p);
+    if (!weight) return 0;
     const auto m=pairs(p,x,y,u);
     if (std::min({m[0][2],m[1][2],m[0][3],m[1][3]})<s.collinear) return 0;
-    return lx*sq(ly*x)*y*u*matrix(s,p,m)/(4*pi*pi*s.cut);
+    return weight*lx*sq(ly*x)*y*u*matrix(s,p,m)/(4*pi*pi*s.cut);
 }
 
 // Independent random translations of a four-dimensional Halton rule.

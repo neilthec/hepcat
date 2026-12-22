@@ -168,3 +168,102 @@ ranged from −0.81 to +0.62 on halving or doubling one cutoff and on
 halving the soft and quartering the collinear cutoff together. The
 variation is a check of stability at this precision, not a bound on
 the error from omitted powers of the cutoffs.
+
+## Asymmetric dijet cuts and inclusive jet counting
+
+Equal transverse momentum thresholds make the rate particularly sensitive
+to recoil near the threshold. See [Banfi and Dasgupta](https://arxiv.org/abs/hep-ph/0312108)
+for the logarithms associated with symmetric cuts. We use
+[anti-kt](https://arxiv.org/abs/0802.1189) and four-momentum recombination.
+For the Born process and both longitudinally boosted beam remnants the two
+jets have identical transverse momenta. Lowering the second jet threshold
+therefore changes only the resolved real integral. With three partons the
+second jet has at least half the transverse momentum of the first by
+momentum conservation.
+
+Use `--second-jet-fraction r` to require the subleading jet to pass a
+fraction $r$ of the leading cut. Set $1/2\le r\le1$. Alternatively,
+`--count-jets` counts each jet above the leading cut, including three jets
+if all three qualify. In that case the Born, virtual and integrated
+subtraction terms all receive a factor of two. A jet count and an event
+count are different observables.
+
+Set the paths as in the [host guide](../../../Documentation/Source/SM-loop-hosts.md).
+The leading cut is $\sqrt{s}\sqrt{1-c^2}/2$ for `--cut c`. Run from the
+repository root with a fresh scratch directory.
+
+~~~sh
+d=$(mktemp -d "$PWD/tests/results/gg-measures.XXXXXX")
+"$b/hepcat-loop" models G G G G --spinas "$d/gg"
+python3 -B "$d/gg/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" \
+  --madgraph "$MG" --native-ufo "$UFO" --output "$d/baseline" \
+  --points 12 --iterations 3 --seed 8411 --jet-draws 1048576 \
+  --reference-points 64 --reference-seed 27364
+python3 -B "$d/gg/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" \
+  --madgraph "$MG" --native-ufo "$UFO" --output "$d/asym" \
+  --map-cut --cut .916515138991168 --jet-radius .6 --second-jet-fraction .6 \
+  --points 48 --iterations 3 --seed 8411 --jet-draws 4194304 \
+  --reference-points 64 --reference-seed 27364
+~~~
+
+The first command after export requires two jets above 150 GeV at
+$R=0.4$. The second requires 100 and 60 GeV at $R=0.6$. The angle grid
+for each leading threshold also suffices for other infrared-safe
+selections with the same two-body acceptance. The following control
+checks the three-parton selection against explicit sequential
+recombination, then recomputes the resolved integrals for six
+measurements and four slicing choices each.
+
+~~~sh
+t=tests/checks/gluon-elastic-madloop
+c++ -O3 -std=c++17 -Icsource/sm_loop_hosts/particle "$t/measurements.cpp" \
+  -o "$d/measurements"
+"$d/measurements" 8388608 > "$d/scan.tsv"
+python3 -B "$t/jet_scan.py" "$d/scan.tsv" "$d/baseline/native" "$d/asym/native"
+~~~
+
+The last column combines the virtual and resolved sampling uncertainties.
+Selections at the same leading cut share the virtual angles. The same
+resolved random shifts are reused across selections at a given slicing
+choice, so differences between such rows are correlated. Neither the
+sampling errors nor the slicing variation estimate missing higher orders.
+The gluon coefficient excludes massive quark pairs and omits parton
+densities. The numerical reference uses MadLoop and MadGraph matrix
+elements with the same gluon measurement and integrated slicing terms.
+It does not test native MadFKS subtraction for inclusive hadronic jets.
+
+For $\sqrt{s}=500$ GeV and $(\delta_s,\delta_c)=(10^{-3},10^{-6})$,
+the [HEPCAT scan](jet-scan.tsv) gave the following results. The virtual
+terms use two random angles per stratum in 32 equal strata of
+$z/(1-z)$, with $z=|\cos\theta|$ and seed 27364. For 150 GeV we reused
+the checked angular grid of the [original survey](../../SM-1-loop-inventory/radiation-rates.tsv),
+row 118, reproduced by the baseline command above. For 100 GeV we
+generated a new grid with the wider angular range in the asymmetric run.
+Each resolved integral uses 8,388,608 draws.
+
+| Selection | R | Thresholds (GeV) | Born (pb) | Fixed-order sum (pb) |
+|---|---:|---:|---:|---:|
+| Dijet | 0.4 | 150, 150 | 1695.92 | −2432.1 ± 10.0 |
+| Dijet | 0.6 | 150, 150 | 1695.92 | −2101.0 ± 9.8 |
+| Dijet | 0.6 | 150, 100 | 1695.92 | −163.3 ± 12.0 |
+| Jet count | 0.6 | 150 | 3391.84 | −2110.8 ± 21.8 |
+| Dijet | 0.6 | 100, 100 | 4573.88 | −5333.2 ± 49.2 |
+| Dijet | 0.6 | 100, 60 | 4573.88 | 1283.6 ± 58.9 |
+
+With the leading threshold held at 100 GeV, allowing a second jet down to
+60 GeV changes the sign. The extra events come entirely from the resolved
+integral. Varying the slicing cutoffs independently and together gave
+1265.2 to 1283.8 pb for this selection. The correction remains large
+relative to the Born value. A positive sum alone cannot establish
+perturbative convergence.
+
+The [separate 100, 60 GeV host run](asymmetric.tsv) gave 1169.1 ± 174.4 pb in
+CalcHEP and 1554.1 ± 223.3 pb in MadEvent. The independent matrix-element
+integration gave 1198.5 ± 69.2 pb. The hosts share a resolved sampling
+error of 57.8 pb included once in each quoted uncertainty. The 64 virtual
+points agreed to $2.63\times10^{-14}$ relative to the Born square.
+The maximum relative difference in the 1,799,636 resolved real matrix
+elements was $4.92\times10^{-10}$. The [reference diagnostics](asymmetric-diagnostics.json)
+record the real seed, accepted draws and the contributions before
+the common conversion to pb. The `native_mg` column denotes the matched
+MadGraph and MadLoop integral described above.

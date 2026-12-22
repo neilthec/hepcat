@@ -3,6 +3,9 @@
 #include "host_virtual.hpp"
 #if defined(HC_BOSON_PAIR)
 #include "boson_pair.hpp"
+#ifdef HC_QCD_ONLY
+#include "sm_boson_pair_event.hpp"
+#endif
 #elif defined(HC_CHARGED_BOSON)
 #include "charged_boson.hpp"
 #else
@@ -18,6 +21,32 @@ namespace hepcat::sm_loop {
 inline host_virtual boson_virtual(const model& sm, long double roots, long double z) {
     host_virtual r;
 #if defined(HC_BOSON_PAIR)
+#ifdef HC_QCD_ONLY
+    // Use the same sewn all-spin tensors as boson_pair::evaluate. Avoid
+    // evaluating weak boxes for a comparison at one specified QCD order.
+    static const auto in=model_ew_inputs(sm);
+    static const auto mode=boson_pair_detail::order(sm,hc_key,hc_field);
+    static const auto limit=boson_pair_detail::threshold(sm,in,mode);
+    static const auto pair=[](const model& m) {
+        const auto f=boson_pair_detail::all_spins(m,hc_key,hc_field);
+        return std::pair{moment_detail::prepared_tensor(f.tree),moment_detail::prepared_tensor(f.qcd)};
+    }(sm);
+    unsigned spins=0;
+    boson_pair_detail::evaluate_event(sm,in,mode,limit,model_alpha_s(sm),roots*roots,z,in.scale,
+        [&](const auto&,auto,auto& event,const auto&,const auto& args) {
+            const auto b=event.evaluate(pair.first,{},args).finite;
+            const auto v=event.evaluate(pair.second,{},args);
+            r.born+=std::norm(b);
+            r.qcd_single+=2*std::real(std::conj(b)*v.ir);
+            r.qcd_finite+=2*std::real(std::conj(b)*v.finite);
+            ++spins;
+        });
+    const auto normalization=4.L*sm.particle(hc_field).color/spins;
+    r.born*=normalization;
+    r.qcd_single*=normalization;
+    r.qcd_finite*=normalization;
+    r.color[5]=-4.L/3*r.born;
+#else
     // Each compiled host fixes the model, incident pair and outgoing
     // field. Reuse the prepared tensors, never the previous event.
     static boson_pair_project::process process(sm, hc_key, hc_field);
@@ -34,6 +63,7 @@ inline host_virtual boson_virtual(const model& sm, long double roots, long doubl
         // for which leg 3 is the antiquark.
         r.color[5] = -4.L/3 * r.born;
     }
+#endif
 #else
 #ifdef HC_HAS_CHARGED_BOSON_KERNEL
     static const charged_boson_kernel kernel(sm, hc_key, model_ew_inputs(sm));

@@ -1,5 +1,8 @@
 #pragma once
 #include "massive_subtraction.hpp"
+#ifdef HC_TAGGED
+#include "tagged_jets.hpp"
+#endif
 #if defined(HC_BOSON_PAIR) || defined(HC_CHARGED_BOSON)
 #include "boson_virtual.hpp"
 #elif defined(HC_GLUON_QUARK)
@@ -34,6 +37,17 @@ inline host_virtual evaluate_virtual(const model& sm,R z) {
 #endif
 }
 
+#ifdef HC_TAGGED
+inline tagged::result increment(unsigned draws,unsigned seed) {
+    return tagged::sample(inputs(),{hc_cut,hc_radius,hc_pt,hc_inclusive_jets,
+        hc_min_recoil,hc_color_beam,hc_exchange,hc_resolved_jets,hc_quark_beams,hc_central_tags},
+        draws,seed,hc_gluon_value);
+}
+inline const tagged::result& resolved() {
+    static const auto x=increment(hc_draws,hc_jet_seed);
+    return x;
+}
+#endif
 struct coefficients {
     R born,virt,pole,soft,real_pole,rem,total;
     R component(int part) const {
@@ -49,9 +63,14 @@ struct coefficients {
 inline coefficients evaluate(const model& sm,R z,int part=0) {
     const auto x=inputs();
     const born_point k(x,z);
-    const auto v=evaluate_virtual(sm,z);
+    auto v=evaluate_virtual(sm,z);
+#ifdef HC_QCD_ONLY
+    v.ew_single=v.ew_double=v.ew_finite=0;
+    integrated soft{};
+#else
     const emission photon(k,v,false);
     auto soft=photon.sum;
+#endif
 #ifdef HC_REAL_GLUON
 #ifdef HC_GLUON_QUARK
     const gluon_beam gluon(sm,k,v);
@@ -79,9 +98,17 @@ inline coefficients evaluate(const model& sm,R z,int part=0) {
     std::uint64_t bits=0;
     std::memcpy(&bits,&angle,sizeof bits);
     const std::uint64_t seed=bits^(std::uint64_t(hc_seed+part*31207)*0x9e3779b97f4a7c15ULL);
-    auto rem=photon.remainder(hc_samples,seed,hc_photon_value);
+    R rem=0;
+#ifndef HC_QCD_ONLY
+    rem=photon.remainder(hc_samples,seed,hc_photon_value);
+#endif
 #ifdef HC_REAL_GLUON
     rem+=gluon.remainder(hc_samples,seed^0xbf58476d1ce4e5b9ULL,hc_gluon_value);
+#endif
+#ifdef HC_TAGGED
+    // Only for total rates. Undo the accepted two-body phase space
+    // before folding the shared finite integral into the host weight.
+    rem+=resolved().pb*16*pi*square(x.roots)*k.p[0].k/(389379338.L*hc_cut*k.p[2].k);
 #endif
     const auto virt=v.ew_finite+v.qcd_finite;
     return {v.born,virt,pole,soft.finite,soft.pole,rem,v.born+virt+soft.finite+rem};

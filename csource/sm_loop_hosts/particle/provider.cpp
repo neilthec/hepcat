@@ -11,7 +11,8 @@
 namespace {
 namespace jets=hepcat::sm_loop::gluon_jets;
 constexpr jets::settings jet_inputs{hc_energy,hc_cut,hc_parameters[4],hc_parameters[5],
-                                    hc_parameters[5],hc_soft,hc_collinear,hc_radius};
+                                    hc_parameters[5],hc_soft,hc_collinear,hc_radius,
+                                    hc_second_jet_fraction,hc_count_jets};
 const jets::estimate& resolved_jets() {
     static const auto h=jets::hard(jet_inputs,hc_jet_draws,hc_jet_seed);
     return h;
@@ -259,6 +260,24 @@ extern "C" int hc_gluon_virtual(double cosine,double out[4]) try {
 #endif
 
 #ifdef HC_MASSIVE_IR
+#ifdef HC_TAGGED
+extern "C" int hc_jet_increment(unsigned draws,unsigned seed,double out[2]) try {
+    (void)model_point();
+    auto r=hepcat::sm_loop::massive_ir::increment(draws,seed);
+    out[0]=r.pb;
+    out[1]=r.error;
+    return 0;
+} catch (const std::exception& ex) {
+    std::cerr<<ex.what()<<std::endl;
+    return 1;
+}
+extern "C" double hc_jet_error_pb() try {
+    return hepcat::sm_loop::massive_ir::resolved().error;
+} catch (const std::exception& ex) {
+    std::cerr<<ex.what()<<std::endl;
+    return -1;
+}
+#endif
 // Diagnostic API with the same generated matrix elements as the hosts.
 extern "C" int hc_coefficients(double cosine,double out[7]) try {
     const auto v=hepcat::sm_loop::massive_ir::evaluate(model_point(),cosine);

@@ -1,0 +1,4 @@
+flavour	ufo_field	mass_GeV	passed	failed	first_madfks_single	first_madloop_single	nonfinite_madfks	soft_fail_fraction1	soft_fail_fraction2
+s	b	0.095	0	20	2.1462289694830290E-003	2.1476964300141724E-003	0	0.01	0.02
+d	b	0.0047	0	20	NaN	0.0000000000000000	40	0.02	0.05
+u	c	0.00216	0	20	NaN	0.0000000000000000	40	0.04	0.06

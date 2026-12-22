@@ -8,11 +8,12 @@ import subprocess
 import sys
 
 import nlo_reference
-from sm_measurement import physical, same_inputs
+from sm_measurement import check_veto_reference, physical, same_inputs
 
 
 def native_driver(data):
     """Only use the no-Born driver when the first rate is the loop square."""
+    check_veto_reference(data)
     if (data.get('status') == 'available' and data.get('weight') == 'loop squared'
             and data['widths'] == 0 and data['pdf'] is False):
         if data['incoming_count'] == 2:

@@ -127,6 +127,14 @@ class Matching(unittest.TestCase):
         with self.assertRaises(ValueError):
             native_driver(dict(self.data, weight='Born + 2 Re(Born* virtual)'))
 
+    def test_quark_measurement_requires_matched_reference(self):
+        data = dict(self.data, legs=['A','A','b','B'], weight='NLO QCD',
+                    radiation='massive subtraction', sampling='signed smooth')
+        self.assertEqual(native_driver(data),'nlo_reference.py')
+        for key in ('tagged_jets','dressed_veto','resolved_jets','central_tags','qcd_only'):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError,'veto reference'):
+                native_driver({**data, key: True})
+
 
 if __name__ == '__main__':
     unittest.main()

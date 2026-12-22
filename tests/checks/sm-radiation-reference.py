@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'sm-loop-madloop'))
 sys.path.insert(0, str(HERE.parents[1]/'csource/sm_loop_hosts'))
 from generate import prepare
-from sm_measurement import check_transfers, radiation_probes
+from sm_measurement import check_transfers, check_veto_reference, radiation_probes
 from native_mg import NAMES, parameters, update_card
 
 NAMES = dict(NAMES)
@@ -373,6 +373,7 @@ def main():
     out=args.output.resolve()
     mg,ufo=args.mg.resolve(),args.ufo.resolve()
     data=json.loads(args.inputs.read_text())
+    check_veto_reference(data)
     if data.get('radiation')!='massive subtraction' or args.samples<2:
         p.error('Requires massive-radiator subtraction and at least two real draws per angle')
     check_transfers(data['energy_GeV'], data['abs_cos_max'],

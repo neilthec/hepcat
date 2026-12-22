@@ -440,3 +440,82 @@ To repeat a pilot run, omit `--benchmark` and pass the settings from
 that row as options. For example, `reference_real_seed` becomes
 `--reference-real-seed`. Include `--map-cut` only for `True`.
 Use a separate records directory to keep the two studies distinct.
+
+### Changing the jet measurement
+
+The [native comparison](native-top/README.md) runs MadFKS with its own
+subtraction, event generation and matrix elements. It compares the two
+HEPCAT hosts with MadFKS for six quark masses in photon fusion at QCD
+order. See [comparison.tsv](native-top/comparison.tsv) for the separate
+stock and precision replay results. This test has no energy veto on the
+gluon. For the [gluon dijet study](../checks/gluon-elastic-madloop/README.md)
+the independent matrix elements share the slicing and measurement.
+
+For the broader survey we add one common SPINAS real-emission integral
+to each of the three original veto rates. The column `mg_plus_spinas_pb`
+is therefore a hybrid. The original veto measurement and its independent
+checks remain available in [radiation-rates.tsv](radiation-rates.tsv).
+Each new measurement covers all 135 quark families.
+
+| Region added above 10 GeV at R = 0.6 | Draws per family | Negative central values using the MadLoop baseline |
+|---|---:|---:|
+| None | 0 | 109 |
+| [Gluon recombined with a tagged quark](dressed-rates.tsv) | 32,768 | 43 |
+| [Two tagged jets with pT ≥ 40 GeV, third jet allowed](resolved-rates.tsv) | 65,536 | 4 |
+| [Also require both tags to have abs(cos θ) < 0.8](central-rates.tsv) | 131,072 | 5 |
+
+The photon veto and the projected angular cut in the pair rest frame
+are unchanged. For gluon beams require abs(cos θ_g) < 0.95 on the added
+region so the initial collinear subtraction is unchanged. Keep the pair
+mass above 137.5 GeV for four quarks. To avoid zero-width exchange poles
+when an incoming mass exceeds an outgoing mass, require every transfer
+from a beam to a bare quark to satisfy t < −0.001 s in the new region.
+The semileptonic annihilation current is exempt. Apply the transfer cut
+to all four-quark families when allowing an extra jet. These are finite
+tests at the model masses. They do not define massless or hadronic rates.
+The error on the added piece exceeds 10% in 16 resolved cases and five
+central cases. The sign count alone does not give the significance.
+
+Reproduce the resolved table from the repository root with this loop
+or distribute the indices across workers, then combine once. Choose a
+fresh records directory per study.
+
+```sh
+tool=tests/SM-1-loop-inventory/dressed-survey.py
+out=tests/results/resolved-study
+python3 "$tool" --list | cut -f1 | while read -r i; do
+  python3 "$tool" --index "$i" --build "$b" --spinas "$SP" --records "$out" \
+    --resolved-jets --draws 65536 --seed 220141 || exit 1
+done
+python3 "$tool" --records "$out" --combine "$out/rates.tsv" \
+  --resolved-jets --draws 65536 --seed 220141
+```
+
+For recombination alone omit the three options starting with
+`--resolved-jets` on both commands. For central tags replace them with
+`--resolved-jets --central-tags --draws 131072 --seed 315142`. The family
+index is added to the base seed. The driver verifies the original table
+checksum, crossing, model and cuts before combining.
+
+For a fresh calculation at both coupling orders use
+
+```sh
+python3 tests/SM-1-loop-inventory/jet-orders.py --beam h h --quark s \
+  --build "$b" --models models --spinas "$SP" --output tests/results/hhs.json
+```
+
+[jet-orders.tsv](jet-orders.tsv) records both `h h` and `A h` for six
+flavours, plus denser checks. Each row specifies the options `--angles`
+(`points`), `--seed`, `--angle-seed`, `--jet-seed` and `--draws`.
+Two angles per stratum and 256 unresolved samples per emitter are
+used in both orders. Subtract the paired results before estimating
+the uncertainty in the electroweak correction. The common hard gluon
+contribution cancels in this difference. All rates are signed.
+
+For the independent light-quark repeats use the twelve runs with
+jet seeds 520164 through 520175. The first eight have an up pair and
+the last four a down pair from `A h`. Divide the unweighted mean total
+by the mean Born rate. The error is the sample standard deviation of
+the totals divided by the square root of the number of runs and by the
+mean Born rate. This gives −0.076 ± 0.019 for up and +0.147 ± 0.023
+for down. These errors quantify sampling only.

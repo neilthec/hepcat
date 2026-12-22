@@ -210,6 +210,62 @@ negative correction, especially for light quarks. A negative fixed-order
 sum is a diagnostic of the expansion and cannot serve as a physical event
 rate.
 
+### Measure tagged jets and compare directly with MadFKS
+
+For two photons producing a quark pair, use this command for the
+Born plus QCD result. The third jet is unrestricted.
+
+```sh
+d=examples/results/photon-bottom-jets
+"$b/hepcat-loop" models A A b B --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --tagged-jets --qcd-only --roots 500 --cut .8 --tag-pt 40 --jet-radius .4 --map-cut \
+  --radiation-fraction .08 --jet-draws 393216 --jet-seed 65526 \
+  --points 85 --iterations 3 --radiation-samples 96 --seed 11941
+```
+
+At this order the event contains two massive quarks and possibly one
+gluon. Form anti-kT jets using rapidity, azimuth and momentum addition.
+Require two different jets containing the quark and antiquark, each
+with pT at least 40 GeV and |cos θ| below 0.8 in the beam frame.
+The transverse cut must leave the accepted Born interval unchanged.
+The gluon energy fraction separates two integration regions. Below the
+separator the real contribution includes migration across the angular
+cut in either direction. The separator is arbitrary for this observable.
+Supported incident states are two photons and the semileptonic
+annihilation current. Removing `--qcd-only` restores the electroweak
+correction with the original photon veto.
+
+Both hosts share one finite SPINAS integral for the change of measurement.
+Its error enters each rate once. The redistributed weight is valid for
+total rates only. Use separate seeds and increase `--jet-draws` to test
+convergence. The common integral makes the two rate errors correlated.
+
+To run a separate generator, subtraction and Monte Carlo calculation
+for bottom, charm and top, run the following from the checkout root.
+The program requires MG5_aMC 3.8.1 and a new output directory.
+
+```sh
+python3.11 tests/SM-1-loop-inventory/native-top/compare-jets.py \
+  --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --channels b c t --output tests/results/matched-jets
+```
+
+See the [comparison](../../tests/SM-1-loop-inventory/native-top/comparison.tsv)
+and the [native run and resolution controls](../../tests/SM-1-loop-inventory/native-top/README.md).
+The light masses require an explicit numerical replay. The separate
+`--native-ufo` veto reference uses different cuts and is rejected here.
+
+For a wider study of massive quark channels, `--dressed-veto` also
+accepts a hard gluon recombined with a quark. Alternatively use
+`--resolved-jets` to admit an additional jet with two distinct hard
+quark tags. Add `--central-tags` to cut both tagged jet angles in this
+extra region. The energy threshold is physical in these two modes.
+The [survey](../../tests/SM-1-loop-inventory/README.md#changing-the-jet-measurement)
+details the beam, recoil and exchange cuts. For four gluons, use
+`--second-jet-fraction` from 0.5 to 1 for an asymmetric dijet cut or
+`--count-jets` for an inclusive count with a common threshold.
+
 ### Compare radiation at individual points and after integration
 
 For a survey of all 197 families, use the

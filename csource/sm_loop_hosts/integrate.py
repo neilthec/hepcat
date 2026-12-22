@@ -71,6 +71,21 @@ constexpr int hc_thirds[]={{{numbers(data['outgoing_charge_thirds'])}}};
 """)
             if data['real_gluon']:
                 f.write('#define HC_REAL_GLUON\n')
+            if data.get('dressed_veto') or data.get('tagged_jets') or data.get('resolved_jets'):
+                f.write(f"""
+#define HC_TAGGED
+constexpr double hc_radius={data['jet_radius']},hc_pt={data['tag_pt_GeV']};
+constexpr unsigned hc_draws={data['jet_draws']},hc_jet_seed={data['jet_seed']};
+constexpr double hc_min_recoil={data['minimum_recoil_GeV']};
+constexpr bool hc_exchange={int(data['transfer_guard'])};
+constexpr bool hc_color_beam={int('G' in data['legs'][:2])};
+constexpr bool hc_inclusive_jets={int(data['tagged_jets'])};
+constexpr bool hc_resolved_jets={int(data.get('resolved_jets',False))};
+constexpr bool hc_quark_beams={int(target=='quark_pair')};
+constexpr bool hc_central_tags={int(data.get('central_tags',False))};
+""")
+                if data['qcd_only']:
+                    f.write('#define HC_QCD_ONLY\n')
         for boson in (['A', 'G'] if data['real_gluon'] else ['A']):
             sub = 'photon' if boson == 'A' else 'gluon'
             run.run([str(args.build/'hepcat-loop'), str(args.models), '--real-emission',
@@ -88,6 +103,8 @@ target_sources(hc_event PRIVATE $<TARGET_OBJECTS:hc_{sub}>)
             f.write(f"""
 constexpr double hc_soft={data['soft_slicing']},hc_collinear={data['collinear_slicing']};
 constexpr double hc_radius={data['jet_radius']};
+constexpr double hc_second_jet_fraction={data.get('second_jet_fraction',1.)};
+constexpr bool hc_count_jets={int(data.get('count_jets',False))};
 constexpr unsigned hc_jet_draws={data['jet_draws']},hc_jet_seed={args.seed};
 """)
     deployment = []
@@ -262,12 +279,32 @@ def main(project):
             p.add_argument('--radiation-samples', type=int, default=32,
                            help='Samples per emitter at each projected Born angle')
             p.add_argument('--radiation-fraction', type=float, default=data['maximum_radiated_fraction'],
-                           help='Maximum 2 E_radiation / sqrt(s) in the beam center of mass')
+                           help='Veto at 2 E_radiation / sqrt(s). For --tagged-jets this only separates the gluon integration regions.')
+            if data['real_gluon']:
+                choice = p.add_mutually_exclusive_group()
+                choice.add_argument('--dressed-veto', action='store_true',
+                                    help='Allow hard gluons recombined with either tagged quark')
+                choice.add_argument('--tagged-jets', action='store_true',
+                                    help='Two central tagged jets, inclusive in extra gluons')
+                choice.add_argument('--resolved-jets', action='store_true',
+                                    help='Include hard gluons with two tagged jets, subject to recoil and beam cuts')
+                p.add_argument('--central-tags', action='store_true',
+                               help='Also cut both jet angles in the beam frame above the resolved threshold')
+                p.add_argument('--qcd-only', action='store_true', help='Keep only the QCD correction to a colorless initial state')
+                p.add_argument('--tag-pt', type=float, default=40., help='Minimum tagged jet transverse momentum (GeV)')
+                p.add_argument('--jet-radius', type=float, default=.4)
+                p.add_argument('--jet-draws', type=int, default=131072)
+                p.add_argument('--jet-seed', type=int, default=42513)
         if data['provider'] == 'four_gluon':
             p.add_argument('--soft-slicing', type=float, default=data['soft_slicing'])
             p.add_argument('--collinear-slicing', type=float, default=data['collinear_slicing'])
             p.add_argument('--jet-radius', type=float, default=data['jet_radius'])
             p.add_argument('--jet-draws', type=int, default=1048576)
+            jets = p.add_mutually_exclusive_group()
+            jets.add_argument('--second-jet-fraction', type=float, default=1.,
+                              help='Ratio of subleading to leading jet pT cuts (0.5 to 1)')
+            jets.add_argument('--count-jets', action='store_true',
+                              help='Count each jet above the leading pT cut separately')
         if charged_beam:
             p.add_argument('--min-pair-mass', type=float, default=data['minimum_pair_mass_GeV'],
                            help='Minimum invariant mass of the final pair, in GeV')
@@ -277,6 +314,13 @@ def main(project):
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    tagged = any(getattr(args,k,False) for k in ('dressed_veto','tagged_jets','resolved_jets'))
+    if getattr(args,'central_tags',False) and not args.resolved_jets:
+        p.error('--central-tags requires --resolved-jets')
+    if getattr(args,'qcd_only',False) and not tagged:
+        p.error('Select a quark jet measurement with --qcd-only')
+    if tagged and args.native_ufo:
+        p.error('The separate UFO veto calculation has different cuts. For tagged photon fusion use tests/SM-1-loop-inventory/native-top/compare-jets.py.')
     if getattr(args,'map_cut',False):
         if data.get('sampling') != 'signed smooth':
             p.error('The angular map requires a signed radiation survey')
@@ -324,7 +368,42 @@ def main(project):
             except ValueError as exc:
                 p.error(str(exc))
             data.update(maximum_radiated_fraction=w, radiation_samples=args.radiation_samples)
+            if tagged:
+                if not (0 < args.jet_radius <= 1 and 1 < args.jet_draws < 2**32 and 0 < args.jet_seed < 2**32):
+                    p.error('Invalid tagged jet radius, sample count or seed')
+                pair = data['provider'] in ('quark_pair','gluon_quark')
+                if args.qcd_only and pair:
+                    p.error('Cannot separate mixed Born orders for this initial state')
+                if args.resolved_jets and not 0 < args.tag_pt < args.roots/2:
+                    p.error('Invalid resolved jet threshold')
+                if args.tagged_jets:
+                    if not (data['provider']=='semileptonic_current' or data['legs'][:2]==['A','A']):
+                        p.error('Inclusive gluon recoil requires a colorless s-channel current or two photon beams')
+                    m,n = args.masses[2:]
+                    k = math.sqrt((args.roots**2-(m+n)**2)*(args.roots**2-(m-n)**2))/(2*args.roots)
+                    if not 0 < args.cut < 1 or not 0 < args.tag_pt < k*math.sqrt(1-args.cut**2):
+                        p.error('Select a positive jet pT threshold below the smallest accepted Born pT')
+                minimum=1.1*max(data['model'][key] for key in ('mz','mw','mh')) if data['provider']=='quark_pair' else 0.
+                if minimum>=args.roots*math.sqrt(1-w):
+                    p.error('The resolved recoil cut leaves no hard radiation interval')
+                guard=data['provider']!='semileptonic_current' and max(args.masses[:2])>min(args.masses[2:])
+                if args.resolved_jets:
+                    guard=guard or data['provider']=='quark_pair'
+                    data.update(resolved_jets=True)
+                    if args.central_tags:
+                        data.update(central_tags=True)
+                data.update(tagged_jets=args.tagged_jets, dressed_veto=args.dressed_veto,
+                            jet_radius=args.jet_radius, jet_draws=args.jet_draws, jet_seed=args.jet_seed,
+                            tag_pt_GeV=0. if args.dressed_veto else args.tag_pt, qcd_only=args.qcd_only,
+                            transfer_guard=guard, minimum_recoil_GeV=minimum,
+                            weight=('NLO QCD' if args.qcd_only else 'NLO EW (photon veto) + QCD')+
+                                   (' with two tagged jets' if args.tagged_jets else
+                                    ' with resolved gluons' if args.resolved_jets else ' with dressed gluon veto'))
         if data['provider']=='four_gluon':
+            if not .5 <= args.second_jet_fraction <= 1:
+                p.error('Expected a subleading jet threshold between half and all of the leading cut')
+            if args.count_jets or args.second_jet_fraction != 1:
+                data.update(count_jets=args.count_jets, second_jet_fraction=args.second_jet_fraction)
             if not (0 < args.soft_slicing < min(.1,args.cut**2)
                     and 0 < args.collinear_slicing < args.soft_slicing*.05
                     and 0 < args.jet_radius <= 1 and args.jet_draws>=16 and args.jet_draws%16==0):
@@ -362,7 +441,7 @@ def main(project):
         print(f'Event callback {args.provider}')
         return
     shared_error = 0.
-    if data['provider']=='four_gluon':
+    if data['provider']=='four_gluon' or tagged:
         hard=ctypes.CDLL(str(args.provider)).hc_jet_error_pb
         hard.restype=ctypes.c_double
         shared_error=hard()

@@ -13,6 +13,13 @@ def physical(data):
     return {k:v for k,v in data.items() if k not in SAMPLING}
 
 
+def check_veto_reference(data):
+    """The massive veto driver omits the change of quark jet measurement."""
+    if any(data.get(k) for k in ('tagged_jets','dressed_veto','resolved_jets','central_tags','qcd_only')):
+        raise ValueError('The veto reference omits the jet measurement. '
+                         'For tagged photon fusion use the matched MadFKS workflow.')
+
+
 def same_inputs(a, b, path='inputs'):
     # The model is serialized on different CPUs. Permit at most two
     # adjacent representable numbers, including across a power of two.

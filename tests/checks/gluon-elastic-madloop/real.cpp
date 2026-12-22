@@ -9,8 +9,8 @@
 using namespace hepcat::sm_loop::gluon_jets;
 
 int main(int argc,char** argv) try {
-    if (argc!=7 && argc!=11)
-        throw std::invalid_argument("Supply library, energy, cut, draws, seed, model g_s and optionally soft, collinear, radius and scale");
+    if (argc!=7 && argc!=11 && argc!=13)
+        throw std::invalid_argument("Supply library, energy, cut, draws, seed, model g_s and optionally soft, collinear, radius, scale, then subleading fraction and jet counting flag");
     auto lib=dlopen(argv[1],RTLD_NOW);
     if (!lib) throw std::runtime_error(dlerror());
     const auto init=reinterpret_cast<void(*)()>(dlsym(lib,"init"));
@@ -19,17 +19,24 @@ int main(int argc,char** argv) try {
     init();
     const real E=std::stold(argv[2]),c=std::stold(argv[3]),gs=std::stold(argv[6]);
     settings s{E,c,gs*gs/(4*pi),91.29214308315318L,91.29214308315318L};
-    if (argc==11) {
+    if (argc>=11) {
         s.soft=std::stold(argv[7]);
         s.collinear=std::stold(argv[8]);
         s.radius=std::stold(argv[9]);
         s.mu_r=s.mu_f=std::stold(argv[10]);
     }
+    if (argc==13) {
+        s.second_jet_fraction=std::stold(argv[11]);
+        if (std::string(argv[12])!="0" && std::string(argv[12])!="1")
+            throw std::invalid_argument("Expected jet counting flag 0 or 1");
+        s.count_jets=std::string(argv[12])=="1";
+    }
     s.check();
     const auto integrated=mean_counterterm(s);
     if (!(std::abs(integrated-mean_counterterm(s,64))<1.e-8L*mean_born(s)))
         throw std::runtime_error("Jet counterterm did not converge");
-    std::cout<<std::setprecision(17)<<"Integrated "<<mean_born(s)<<" "<<integrated<<std::endl;
+    std::cout<<std::setprecision(17)<<"Integrated "<<s.born_weight()*mean_born(s)
+             <<" "<<s.born_weight()*integrated<<std::endl;
     unsigned n=0;
     real peak=0;
     const auto reference=[&](const settings& x,const event& p,const invariants& m){

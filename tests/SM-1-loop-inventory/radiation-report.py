@@ -21,7 +21,7 @@ import random
 import runpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
-from sm_measurement import (check_jet_resolution, check_transfers, physical,
+from sm_measurement import (check_jet_resolution, check_transfers, check_veto_reference, physical,
                             radiation_probes, same_inputs)
 
 HOSTS = ('n_calchep', 'MadEvent')
@@ -189,6 +189,9 @@ def check_jets(ref, data, out):
     n = len(events)
     require(len(control)==n and n>=2 and n%2==0, 'missing paired jet samples')
     cut = data['abs_cos_max']
+    second, count = data.get('second_jet_fraction',1.), data.get('count_jets',False)
+    require(type(count) is bool and .5 <= second <= 1 and (not count or second == 1),
+            'invalid or conflicting jet cuts')
     energy, scale = data['energy_GeV'], data['model']['scale']
     norm = data['model']['alpha_s']/(2*pi)
     peak, poles, weights = 0., 0., []
@@ -212,7 +215,7 @@ def check_jets(ref, data, out):
         for v,p1,p2 in [(hc,'pole','double'),(mg,'ir_re','ir2_re')]:
             poles = max(poles,abs(number(v,p1)/number(v,'born')+c1),
                         abs(number(v,p2)/number(v,'born')+12*norm))
-        weights.append(number(mg,'re')*(1-z)**2/(1-cut))
+        weights.append((2 if count else 1)*number(mg,'re')*(1-z)**2/(1-cut))
     out['max_pole_over_born'] = poles
     require(peak < 2.e-8 and isclose(peak, number(virt,'max_error_over_B'), abs_tol=1.e-16),
             'four-gluon virtual check failed')
@@ -276,7 +279,7 @@ def signed_components(host, data, out):
     # The same resolved jet integral feeds both signs. Its sampling
     # uncertainty enters each recombined host rate exactly once.
     shared = 0.
-    if out['group'] == 'fourgluon':
+    if out['group'] == 'fourgluon' or any(data.get(k) for k in ('tagged_jets','dressed_veto','resolved_jets')):
         record = json.loads((host/'radiation.json').read_text())
         shared = number(record, 'shared_sampling_error_pb')
         require(shared >= 0, 'negative resolved jet uncertainty')
@@ -327,6 +330,7 @@ def check(i, group, legs, host, ref, args):
                                  data['collinear_slicing'], data['jet_radius'])
             check_jets(ref,data,out)
         else:
+            check_veto_reference(data)
             check_transfers(data['energy_GeV'], data['abs_cos_max'],
                             data['maximum_radiated_fraction'], data['masses'])
             out['max_pole_over_born'] = integration(ref,data,out)
@@ -388,10 +392,13 @@ def benchmark_row(row, host, ref, settings):
     for key in ('seed','points','iterations','jet_draws' if jets else 'radiation_samples'):
         require(h[key]==settings[key], 'unexpected benchmark '+key)
     if jets:
-        require((h['jet_radius'],h['soft_slicing'],h['collinear_slicing'])==(.4,.001,1.e-6),
+        require((h['jet_radius'],h['soft_slicing'],h['collinear_slicing'])==(.4,.001,1.e-6)
+                and h.get('second_jet_fraction',1.)==1 and not h.get('count_jets',False),
                 'wrong jet definition or slicing parameters')
     else:
-        require(h['maximum_radiated_fraction']==.04, 'wrong radiation veto')
+        require(h['maximum_radiated_fraction']==.04 and
+                not any(h.get(k) for k in ('tagged_jets','dressed_veto','resolved_jets','qcd_only')),
+                'wrong radiation veto')
     grid = read_table(ref/('events.csv' if jets else 'integrand.csv'),',')
     rng = random.Random(settings['reference_seed'])
     require(row['virtual_checks']==n==len(grid), 'wrong benchmark grid size')

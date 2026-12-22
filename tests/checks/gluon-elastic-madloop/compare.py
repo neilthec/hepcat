@@ -36,6 +36,9 @@ def check_inputs(data):
     if not (0 < data['abs_cos_max'] < 1 and data['energy_GeV']>0 and
             data['jet_draws']>=16 and data['jet_draws']%16==0):
         raise ValueError('Invalid acceptance, beam energy or real sample size')
+    second, count = data.get('second_jet_fraction',1.), data.get('count_jets',False)
+    if not (type(count) is bool and .5 <= second <= 1 and (not count or second == 1)):
+        raise ValueError('Invalid or conflicting jet cuts')
 
 
 def invoke(cmd, cwd, output):
@@ -90,7 +93,8 @@ end subroutine
         cmd.append('-ldl')
     invoke(cmd,folder,log)
     args = [data['energy_GeV'],data['abs_cos_max'],data['jet_draws'],seed,g,
-            data['soft_slicing'],data['collinear_slicing'],data['jet_radius'],data['model']['scale']]
+            data['soft_slicing'],data['collinear_slicing'],data['jet_radius'],data['model']['scale'],
+            data.get('second_jet_fraction',1.),int(data.get('count_jets',False))]
     invoke(['./real','./standalone.so',*map(str,args)],folder,log)
     lines = log.read_text().splitlines()
     integrated, = [l.split() for l in lines if l.startswith('Integrated ')]
@@ -153,7 +157,8 @@ def compare_angles(inputs, data, target, count):
                 raise ValueError(f'Born, finite or IR term mismatch at {x}, residual {residual}')
             writer.writerow([e,x,*hc,residual])
             peak = max(peak,residual)
-            virtual.append(mg[1]*(1-x)**2/(1-c))
+            multiplicity = 2 if data.get('count_jets',False) else 1
+            virtual.append(multiplicity*mg[1]*(1-x)**2/(1-c))
     # The distribution is even and the stratification is uniform in x/(1-x).
     mean,error = paired_estimate(virtual)
     return dict(mean=mean,error=error,max_error_over_B=peak,strata=count//2,draws_per_stratum=2)
