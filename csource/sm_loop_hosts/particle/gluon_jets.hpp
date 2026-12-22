@@ -160,7 +160,8 @@ inline real inclusive(const settings& s,real z,const host_virtual& v,real hard_v
 }
 
 inline real error_pb(const settings& s,const estimate& e) {
-    return e.error*s.cut*0.389379e9L/(32*pi*sq(s.roots));
+    // Same GeV^-2 to pb convention as the independent jet survey.
+    return e.error*s.cut*389379338.L/(32*pi*sq(s.roots));
 }
 
 using momentum=std::array<real,4>;

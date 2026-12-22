@@ -58,7 +58,8 @@ inline ldouble mass2(const FourMomentum& momentum) {
 // one. The radial difference E-|p| is m^2/(E+|p|). Compute 1-cosine
 // from the squared chord so rounding does not erase a collinear pole.
 inline ldouble radiation_invariant(const FourMomentum& p, const FourMomentum& k, ldouble mass) {
-  const auto r=std::hypot(p[1],p[2],p[3]);
+  // The export runtime is also compiled by C++11 integration clients.
+  const auto r=std::hypot(std::hypot(p[1],p[2]),p[3]);
   if (r==0 || k[0]==0) return 2*p[0]*k[0];
   ldouble chord=0;
   for (int j=1;j<4;++j) {

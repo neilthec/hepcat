@@ -9,6 +9,15 @@
 int main() {
     using namespace hepcat::sm_loop::gluon_jets;
     settings s{500, .8L, .0992879358956919L, 91.29214308315318L, 91.29214308315318L};
+    auto narrow=s;
+    narrow.radius=.001L;
+    try {
+        narrow.check();
+        throw std::runtime_error("Accepted a collinear slice wider than the jet resolution");
+    } catch (const std::invalid_argument&) {}
+    const auto unit=error_pb(s,{0,1});
+    if (std::abs(unit*32*pi*s.roots*s.roots/s.cut-389379338.L)>1.e-6L)
+        throw std::runtime_error("Inconsistent jet uncertainty units");
     constexpr unsigned draws = 8388608;
     unsigned seed = 17381;
     std::cout << "delta_s\tdelta_c\tseed\tunresolved\thard\tsum\tsampling_error\n";
