@@ -107,6 +107,7 @@ int main(int argc,char** argv) {
     const auto all=read(argv[2],in.mz);
     check(all.size()==21,"Missing W pair production points");
     R ward=0,raw=0,soft=0,linear=0,circular=0,mad=0,averaged=0,pole=0;
+    std::map<std::string,charged_boson_kernel> prepared;
     for (const auto& [k,r]:all) {
         const auto& process=std::get<0>(k);
         const R e=std::get<1>(k),z=std::get<2>(k);
@@ -117,10 +118,17 @@ int main(int argc,char** argv) {
         const R norm=r.diagram.born;
         check(norm>0,"Zero Born norm");
 #ifdef CHECK_SPINAS_CHARGED_BOSON
-        const charged_boson_project::process client(sm,process,e,z);
+        const auto it=prepared.try_emplace(process,sm,process,in).first;
+        const charged_boson_project::process client(it->second,e,z,2);
         const auto& point=client.point;
 #else
-        const auto point=evaluate_charged_boson(sm,process,e,z,in);
+        const auto [it,first]=prepared.try_emplace(process,sm,process,in);
+        const auto point=it->second.evaluate(e,z,first?2:1);
+        if (first) {
+            const auto original=evaluate_charged_boson(sm,process,e,z,in);
+            check(point.born.linear==original.born.linear && point.loop.linear==original.loop.linear &&
+                  point.soft.linear==original.soft.linear && point.uv==original.uv,"Parallel projections changed");
+        }
 #endif
         pole=std::max(pole,point.uv);
         if (process[0]=='A') {

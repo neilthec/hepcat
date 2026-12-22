@@ -28,12 +28,15 @@ void clients::charged_boson(const model&,const std::filesystem::path& output) {
 #include <cmath>
 #include <stdexcept>
 
+#define HC_HAS_CHARGED_BOSON_KERNEL 1
 namespace charged_boson_project {
 using namespace hepcat::sm_loop;
 struct process {
     charged_boson_point point;
     process(const hepcat::model& sm,const std::string& key,ldouble e,ldouble z)
         :point(evaluate_charged_boson(sm,key,e,z,model_ew_inputs(sm))) {}
+    process(const charged_boson_kernel& kernel,ldouble e,ldouble z,unsigned workers=1)
+        :point(kernel.evaluate(e,z,workers)) {}
     neutral_spin amp(const std::array<int,4>& spin) const {
         const ldouble n=std::sqrt(.5L);
         for (int j=0;j<4;++j)

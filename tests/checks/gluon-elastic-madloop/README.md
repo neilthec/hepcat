@@ -138,3 +138,33 @@ Append `--reuse` to rebuild existing exports or `--replay` to read
 the saved records. The local archive is
 `tests/results/gluon-elastic-mg/gluon-elastic-madloop-raw.zip`.
 A new calculation does not require any cache.
+
+## Infrared-finite jet coefficient
+
+For the four-gluon process follow the [host instructions](../../../Documentation/Source/SM-loop-hosts.md)
+with the incoming list `G G G G`. The calculation requires at least two
+anti-kt jets with radius 0.4 above the transverse momentum cut. The
+five-gluon real emission uses a separate MadGraph standalone calculation
+in the reference run. The two integrations use the same slicing prescription,
+jet measurement, Born profile and factorization terms. Comparing them does
+not measure the finite slicing error.
+
+Run this additional check from the repository root to vary the soft and
+collinear cutoffs independently and together. It uses the model-1 parameters
+and 8,388,608 draws per choice of cutoffs at 500 GeV.
+
+~~~sh
+mkdir -p tests/results
+c++ -O3 -std=c++17 -Icsource/sm_loop_hosts/particle \
+  tests/checks/gluon-elastic-madloop/slicing.cpp -o tests/results/gg-slicing
+tests/results/gg-slicing
+~~~
+
+The columns give both cutoffs, the seed, the unresolved and hard terms,
+their sum and its sampling error in the normalization of the angle-averaged
+Born square. The sum excludes the cut-independent Born and virtual terms.
+In the reference run the central sum was −112.44 ± 0.47. The changes
+ranged from −0.81 to +0.62 on halving or doubling one cutoff and on
+halving the soft and quartering the collinear cutoff together. The
+variation is a check of stability at this precision, not a bound on
+the error from omitted powers of the cutoffs.

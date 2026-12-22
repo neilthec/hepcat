@@ -26,9 +26,9 @@ COLUMNS = ['index', 'group', 'incoming_family', 'process', 'host_job', 'referenc
            'status', 'notes', 'mg_pb', 'mg_error_pb', 'angles', 'real_per_angle']
 for name in HOSTS:
     COLUMNS.extend(name+'_'+suffix for suffix in ('pb', 'error_pb', 'calls', 'pull'))
-COLUMNS += ['real_checks', 'max_real_relative', 'max_pole_over_born', 'max_abs_pull']
+COLUMNS += ['virtual_checks','max_virtual_over_born','real_checks', 'max_real_relative', 'max_pole_over_born', 'max_abs_pull']
 PROBES = 'index group process z boson fraction spinas madgraph relative_difference'.split()
-SUMMARY = ('group families pass missing invalid failed review real_checks '
+SUMMARY = ('group families pass missing invalid failed review virtual_checks max_virtual_over_born real_checks '
            'max_real_relative max_pole_over_born max_abs_pull').split()
 
 
@@ -120,6 +120,29 @@ def integration(path, data, out):
     return pole
 
 
+def virtual_grid(ref, out):
+    # Recompute differences from the actual numbers. The MC comparison
+    # alone can conceal a sign or normalization error near one angle.
+    values = {number(row,'cosine'):row for row in read_table(ref/'integrand.csv', ',')}
+    required = {(name,z) for z in values
+                for name in ('born','virtual','pole','soft','integrated_pole')}
+    peak = 0.
+    for row in read_table(ref/'points.tsv'):
+        term, z = row['term'], number(row,'cosine')
+        if term in ('real A','real G'):
+            continue  # Checked separately against the host probes.
+        require((term,z) in required, 'unexpected or duplicate virtual point')
+        required.remove((term,z))
+        expected = number(values[z],term)
+        require(expected == number(row,'reference'), 'virtual point from another sample')
+        delta = abs(number(row,'spinas')-expected)/number(values[z],'born')
+        require(isclose(delta, number(row,'normalized_error'), rel_tol=1e-12, abs_tol=1e-18),
+                'incorrect normalized difference')
+        peak = max(peak, delta)
+    require(not required, 'incomplete virtual comparisons')
+    out.update(virtual_checks=len(values), max_virtual_over_born=peak)
+
+
 def radiation(host, ref, data, out):
     # Fractions are 2 E / sqrt(s). Different pole regulators or exclusive
     # cuts must never be compared as though they were the same observable.
@@ -169,7 +192,8 @@ def check_jets(ref, data, out):
     error = phase * hypot(number(real,'error'), number(virt,'error'))
     require(isclose(rate,out['mg_pb'],rel_tol=1.e-10,abs_tol=1.e-10)
             and isclose(error,out['mg_error_pb'],rel_tol=1.e-10), 'inconsistent jet rate')
-    out.update(real_checks=real['accepted'], max_real_relative=number(real,'max_real_relative'),
+    out.update(virtual_checks=len(events), max_virtual_over_born=peak,
+               real_checks=real['accepted'], max_real_relative=number(real,'max_real_relative'),
                notes='resolved jet checks in diagnostics.json')
 
 
@@ -193,6 +217,38 @@ def host_rates(host, out):
         out[name+'_calls'] = calls
 
 
+def signed_components(host, data, out):
+    """Rebuild each signed integral from the two nonnegative surveys."""
+    require(data['sampling'] == 'signed smooth', 'expected signed radiation surveys')
+    seed = data['seed']
+    require(type(seed) is int and 1 <= seed <= 30080, 'invalid survey seed')
+    seeds = {'positive':seed, 'negative':(seed+15039)%30080+1}
+    components = {}
+    for row in read_table(host/'components.tsv'):
+        name, sign = row['host'], row['square']
+        require(name in HOSTS and sign in seeds and (name, sign) not in components,
+                'unexpected or duplicate signed component')
+        value, error, calls = number(row,'pb'), number(row,'error_pb'), int(row['calls'])
+        require(min(value,error) >= 0 and calls > 0 and int(row['seed']) == seeds[sign],
+                'invalid '+name+' '+sign+' survey or seed')
+        components[name,sign] = value,error,calls
+    require(len(components) == len(HOSTS)*2, 'missing signed component')
+
+    # The same resolved jet integral feeds both signs. Its sampling
+    # uncertainty enters each recombined host rate exactly once.
+    shared = 0.
+    if out['group'] == 'fourgluon':
+        record = json.loads((host/'radiation.json').read_text())
+        shared = number(record, 'shared_sampling_error_pb')
+        require(shared >= 0, 'negative resolved jet uncertainty')
+    for name in HOSTS:
+        a,b,n = components[name,'positive']
+        c,d,m = components[name,'negative']
+        require(isclose(a-c,out[name+'_pb'],rel_tol=1e-12) and
+                isclose(hypot(b,d,shared),out[name+'_error_pb'],rel_tol=1e-12) and
+                n+m == out[name+'_calls'], 'inconsistent signed rate, error or calls for '+name)
+
+
 def pulls(out):
     for name in HOSTS:
         sigma = hypot(out[name+'_error_pb'],out['mg_error_pb'])
@@ -204,7 +260,7 @@ def pulls(out):
 def check(i, group, legs, host, ref, args):
     out = dict(index=i, group=group, incoming_family=legs,
                host_job=host.parent.name if host else '', reference_job=ref.parent.name if ref else '',
-               real_checks=0, notes='')
+               virtual_checks=0, real_checks=0, notes='')
     probes = []
     try:
         # Keep the available rate when the other side has not finished.
@@ -218,6 +274,8 @@ def check(i, group, legs, host, ref, args):
                 out['process'] = process(data,legs)
                 inputs[label] = data
                 load(path,out)
+                if label == 'host':
+                    signed_components(path,data,out)
             except FileNotFoundError as e:
                 missing.append(str(e.filename))
         if missing:
@@ -230,8 +288,10 @@ def check(i, group, legs, host, ref, args):
         else:
             out['max_pole_over_born'] = integration(ref,data,out)
             probes = radiation(host,ref,data,out)
-        if out.get('max_real_relative',0) > args.real_rtol or out.get('max_pole_over_born',0) > 1e-7:
-            out.update(status='FAILED', notes='real or pole residual')
+            virtual_grid(ref,out)
+        if (out['max_virtual_over_born'] >= 1e-7 or out['max_real_relative'] > args.real_rtol
+                or out.get('max_pole_over_born',0) > 1e-7):
+            out.update(status='FAILED', notes='virtual, real or pole residual')
         elif out['max_abs_pull'] > args.max_pull:
             out.update(status='REVIEW', notes='rate pull above threshold')
         else:
@@ -250,7 +310,8 @@ def groups(table):
         result = dict(group=group, families=len(rows), real_checks=sum(r['real_checks'] for r in rows))
         for status in ('pass','invalid','missing','review','failed'):
             result[status] = counts[status]
-        for metric in ('max_real_relative','max_pole_over_born','max_abs_pull'):
+        result['virtual_checks'] = sum(r['virtual_checks'] for r in rows)
+        for metric in ('max_virtual_over_born','max_real_relative','max_pole_over_born','max_abs_pull'):
             result[metric] = max((r[metric] for r in rows if metric in r),default='')
         yield result
 

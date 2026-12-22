@@ -149,7 +149,7 @@ and the identical-particle factor at that angle. See the
 | 109 | Two electroweak bosons producing a massive charged pair or two charged bosons, with a radiation veto |
 | 57 | Four fermions with radiating charged or colored legs, with a radiation veto |
 | 30 | Gluon beams producing quarks, with a radiation veto and incident collinear subtraction |
-| 1 | Four-gluon partonic coefficient with an exclusive gluon jet definition |
+| 1 | Four-gluon partonic coefficient with at least two gluon jets above the cut |
 
 The vanishing one-adjoint channels, three gluon-fusion neutrino pairs and
 the charge-reversal zeros AAAh, Ahhh and GGAh receive no survey.
@@ -200,6 +200,12 @@ python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" \
   --reference-points 16 --reference-samples 512
 cat "$d/integration/native/comparison.tsv"
 ~~~
+
+For a W pair produced by two bosons, the generated SPINAS client prepares
+the symbolic expression once per channel. To share the spin evaluations
+across e.g. four allocated CPUs, add `--spin-workers 4`. The default is
+one. The callback recomputes the integral tables at each angle and
+combines the projections in the same order for every worker count.
 
 The optional `--reference-seed` and `--reference-real-seed` select
 the MadLoop angles and the MadGraph radiation draws, respectively.

@@ -35,7 +35,12 @@ inline host_virtual boson_virtual(const model& sm, long double roots, long doubl
         r.color[5] = -4.L/3 * r.born;
     }
 #else
+#ifdef HC_HAS_CHARGED_BOSON_KERNEL
+    static const charged_boson_kernel kernel(sm, hc_key, model_ew_inputs(sm));
+    const auto ew = charged_boson_project::process(kernel, roots, z, hc_spin_workers).average();
+#else
     const auto ew = charged_boson_project::process(sm, hc_key, roots, z).average();
+#endif
     r.born = ew.born;
     r.ew_single = ew.ir.real();
     r.ew_finite = ew.interference.real();

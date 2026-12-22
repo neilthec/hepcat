@@ -29,7 +29,7 @@ class RadiationReports(unittest.TestCase):
         self.data = dict(legs=['A','A','m','M'], status='available', incoming_count=2,
                          widths=0, pdf=False, energy_GeV=500., abs_cos_max=.8,
                          masses=[0.,0.,.105,.105], maximum_radiated_fraction=.04,
-                         real_gluon=False)
+                         real_gluon=False, sampling='signed smooth')
         for folder,seed in [(self.host,11),(self.ref,12)]:
             folder.mkdir(parents=True)
             (folder/'inputs.json').write_text(json.dumps(dict(self.data,seed=seed)))
@@ -45,20 +45,61 @@ class RadiationReports(unittest.TestCase):
         table(self.host/'points.tsv',
               'z born virtual pole soft integrated_pole remainder sum boson fraction real soft_limit jacobian',
               [(z,1,-2,1,0,-1,0,-1,'A',f,1,1,1) for z in (-.4,.3) for f in (.023,1e-4,1e-6)])
+        self.virtual = [[term,z,'',value,value,0.] for z,v in [(-.5,-2.),(.5,-4.)] for term,value in
+                        zip(('born','virtual','pole','soft','integrated_pole'),(1.,v,1.,0.,-1.))]
+        self.write_virtual(self.virtual)
         self.real = [(z,'A',f,1) for z in (-.4,.3) for f in (.023,1e-4,1e-6)]
         table(self.ref/'real.tsv','z boson fraction real',self.real)
 
-    def host_rates(self, label, rate=-50.):
+    def host_rates(self, label, rate=-50., shared=0.):
+        from math import hypot
         table(self.host/'rates.tsv','process host value_pb error_pb calls',
-              [(label,h,rate,1,10) for h in TOOLS['HOSTS']])
+              [(label,h,rate,hypot(1.,shared),10) for h in TOOLS['HOSTS']])
+        self.parts = [[h,sign,seed,value,error,calls] for h in TOOLS['HOSTS']
+                      for sign,seed,value,error,calls in [
+                          ('positive',11,max(rate,0.)+1.,.6,4),
+                          ('negative',15051,max(-rate,0.)+1.,.8,6)]]
+        self.write_parts(self.parts)
+
+    def write_parts(self, parts):
+        table(self.host/'components.tsv','host square seed pb error_pb calls',parts)
 
     def check(self):
         return TOOLS['check'](5,'bosonpair','A A M m', self.host,self.ref,self.args)
+
+    def write_virtual(self, rows):
+        table(self.ref/'points.tsv','term cosine fraction spinas reference normalized_error',rows)
+
+    def test_virtual_grid(self):
+        self.assertEqual(self.check()[0]['virtual_checks'],2)
+        for rows in [self.virtual[:-1],self.virtual+[self.virtual[0]]]:
+            self.write_virtual(rows)
+            self.assertEqual(self.check()[0]['status'],'INVALID')
+        self.virtual[1][3:] = [2.,-2.,4.]
+        self.write_virtual(self.virtual)
+        self.assertEqual(self.check()[0]['status'],'FAILED')
+        self.virtual[1][3:] = [2.,2.,0.]
+        self.write_virtual(self.virtual)
+        self.assertEqual(self.check()[0]['status'],'INVALID')
+        (self.ref/'points.tsv').unlink()
+        self.assertEqual(self.check()[0]['status'],'MISSING')
 
     def test_signed_rate(self):
         out, points = self.check()
         self.assertEqual((out['status'], len(points)), ('PASS',6))
         self.assertLess(out['mg_pb'],0)
+
+    def test_signed_components(self):
+        for col,value in enumerate(['MadEvent','negative',15051,2.,.7,5]):
+            with self.subTest(column=col):
+                rows = [r.copy() for r in self.parts]
+                rows[0][col] = value
+                self.write_parts(rows)
+                self.assertEqual(self.check()[0]['status'],'INVALID')
+        self.write_parts(self.parts[:-1])
+        self.assertEqual(self.check()[0]['status'],'INVALID')
+        (self.host/'components.tsv').unlink()
+        self.assertEqual(self.check()[0]['status'],'MISSING')
 
     def test_cross_platform_numeric_inputs(self):
         from math import nextafter
@@ -116,8 +157,8 @@ class RadiationReports(unittest.TestCase):
 
     def test_four_gluons_require_diagnostics(self):
         for folder in (self.host,self.ref):
-            (folder/'inputs.json').write_text(json.dumps(dict(self.data,legs=['G']*4,masses=[0.]*4)))
-        self.host_rates('G G -> G G')
+            (folder/'inputs.json').write_text(json.dumps(dict(self.data,legs=['G']*4,masses=[0.]*4,seed=11)))
+        self.host_rates('G G -> G G',shared=2.)
         def check():
             return TOOLS['check'](118,'fourgluon','G G G G',self.host,self.ref,self.args)
         self.assertEqual(check()[0]['status'],'MISSING')
@@ -129,6 +170,11 @@ class RadiationReports(unittest.TestCase):
                             accepted=17,draws=20,max_real_relative=3.e-12),
                   virtual=dict(mean=0.,error=1.,max_error_over_B=1.e-12))
         (self.ref/'diagnostics.json').write_text(json.dumps(diag))
+        self.assertEqual(check()[0]['status'],'MISSING')
+        for error in (0.,-2.,2.):
+            (self.host/'radiation.json').write_text(json.dumps(dict(shared_sampling_error_pb=error)))
+            if error != 2.:
+                self.assertEqual(check()[0]['status'],'INVALID')
         out, points = check()
         self.assertEqual((out['status'], points, out['real_checks']),('PASS', [], 17))
         diag['real']['accepted']=0

@@ -65,6 +65,7 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location" CONTENT "$<TARGET_FILE:hc_ev
 #define HC_MASSIVE_IR
 constexpr unsigned hc_seed={args.seed},hc_samples={args.radiation_samples};
 constexpr double hc_fraction={args.radiation_fraction};
+constexpr unsigned hc_spin_workers={data.get('spin_workers',1)};
 constexpr int hc_thirds[]={{{numbers(data['outgoing_charge_thirds'])}}};
 """)
             if data['real_gluon']:
@@ -267,7 +268,14 @@ def main(project):
                            help='Minimum invariant mass of the final pair, in GeV')
         elif not inclusive:
             p.add_argument('--cut', type=float, default=data['abs_cos_max'], help='Upper bound on |cos(theta)|')
+    if data['provider'] == 'charged_boson':
+        p.add_argument('--spin-workers', type=int, default=1,
+                       help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    if data['provider'] == 'charged_boson':
+        if not 1 <= args.spin_workers <= 81:
+            p.error('Use between 1 and 81 spin workers')
+        data['spin_workers'] = args.spin_workers
     if not (args.build_only or args.calchep or args.madgraph):
         args.calchep = ROOT.parent/'CalcHEP/calchep_3.9.2'
         args.madgraph = ROOT.parent/'MadGraph'
