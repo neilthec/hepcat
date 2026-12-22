@@ -301,3 +301,46 @@ in a scratch directory. The job numbers are integers. Run
 to audit inputs, pole cancellation, real-emission probes and integrated
 differences. A newer incomplete job supersedes any earlier result for
 that family, so a stale report cannot turn a failed run into a pass.
+
+### Reproduce the 197-family survey
+
+Run one fresh calculation from the root using the installations described
+in the [host instructions](../../Documentation/Source/SM-loop-hosts.md).
+Index 5 is photon fusion to a muon pair. Use the same command with each
+index from 0 through 196, with distinct output directories and the same
+records directory. The integrations run for the physical crossing printed
+in each export. For an array job, set `i` to the array task index.
+
+~~~sh
+i=5
+dir=tests/results/radiation-study
+python3 tests/SM-1-loop-inventory/radiation-survey.py \
+  --index "$i" --benchmark --build "$b" --spinas "$SP" \
+  --calchep "$CH" --madgraph "$MG" --native-ufo "$UFO" \
+  --output "$dir/process-$i" --records "$dir"
+python3 tests/SM-1-loop-inventory/radiation-report.py "$dir"
+~~~
+
+Append `--require-complete` to the report command when all jobs are
+finished. Each row requires the two host integrals, the MadGraph and
+MadLoop integral and matched event records. The audit recalculates
+the signed sums and errors from the host contributions, the stratified
+reference integral and its error, and the differences in the Born term,
+finite virtual interference, pole, soft and integrated pole terms at
+every sampled reference angle. It also checks real emission at fixed
+energies and the approach to the soft limit. For four gluons, the
+[jet check](../checks/gluon-elastic-madloop/README.md) uses its own
+angular and resolved phase space. `REVIEW` flags a difference above four
+combined sampling errors. This threshold is a diagnostic, not a
+precision guarantee.
+
+`--benchmark` selects the sample sizes and seeds only. No stored
+amplitudes, rates or event records are read. It uses the larger surveys
+where we repeated a sector or reference grid. The host and reference
+share the measurement. They use different amplitude calculations and
+draws. For more precise calculations omit `--benchmark` and increase
+`--points`, `--iterations`, `--radiation-samples`, `--reference-points`
+and `--reference-samples`. For four gluons change `--jet-draws` in
+place of the radiation sample counts. Keep the slicing study separate
+from the statistical check. Use different seeds when assessing
+convergence and retain negative fixed-order coefficients.

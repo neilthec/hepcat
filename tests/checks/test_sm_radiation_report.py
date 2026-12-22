@@ -84,6 +84,20 @@ class RadiationReports(unittest.TestCase):
         (self.ref/'points.tsv').unlink()
         self.assertEqual(self.check()[0]['status'],'MISSING')
 
+    def test_benchmark_settings(self):
+        from collections import Counter
+        survey = runpy.run_path(str(Path(__file__).resolve().parents[1]/
+                                     'SM-1-loop-inventory/radiation-survey.py'))
+        rows = [survey['benchmark_settings'](i,*row)
+                for i,row in enumerate(survey['families']())]
+        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:127,64:45})
+        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:189,64:5,128:3})
+        self.assertEqual(sum('jet_draws' in r for r in rows), 1)
+        for r in rows:
+            self.assertNotEqual(r['reference_seed'],r['seed'])
+            self.assertTrue(1 <= r['seed'] <= 30080)
+            self.assertTrue(r['reference_points']%2==0)
+
     def test_signed_rate(self):
         out, points = self.check()
         self.assertEqual((out['status'], len(points)), ('PASS',6))

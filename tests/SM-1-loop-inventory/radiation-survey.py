@@ -29,6 +29,35 @@ def families():
     return result
 
 
+def benchmark_settings(index, kind, legs):
+    """Reproduce the survey statistics without reading any previously calculated rates."""
+    if kind=='fourgluon':
+        return dict(points=12, iterations=3, seed=8411, jet_draws=1048576,
+                    reference_points=64, reference_seed=27364)
+    # More host samples for charged-current scattering and associated
+    # photon or gluon beams. These choices affect sampling only.
+    currents = kind in ('leptonic','semileptonic','exchangepair')
+    mixed = kind in ('bosonpair','gluonquark') and any(b in legs.split() for b in ('W+','W-')) and (
+            'A' in legs.split() or 'G' in legs.split())
+    settings = dict(points=12 if kind=='gluonquark' else 24, iterations=3,
+                    seed=8411 if kind=='gluonquark' else 13471, radiation_samples=32,
+                    reference_points=16, reference_samples=1024,
+                    reference_seed=134 if currents else 8827+index, reference_real_seed=87631+index)
+    if currents or mixed:
+        settings.update(points=64, seed=20241+index)
+    # Follow-up independent grids for the least precise controls
+    # and the largest discrepancy in the initial comparison.
+    if index in (11,15,53,69):
+        settings.update(reference_points=64, reference_seed=11537+index,
+                        reference_real_seed=145637+index)
+    # All three same-generation charged exchanges rise rapidly near
+    # the forward edge. Use 64 angular strata for each lepton flavor.
+    if kind=='exchangepair':
+        settings.update(reference_points=128, reference_samples=512,
+                        reference_seed=17639+index, reference_real_seed=165367+index)
+    return settings
+
+
 def probe(path):
     info = json.loads((path/'inputs.json').read_text())
     library = ctypes.CDLL((path/'provider/build/location').read_text())
@@ -93,6 +122,8 @@ def main():
     p.add_argument('--records',type=Path,help='Archive compact reports from both hosts and --native-ufo')
     p.add_argument('--run-id',type=int,default=1,help='Unique increasing run number for --records')
     p.add_argument('--index',type=int,choices=range(197),metavar='0..196')
+    p.add_argument('--benchmark',action='store_true',
+                   help='Use the documented two-host and external survey statistics')
     p.add_argument('--build',type=Path)
     p.add_argument('--output',type=Path)
     p.add_argument('--probe',type=Path)
@@ -110,6 +141,15 @@ def main():
     if args.records and (args.run_id<1 or not any(x.split('=')[0]=='--native-ufo' for x in extra)):
         p.error('--records requires --native-ufo and a positive --run-id')
     key,legs=families()[args.index]
+    if args.benchmark:
+        flags = {x.split('=')[0] for x in extra}
+        if '--native-ufo' not in flags or not {'--calchep','--madgraph'}.issubset(flags):
+            p.error('--benchmark requires --calchep, --madgraph and --native-ufo')
+        for name,value in benchmark_settings(args.index,key,legs).items():
+            option = '--'+name.replace('_','-')
+            if option in flags:
+                p.error('Omit --benchmark to override '+option)
+            extra.extend([option,str(value)])
     print(key,legs,flush=True)
     directory=args.output.resolve()
     build=args.build.resolve()
