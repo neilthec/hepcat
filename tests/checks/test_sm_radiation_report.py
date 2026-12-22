@@ -112,13 +112,36 @@ class RadiationReports(unittest.TestCase):
         rows = [survey['benchmark_settings'](i,*row)
                 for i,row in enumerate(survey['families']())]
         self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:20,160:27})
-        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:160,64:34,128:3})
+        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:157,64:28,128:12})
         self.assertEqual(sum('jet_draws' in r for r in rows), 1)
-        self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 33)
+        self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 36)
         for r in rows:
             self.assertNotEqual(r['reference_seed'],r['seed'])
             self.assertTrue(1 <= r['seed'] <= 30080)
             self.assertTrue(r['reference_points']%2==0)
+
+    def test_benchmark_flags_changed_seed_or_grid(self):
+        import random
+        profile = SURVEY['benchmark_settings'](5,'bosonpair','A A M m')
+        row, _ = self.check()
+        self.assertEqual(row['status'],'PASS')
+        good = dict(self.data,**profile)
+        (self.host/'inputs.json').write_text(json.dumps(good))
+        row['virtual_checks']=n=profile['reference_points']
+        rng=random.Random(profile['reference_seed'])
+        angles=[(.8*((i//2+rng.random())*4/n-1),) for i in range(n)]
+        table(self.ref/'rates.tsv','seed real_per_angle',
+              [(profile['reference_real_seed'],profile['reference_samples'])])
+        def audit():
+            table(self.ref/'integrand.csv','cosine',angles)
+            return TOOLS['benchmark_row'](row,self.host,self.ref,profile)
+        self.assertEqual(audit()['reference_real_seed'],profile['reference_real_seed'])
+        angles[1]=(angles[1][0]+.001,)
+        with self.assertRaisesRegex(ValueError,'angular seed'):
+            audit()
+        (self.host/'inputs.json').write_text(json.dumps(dict(good,seed=0)))
+        with self.assertRaisesRegex(ValueError,'benchmark seed'):
+            audit()
 
     def test_cut_mapping(self):
         tool = SURVEY

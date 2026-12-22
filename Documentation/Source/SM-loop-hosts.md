@@ -197,7 +197,11 @@ rate.
 
 ### Compare radiation at individual points and after integration
 
-Set `UFO` to the extracted `loop_qcd_qed_sm` directory. Use a full
+For a survey of all 197 families, use the
+[reproduction commands](../../tests/SM-1-loop-inventory/README.md#reproduce-the-197-family-survey).
+For one exported project, set `UFO` to the extracted
+[loop_qcd_qed_sm directory](../../tests/checks/sm-loop-madloop/README.md#running-the-test).
+Use a full
 checkout with `tests/checks`, NumPy, mpmath, SymPy, GNU Fortran with
 quadruple precision and the matching model-1 parameters. From the root,
 

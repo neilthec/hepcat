@@ -17,6 +17,8 @@ import json
 from math import fsum, hypot, isclose, isfinite, log, pi, sqrt
 from pathlib import Path
 import sys
+import random
+import runpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
 from sm_measurement import radiation_probes, physical, same_inputs
@@ -348,11 +350,57 @@ def groups(table):
         yield result
 
 
+def benchmark_row(row, host, ref, settings):
+    """Check the actual draws, including on split cluster runs without sampling.json."""
+    require(row['status']=='PASS', 'incomplete benchmark')
+    h = json.loads((host/'inputs.json').read_text())
+    jets = row['group']=='fourgluon'
+    n = settings['reference_points']
+    require(h['energy_GeV']==500 and h['abs_cos_max']==.8 and
+            h.get('map_cut',False)==settings.get('map_cut',False), 'wrong benchmark cuts')
+    for key in ('seed','points','iterations','jet_draws' if jets else 'radiation_samples'):
+        require(h[key]==settings[key], 'unexpected benchmark '+key)
+    if jets:
+        require((h['jet_radius'],h['soft_slicing'],h['collinear_slicing'])==(.4,.001,1.e-6),
+                'wrong jet definition or slicing parameters')
+    else:
+        require(h['maximum_radiated_fraction']==.04, 'wrong radiation veto')
+    grid = read_table(ref/('events.csv' if jets else 'integrand.csv'),',')
+    rng = random.Random(settings['reference_seed'])
+    require(row['virtual_checks']==n==len(grid), 'wrong benchmark grid size')
+    for j,point in enumerate(grid):
+        x = (j//2+rng.random())/(n//2)
+        z = 4*x/(1+4*x) if jets else .8*(2*x-1)
+        require(abs(number(point,'cosine')-z)<1.e-12, 'unexpected benchmark angular seed')
+    rate, = read_table(ref/'rates.tsv')
+    real_seed = int(rate['seed'])
+    if jets:
+        require(real_seed==settings['reference_seed'], 'wrong jet angular seed')
+        real_seed = json.loads((ref/'diagnostics.json').read_text())['real']['seed']
+        require(real_seed==(settings['reference_seed'] ^ 0x629ad73b) and
+                n*int(rate['real_per_angle'])==h['jet_draws'], 'wrong resolved jet sample')
+    else:
+        require(real_seed==settings['reference_real_seed'] and
+                int(rate['real_per_angle'])==settings['reference_samples'], 'wrong real sample')
+    columns = ('index group incoming_family process n_calchep_pb n_calchep_error_pb '
+               'MadEvent_pb MadEvent_error_pb mg_pb mg_error_pb n_calchep_calls MadEvent_calls '
+               'n_calchep_pull MadEvent_pull virtual_checks max_virtual_over_born '
+               'real_checks max_real_relative max_pole_over_born').split()
+    result = {key:row[key] for key in columns}
+    for key in ('points','iterations','seed','map_cut','radiation_samples','jet_draws',
+                'reference_points','reference_seed','reference_samples'):
+        result[key] = settings.get(key,False if key=='map_cut' else '')
+    result['reference_real_seed'] = real_seed
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('root',type=Path,help='Directory containing families.tsv, reports/ and references/')
     p.add_argument('--output',type=Path)
     p.add_argument('--require-complete',action='store_true')
+    p.add_argument('--benchmark-table',type=Path,metavar='FILE',
+                   help='Require a complete validated benchmark with its exact grid and save a compact table')
     p.add_argument('--max-pull',type=float,default=4.)
     p.add_argument('--real-rtol',type=float,default=1e-7)
     args = p.parse_args()
@@ -362,7 +410,11 @@ def main():
     output.parent.mkdir(parents=True,exist_ok=True)
     hosts,refs = latest(args.root/'reports'), latest(args.root/'references')
     table,probes = [],[]
-    for i,group,legs in inventory(args.root):
+    survey = runpy.run_path(str(Path(__file__).with_name('radiation-survey.py')))
+    entries = inventory(args.root)
+    require([(group,legs) for _,group,legs in entries]==survey['families'](),
+            'records do not match the model-1 radiation inventory')
+    for i,group,legs in entries:
         row,values = check(i,group,legs,hosts.get(i),refs.get(i),args)
         table.append(row)
         probes.extend(values)
@@ -374,6 +426,18 @@ def main():
     for row in report:
         print(' '.join(str(row[k]) if row[k]!='' else '-' for k in SUMMARY))
     print('Detailed results in',output)
+    if args.benchmark_table:
+        if any(row['status']!='PASS' for row in table):
+            return 1
+        compact = []
+        for row in table:
+            i = row['index']
+            settings = survey['benchmark_settings'](i,row['group'],row['incoming_family'])
+            try:
+                compact.append(benchmark_row(row,hosts[i],refs[i],settings))
+            except (ValueError,KeyError,OSError) as error:
+                p.error(f'Index {i} does not reproduce --benchmark. {error}')
+        write_table(args.benchmark_table,list(compact[0]),compact)
     return int(any(r['status'] not in ('PASS','MISSING') or
                    args.require_complete and r['status']!='PASS' for r in table))
 

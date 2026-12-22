@@ -327,8 +327,8 @@ python3 tests/SM-1-loop-inventory/radiation-report.py "$dir"
 Append `--require-complete` to the report command when all jobs are
 finished. When repeating a job, use a new output directory and increase
 `--run-id` for that index. Even a failed export reserves the new number
-and supersedes earlier results. Each row requires the two host integrals, the MadGraph and
-MadLoop integral and matched event records. The audit recalculates
+and supersedes earlier results. Each row requires the two host integrals,
+the MadGraph and MadLoop integral and matched event records. The audit recalculates
 the signed sums and errors from the host contributions, the stratified
 reference integral and its error, and the differences in the Born term,
 finite virtual interference, pole, soft and integrated pole terms at
@@ -342,9 +342,9 @@ precision guarantee.
 `--benchmark` selects the sampling settings. No stored
 amplitudes, rates or event records are read. It uses the larger surveys
 where we repeated a sector or reference grid. For the 27 leptonic, semileptonic and
-same-generation exchange channels and the six WZ channels producing
-leptons we integrate directly over the
-accepted angular interval with `--map-cut`. The host and reference
+same-generation exchange channels, three elastic charged-lepton families
+and the six WZ channels producing leptons, we integrate directly over
+the accepted angular interval with `--map-cut`. The host and reference
 share the measurement. They use different amplitude calculations and
 draws. For more precise calculations omit `--benchmark` and increase
 `--points`, `--iterations`, `--radiation-samples`, `--reference-points`
@@ -352,3 +352,22 @@ and `--reference-samples`. For four gluons change `--jet-draws` in
 place of the radiation sample counts. Keep the slicing study separate
 from the statistical check. Use different seeds when assessing
 convergence and retain negative fixed-order coefficients.
+
+To reproduce the compact benchmark table after all runs finish, use
+
+~~~sh
+python3 tests/SM-1-loop-inventory/radiation-report.py "$dir" \
+  --require-complete --benchmark-table "$dir/radiation-rates.tsv"
+~~~
+
+This checks the family list against `four-point.tsv`, verifies all
+settings used to select the samples and reconstructs the angular grid
+from the seed. The table is written only if all 197 cases pass.
+The individual comparisons in `validation.tsv` remain available
+when the audit flags a problem. Use the ordinary report without
+`--benchmark-table` when changing the sample sizes or cuts.
+The four-gluon reference draws the resolved phase space separately.
+Its `reference_real_seed` is derived from `reference_seed`.
+For the other rows `reference_samples` counts real samples per
+radiation channel per reference angle. For a gluon beam the angular
+strata and the azimuthal averages take multiple evaluations per draw.
