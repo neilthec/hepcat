@@ -135,6 +135,6 @@ def result(native):
     value, error = float(row['value_pb']), float(row['error_pb'])
     count = int(row['angles'])
     if not (math.isfinite(value) and math.isfinite(error) and error > 0 and count >= 4
-            and 0 < float(row['real_per_angle']) < math.inf):
+            and count % 2 == 0 and int(row['real_per_angle']) > 0):
         raise ValueError('Invalid MadLoop and MadGraph integration record')
     return value, error, count

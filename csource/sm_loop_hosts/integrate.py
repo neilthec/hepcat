@@ -12,6 +12,7 @@ import run
 import currents
 import scatter
 import compare
+from sm_measurement import check_jet_resolution, check_transfers
 
 SOURCE = run.HERE/'particle'
 ROOT = run.ROOT
@@ -318,12 +319,20 @@ def main(project):
             for i,leg in enumerate(data['legs'][:2]):
                 if leg=='G' and w>=1-(args.masses[1-i]/args.roots)**2:
                     p.error('Radiation veto must lie below the incident gluon energy')
+            try:
+                check_transfers(args.roots, args.cut, w, args.masses)
+            except ValueError as exc:
+                p.error(str(exc))
             data.update(maximum_radiated_fraction=w, radiation_samples=args.radiation_samples)
         if data['provider']=='four_gluon':
             if not (0 < args.soft_slicing < min(.1,args.cut**2)
                     and 0 < args.collinear_slicing < args.soft_slicing*.05
                     and 0 < args.jet_radius <= 1 and args.jet_draws>=16 and args.jet_draws%16==0):
                 p.error('Invalid slicing cutoffs, jet radius or number of jet samples')
+            try:
+                check_jet_resolution(args.cut, args.soft_slicing, args.collinear_slicing, args.jet_radius)
+            except ValueError as exc:
+                p.error(str(exc))
             data.update(soft_slicing=args.soft_slicing, collinear_slicing=args.collinear_slicing,
                         jet_radius=args.jet_radius, jet_draws=args.jet_draws)
         if inclusive:

@@ -125,7 +125,15 @@ class RadiationReports(unittest.TestCase):
         profile = SURVEY['benchmark_settings'](5,'bosonpair','A A M m')
         row, _ = self.check()
         self.assertEqual(row['status'],'PASS')
-        good = dict(self.data,**profile)
+        from math import pi
+        m = dict(mz=91.29214308315318,mw=80.385,mh=125.,scale=91.29214308315318,
+                 alpha=.31333**2/(4*pi),alpha_s=1.117**2/(4*pi),
+                 fermions=[172.5,4.2,1.3,.095,.00216,.00470,.0005,.105,1.777])
+        good = dict(self.data,model=m,**profile)
+        with self.assertRaisesRegex(ValueError,'model parameters'):
+            TOOLS['benchmark_inputs'](dict(good,model=dict(m,scale=500.)))
+        with self.assertRaisesRegex(ValueError,'external masses'):
+            TOOLS['benchmark_inputs'](dict(good,masses=[0.,0.,0.,0.]))
         (self.host/'inputs.json').write_text(json.dumps(good))
         row['virtual_checks']=n=profile['reference_points']
         rng=random.Random(profile['reference_seed'])
@@ -234,6 +242,41 @@ class RadiationReports(unittest.TestCase):
         with self.assertRaises(ValueError):
             slot(ref,'quarkpair','u','d')
 
+    def test_transfer_poles(self):
+        # The bottom shell lies at z=0.34428 at 250 GeV. At 300 GeV the
+        # Born pole moves to 0.80987 but recoil can move it below 0.8.
+        wh = [80.385,125.,172.5,4.2]
+        check = TOOLS['check_transfers']
+        for energy,masses in [(250.,wh), (300.,wh), (94.,[0.,91.29214308315318,1.3,1.3])]:
+            for legs in (masses, masses[1::-1]+masses[2:], masses[:2]+masses[:1:-1]):
+                with self.subTest(energy=energy,legs=legs):
+                    with self.assertRaisesRegex(ValueError,'zero-width exchange'):
+                        check(energy,.8,.04,legs)
+        check(300.,.5,.04,wh)
+        check(300.,.8,.0001,wh)
+
+    def test_default_transfers(self):
+        masses = {'A':0.,'G':0.,'W+':80.385,'W-':80.385,'Z':91.29214308315318,
+                  'h':125.,'t':172.5,'b':4.2,'u':.00216,'d':.00470,'s':.095,
+                  'c':1.3,'e':.0005,'m':.105,'l':1.777,'ne':0.,'nm':0.,'nl':0.}
+        path = Path(__file__).resolve().parents[1]/'SM-1-loop-inventory/radiation-rates.tsv'
+        with path.open() as stream:
+            rows = [r for r in csv.DictReader(stream,delimiter='\t') if r['group']!='fourgluon']
+        self.assertEqual(len(rows),196)
+        for row in rows:
+            legs = row['process'].replace(' -> ',' ').split()
+            with self.subTest(process=row['process']):
+                TOOLS['check_transfers'](500.,.8,.04,
+                    [masses[p if p in masses else p.lower()] for p in legs])
+
+    def test_jet_slicing_hierarchy(self):
+        check = TOOLS['check_jet_resolution']
+        for soft,collinear in [(.001,1.e-6),(.002,1.e-6),(.0005,1.e-6),
+                               (.001,2.e-6),(.001,5.e-7),(.0005,2.5e-7)]:
+            check(.8,soft,collinear,.4)
+        with self.assertRaisesRegex(ValueError,'jet radius'):
+            check(.8,.001,1.e-6,.001)
+
     def test_tight_cuts(self):
         angles, fractions = TOOLS['radiation_probes'](dict(self.data, abs_cos_max=.2,
                                                            maximum_radiated_fraction=1e-5))
@@ -241,6 +284,13 @@ class RadiationReports(unittest.TestCase):
         a,b,c = fractions
         self.assertTrue(0 < c < b < a < 1.e-5)
         self.assertEqual(TOOLS['radiation_probes'](self.data), ((-.4,.3),(.023,1.e-4,1.e-6)))
+
+    def test_invalid_reference_sampling(self):
+        for error,n in [(0., 4), (1., 3)]:
+            table(self.ref/'rates.tsv','value_pb error_pb angles real_per_angle seed',
+                  [(-2.,error,n,10,12)])
+            with self.assertRaisesRegex(ValueError,'invalid reference sampling'):
+                TOOLS['reference_rate'](self.ref,{})
 
     def test_high_pull(self):
         self.host_rates('A A -> m M',500.)
@@ -268,6 +318,7 @@ class RadiationReports(unittest.TestCase):
     def test_four_gluons_require_diagnostics(self):
         for folder in (self.host,self.ref):
             (folder/'inputs.json').write_text(json.dumps(dict(self.data,legs=['G']*4,masses=[0.]*4,seed=11,
+                                                soft_slicing=.001,collinear_slicing=1.e-6,jet_radius=.4,
                                                 model=dict(scale=500,alpha_s=.1))))
         self.host_rates('G G -> G G',shared=2.)
         def check():
@@ -300,6 +351,12 @@ class RadiationReports(unittest.TestCase):
         out, points = check()
         self.assertEqual((out['status'], points, out['real_checks']),('PASS', [], 17))
         self.assertLess(out['max_pole_over_born'],1.e-14)
+        for field,bad in [('accepted',16.5),('draws',20.),('error',-1.),('max_real_relative',-1.)]:
+            with self.subTest(field=field):
+                broken = dict(diag, real={**diag['real'],field:bad})
+                (self.ref/'diagnostics.json').write_text(json.dumps(broken))
+                self.assertEqual(check()[0]['status'],'INVALID')
+        (self.ref/'diagnostics.json').write_text(json.dumps(diag))
         events[0][5] = control[0][5] = p2+0.01
         table(self.ref/'events.csv',fields,events)
         table(self.ref/'averaged.csv','energy cosine born re ir_re ir2_re mu',control)

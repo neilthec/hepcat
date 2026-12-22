@@ -11,7 +11,32 @@ void close_to(long double actual,long double expected,long double tolerance=2.e-
     }
 }
 
+// Independent angular integration for a back-to-back equal-mass pair.
+// Set tanh(x) = beta cos(theta), 0 < x < b, b = atanh(beta).
+// The soft angular measure is 4 r dx/beta. The logarithm includes
+// the finite term from expanding sin(theta)^(-2 epsilon).
+long double angular_soft(long double b, long double log_energy, unsigned n) {
+    const auto beta=std::tanh(b);
+    long double sum=0;
+    for (unsigned i=0;i<n;++i) {
+        // x=b(1-u^2) smooths the endpoint r log(r).
+        const auto u=(i+.5L)/n, dx=b*u*u;
+        const auto r=std::sinh(2*b-dx)*std::sinh(dx)/square(std::cosh(b));
+        sum+=8*b*u*r/beta*(log_energy+.5L*std::log(r)-std::log(beta*std::cosh(b-dx)));
+    }
+    return sum/n;
+}
+
 int main() {
+    for (auto m:{.00216L,4.2L,172.5L}) {
+        constexpr long double E=250, cut=10, mu=91.29214308315318L;
+        const auto k=std::sqrt((E-m)*(E+m)), b=std::acosh(E/m);
+        const auto value=soft(leg(m,k,{0,0,1}),leg(m,k,{0,0,-1}),E*E+k*k,std::log(2*cut/mu));
+        const auto log_energy=std::log(cut/mu);
+        const auto direct=(4*angular_soft(b,log_energy,65536)-angular_soft(b,log_energy,32768))/3;
+        close_to(value.pole,1-2*b/std::tanh(2*b));
+        close_to(value.finite,direct);
+    }
     // Unequal masses, one ultrarelativistic leg, and unequal velocities.
     for (auto m:{.0005L,.105L,81.L,172.L}) {
         const born_point k({500,91,10,{0,0,m,4.2L},{0,0,-1,1},.0078L,.1L},-.42L);

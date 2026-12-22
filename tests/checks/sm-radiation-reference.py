@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'sm-loop-madloop'))
 sys.path.insert(0, str(HERE.parents[1]/'csource/sm_loop_hosts'))
 from generate import prepare
-from sm_measurement import radiation_probes
+from sm_measurement import check_transfers, radiation_probes
 from native_mg import NAMES, parameters, update_card
 
 NAMES = dict(NAMES)
@@ -375,6 +375,8 @@ def main():
     data=json.loads(args.inputs.read_text())
     if data.get('radiation')!='massive subtraction' or args.samples<2:
         p.error('Requires massive-radiator subtraction and at least two real draws per angle')
+    check_transfers(data['energy_GeV'], data['abs_cos_max'],
+                    data['maximum_radiated_fraction'], data['masses'])
     with args.virtual.open() as f:
         rows=list(csv.DictReader(f))
     if not rows or len(rows)%2 or len({x['cosine'] for x in rows})!=len(rows):

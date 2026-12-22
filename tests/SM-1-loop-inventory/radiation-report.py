@@ -21,7 +21,8 @@ import random
 import runpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
-from sm_measurement import radiation_probes, physical, same_inputs
+from sm_measurement import (check_jet_resolution, check_transfers, physical,
+                            radiation_probes, same_inputs)
 
 HOSTS = ('n_calchep', 'MadEvent')
 COLUMNS = ['index', 'group', 'incoming_family', 'process', 'host_job', 'reference_job',
@@ -219,6 +220,9 @@ def check_jets(ref, data, out):
     require(isclose(fsum(weights)/n,number(virt,'mean'),rel_tol=1e-10,abs_tol=1e-12)
             and isclose(err,number(virt,'error'),rel_tol=1e-10,abs_tol=1e-12),
             'inconsistent jet angular integral')
+    require(type(real['accepted']) is int and type(real['draws']) is int and
+            number(real,'error') >= 0 and number(real,'max_real_relative') >= 0,
+            'invalid jet sampling diagnostics')
     require(0 < real['accepted'] <= real['draws'] == out['angles']*out['real_per_angle'],
             'missing resolved event checks')
     phase = 389379338.*data['abs_cos_max']/(32*pi*data['energy_GeV']**2)
@@ -235,7 +239,8 @@ def reference_rate(ref, out):
     reference, = read_table(ref/'rates.tsv')
     out.update(mg_pb=number(reference,'value_pb'), mg_error_pb=number(reference,'error_pb'),
                angles=int(reference['angles']), real_per_angle=int(reference['real_per_angle']))
-    require(out['mg_error_pb'] >= 0 and out['angles'] > 0 and out['real_per_angle'] > 0,
+    require(out['mg_error_pb'] > 0 and out['angles'] >= 2 and out['angles'] % 2 == 0
+            and out['real_per_angle'] > 0,
             'invalid reference sampling')
 
 
@@ -318,8 +323,12 @@ def check(i, group, legs, host, ref, args):
         same_inputs(physical(data),physical(inputs['reference']))
         pulls(out)
         if group == 'fourgluon':
+            check_jet_resolution(data['abs_cos_max'], data['soft_slicing'],
+                                 data['collinear_slicing'], data['jet_radius'])
             check_jets(ref,data,out)
         else:
+            check_transfers(data['energy_GeV'], data['abs_cos_max'],
+                            data['maximum_radiated_fraction'], data['masses'])
             out['max_pole_over_born'] = integration(ref,data,out)
             probes = radiation(host,ref,data,out)
             virtual_grid(ref,out)
@@ -350,10 +359,28 @@ def groups(table):
         yield result
 
 
+def benchmark_inputs(data):
+    """The reference measurements use the model-1 input point of the published table."""
+    m = data['model']
+    values = [m['mz'], m['mw'], m['mh'], m['scale'], m['alpha'], m['alpha_s'], *m['fermions']]
+    mz = 80.385/sqrt(1-.474**2)
+    expected = [mz,80.385,125.,mz,.31333**2/(4*pi),1.117**2/(4*pi),
+                172.5,4.2,1.3,.095,.00216,.00470,.0005,.105,1.777]
+    require(len(values)==len(expected) and all(isclose(x,y,rel_tol=1.e-12)
+            for x,y in zip(values,expected)), 'wrong benchmark model parameters')
+    fields = dict(zip('tbcsudeml',expected[6:]))
+    fields.update({'A':0.,'G':0.,'W+':expected[1],'W-':expected[1],'Z':mz,'h':125.,
+                   'ne':0.,'nm':0.,'nl':0.})
+    masses = [fields[p if p in fields else p.lower()] for p in data['legs']]
+    require(len(data['masses'])==4 and all(isclose(x,y,rel_tol=1.e-12)
+            for x,y in zip(data['masses'],masses)), 'wrong external masses for benchmark')
+
+
 def benchmark_row(row, host, ref, settings):
     """Check the actual draws, including on split cluster runs without sampling.json."""
     require(row['status']=='PASS', 'incomplete benchmark')
     h = json.loads((host/'inputs.json').read_text())
+    benchmark_inputs(h)
     jets = row['group']=='fourgluon'
     n = settings['reference_points']
     require(h['energy_GeV']==500 and h['abs_cos_max']==.8 and
@@ -406,6 +433,8 @@ def main():
     args = p.parse_args()
     if any(not (isfinite(x) and x>0) for x in [args.max_pull,args.real_rtol]):
         p.error('Use positive finite thresholds')
+    if args.benchmark_table and (args.real_rtol > 1e-7 or args.max_pull > 4):
+        p.error('Cannot relax validation thresholds when writing a benchmark table')
     output = args.output or args.root/'validation.tsv'
     output.parent.mkdir(parents=True,exist_ok=True)
     hosts,refs = latest(args.root/'reports'), latest(args.root/'references')
@@ -435,7 +464,7 @@ def main():
             settings = survey['benchmark_settings'](i,row['group'],row['incoming_family'])
             try:
                 compact.append(benchmark_row(row,hosts[i],refs[i],settings))
-            except (ValueError,KeyError,OSError) as error:
+            except (ValueError,TypeError,KeyError,OSError) as error:
                 p.error(f'Index {i} does not reproduce --benchmark. {error}')
         write_table(args.benchmark_table,list(compact[0]),compact)
     return int(any(r['status'] not in ('PASS','MISSING') or

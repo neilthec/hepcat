@@ -365,8 +365,11 @@ python3 tests/SM-1-loop-inventory/radiation-report.py "$dir" \
 ~~~
 
 This checks the family list against `four-point.tsv`, verifies all
-settings used to select the samples and reconstructs the angular grid
-from the seed. The table is written only if all 197 cases pass.
+model masses, couplings, cuts and settings used to select the samples,
+and reconstructs the angular grid from the seed. The benchmark option
+accepts installation paths for SPINAS, CalcHEP, MadGraph and the UFO.
+Omit it to customize the survey. The table requires a maximum pull
+of at most four and a real-emission tolerance of at most `1e-7`. The table is written only if all 197 cases pass.
 The individual comparisons in `validation.tsv` remain available
 when the audit flags a problem. Use the ordinary report without
 `--benchmark-table` when changing the sample sizes or cuts.

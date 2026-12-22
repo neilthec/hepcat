@@ -25,6 +25,9 @@ struct settings {
               collinear>0 && collinear<soft*.05L && soft<cut*cut &&
               std::isfinite(roots+mu_r+mu_f+alpha_s)))
             throw std::invalid_argument("Invalid gluon jet scales, cuts or slicing parameters");
+        // Keep in sync with check_jet_resolution in sm_measurement.py.
+        if (soft*soft>=1-cut*cut || collinear>=soft*(1-cut*cut)*radius*radius/4)
+            throw std::invalid_argument("Slicing cutoffs too large for this jet resolution");
     }
 };
 struct estimate {real value,error;};

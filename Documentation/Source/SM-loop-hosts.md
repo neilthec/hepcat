@@ -173,6 +173,16 @@ and samples the exact real spin sum minus the local subtraction. The
 sample count is per radiator. Increase it together with the host survey
 size and check convergence with independent seeds.
 
+With zero widths a cut on the two-body angle does not by itself exclude
+an exchange pole after recoil. For example, in `W+ h -> t B` at 300 GeV
+the bottom pole is at `cos(theta) = 0.80987` before emission. Radiation
+opposite the W with `2 E / sqrt(s) = 0.038` moves the pole to 0.79744,
+inside the cut of 0.8. This is a physical pole. The host checks both
+beam directions and both tagged legs over the entire allowed recoil
+interval before building the project. Its bound is conservative. If it
+cannot exclude a pole, reduce `--cut` or `--radiation-fraction`, or
+change `--roots`. At 300 GeV a cut of 0.5 works for this example.
+
 For a total rate use `--map-cut` to sample only the accepted angular
 interval. The integration variable \(x\) still runs from \(-1\) to \(1\).
 The host evaluates at \(z=cx\) and multiplies the integrand by \(c\),
@@ -187,7 +197,12 @@ prescription at the model Z mass. The four-gluon calculation has its own
 jet definition, soft and collinear slicing parameters and resolved integral.
 See the export manifest and the launcher help. The two hosts share this
 resolved integral and its error. Vary the slicing parameters to check
-systematic errors. No parton densities are folded in.
+systematic errors. Keep the soft energy fraction below the jet transverse
+momentum threshold in units of the beam energy. The launcher also requires
+`delta_c < delta_s (1 - cut^2) R^2 / 4`. This precaution keeps the collinear
+slicing scale small compared with the jet resolution. A stability check
+is still necessary, particularly when changing the jet radius.
+No parton densities are folded in.
 
 The positive and negative parts of a signed integrand are sampled separately.
 Inspect `components.tsv` and `rates.tsv`. A tight veto can give a large
@@ -202,7 +217,37 @@ For a survey of all 197 families, use the
 The [complete radiation table](../../tests/SM-1-loop-inventory/radiation-rates.tsv)
 reports both host integrals and a separate MadGraph and MadLoop integral
 for each crossing. It includes 6,176 two-body checks and 299,080 real-emission
-checks. The launcher never uses these results as input.
+checks. Of the real checks, 297,094 are resolved five-gluon events. The
+other 196 families contribute 1,986 fixed radiation points in total.
+The launcher never uses these results as input.
+
+The sign of the integrated sum agrees in all three calculations for
+each of the 197 crossings. The sums are negative for 109 of the 135
+quark channels and for the four-gluon coefficient. All 61 colorless
+channels give positive sums. For a color-singlet quark pair of mass
+$m$ per quark, put $b=\operatorname{arcosh}(\sqrt{s}/(2m))$. The
+change from the soft logarithm alone, relative to the Born contribution,
+when moving the energy limit from the beam energy to $E_{\max}$ is
+
+$$
+\frac{2 C_F\alpha_s}{\pi}
+\left[2b\coth(2b)-1\right]\log\frac{2 E_{\max}}{\sqrt{s}}.
+$$
+
+At the benchmark point this term is about $-6.43$ for up quarks,
+$-2.32$ for bottom and $-0.252$ for top. It illustrates why the veto
+can overwhelm the Born term. The complete finite correction also
+contains hard and virtual terms. This argument does not apply to the
+four-gluon result. That coefficient uses gluon jets, excludes massive
+quark pairs and includes initial-state factorization. Neither a change
+of integration host nor more samples removes a large physical logarithm.
+
+The largest absolute differences in units of the combined sampling
+error are 2.68 for CalcHEP and 2.40 for MadEvent. Individual relative
+sampling errors reach 18% and 24%, respectively, and 16% for the
+reference. These comparisons test consistency. They do not establish
+precision predictions or an independent check of the shared subtraction
+prescription.
 
 For one exported project, set `UFO` to the extracted
 [loop_qcd_qed_sm directory](../../tests/checks/sm-loop-madloop/README.md#running-the-test).

@@ -167,7 +167,7 @@ def collect(path, root, index, run):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
+    p=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     p.add_argument('--records',type=Path,help='Archive compact reports from both hosts and --native-ufo')
     p.add_argument('--run-id',type=int,default=1,help='Unique increasing run number for --records')
     p.add_argument('--index',type=int,choices=range(197),metavar='0..196')
@@ -194,10 +194,12 @@ def main():
         flags = {x.split('=')[0] for x in extra}
         if '--native-ufo' not in flags or not {'--calchep','--madgraph'}.issubset(flags):
             p.error('--benchmark requires --calchep, --madgraph and --native-ufo')
+        allowed = {'--spinas','--madgraph','--calchep','--native-ufo'}
+        other = sorted(f for f in flags if f.startswith('--') and f not in allowed)
+        if other:
+            p.error('Omit --benchmark to override '+', '.join(other))
         for name,value in benchmark_settings(args.index,key,legs).items():
             option = '--'+name.replace('_','-')
-            if option in flags:
-                p.error('Omit --benchmark to override '+option)
             extra.extend([option] if value is True else [option,str(value)])
     print(key,legs,flush=True)
     directory=args.output.resolve()
