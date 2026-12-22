@@ -37,14 +37,18 @@ def benchmark_settings(index, kind, legs):
     # More host samples for charged-current scattering and associated
     # photon or gluon beams. These choices affect sampling only.
     currents = kind in ('leptonic','semileptonic','exchangepair')
-    mixed = kind in ('bosonpair','gluonquark') and any(b in legs.split() for b in ('W+','W-')) and (
-            'A' in legs.split() or 'G' in legs.split())
+    fields = set(legs.split())
+    charged_beam = kind in ('bosonpair','gluonquark') and bool(fields & {'W+','W-'})
+    mixed = charged_beam and bool(fields & {'A','G'})
+    wz_leptons = charged_beam and 'Z' in fields and bool(fields & {'ne','Ne','nm','Nm','nl','Nl'})
     settings = dict(points=12 if kind=='gluonquark' else 24, iterations=3,
                     seed=8411 if kind=='gluonquark' else 13471, radiation_samples=32,
                     reference_points=16, reference_samples=1024,
                     reference_seed=8827+index, reference_real_seed=87631+index)
     if currents:
         settings.update(points=160, iterations=4, seed=24453+index, map_cut=True)
+    elif wz_leptons:
+        settings.update(seed=24453+index, map_cut=True)
     elif mixed or index in (65,182):
         settings.update(points=64, seed=20241+index)
     # Follow-up independent grids for the least precise controls

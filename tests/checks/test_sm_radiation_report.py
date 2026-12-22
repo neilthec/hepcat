@@ -93,7 +93,7 @@ class RadiationReports(unittest.TestCase):
         self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:20,160:27})
         self.assertEqual(Counter(r['reference_points'] for r in rows), {16:163,64:31,128:3})
         self.assertEqual(sum('jet_draws' in r for r in rows), 1)
-        self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 27)
+        self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 33)
         for r in rows:
             self.assertNotEqual(r['reference_seed'],r['seed'])
             self.assertTrue(1 <= r['seed'] <= 30080)
