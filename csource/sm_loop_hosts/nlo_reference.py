@@ -5,6 +5,7 @@ The external matrix elements are integrated with the specified veto or jet
 measurement. These are not the defaults of an inclusive MadFKS run.
 """
 import csv
+import json
 import ctypes
 import math
 from pathlib import Path
@@ -20,11 +21,28 @@ CHECKS = Path(__file__).resolve().parents[2] / 'tests/checks'
 def add_options(p):
     p.add_argument('--reference-points', type=int, default=32,
                    help='Even number of independent MadLoop angles for a radiative rate')
+    p.add_argument('--reference-seed', type=int, help='Optional MadLoop angular seed')
+    p.add_argument('--reference-real-seed', type=int, help='Optional MadGraph veto integration seed')
     p.add_argument('--reference-samples', type=int, default=1024,
                    help='MadGraph real samples per angle for a radiation veto')
 
 
+def seeds(args, data, default):
+    angle = args.reference_seed if args.reference_seed is not None else default
+    if not 0 <= angle < 2**32:
+        raise ValueError('The MadLoop seed must be an unsigned 32-bit integer')
+    if data['provider'] == 'four_gluon':
+        if args.reference_real_seed is not None:
+            raise ValueError('Use --reference-seed for jets. The real seed is derived and recorded.')
+        return angle, None
+    real = args.reference_real_seed if args.reference_real_seed is not None else angle+32117
+    if real < 0:
+        raise ValueError('The real-emission seed must be nonnegative')
+    return angle, real
+
+
 def run(args, data, out, seed):
+    seed, real_seed = seeds(args, data, seed)
     angles, samples = args.reference_points, args.reference_samples
     if angles < 4 or angles % 2 or samples < 2:
         raise ValueError('Supply an even number of at least four angles and at least two real draws')
@@ -53,8 +71,10 @@ def run(args, data, out, seed):
             options = ['--project', tmp, '--reference-only', '--madgraph', mg[1], '--native-ufo', mg[3]]
         subprocess.run([sys.executable, '-B', script, *options, *common, '--output', virtual], check=True)
         invoke('sm-radiation-reference.py', *mg, '--inputs', inputs,
-               '--virtual', virtual/'virtual.csv', '--samples', str(samples), '--seed', str(seed+32117))
+               '--virtual', virtual/'virtual.csv', '--samples', str(samples), '--seed', str(real_seed))
         (out/'virtual.csv').write_bytes((virtual/'virtual.csv').read_bytes())
+    (out/'sampling.json').write_text(json.dumps(dict(angles=angles, angle_seed=seed,
+        real_per_angle=samples, real_seed=real_seed), indent=2)+'\n')
     check_points(args.output, out, angles, data)
 
 

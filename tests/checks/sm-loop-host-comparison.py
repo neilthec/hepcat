@@ -8,9 +8,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
 from compare import compare, native_driver
+from nlo_reference import seeds
 from native_mg import survey_diagnostics
 
 
@@ -90,6 +92,18 @@ class Matching(unittest.TestCase):
         result.write_text(raw.replace('200 0 3','200 0 1'))
         with self.assertRaises(RuntimeError):
             survey_diagnostics(self.ref)
+
+    def test_reference_seeds(self):
+        args = SimpleNamespace(reference_seed=None, reference_real_seed=None)
+        data = dict(provider='boson_pair')
+        self.assertEqual(seeds(args,data,23),(23,32140))
+        args.reference_seed, args.reference_real_seed = 0, 42
+        self.assertEqual(seeds(args,data,23),(0,42))
+        with self.assertRaises(ValueError):
+            seeds(args,dict(provider='four_gluon'),23)
+        args.reference_real_seed = -1
+        with self.assertRaises(ValueError):
+            seeds(args,data,23)
 
     def test_signed_radiative_rate(self):
         self.data.update(weight='NLO EW with radiation veto', radiation='massive subtraction',

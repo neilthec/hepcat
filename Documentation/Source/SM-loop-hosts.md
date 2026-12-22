@@ -201,6 +201,12 @@ python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" \
 cat "$d/integration/native/comparison.tsv"
 ~~~
 
+The optional `--reference-seed` and `--reference-real-seed` select
+the MadLoop angles and the MadGraph radiation draws, respectively.
+The veto comparison records both in `native/sampling.json`. For four
+gluons use just `--reference-seed`. The independently derived real seed
+is recorded in `native/diagnostics.json`.
+
 These modest settings are a reproducibility check. Raise the sample counts
 to quote a precision rate. In this example the host uses 32 draws per
 radiator at each Born angle. MadLoop supplies the independent virtual

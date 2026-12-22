@@ -80,6 +80,18 @@ def selector(project, data):
     return kind,beam,field
 
 
+def quark_slot(ref,kind,beam,field):
+    # The partner generator yields a generation string, while the
+    # other slots yield pairs. Match the two fields structurally.
+    matches = [(g,n) for g,names in ref.SLOTS.items()
+               if (g=='charged')==(kind=='quarkcurrent') for n in names
+               if any((beam,field)==(a,b) for a,b in ref.channels(n))]
+    if len(matches)!=1:
+        raise ValueError(f'Expected one MadLoop slot for {kind} {beam} {field}, got {matches}')
+    group,name = matches[0]
+    return group,name
+
+
 def load_reference(project, data):
     kind,beam,field = selector(project,data)
     directory,module = FAMILIES[kind]
@@ -98,9 +110,7 @@ def load_reference(project, data):
             any(not math.isclose(x,y,rel_tol=1e-12) for x,y in zip(actual,expected))):
         raise ValueError('The independent MadLoop cards require the reference model-1 inputs')
     if kind.startswith('quark'):
-        group,name = next((g,n) for g,names in ref.SLOTS.items()
-                          if (g=='charged')==(kind=='quarkcurrent') for n in names
-                          if (beam,field) in ref.channels(n))
+        group,name = quark_slot(ref,kind,beam,field)
         return ref,kind,beam,field,group,[name]
     if kind=='semileptonic':
         charge = 'nu' if beam.islower() else 'anti'

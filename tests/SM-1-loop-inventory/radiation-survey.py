@@ -80,7 +80,7 @@ def collect(path, root, index, run):
     host = ['inputs.json','rates.tsv','components.tsv','radiation.json' if jets else 'points.tsv']
     ref = ['inputs.json','rates.tsv','comparison.tsv']
     ref.extend(['events.csv','averaged.csv','diagnostics.json'] if jets else
-               ['points.tsv','virtual.csv','integrand.csv','real.tsv'])
+               ['points.tsv','virtual.csv','integrand.csv','real.tsv','sampling.json'])
     for name, src, files in [('reports',path,host), ('references',path/'native',ref)]:
         target = root/name/str(run)/str(index)
         target.mkdir(parents=True,exist_ok=False)

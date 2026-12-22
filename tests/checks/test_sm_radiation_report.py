@@ -68,6 +68,21 @@ class RadiationReports(unittest.TestCase):
         with self.assertRaises(ValueError):
             TOOLS['same_inputs'](x,nextafter(y,100))
 
+    def test_quark_generations(self):
+        slot = runpy.run_path(str(Path(__file__).with_name('sm-four-fermion-madloop.py')))['quark_slot']
+        choices = dict(tb=['ud','cs','tb'], ut=[('u','t')], udtb=[('u','t'),('t','u')])
+        ref = SimpleNamespace(SLOTS=dict(partners=['tb'],neutral=['ut'],charged=['udtb']),
+                              channels=lambda name: iter(choices[name]))
+        for a,b in ('ud','cs','tb'):
+            self.assertEqual(slot(ref,'quarkpair',a,b),('partners','tb'))
+        self.assertEqual(slot(ref,'quarkpair','u','t'),('neutral','ut'))
+        self.assertEqual(slot(ref,'quarkcurrent','u','t'),('charged','udtb'))
+        with self.assertRaises(ValueError):
+            slot(ref,'quarkpair','t','u')
+        choices['ut'].append(('u','d'))
+        with self.assertRaises(ValueError):
+            slot(ref,'quarkpair','u','d')
+
     def test_tight_cuts(self):
         angles, fractions = TOOLS['radiation_probes'](dict(self.data, abs_cos_max=.2,
                                                            maximum_radiated_fraction=1e-5))
