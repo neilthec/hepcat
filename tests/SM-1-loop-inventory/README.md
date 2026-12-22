@@ -304,8 +304,11 @@ that family, so a stale report cannot turn a failed run into a pass.
 
 ### Reproduce the 197-family survey
 
-Run one fresh calculation from the root using the installations described
-in the [host instructions](../../Documentation/Source/SM-loop-hosts.md).
+Follow the [binary128 build instructions](../../Documentation/Source/SM-one-loop-catalog.md#build-and-inspect)
+and the [host instructions](../../Documentation/Source/SM-loop-hosts.md).
+Use the [external model download](../checks/sm-loop-madloop/README.md#running-the-test)
+and set `UFO` to the extracted `loop_qcd_qed_sm` directory.
+Run from the checkout root.
 Index 5 is photon fusion to a muon pair. Use the same command with each
 index from 0 through 196, with distinct output directories and the same
 records directory. The integrations run for the physical crossing printed
@@ -322,7 +325,9 @@ python3 tests/SM-1-loop-inventory/radiation-report.py "$dir"
 ~~~
 
 Append `--require-complete` to the report command when all jobs are
-finished. Each row requires the two host integrals, the MadGraph and
+finished. When repeating a job, use a new output directory and increase
+`--run-id` for that index. Even a failed export reserves the new number
+and supersedes earlier results. Each row requires the two host integrals, the MadGraph and
 MadLoop integral and matched event records. The audit recalculates
 the signed sums and errors from the host contributions, the stratified
 reference integral and its error, and the differences in the Born term,
@@ -334,7 +339,7 @@ angular and resolved phase space. `REVIEW` flags a difference above four
 combined sampling errors. This threshold is a diagnostic, not a
 precision guarantee.
 
-`--benchmark` selects the sample sizes and seeds only. No stored
+`--benchmark` selects the sampling settings. No stored
 amplitudes, rates or event records are read. It uses the larger surveys
 where we repeated a sector or reference grid. For the 27 leptonic, semileptonic and
 same-generation exchange channels and the six WZ channels producing

@@ -11,6 +11,10 @@ TOOLS = runpy.run_path(str(Path(__file__).resolve().parents[1]/
                            'SM-1-loop-inventory/radiation-report.py'))
 
 
+SURVEY = runpy.run_path(str(Path(__file__).resolve().parents[1]/
+                            'SM-1-loop-inventory/radiation-survey.py'))
+
+
 def table(path, columns, rows):
     with path.open('w', newline='') as f:
         w = csv.writer(f, delimiter=',' if path.suffix=='.csv' else '\t')
@@ -51,6 +55,24 @@ class RadiationReports(unittest.TestCase):
         self.real = [(z,'A',f,1) for z in (-.4,.3) for f in (.023,1e-4,1e-6)]
         table(self.ref/'real.tsv','z boson fraction real',self.real)
 
+    def test_failed_export_supersedes_old_results(self):
+        from unittest.mock import patch
+        from subprocess import CalledProcessError
+        args = ['radiation-survey.py','--index','5','--records',str(self.root),
+                '--run-id','21','--native-ufo','ufo','--build','build','--output','out']
+        with patch('sys.argv',args), patch('builtins.print'), patch(
+                'subprocess.run',side_effect=CalledProcessError(1,'export')):
+            with self.assertRaises(CalledProcessError):
+                SURVEY['main']()
+        self.assertEqual(len(TOOLS['inventory'](self.root)),197)
+        host,ref = (TOOLS['latest'](self.root/key)[5] for key in ('reports','references'))
+        row,_ = TOOLS['check'](5,'bosonpair','A A M m',host,ref,self.args)
+        self.assertEqual((row['host_job'],row['reference_job'],row['status']),('21','21','MISSING'))
+        for run in (20,21):
+            with self.assertRaisesRegex(ValueError,'larger --run-id'):
+                SURVEY['reserve'](self.root,5,run)
+        SURVEY['reserve'](self.root,6,21)
+
     def host_rates(self, label, rate=-50., shared=0.):
         from math import hypot
         table(self.host/'rates.tsv','process host value_pb error_pb calls',
@@ -86,12 +108,11 @@ class RadiationReports(unittest.TestCase):
 
     def test_benchmark_settings(self):
         from collections import Counter
-        survey = runpy.run_path(str(Path(__file__).resolve().parents[1]/
-                                     'SM-1-loop-inventory/radiation-survey.py'))
+        survey = SURVEY
         rows = [survey['benchmark_settings'](i,*row)
                 for i,row in enumerate(survey['families']())]
         self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:20,160:27})
-        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:163,64:31,128:3})
+        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:160,64:34,128:3})
         self.assertEqual(sum('jet_draws' in r for r in rows), 1)
         self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 33)
         for r in rows:
@@ -100,8 +121,7 @@ class RadiationReports(unittest.TestCase):
             self.assertTrue(r['reference_points']%2==0)
 
     def test_cut_mapping(self):
-        tool = runpy.run_path(str(Path(__file__).resolve().parents[1]/
-                                  'SM-1-loop-inventory/radiation-survey.py'))
+        tool = SURVEY
         data = dict(self.data, map_cut=True)
         def direct(p,part):
             z=p[11]/(p[8]**2-.105**2)**.5

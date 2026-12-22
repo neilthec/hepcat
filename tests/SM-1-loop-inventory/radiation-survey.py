@@ -6,6 +6,7 @@ import ctypes
 import json
 import math
 import shutil
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
@@ -52,8 +53,8 @@ def benchmark_settings(index, kind, legs):
     elif mixed or index in (65,182):
         settings.update(points=64, seed=20241+index)
     # Follow-up independent grids for the least precise controls
-    # and the largest discrepancy in the initial comparison.
-    if currents or index in (11,15,53,65,69,182):
+    # and both charges of W + photon to either light quark pair.
+    if currents or index in (11,15,19,37,43,53,65,69,182):
         settings.update(reference_points=64, reference_seed=11537+index,
                         reference_real_seed=145637+index)
     # All three same-generation charged exchanges rise rapidly near
@@ -123,21 +124,28 @@ def probe(path):
                         raise ValueError(f'Soft check failed for {g=} at {z=}: {r[0]} vs {r[1]}')
 
 
-def collect(path, root, index, run):
-    """Preserve only reproducible small records, never a generated installation."""
+def reserve(root, index, run):
+    """Make an interrupted survey visible even if the export itself fails."""
     root.mkdir(exist_ok=True, parents=True)
     inventory = root/'families.tsv'
     expected = ''.join(f'{i}\t{k}\t{legs}\n' for i,(k,legs) in enumerate(families()))
     if not inventory.exists():
-        # Each job has a distinct output directory. Publish a complete
-        # list even when several indices start at once.
-        source = path/'families.tsv'
-        source.write_text(expected)
-        unique = root/f'.inventory-{index}-{run}'
-        shutil.copyfile(source, unique)
-        unique.replace(inventory)
+        # Array tasks can start concurrently. Install a complete file.
+        with tempfile.NamedTemporaryFile(mode='w',dir=root,delete=False) as tmp:
+            tmp.write(expected)
+        Path(tmp.name).replace(inventory)
     if inventory.read_text()!=expected:
         raise ValueError('The survey inventory has changed')
+    for name in ('reports','references'):
+        if any(job.name.isdigit() and int(job.name)>=run and (job/str(index)).exists()
+               for job in (root/name).glob('*')):
+            raise ValueError(f'Use a larger --run-id for index {index}')
+    for name in ('reports','references'):
+        (root/name/str(run)/str(index)).mkdir(parents=True,exist_ok=False)
+
+
+def collect(path, root, index, run):
+    """Preserve only reproducible small records, never a generated installation."""
     jets = json.loads((path/'inputs.json').read_text())['provider']=='four_gluon'
     host = ['inputs.json','rates.tsv','components.tsv','radiation.json' if jets else 'points.tsv']
     ref = ['inputs.json','rates.tsv','comparison.tsv']
@@ -145,9 +153,12 @@ def collect(path, root, index, run):
                ['points.tsv','virtual.csv','integrand.csv','real.tsv','sampling.json'])
     for name, src, files in [('reports',path,host), ('references',path/'native',ref)]:
         target = root/name/str(run)/str(index)
-        target.mkdir(parents=True,exist_ok=False)
+        # Publish the manifest last. The auditor requires it on both sides.
         for file in files:
-            shutil.copyfile(src/file, target/file)
+            if file!='inputs.json':
+                shutil.copyfile(src/file, target/file)
+        shutil.copyfile(src/'inputs.json', target/'inputs.tmp')
+        (target/'inputs.tmp').replace(target/'inputs.json')
 
 
 def main():
@@ -186,6 +197,8 @@ def main():
     print(key,legs,flush=True)
     directory=args.output.resolve()
     build=args.build.resolve()
+    if args.records:
+        reserve(args.records,args.index,args.run_id)
     subprocess.run([build/'hepcat-loop',ROOT/'models',*legs.split(),'--spinas',directory],check=True)
     subprocess.run([sys.executable,directory/'run_hosts.py','--build',build,*extra],check=True)
     probe(directory/'integration')
