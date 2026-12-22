@@ -42,12 +42,16 @@ charged_boson_point evaluate_charged_boson(const model& sm,const std::string& ke
     require_scattering(e,z,in,key);
     const auto shifts=variations(sm,in);
     moment_detail::tensor_event ev(sm,in,e*e,z,model_alpha_s(sm));
+    const auto f=sew_charged_bosons(sm,key,"****");
+    const moment_detail::prepared_tensor born(f.born),loop(f.loop);
     charged_boson_point point;
     point.born.axes=point.loop.axes=point.soft.axes=axes;
     for(char a:axes[0]) for(char b:axes[1]) for(char c:axes[2]) for(char d:axes[3]) {
         const std::string spin{a,b,c,d};
-        auto f=sew_charged_bosons(sm,key,spin);
-        const auto t=ev.evaluate(f.born),v=ev.evaluate(f.loop,shifts);
+        std::map<std::string,R> inputs;
+        for (unsigned j=0;j<4;++j) for (char axis:axes[j])
+            if (axis!='h') inputs["LoopInputAxis"+std::to_string(j)+axis]=spin[j]==axis;
+        const auto t=ev.evaluate(born,{},inputs),v=ev.evaluate(loop,shifts,inputs);
         point.uv=std::max(point.uv,std::abs(v.uv));
         if (!(std::isfinite(std::abs(v.ir)) && std::abs(v.uv)<1.e-9L*(1+std::abs(v.finite)+std::abs(t.finite))))
             throw std::domain_error("Residual UV or nonfinite W pair amplitude");

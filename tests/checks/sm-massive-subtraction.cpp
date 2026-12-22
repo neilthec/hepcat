@@ -1,0 +1,51 @@
+#include "sm_loop_hosts/particle/massive_subtraction.hpp"
+#include "sm_open_line.hpp"
+#include <iostream>
+using namespace hepcat::sm_loop;
+using namespace hepcat::sm_loop::massive_ir;
+
+void close_to(long double actual,long double expected,long double tolerance=2.e-11L) {
+    if (!(std::abs(actual-expected)<=tolerance*(1+std::abs(expected)))) {
+        std::cerr<<actual<<" != "<<expected<<"\n";
+        throw std::runtime_error("Infrared subtraction regression");
+    }
+}
+
+int main() {
+    // Unequal masses, one ultrarelativistic leg, and unequal velocities.
+    for (auto m:{.0005L,.105L,81.L,172.L}) {
+        const born_point k({500,91,10,{0,0,m,4.2L},{0,0,-1,1},.0078L,.1L},-.42L);
+        host_virtual h;
+        h.born=1;
+        const emission a(k,h,false);
+        const auto ref=integrated_soft_rapidity(k.p[2].rapidity(),k.p[3].rapidity(),10,91);
+        close_to(a.sum.pole,ref.single_pole*k.c.alpha/(2*pi));
+        close_to(a.sum.finite,ref.finite*k.c.alpha/(2*pi));
+        for (auto u:{.000001L,.25L,.999L}) {
+            const auto v=a.draw(0,u,1.234L);
+            close_to(dot(v,v),1);
+            if (!(a.local(v)>0 && a.density(v)>0)) return 1;
+            for (auto w:{1.e-9L,.02L,9.99L}) {
+                long double p[5][4]{};
+                const auto jac=k.recoil(w,v,p);
+                if (!(jac>0 && jac<=1.0000000001L)) return 2;
+                for (unsigned j=0;j<4;++j)
+                    close_to(p[0][j]+p[1][j]-p[2][j]-p[3][j]-p[4][j],0);
+                for (unsigned i=0;i<5;++i)
+                    close_to(square(p[i][0])-square(p[i][1])-square(p[i][2])-square(p[i][3]),
+                             i==4 ? 0.L : square(k.p[i].mass),1.e-10L);
+            }
+        }
+        auto exact=[](const long double p[5][4]) {return 1/square(p[4][0]);};
+        const auto sample=a.remainder(16,523,exact);
+        if (!std::isfinite(sample) || sample!=a.remainder(16,523,exact) ||
+            sample==a.remainder(16,524,exact)) return 3;
+    }
+    try {
+        const born_point bad({500,91,10,{0,0,.1L,.1L},{1,-1,0,0},.0078L,.1L},0);
+        host_virtual h;
+        h.born=1;
+        const emission invalid(bad,h,false);
+        return 4;
+    } catch (const std::invalid_argument&) {}
+}

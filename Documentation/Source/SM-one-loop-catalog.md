@@ -134,7 +134,9 @@ These two hosts integrate the **same HEPCAT amplitude**. For a separate
 MadGraph integration with its own matrix element, start with the
 [two-photon decay example](SM-loop-hosts.md#compare-integrated-rates-with-native-madgraph)
 and supply `--native-ufo`. The charged-pair example above checks a different
-observable, with real radiation included. The program explains an unavailable rate instead of
+observable, with real radiation included. The [radiation integrations](SM-loop-hosts.md#adding-real-radiation)
+extend the particle-list workflow to all 291 nonzero four-point families
+in their specified physical crossings. The program explains an unavailable rate instead of
 using a virtual contribution with an uncanceled infrared pole. You can still
 calculate the symbolic projections and run the SPINAS client in this case.
 

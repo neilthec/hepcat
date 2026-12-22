@@ -54,6 +54,24 @@ channel describe(const model& sm,const std::vector<std::string>& incoming) {
         (family=="exchangepair" && sm.particle(field).mass=="0"))
         return {family=="exchangepair"?"exchange_pair":"neutral_pair",pair,
                 {pair,sm.antiparticle(pair),field,sm.antiparticle(field)},true};
+    // The selector already records the independent crossing in
+    // all-incoming order. Restore just the two outgoing labels.
+    if (incoming.size()==4) {
+        auto physical=sm_loop_formula_legs(sm,incoming,selectors.front());
+        for (unsigned i:{2u,3u})
+            if (physical[i]!="G" && physical[i]!="A")
+                physical[i]=sm.antiparticle(physical[i]);
+        if (family=="fourgluon") return {"four_gluon","GGGG",physical,true};
+        if (family=="bosonpair") return {"boson_pair",pair,physical,true};
+        if (family=="chargedboson") return {"charged_boson",pair,physical,true};
+        if (family=="semileptonic") return {"semileptonic_current",pair,physical,true};
+        if (family=="leptonic") return {"leptonic_current",pair,physical,true};
+        if (family=="elastic") return {"elastic_pair",pair,physical,true};
+        if (family=="exchangepair") return {"exchange_pair",pair,physical,true};
+        if (family=="quarkpair" || family=="quarkcurrent")
+            return {"quark_pair",pair,physical,true};
+        if (family=="gluonquark") return {"gluon_quark",pair.substr(0,pair.size()-1),physical,true};
+    }
     // With only photons, scalars and zero or two gluons in this
     // four-boson singlet, reversing the charged loop cancels odd
     // photon multiplicity. A weak neutral current would invalidate it.
@@ -83,6 +101,22 @@ channel describe(const model& sm,const std::vector<std::string>& incoming) {
     if (incoming.size()==3)
         return unavailable("This three-point projection has no implemented nonzero open decay.");
     return unavailable("No finite integrated observable is implemented for this crossing. A virtual coefficient alone cannot supply real radiation and infrared subtraction.");
+}
+
+// In units of one third of the positron charge. The particle table
+// stores one row for both members of the conjugate pair.
+int thirds(const model& sm,const std::string& name) {
+    if (name=="A" || name=="G") return 0;
+    const auto& p=sm.particle(name);
+    const int sign=p.name==name?1:-1;
+    switch (std::abs(p.pdg)) {
+        case 1: case 3: case 5: return -sign;
+        case 2: case 4: case 6: return 2*sign;
+        case 11: case 13: case 15: return -3*sign;
+        case 24: return 3*sign;
+        case 12: case 14: case 16: case 23: case 25: return 0;
+        default: throw std::invalid_argument("Unknown electric charge in model 1");
+    }
 }
 
 long double mass(const model& sm,const ew_inputs& x,const std::string& field) {
@@ -121,11 +155,17 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
     const bool charged_beam=c.project=="pair_closed";
     const bool final_radiation=c.project=="neutral_pair" && sm.particle(c.legs[2]).mass!="0";
     const bool inclusive=charged_beam || final_radiation;
+    const bool resolved=c.project=="boson_pair" || c.project=="charged_boson" ||
+        c.project=="gluon_quark" || c.project=="quark_pair" || c.project=="leptonic_current" ||
+        c.project=="semileptonic_current" || c.project=="elastic_pair" ||
+        (c.project=="exchange_pair" && sm.particle(c.legs[2]).mass!="0");
+    const bool gluon=resolved && c.project!="charged_boson" &&
+        sm.particle(c.legs[2]).color==3;
     const bool charged=c.project=="charged";
     const bool strong=charged && sm.particle(c.legs[1]).color==3;
     info<<"{\n  \"status\": \"available\",\n  \"provider\": "<<std::quoted(c.project)
         <<",\n  \"channel\": "<<std::quoted(c.key)
-        <<",\n  \"weight\": \""<<(strong?"NLO EW + QCD inclusive":charged?"NLO EW inclusive":
+        <<",\n  \"weight\": \""<<(c.project=="four_gluon"?"NLO QCD gluon jets, MSbar incident gluons":resolved?(gluon?"NLO EW + QCD with radiation veto":"NLO EW with radiation veto"):strong?"NLO EW + QCD inclusive":charged?"NLO EW inclusive":
         inclusive?"NLO EW inclusive, no QCD":c.born?"Born + 2 Re(Born* virtual)":"loop squared")<<"\","
         <<"\n  \"incoming_count\": "<<(decay?1:2)<<",\n  \"legs\": [";
     for (unsigned i=0;i<c.legs.size();++i)
@@ -139,6 +179,26 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
     for (unsigned i=0;i<x.masses.size();++i) info<<(i?", ":"")<<x.masses[i];
     info<<"]},\n  \"widths\": 0,\n  \"pdf\": false,\n  \"energy_GeV\": "<<(decay?mass(sm,x,c.legs[0]):500)
         <<",\n  \"abs_cos_max\": "<<(decay||inclusive?1.:.8);
+    if (c.project=="four_gluon") {
+        info<<",\n  \"sampling\": \"signed smooth\",\n  \"radiation\": \"gluon jets\","
+            <<"\n  \"jet_radius\": 0.4,\n  \"soft_slicing\": 0.001,\n  \"collinear_slicing\": 0.000001";
+    }
+    if (c.project=="gluon_quark")
+        info<<",\n  \"incident_subtraction\": \"MSbar\",\n  \"factorization_scale_GeV\": "<<x.scale;
+    if (resolved) {
+        info<<",\n  \"radiation\": \"massive subtraction\",\n  \"maximum_radiated_fraction\": 0.04,"
+            <<"\n  \"sampling\": \"signed smooth\",\n  \"real_gluon\": "<<(gluon?"true":"false")
+            <<",\n  \"outgoing_charge_thirds\": [";
+        int total=0;
+        for (unsigned i=0;i<4;++i) {
+            const int q=(i<2?-1:1)*thirds(sm,c.legs[i]);
+            if (q && !mass(sm,x,c.legs[i])) throw std::logic_error("Massless charged emitter");
+            info<<(i?", ":"")<<q;
+            total+=q;
+        }
+        if (total) throw std::logic_error("Inconsistent charge crossing in real-emission project");
+        info<<"]";
+    }
     if (c.project=="four_higgs") info<<",\n  \"sampling\": \"coherent-minus-loop\"";
     if (final_radiation) info<<",\n  \"radiation\": \"inclusive final pair\"";
     if (charged_beam) info<<",\n  \"minimum_pair_mass_GeV\": 400";

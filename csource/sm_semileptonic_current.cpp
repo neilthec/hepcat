@@ -2,6 +2,7 @@
 #include "sm_semileptonic_inputs.hpp"
 #include "sm_gluon_cut.hpp"
 #include "sm_symbolic_inputs.hpp"
+#include "sm_tensor_event.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -25,7 +26,12 @@ struct semileptonic_current::data {
     const model& sm;
     ew_inputs in;
     R alpha_s,lepton,up,down;
-    std::map<unsigned,semileptonic_current_expression> amplitudes;
+    struct coefficients {
+        moment_detail::prepared_tensor born,ew,qcd;
+        explicit coefficients(const semileptonic_current_expression& a)
+            :born(a.born),ew(a.ew),qcd(a.qcd) {}
+    };
+    std::map<unsigned,coefficients> amplitudes;
     data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in,R alpha_s)
         :sm(sm),in(in),alpha_s(alpha_s) {
         const auto values=symbolic::bindings(sm,in,alpha_s);
@@ -62,17 +68,15 @@ semileptonic_current_result semileptonic_current::evaluate(R s,R cosine) const {
           s!=p->in.mw*p->in.mw && std::abs(cosine)<1))
         throw std::invalid_argument("Expected an open doublet away from the W pole and interior angle");
     semileptonic_current_result out{};
-    auto value=[&](const amp_expression& f){
-        return evaluate_pair_nlo_expression(f,p->sm,p->in,s,cosine,p->alpha_s);
-    };
+    moment_detail::tensor_event event(p->sm,p->in,s,cosine,p->alpha_s);
     for (const auto& [key,a]:p->amplitudes) {
         auto& h=out.amplitudes[key];
-        const auto b=value(a.born);
+        const auto b=event.evaluate(a.born);
         if (!(std::abs(b.finite.imag())<1.e-12L*std::max(1.L,std::abs(b.finite))))
             throw std::runtime_error("Unexpected phase in charged-current tree");
         h.born=b.finite.real();
-        h.ew=value(a.ew);
-        h.qcd=value(a.qcd);
+        h.ew=event.evaluate(a.ew);
+        h.qcd=event.evaluate(a.qcd);
         if (!(std::max(std::abs(h.ew.uv),std::abs(h.qcd.uv))<
               1.e-10L*std::max(1.L,std::abs(h.born))))
             throw std::runtime_error("Uncanceled UV pole in semileptonic current");

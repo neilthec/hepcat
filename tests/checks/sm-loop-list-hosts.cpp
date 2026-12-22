@@ -36,7 +36,10 @@ int main(int argc,char** argv) try {
     check({"Z","b","B"},true,"NLO EW + QCD inclusive");
     check({"ne","Ne","m","M"},true,"inclusive final pair");
     check({"ne","Ne","b","B"},true,"inclusive final pair");
-    check({"ne","Ne","e","E"},false,"infrared subtraction");
+    check({"ne","Ne","e","E"},true,"massive subtraction");
+    check({"A","A","m","M"},true,"massive subtraction");
+    check({"u","U","t","T"},true,R"("real_gluon": true)");
+    check({"G","G","G","G"},true,"gluon jets");
     check({"e","E"},false,"two-point");
     check({"G","G","ne","Ne"},false,"vanishes");
     // Test the host selection before incurring the cost of writing

@@ -101,7 +101,7 @@ struct ends {
 struct symbolic_input {
     const model& sm;
     symbolic::inputs input;
-    scalar e,gz,v;
+    hepcat::sm_loop::scalar e,gz,v;
     bool mirror=false;
     symbolic_input(const model& m,Algebra& a):sm(m),input(m,a),
         e(scalar::get(input.e)),gz(scalar::get(input.gz)),v(scalar::get(input.v)) {}
@@ -950,6 +950,8 @@ std::array<std::string,4> charged_boson_axes(const std::string& key) {
     return {axis(key[0]),axis(key[1]),"tyL","tyL"};
 }
 
+#include "sm_charged_boson_basis.inc"
+
 charged_boson_formula sew_charged_bosons(const model& sm,const std::string& key,
                                         const std::string& spin,bool expand) {
     Algebra a;
@@ -958,7 +960,7 @@ charged_boson_formula sew_charged_bosons(const model& sm,const std::string& key,
     const auto axes=charged_boson_axes(key);
     // One character per all-incoming end. Cross the two outgoing charges.
     const auto code=key[0]=='W'?"WwwW":key.substr(0,2)+"wW";
-    const auto k=make_neutral_frame(d,code,spin,axes);
+    const auto k=spin=="****"?charged_basis_frame(d,code,axes):make_neutral_frame(d,code,spin,axes);
     const auto p=expand?neutral_cycle<true>(d,k.legs,k.squares,k):
                         neutral_cycle<false>(d,k.legs,k.squares,k);
     const auto t=combine_vector_pairs(d,k,false,expand);

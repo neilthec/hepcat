@@ -79,7 +79,7 @@ add_library(hepcat_sm_loop sm_loop_formula.cpp higgs_triangle.cpp higgs_top.cpp 
     sm_three_zero.cpp sm_three_zero_spinas.cpp
     sm_decay_selection.cpp sm_neutral_decay_spinas.cpp sm_decay_current.cpp sm_decay_current_spinas.cpp)
 target_link_libraries(hepcat_sm_loop PUBLIC hepcat_loop_sewing)
-add_library(hepcat_one_loop one_loop.cpp sm_loop_selectors.cpp sm_loop_project.cpp sm_loop_monte_carlo.cpp)
+add_library(hepcat_one_loop one_loop.cpp sm_loop_selectors.cpp sm_loop_project.cpp sm_loop_monte_carlo.cpp sm_real_emission.cpp)
 target_link_libraries(hepcat_one_loop PUBLIC hepcat_sm_loop)
 target_compile_definitions(hepcat_one_loop PRIVATE HEPCAT_SM_HOST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/sm_loop_hosts")
 add_executable(hepcat-loop one_loop_cli.cpp)
@@ -186,6 +186,9 @@ if(BUILD_TESTING)
         "-DBINARY=${CMAKE_CURRENT_BINARY_DIR}" "-DMODELS=${HEPCAT_TEST_MODELS}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/loop-list-cli.cmake")
     if(HEPCAT_SM_PAIR)
+        add_executable(test_sm_massive_subtraction ../tests/checks/sm-massive-subtraction.cpp)
+        target_link_libraries(test_sm_massive_subtraction PRIVATE hepcat_one_loop)
+        add_test(NAME sm_massive_subtraction COMMAND test_sm_massive_subtraction)
         add_executable(test_sm_loop_list_hosts ../tests/checks/sm-loop-list-hosts.cpp)
         target_link_libraries(test_sm_loop_list_hosts PRIVATE hepcat_one_loop)
         add_test(NAME sm_loop_list_hosts COMMAND test_sm_loop_list_hosts "${HEPCAT_TEST_MODELS}"

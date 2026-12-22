@@ -30,6 +30,8 @@ struct spinas_export_options {
     std::uint64_t expected_spin_sums = 100000;
     // Optional spin workspace per schedule, in complex or conditioned coefficients.
     std::size_t max_spin_coefficients = 262144;
+    // Use the external mass shells in soft two-particle channels.
+    bool stable_radiation = false;
 };
 
 // Relative cost estimates for one helicity, excluding common polarized code,

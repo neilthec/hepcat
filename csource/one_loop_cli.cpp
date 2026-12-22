@@ -1,3 +1,4 @@
+#include "sm_real_emission.hpp"
 #include "one_loop.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -8,6 +9,13 @@ int main(int argc, char** argv) try {
         "       [--format plain|latex|mathematica] [--projection KEY] [--spin STATE]\n"
         "       [--formulas NEW_DIR] [--spinas NEW_DIR]\n"
         "Use all-incoming labels for model 1. For example: hepcat-loop models h A A\n";
+    // Internal entry point used by the host builder. The four labels
+    // below have already been crossed by the model-1 projection.
+    if (argc==9 && std::string(argv[2])=="--real-emission") {
+        const hepcat::model sm(argv[1],1,"SM",4);
+        hepcat::sm_loop::write_real_emission(sm,{argv[3],argv[4],argv[5],argv[6]},argv[7],argv[8]);
+        return 0;
+    }
     if (argc == 2 && std::string(argv[1]) == "--help") {
         std::cout << usage;
         return 0;

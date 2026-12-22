@@ -1,6 +1,7 @@
 #include "sm_quark_pair.hpp"
 #include "sm_gluon_cut.hpp"
 #include "sm_symbolic_inputs.hpp"
+#include "sm_tensor_event.hpp"
 #include "sm_semileptonic_inputs.hpp"
 #include <algorithm>
 #include <cmath>
@@ -37,7 +38,10 @@ struct quark_pair::data {
     ew_inputs in;
     R alpha_s;
     std::array<R,4> m;
-    std::vector<quark_pair_expression> f;
+    // Keep the exact coefficient graphs between events. All spin and
+    // color components at one angle share a single table of moments.
+    using tensor=moment_detail::prepared_tensor;
+    std::vector<quark_pair_terms<tensor,tensor>> f;
     data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in,R alpha_s,quark_channel channel)
         :sm(sm),in(in),alpha_s(alpha_s) {
         if (!(alpha_s>=0 && std::isfinite(alpha_s)))
@@ -53,8 +57,14 @@ struct quark_pair::data {
         for (auto x:m) if (!(x>0 && std::isfinite(x)))
             throw std::invalid_argument("Expected positive finite quark masses");
         f.reserve(16);
-        for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) for (int l:{-1,1})
-            f.push_back(sew_quark_pair(sm,beam,field,{i,j,k,l},channel));
+        const auto prepare=[](const auto& pair) {
+            return quark_color<tensor>{tensor(pair.singlet),tensor(pair.octet)};
+        };
+        for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) for (int l:{-1,1}) {
+            const auto a=sew_quark_pair(sm,beam,field,{i,j,k,l},channel);
+            f.push_back({prepare(a.electroweak),prepare(a.strong),prepare(a.ew),
+                         prepare(a.mixed),prepare(a.qcd)});
+        }
     }
 };
 
@@ -73,17 +83,15 @@ quark_pair_result quark_pair::evaluate(R s,R z,R scale) const {
         throw std::invalid_argument("Expected a positive scale and open quark pairs off singular points");
     in.scale=scale;
     quark_pair_result result{};
-    auto evaluate=[&](const amp_expression& x) {
-        return evaluate_pair_nlo_expression(x,p->sm,in,s,z,p->alpha_s);
-    };
-    auto real=[&](const amp_expression& x) {
-        const auto v=evaluate(x);
+    moment_detail::tensor_event event(p->sm,in,s,z,p->alpha_s);
+    auto real=[&](const data::tensor& x) {
+        const auto v=event.evaluate(x);
         if (v.finite.imag()!=0 || v.uv!=ct_value::number{} || v.ir!=ct_value::number{})
             throw std::runtime_error("Unexpected Born phase or pole");
         return v.finite.real();
     };
     auto tree=[&](const auto& c){return quark_color<R>{real(c.singlet),real(c.octet)};};
-    auto loop=[&](const auto& c){return quark_color<ct_value>{evaluate(c.singlet),evaluate(c.octet)};};
+    auto loop=[&](const auto& c){return quark_color<ct_value>{event.evaluate(c.singlet),event.evaluate(c.octet)};};
     for (unsigned i=0;i<p->f.size();++i) {
         const auto& f=p->f[i];
         auto& x=result.amplitudes[i];

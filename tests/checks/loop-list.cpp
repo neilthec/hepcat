@@ -172,7 +172,7 @@ int main(int argc, char** argv) try {
     }
     if (mode == "--all-projects") {
         std::cout << rates[3] << " decay and " << rates[4] << " scattering host exports\n";
-        require(!rates[2] && rates[3] == 34 && rates[4] == 94, "Integrated coverage changed");
+        require(!rates[2] && rates[3] == 34 && rates[4] == 291, "Integrated coverage changed");
     }
     std::cout << rows << " families including controls, " << products << " products, " << spin_count << " four-point spin slots, "
               << samples << " projections, " << extra << " additional components, " << exclusions << " additional color zeros, "

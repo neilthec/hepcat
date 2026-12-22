@@ -3,6 +3,24 @@
 #include "model.hpp"
 #include "sm_ew.hpp"
 #include HC_HEADER
+#ifdef HC_MASSIVE_IR
+#include "radiative_event.hpp"
+#elif defined(HC_FOUR_GLUON)
+#include "gluon_virtual.hpp"
+#include "gluon_jets.hpp"
+namespace {
+namespace jets=hepcat::sm_loop::gluon_jets;
+constexpr jets::settings jet_inputs{hc_energy,hc_cut,hc_parameters[4],hc_parameters[5],
+                                    hc_parameters[5],hc_soft,hc_collinear,hc_radius};
+const jets::estimate& resolved_jets() {
+    static const auto h=jets::hard(jet_inputs,hc_jet_draws,hc_jet_seed);
+    return h;
+}
+}
+extern "C" double hc_jet_error_pb() {
+    return jets::error_pb(jet_inputs,resolved_jets());
+}
+#endif
 #ifdef HC_NEUTRAL_PAIR
 #include "sm_massive_photon.hpp"
 #endif
@@ -69,7 +87,14 @@ long double squared() {
 long double averaged(long double z, int part) {
     const auto& sm=model_point();
     constexpr long double e=hc_energy;
-#if defined(HC_PAIR_CLOSED)
+#if defined(HC_MASSIVE_IR)
+    return hepcat::sm_loop::massive_ir::evaluate(sm,z,part).component(part);
+#elif defined(HC_FOUR_GLUON)
+    const auto v=hepcat::sm_loop::gluon_virtual(sm,e,z);
+    const auto w=jets::inclusive(jet_inputs,z,v,resolved_jets().value);
+    if (!part) return w;
+    return (std::hypot(w,.125L*v.born)+(part==1?w:-w))/2;
+#elif defined(HC_PAIR_CLOSED)
     // The observable integrates over the entire production angle. Fold
     // the already subtracted, integrated real correction onto the Born
     // distribution, which integrates to the same total with these cuts.
@@ -170,7 +195,7 @@ long double event(const double* p, int part) {
 } // namespace
 
 extern "C" double hc_event_part(const double* momenta, int part) try {
-#ifdef HC_FOUR_HIGGS
+#if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
     if (part < 0 || part > 2) throw std::invalid_argument("Invalid integration component");
 #else
     if (part != 0) throw std::invalid_argument("No split required for this observable");
@@ -180,7 +205,7 @@ extern "C" double hc_event_part(const double* momenta, int part) try {
 #else
     const double weight=event(momenta,part);
 #endif
-#ifdef HC_FOUR_HIGGS
+#if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
     if (!std::isfinite(weight) || (part != 0 && weight < 0))
         throw std::runtime_error("Invalid signed scattering component");
 #elif defined(HC_CHARGED)
@@ -201,3 +226,50 @@ extern "C" double hc_event_part(const double* momenta, int part) try {
 extern "C" double hc_event(const double* momenta) {
     return hc_event_part(momenta, 0);
 }
+
+#ifdef HC_MASSIVE_IR
+// Diagnostic API with the same generated matrix elements as the hosts.
+extern "C" int hc_coefficients(double cosine,double out[7]) try {
+    const auto v=hepcat::sm_loop::massive_ir::evaluate(model_point(),cosine);
+    unsigned j=0;
+    for(auto x:{v.born,v.virt,v.pole,v.soft,v.real_pole,v.rem,v.total}) out[j++]=x;
+    return 0;
+} catch(const std::exception& e) {
+    std::cerr<<e.what()<<std::endl;
+    return 1;
+}
+#endif
+
+#ifdef HC_MASSIVE_IR
+// Direct comparison of the emitted matrix element with the soft current.
+// All entries are spin summed and averaged over the incident particles.
+extern "C" int hc_radiation_check(double z,double w,double cos_theta,double phi,
+                                   int strong,double out[3]) try {
+    using namespace hepcat::sm_loop::massive_ir;
+    auto real=hc_photon_value;
+#ifdef HC_REAL_GLUON
+    if (strong) real=hc_gluon_value;
+#else
+    if (strong) throw std::invalid_argument("No real gluon in this project");
+#endif
+    const born_point x(inputs(),z);
+    const auto h=evaluate_virtual(model_point(),z);
+    const R t=std::sqrt((1-cos_theta)*(1+cos_theta));
+    const direction n{t*std::cos(phi),t*std::sin(phi),cos_theta};
+    R p[5][4];
+    const R energy=w*hc_energy/2;
+    const R phase=x.recoil(energy,n,p);
+    out[0]=real(p);
+#ifdef HC_GLUON_QUARK
+    const auto f=strong?gluon_beam(model_point(),x,h).local(n):emission(x,h,false).local(n);
+#else
+    const auto f=emission(x,h,strong).local(n);
+#endif
+    out[1]=f/square(energy/(2*pi));
+    out[2]=phase;
+    return 0;
+} catch(const std::exception& e) {
+    std::cerr<<e.what()<<std::endl;
+    return 1;
+}
+#endif

@@ -24,7 +24,8 @@ def numbers(values):
 def build(args, project, data):
     """Link the emitted SPINAS project itself."""
     target = data['provider']
-    if target not in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
+    if target not in {'four_gluon', 'boson_pair', 'charged_boson', 'leptonic_current', 'semileptonic_current',
+                      'elastic_pair', 'quark_pair', 'gluon_quark', 'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
                       'gluon_fusion', 'neutral_boson', 'neutrino_boson', 'gluon_current',
                       'neutral', 'charged', 'pair_closed', 'neutral_pair', 'exchange_pair'}:
         raise ValueError('No host for this SPINAS project')
@@ -58,6 +59,35 @@ target_include_directories(hc_event PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hc_event PRIVATE %s-core)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location" CONTENT "$<TARGET_FILE:hc_event>")
 """ % core)
+    if data.get('radiation') == 'massive subtraction':
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"""
+#define HC_MASSIVE_IR
+constexpr unsigned hc_seed={args.seed},hc_samples={args.radiation_samples};
+constexpr double hc_fraction={args.radiation_fraction};
+constexpr int hc_thirds[]={{{numbers(data['outgoing_charge_thirds'])}}};
+""")
+            if data['real_gluon']:
+                f.write('#define HC_REAL_GLUON\n')
+        for boson in (['A', 'G'] if data['real_gluon'] else ['A']):
+            sub = 'photon' if boson == 'A' else 'gluon'
+            run.run([str(args.build/'hepcat-loop'), str(args.models), '--real-emission',
+                     *data['legs'], boson, str(dst/sub)], dst, sub+'.log')
+            # Compile with exactly the same spinor library and precision
+            # as the loop. Isolate the two process.hpp files by directory.
+            with (dst/'CMakeLists.txt').open('a') as f:
+                f.write(f"""
+add_library(hc_{sub} OBJECT {sub}/weight.cpp {sub}/process.cpp)
+target_link_libraries(hc_{sub} PRIVATE pair-core)
+target_sources(hc_event PRIVATE $<TARGET_OBJECTS:hc_{sub}>)
+""")
+    if target == 'four_gluon':
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"""
+constexpr double hc_soft={data['soft_slicing']},hc_collinear={data['collinear_slicing']};
+constexpr double hc_radius={data['jet_radius']};
+constexpr unsigned hc_jet_draws={data['jet_draws']},hc_jet_seed={args.seed};
+""")
     deployment = []
     for entry in (args.build/'CMakeCache.txt').read_text().splitlines():
         if entry.startswith('CMAKE_OSX_DEPLOYMENT_TARGET:') and entry.partition('=')[2]:
@@ -166,7 +196,7 @@ def integrate(args, data):
 
 def surveys(args, data):
     """Some interference weights change sign even within the angular cut."""
-    if data.get('sampling') != 'coherent-minus-loop':
+    if data.get('sampling') not in ('coherent-minus-loop', 'signed smooth'):
         yield from integrate(args, data)
         return
     # |B+V|^2 - |V|^2 = |B|^2 + 2 Re(B*V). Both hosts can train on
@@ -175,7 +205,9 @@ def surveys(args, data):
     with (args.output/'components.tsv').open('w') as f:
         writer = csv.writer(f, delimiter='\t', lineterminator='\n')
         writer.writerow(['host', 'square', 'seed', 'pb', 'error_pb', 'calls'])
-        for part, label in enumerate(('born_plus_virtual', 'virtual'), start=1):
+        labels = (('born_plus_virtual', 'virtual') if data['sampling']=='coherent-minus-loop'
+                  else ('positive', 'negative'))
+        for part, label in enumerate(labels, start=1):
             sub = copy(args)
             sub.component = part
             sub.output = args.output / label
@@ -218,6 +250,16 @@ def main(project):
         p.add_argument('--iterations', type=int, default=4)
         p.add_argument('--seed', type=int, default=8411)
         p.add_argument('--roots', type=float, default=data['energy_GeV'], help='CM energy in GeV')
+        if data.get('radiation') == 'massive subtraction':
+            p.add_argument('--radiation-samples', type=int, default=32,
+                           help='Samples per emitter at each projected Born angle')
+            p.add_argument('--radiation-fraction', type=float, default=data['maximum_radiated_fraction'],
+                           help='Maximum 2 E_radiation / sqrt(s) in the beam center of mass')
+        if data['provider'] == 'four_gluon':
+            p.add_argument('--soft-slicing', type=float, default=data['soft_slicing'])
+            p.add_argument('--collinear-slicing', type=float, default=data['collinear_slicing'])
+            p.add_argument('--jet-radius', type=float, default=data['jet_radius'])
+            p.add_argument('--jet-draws', type=int, default=1048576)
         if charged_beam:
             p.add_argument('--min-pair-mass', type=float, default=data['minimum_pair_mass_GeV'],
                            help='Minimum invariant mass of the final pair, in GeV')
@@ -248,6 +290,24 @@ def main(project):
     else:
         if not math.isfinite(args.roots) or args.roots <= max(sum(args.masses[:2]), sum(args.masses[2:])):
             p.error('Set --roots above both two-particle thresholds')
+        if data.get('radiation') == 'massive subtraction':
+            w = args.radiation_fraction
+            if not 0 < w < 1-(sum(args.masses[2:])/args.roots)**2 or args.radiation_samples < 1:
+                p.error('Use a positive sample count and a veto within the real phase space')
+            if any(args.roots*math.sqrt(1-w) <= data['model'][key] <= args.roots
+                   for key in ('mz','mw','mh')):
+                p.error('The recoil interval overlaps a zero-width resonance. Tighten the veto.')
+            for i,leg in enumerate(data['legs'][:2]):
+                if leg=='G' and w>=1-(args.masses[1-i]/args.roots)**2:
+                    p.error('Radiation veto must lie below the incident gluon energy')
+            data.update(maximum_radiated_fraction=w, radiation_samples=args.radiation_samples)
+        if data['provider']=='four_gluon':
+            if not (0 < args.soft_slicing < min(.1,args.cut**2)
+                    and 0 < args.collinear_slicing < args.soft_slicing*.05
+                    and 0 < args.jet_radius <= 1 and args.jet_draws>=16 and args.jet_draws%16==0):
+                p.error('Invalid slicing cutoffs, jet radius or number of jet samples')
+            data.update(soft_slicing=args.soft_slicing, collinear_slicing=args.collinear_slicing,
+                        jet_radius=args.jet_radius, jet_draws=args.jet_draws)
         if inclusive:
             args.cut = 1.
             if math.isclose(args.roots, data['model']['mz'], rel_tol=1e-14):
@@ -274,6 +334,15 @@ def main(project):
     if args.build_only:
         print(f'Event callback {args.provider}')
         return
+    shared_error = 0.
+    if data['provider']=='four_gluon':
+        hard=ctypes.CDLL(str(args.provider)).hc_jet_error_pb
+        hard.restype=ctypes.c_double
+        shared_error=hard()
+        if not (math.isfinite(shared_error) and shared_error>=0):
+            raise ValueError('Invalid error on the resolved jet integral')
+        (args.output/'radiation.json').write_text(json.dumps(
+            dict(shared_sampling_error_pb=shared_error),indent=2)+'\n')
     unit = 'GeV' if decay else 'pb'
     args.signed_weight = decay_weight(args, data) if decay else 1
     signed = args.signed_weight < 0
@@ -283,15 +352,16 @@ def main(project):
         writer = csv.writer(f, delimiter='\t', lineterminator='\n')
         writer.writerow(['process', 'host', label+unit, 'error_'+unit, 'calls'])
         for name, (value, error, calls), exact in surveys(args, data):
-            if not (math.isfinite(value) and math.isfinite(error) and (value>0 or data.get('sampling') == 'coherent-minus-loop') and error>=0 and calls>0):
+            if not (math.isfinite(value) and math.isfinite(error) and (value>0 or data.get('sampling') in ('coherent-minus-loop','signed smooth')) and error>=0 and calls>0):
                 raise ValueError(f'Invalid survey in {name}')
+            error=math.hypot(error, shared_error)
             if exact is not None and not math.isclose(value, exact, rel_tol=1e-6):
                 raise RuntimeError(f'{name} failed analytic phase-space check at {exact:.10g} GeV')
             if signed:
                 value = -value
                 print('Signed fixed-order check only', flush=True)
             if value <= 0 and not signed:
-                raise ValueError('Nonpositive integrated fixed-order result. Inspect components.tsv.')
+                print('Signed fixed-order coefficient only. Inspect components.tsv.', flush=True)
             writer.writerow([process, name, value, error, calls])
             f.flush()
             print(f'{name:12} {value:.10g} +/- {error:.4g} {unit} ({calls} calls)', flush=True)

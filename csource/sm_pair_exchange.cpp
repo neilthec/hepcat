@@ -1,5 +1,6 @@
 #include "sm_pair_exchange.hpp"
 #include "sm_symbolic_inputs.hpp"
+#include "sm_tensor_event.hpp"
 #include <cmath>
 
 namespace hepcat::sm_loop {
@@ -20,7 +21,12 @@ struct exchange_pair::data {
     const model& sm;
     ew_inputs in;
     R m;
-    std::map<unsigned,exchange_pair_expression> amplitudes;
+    struct coefficients {
+        moment_detail::prepared_tensor born,loop;
+        explicit coefficients(const exchange_pair_expression& a)
+            :born(a.born),loop(a.loop) {}
+    };
+    std::map<unsigned,coefficients> amplitudes;
     data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
         :sm(sm),in(in) {
         const auto values=symbolic::bindings(sm,in);
@@ -45,13 +51,14 @@ exchange_pair_result exchange_pair::evaluate(R s,R cosine) const {
           s!=p->in.mh*p->in.mh && std::abs(cosine)<1))
         throw std::invalid_argument("Expected open pair away from neutral poles and interior angle");
     exchange_pair_result out{};
+    moment_detail::tensor_event event(p->sm,p->in,s,cosine,model_alpha_s(p->sm));
     for (const auto& [key,amplitude]:p->amplitudes) {
         auto& h=out.amplitudes[key];
-        const auto b=evaluate_pair_nlo_expression(amplitude.born,p->sm,p->in,s,cosine);
+        const auto b=event.evaluate(amplitude.born);
         if (!(std::abs(b.finite.imag())<1.e-12L*std::max(1.L,std::abs(b.finite))))
             throw std::runtime_error("Unexpected phase in exchanged tree amplitude");
         h.born=b.finite.real();
-        h.loop=evaluate_pair_nlo_expression(amplitude.loop,p->sm,p->in,s,cosine);
+        h.loop=event.evaluate(amplitude.loop);
         if (!(std::abs(h.loop.uv)<1.e-10L*std::max(1.L,std::abs(h.born))))
             throw std::runtime_error("Uncanceled UV pole in exchanged amplitude");
         out.born+=h.born*h.born;

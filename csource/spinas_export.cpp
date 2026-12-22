@@ -222,7 +222,7 @@ struct plan {
     std::map<size_t,size_t> color_functions;
     strings spin_declarations, spin_sums;
     bool has_polynomial_tables = false;
-    bool optimized;
+    bool optimized,stable_radiation;
     std::uint64_t expected_sums;
     unsigned spin_budget;
     bool colored = false, real_metric = false, color_workspace = false;
@@ -234,7 +234,7 @@ struct plan {
     std::set<size_t> conditioned_components;
     plan(const model& model, const spinas_export_options& opt, const strings& names)
         : m(model), values(validation::model_parameters(m)),
-          optimized(opt.code_style == spinas_code_style::optimized),
+          optimized(opt.code_style == spinas_code_style::optimized), stable_radiation(opt.stable_radiation),
           expected_sums(opt.expected_spin_sums),
           spin_budget(static_cast<unsigned>(std::min<std::size_t>(opt.max_spin_coefficients, 262144))) {
         auto& p = project;
@@ -928,6 +928,27 @@ struct compiler {
             }
             const auto w = width.empty() ? "" : " + (widths_enabled ? cdouble(0, 1) * " + mass +
                                                    " * " + width + " : cdouble(0, 0))";
+            if (p.stable_radiation) {
+                // Avoid subtracting two nearly equal squared masses in
+                // a soft propagator. A sign belongs to the crossing of
+                // each momentum, independently of its electric charge.
+                std::vector<mpq_class> weights(perm.size());
+                momentum(n.args[0], weights);
+                shorten_propagator(weights);
+                std::vector<size_t> pair;
+                for (size_t j=0;j<weights.size();++j)
+                    if (weights[j]!=0) pair.push_back(j);
+                if (pair.size()==2 && abs(weights[pair[0]])==1 && abs(weights[pair[1]])==1) {
+                    if (p.legs[pair[1]].massive) std::swap(pair[0],pair[1]);
+                    if (!p.legs[pair[1]].massive) {
+                        const auto i=std::to_string(pair[0]),j=std::to_string(pair[1]);
+                        const auto sign=weights[pair[0]]==weights[pair[1]]?" + ":" - ";
+                        return p.cache("((external_masses["+i+"] - "+mass+") * (external_masses["+i+
+                            "] + "+mass+")"+sign+"hepcat_spinas::radiation_invariant(momenta["+i+
+                            "], momenta["+j+"], external_masses["+i+"]))"+w);
+                    }
+                }
+            }
             const auto channel = vector({n.args[0]}, true);
             return p.cache("hepcat_spinas::mass2(" + channel + ") - " + mass + " * " + mass + w,
                            p.optimized ? "" : "pDen_" + channel);

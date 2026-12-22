@@ -130,7 +130,7 @@ The constructor records an unavailable status with a reason when a finite
 rate cannot be supplied. No two-point insertion defines a separate rate.
 The model-1 export provides the following integration paths. These are counts
 of distinct families in the constructor's crossing. They do not count
-independent Monte Carlo comparisons. We built and sampled all 128 callbacks.
+independent Monte Carlo comparisons. The 325 exports include 34 decays and 291 scattering families.
 For the 49 two-body scatterings without a separate radiation integral, we
 compared one accepted weight per process with the independent references.
 The maximum relative difference was 7.22e-13. This checks the spin average
@@ -146,12 +146,47 @@ and the identical-particle factor at that angle. See the
 | 15 | Born plus finite virtual interference for ZZ to ZZ or hh, hh to hh, ZZ or Zh to neutrinos, and scattering of neutrino pairs |
 | 24 | Inclusive EW production of a massive charged pair through a single neutral current from neutrino beams |
 | 21 | Inclusive EW production of a different charged fermion pair from charged-lepton beams |
+| 109 | Two electroweak bosons producing a massive charged pair or two charged bosons, with a radiation veto |
+| 57 | Four fermions with radiating charged or colored legs, with a radiation veto |
+| 30 | Gluon beams producing quarks, with a radiation veto and incident collinear subtraction |
+| 1 | Four-gluon partonic coefficient with an exclusive gluon jet definition |
 
 The vanishing one-adjoint channels, three gluon-fusion neutrino pairs and
-the charge-reversal zeros AAAh, Ahhh and GGAh receive no survey. The
-other 197 four-point families lack a finite host observable. In particular,
-a virtual correction with an uncanceled infrared pole must not be used as
-an NLO cross section.
+the charge-reversal zeros AAAh, Ahhh and GGAh receive no survey.
+
+### Adding real radiation
+
+~~~sh
+d=examples/results/loop-aa-muons
+"$b/hepcat-loop" models A A m M --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --points 200 --iterations 4 --radiation-samples 128 --radiation-fraction 0.04
+~~~
+
+Here a photon with energy below 10 GeV at 500 GeV is included. The cut
+is on twice the energy divided by the beam center-of-mass energy. Apply
+the angular cut to the tagged pair in its rest frame, with axes obtained
+by a rotation-free boost. The photon or gluon amplitude is sewn from model
+1 and saved with the generated SPINAS code. At each projected angle the
+provider checks pole cancellation, adds the integrated soft contribution
+and samples the exact real spin sum minus the local subtraction. The
+sample count is per radiator. Increase it together with the host survey
+size and check convergence with independent seeds.
+
+For incident gluons the initial collinear subtraction uses the MSbar
+prescription at the model Z mass. The four-gluon calculation has its own
+jet definition, soft and collinear slicing parameters and resolved integral.
+See the export manifest and the launcher help. The two hosts share this
+resolved integral and its error. Vary the slicing parameters to check
+systematic errors. No parton densities are folded in.
+
+The positive and negative parts of a signed integrand are sampled separately.
+Inspect `components.tsv` and `rates.tsv`. A tight veto can give a large
+negative correction, especially for light quarks. A negative fixed-order
+sum is a diagnostic of the expansion and cannot serve as a physical event
+rate.
+
+### Inclusive decays
 
 The inclusive decay calculation combines the project’s virtual interference
 with integrated photon radiation and, when appropriate, integrated gluon

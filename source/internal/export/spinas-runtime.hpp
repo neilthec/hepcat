@@ -54,6 +54,19 @@ inline ldouble dot(const FourMomentum& first, const FourMomentum& second) {
 inline ldouble mass2(const FourMomentum& momentum) {
   return dot(momentum, momentum);
 }
+// Twice the product of a future-directed momentum with a massless
+// one. The radial difference E-|p| is m^2/(E+|p|). Compute 1-cosine
+// from the squared chord so rounding does not erase a collinear pole.
+inline ldouble radiation_invariant(const FourMomentum& p, const FourMomentum& k, ldouble mass) {
+  const auto r=std::hypot(p[1],p[2],p[3]);
+  if (r==0 || k[0]==0) return 2*p[0]*k[0];
+  ldouble chord=0;
+  for (int j=1;j<4;++j) {
+    const auto x=p[j]/r-k[j]/k[0];
+    chord+=x*x;
+  }
+  return k[0]*(2*mass*mass/(p[0]+r)+r*chord);
+}
 inline bool finite_complex(const cdouble& value) {
   return std::isfinite(std::real(value)) && std::isfinite(std::imag(value));
 }

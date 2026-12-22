@@ -112,7 +112,7 @@ def probe(folder):
             check(w, expected, 1e-7)
         if data['abs_cos_max'] < 1 and event(point(.81)) != 0:
             raise ValueError('Accepted a momentum outside the angular cut')
-        if (w < 0) != (data.get('sampling') == 'coherent-minus-loop'):
+        if data.get('sampling') != 'signed smooth' and (w < 0) != (data.get('sampling') == 'coherent-minus-loop'):
             raise ValueError('Unexpected scattering sign')
     if not math.isfinite(w) or not w:
         raise ValueError(f'Expected a finite nonzero weight, observed {w}')
@@ -133,7 +133,7 @@ def main():
     if len(entries) != 441 or len({int(e[0]) for e in entries}) != 441:
         parser.error('Supply the complete test_loop_list --all-projects output')
     cases = [(i, legs) for i, status, *legs in entries if status == 'yes']
-    if len(cases) != 128:
+    if len(cases) != 325:
         parser.error('Check the changed inventory of integration channels')
     if args.case:
         if set(args.case) - {int(i) for i, _ in cases}:

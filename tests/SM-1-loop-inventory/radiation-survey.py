@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Run a particle-list export, check the soft limit and integrate in both hosts."""
+import argparse
+import csv
+import ctypes
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def families():
+    kinds = set("bosonpair chargedboson gluonquark quarkpair quarkcurrent semileptonic "
+                "elastic leptonic fourgluon".split())
+    result = []
+    with (Path(__file__).parent/'four-point.tsv').open() as source:
+        for row in csv.DictReader(source, delimiter='\t'):
+            key = row['sample_selector'].split('.')[0]
+            if key in kinds or (key == 'exchangepair' and any(len(x) == 1 for x in row['family'].split())):
+                result.append((key,row['family']))
+    if len(result) != 197 or len(set(result)) != len(result):
+        raise ValueError('Unexpected four-point radiation inventory')
+    return result
+
+
+def probe(path):
+    info = json.loads((path/'inputs.json').read_text())
+    library = ctypes.CDLL((path/'provider/build/location').read_text())
+    if info['provider'] == 'four_gluon':
+        if not (path/'radiation.json').exists():
+            raise ValueError('Missing resolved jet integration')
+        return
+    coeff = library.hc_coefficients
+    coeff.argtypes = [ctypes.c_double,ctypes.POINTER(ctypes.c_double)]
+    radiate = library.hc_radiation_check
+    radiate.argtypes = [ctypes.c_double]*4 + [ctypes.c_int,ctypes.POINTER(ctypes.c_double)]
+    with (path/'points.tsv').open('w') as f:
+        w = csv.writer(f, delimiter='\t',lineterminator='\n')
+        w.writerow('z born virtual pole soft integrated_pole remainder sum boson fraction real soft_limit jacobian'.split())
+        for z in [-.4,.3]:
+            x = (7*ctypes.c_double)()
+            if coeff(z,x) or not all(map(math.isfinite,x)):
+                raise ValueError('Failed virtual or radiation integral')
+            if abs(x[2]+x[4])>1.e-7*x[0]:
+                raise ValueError('Failed IR cancellation')
+            for g in range(1 + int(info['real_gluon'])):
+                for frac in (.023, 1.e-4, 1.e-6):
+                    r = (3*ctypes.c_double)()
+                    if radiate(z,frac,.32,1.78,g,r) or not all(map(math.isfinite,r)):
+                        raise ValueError('Nonfinite real emission')
+                    w.writerow([z,*x,'G' if g else 'A',frac,*r])
+                    f.flush()
+                    if frac==1.e-6 and not math.isclose(r[0],r[1],rel_tol=2.e-4):
+                        raise ValueError(f'Soft check failed for {g=} at {z=}: {r[0]} vs {r[1]}')
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--index',type=int,choices=range(197),metavar='0..196')
+    p.add_argument('--build',type=Path)
+    p.add_argument('--output',type=Path)
+    p.add_argument('--probe',type=Path)
+    p.add_argument('--list',action='store_true')
+    args, extra=p.parse_known_args()
+    if args.list:
+        for i,row in enumerate(families()):
+            print(i,*row,sep='\t')
+        return
+    if args.probe:
+        probe(args.probe)
+        return
+    if args.build is None or args.output is None or args.index is None:
+        p.error('Supply --index, --output and --build or select --list')
+    key,legs=families()[args.index]
+    print(key,legs,flush=True)
+    directory=args.output.resolve()
+    build=args.build.resolve()
+    subprocess.run([build/'hepcat-loop',ROOT/'models',*legs.split(),'--spinas',directory],check=True)
+    subprocess.run([sys.executable,directory/'run_hosts.py','--build',build,*extra],check=True)
+    probe(directory/'integration')
+
+
+if __name__=='__main__':
+    main()

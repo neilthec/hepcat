@@ -157,8 +157,8 @@ python3 tests/SM-1-loop-inventory/check-host-clients.py --build "$b" \
 
 The first check writes the SPINAS projects, verifies each manifest and
 removes successful exports. The second builds and runs representative
-clients. The third builds the event weights for all 128 available host
-exports, checks their signs and exercises the angular cut. It deletes
+clients. The third builds the event weights for all 325 available host
+exports, checks fixed signs where applicable and exercises the angular cut. It deletes
 successful builds after each case. For the 49 scattering processes whose
 observable is a two-body loop square or a finite Born interference it checks
 one matched angle against the saved MadLoop data. It also tests three
@@ -273,3 +273,14 @@ or a missing example fails the check. This tests the location of the
 pole. The signed comparisons still have to check the residue and the
 external spin and color conventions. Factors independent of the angle
 remain in the table for separate inspection.
+
+
+### Check the radiation integrations
+
+Use `python3 tests/SM-1-loop-inventory/radiation-survey.py --list` to enumerate
+the 197 radiative four-point families. Run one with `--index 5 --build "$b"
+--output tests/results/aa-muons --calchep "$CH" --madgraph "$MG" --spinas "$SP"`.
+Each index maps the inventory labels to a new construction and runs both hosts.
+The additional probes test the poles and approach to the soft limit in
+`integration/points.tsv`. Four gluons have a separate jet integral. An
+independent reference run is needed to check the matrix elements themselves.
