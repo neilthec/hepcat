@@ -90,6 +90,31 @@ class MatchedJets(unittest.TestCase):
                     self.assertAlmostEqual(total,float(row[h+'_plus_spinas_pb']))
                     self.assertAlmostEqual(err,float(row[h+'_plus_spinas_error_pb']))
 
+    def test_independent_top_grid_refinements(self):
+        rows = read(INVENTORY/'jet-top-convergence.tsv')
+        initial = next(x for x in read(INVENTORY/'resolved-rates.tsv') if x['index']=='42')
+        self.assertEqual(initial['process'],'A h -> t T')
+        self.assertEqual([int(r['angles']) for r in rows],[16,128,256])
+        self.assertEqual(float(rows[0]['mg_pb']),float(initial['mg_veto_pb']))
+        for key in ('real_seed','angle_seed'):
+            self.assertEqual(len({r[key] for r in rows}),3)
+        for r in rows:
+            for field in ('increment_pb','increment_error_pb'):
+                self.assertEqual(r[field],initial[field])
+            self.assertAlmostEqual(float(r['mg_pb'])+float(r['increment_pb']),
+                                   float(r['mg_plus_spinas_pb']))
+            self.assertAlmostEqual(math.hypot(float(r['mg_error_pb']),float(r['increment_error_pb'])),
+                                   float(r['mg_plus_spinas_error_pb']))
+        # The hard piece is identical, so only the veto errors enter here.
+        a,b = rows[1:]
+        self.assertLess(abs(float(a['mg_pb'])-float(b['mg_pb'])),
+                        4*math.hypot(float(a['mg_error_pb']),float(b['mg_error_pb'])))
+        own, = [r for r in read(INVENTORY/'jet-orders.tsv')
+                if r['process']==initial['process'] and r['points']=='512']
+        self.assertNotEqual(own['jet_seed'],initial['seed'])
+        self.assertLess(abs(float(own['sum_pb'])-float(b['mg_plus_spinas_pb'])),
+                        4*math.hypot(float(own['sum_error_pb']),float(b['mg_plus_spinas_error_pb'])))
+
 
 if __name__=='__main__':
     unittest.main()

@@ -519,3 +519,36 @@ by the mean Born rate. The error is the sample standard deviation of
 the totals divided by the square root of the number of runs and by the
 mean Born rate. This gives −0.076 ± 0.019 for up and +0.147 ± 0.023
 for down. These errors quantify sampling only.
+
+#### Angular convergence for photon and Higgs beams
+
+For `A h -> t T`, index 42, retain the original survey entry and check it
+with new, finer angular grids. Use the massive validation UFO and MG
+installation from the 197-family run. The following commands regenerate
+the independent veto columns in [jet-top-convergence.tsv](jet-top-convergence.tsv).
+The final two columns add the same finite SPINAS increment as the
+resolved study. Their Monte Carlo errors therefore share that increment.
+
+The first 16-angle veto estimate of 5.665 ± 0.042 pb was low. At 128
+and 256 angles the independent calculation gives 5.8627 ± 0.0055 and
+5.8640 ± 0.0017 pb. Adding the resolved gluon contribution gives
+6.6612 ± 0.0027 pb at 256 angles. The separate 512-angle SPINAS
+calculation with its own hard sample gives 6.6635 ± 0.0013 pb,
+a difference of 0.75 combined sampling errors. Keep the original
+sample when quoting the initial 135-channel survey.
+
+```sh
+out=tests/results/gamma-higgs-top
+mkdir -p "$out"
+"$b/hepcat-loop" models A h t T --spinas "$out/project"
+for n in 128 256; do
+  python3 tests/checks/sm-boson-madloop-mc.py --mg "$MG" --ufo "$UFO" \
+    --channel Ah --field t --points "$n" --seed "$((62137+n))" --output "$out/ref-$n"
+  python3 tests/checks/sm-radiation-reference.py --mg "$MG" --ufo "$UFO" \
+    --inputs "$out/project/integration.json" --virtual "$out/ref-$n/virtual.csv" \
+    --samples 512 --seed "$((100637+n))" --output "$out/rate-$n"
+done
+python3 tests/SM-1-loop-inventory/jet-orders.py --beam A h --quark t \
+  --build "$b" --models models --spinas "$SP" --angles 512 --seed 12163 \
+  --angle-seed 82011 --jet-seed 540165 --draws 262144 --output "$out/orders.json"
+```
