@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'sm-loop-madloop'))
 sys.path.insert(0, str(HERE.parents[1]/'csource/sm_loop_hosts'))
 from generate import prepare
+from sm_measurement import radiation_probes
 from native_mg import NAMES, parameters, update_card
 
 NAMES = dict(NAMES)
@@ -334,10 +335,11 @@ def check_points(data,work,output):
     a,b=data['masses'][2:]
     rows=[]
     events=[]
-    for z in (-.4,.3):
+    angles, fractions = radiation_probes(data)
+    for z in angles:
         E,p=born(data,z)
         n=p[2]/np.linalg.norm(p[2])
-        for w in (min(.023,.60*data['maximum_radiated_fraction']),1.e-4,1.e-6):
+        for w in fractions:
             k=q*w/2
             m=q*sqrt(1-w)
             u=momentum(m,a,b)

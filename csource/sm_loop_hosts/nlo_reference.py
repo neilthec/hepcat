@@ -10,6 +10,8 @@ import math
 from pathlib import Path
 import subprocess
 import sys
+
+from sm_measurement import radiation_probes
 import tempfile
 
 CHECKS = Path(__file__).resolve().parents[2] / 'tests/checks'
@@ -91,8 +93,9 @@ def check_points(directory, out, count, data):
                 record(key, z, '', x[j], float(row[key]), float(row['born']))
         with (out/'real.tsv').open() as stream:
             real = list(csv.DictReader(stream, delimiter='\t'))
+        angles, fractions = radiation_probes(data)
         expected = {(z, b, w) for b in (['A','G'] if data['real_gluon'] else ['A'])
-                    for z in (-.4,.3) for w in (min(.023,.6*data['maximum_radiated_fraction']),1.e-4,1.e-6)}
+                    for z in angles for w in fractions}
         for row in real:
             z, w, label = float(row['z']), float(row['fraction']), row['boson']
             expected.remove((z, label, w))

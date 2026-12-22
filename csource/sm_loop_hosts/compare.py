@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import nlo_reference
+from sm_measurement import physical, same_inputs
 
 
 def native_driver(data):
@@ -50,11 +51,7 @@ def compare(hosts, native, expected=('n_calchep','MadEvent')):
     other = json.loads((native / 'inputs.json').read_text())
     # Keep physics, normalizations and cuts identical. The surveys may
     # have different statistical settings and different random streams.
-    def physics(d):
-        return {k:v for k,v in d.items() if k not in {'seed','points','iterations','run_card'}}
-
-    if physics(data) != physics(other):
-        raise ValueError('The native and SPINAS processes, parameters or cuts differ')
+    same_inputs(physical(data),physical(other))
     i = data['incoming_count']
     unit = 'GeV' if i == 1 else 'pb'
     label = ' '.join(data['legs'][:i])+' -> '+' '.join(data['legs'][i:])

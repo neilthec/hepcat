@@ -289,7 +289,12 @@ Add `--native-ufo "$UFO" --reference-points 16 --reference-samples 1024`
 to request fresh MadLoop and MadGraph calculations. See the
 [host instructions](../../Documentation/Source/SM-loop-hosts.md#compare-radiation-at-individual-points-and-after-integration)
 and the [four-fermion example](../checks/sm-four-fermion-host.md).
-For a distributed run, save the list as `families.tsv` and keep the compact
+Add `--records tests/results/radiation --run-id 1` to preserve compact
+reports after a complete run of both hosts and the independent check.
+Use a separate `--output` directory per index. Repeat with a larger run
+number and new output directory to check a suspect result. The
+`--records` directory can then be audited directly. For a distributed
+run using separate host and reference jobs, save the list as `families.tsv` and keep the compact
 host and independent records under `reports/JOB/INDEX/` and `references/JOB/INDEX/`
 in a scratch directory. The job numbers are integers. Run
 `python3 tests/SM-1-loop-inventory/radiation-report.py DIRECTORY --require-complete`

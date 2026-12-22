@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 
@@ -106,6 +105,18 @@ def rows(path):
         return list(csv.DictReader(f))
 
 
+def paired_estimate(values):
+    """Mean and sampling error for two independent draws per equal-width stratum."""
+    n = len(values)
+    if n < 2 or n % 2 or not all(map(math.isfinite,values)):
+        raise ValueError('Expected complete pairs of finite virtual weights')
+    # Each difference squared estimates twice the variance in that stratum.
+    # The integral uses a weight of 1/n for each draw. Variation between
+    # strata contributes to the mean, but is not sampling noise.
+    variance = math.fsum((a-b)**2 for a,b in zip(values[::2],values[1::2]))/(n*n)
+    return math.fsum(values)/n, math.sqrt(variance)
+
+
 def compare_angles(inputs, data, target, count):
     path = Path((inputs.parent/'provider/build/location').read_text().strip()).resolve(strict=True)
     if not path.is_relative_to(inputs.parent):
@@ -127,8 +138,8 @@ def compare_angles(inputs, data, target, count):
         for i,(row,check) in enumerate(zip(grid,checks)):
             x = float(row['cosine'])
             e = float(row['energy'])
-            stratum = x/(1-x)*count*(1-c)/c
-            if not (e==data['energy_GeV'] and i<=stratum<i+1 and
+            stratum = x/(1-x)*(count//2)*(1-c)/c
+            if not (e==data['energy_GeV'] and i//2<=stratum<i//2+1 and
                     math.isclose(float(row['mu']),data['model']['scale'],rel_tol=1.e-12) and
                     check['cosine']==row['cosine'] and all(
                         abs(float(check[k]))<1.e-8 for k in ['tree','double','pole','ward'])):
@@ -144,8 +155,8 @@ def compare_angles(inputs, data, target, count):
             peak = max(peak,residual)
             virtual.append(mg[1]*(1-x)**2/(1-c))
     # The distribution is even and the stratification is uniform in x/(1-x).
-    return dict(mean=statistics.mean(virtual),error=statistics.stdev(virtual)/math.sqrt(count),
-                max_error_over_B=peak)
+    mean,error = paired_estimate(virtual)
+    return dict(mean=mean,error=error,max_error_over_B=peak,strata=count//2,draws_per_stratum=2)
 
 
 def main():
@@ -155,8 +166,8 @@ def main():
     p.add_argument('--seed',type=int,default=27364)
     p.add_argument('--points',type=int,default=32)
     args = p.parse_args()
-    if args.points<2 or not 0<=args.seed<2**32:
-        p.error('Use at least two virtual angles and a nonnegative 32-bit seed')
+    if args.points<2 or args.points%2 or not 0<=args.seed<2**32:
+        p.error('Use a positive even number of virtual angles and a nonnegative 32-bit seed')
     src = args.inputs.resolve(strict=True)
     data = json.loads(src.read_text())
     check_inputs(data)

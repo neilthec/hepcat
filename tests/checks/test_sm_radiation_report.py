@@ -68,6 +68,14 @@ class RadiationReports(unittest.TestCase):
         with self.assertRaises(ValueError):
             TOOLS['same_inputs'](x,nextafter(y,100))
 
+    def test_tight_cuts(self):
+        angles, fractions = TOOLS['radiation_probes'](dict(self.data, abs_cos_max=.2,
+                                                           maximum_radiated_fraction=1e-5))
+        self.assertTrue(all(abs(z)<.2 for z in angles))
+        a,b,c = fractions
+        self.assertTrue(0 < c < b < a < 1.e-5)
+        self.assertEqual(TOOLS['radiation_probes'](self.data), ((-.4,.3),(.023,1.e-4,1.e-6)))
+
     def test_high_pull(self):
         self.host_rates('A A -> m M',500.)
         self.assertEqual(self.check()[0]['status'],'REVIEW')
@@ -91,12 +99,26 @@ class RadiationReports(unittest.TestCase):
         self.assertEqual(row['status'],'MISSING')
         self.assertIn('mg_pb',row)
 
-    def test_four_gluons_have_rate_only(self):
+    def test_four_gluons_require_diagnostics(self):
         for folder in (self.host,self.ref):
             (folder/'inputs.json').write_text(json.dumps(dict(self.data,legs=['G']*4,masses=[0.]*4)))
         self.host_rates('G G -> G G')
-        out, points = TOOLS['check'](118,'fourgluon','G G G G',self.host,self.ref,self.args)
-        self.assertEqual((out['status'],points),('PASS',[]))
+        def check():
+            return TOOLS['check'](118,'fourgluon','G G G G',self.host,self.ref,self.args)
+        self.assertEqual(check()[0]['status'],'MISSING')
+        phase=389379338.*.8/(32*TOOLS['pi']*500**2)
+        table(self.ref/'events.csv', 'cosine max_error_over_B', [(.1,1.e-12),(.7,1.e-12)])
+        table(self.ref/'rates.tsv','value_pb error_pb angles real_per_angle seed',
+              [(-50.,phase,2,10,12)])
+        diag=dict(real=dict(born=1.,hard=1.,unresolved=-2.-50./phase,error=0.,
+                            accepted=17,draws=20,max_real_relative=3.e-12),
+                  virtual=dict(mean=0.,error=1.,max_error_over_B=1.e-12))
+        (self.ref/'diagnostics.json').write_text(json.dumps(diag))
+        out, points = check()
+        self.assertEqual((out['status'], points, out['real_checks']),('PASS', [], 17))
+        diag['real']['accepted']=0
+        (self.ref/'diagnostics.json').write_text(json.dumps(diag))
+        self.assertEqual(check()[0]['status'],'INVALID')
 
 
 if __name__ == '__main__':

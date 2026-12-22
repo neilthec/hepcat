@@ -14,11 +14,14 @@ import argparse
 from collections import Counter
 import csv
 import json
-from math import fsum, hypot, isclose, isfinite, nextafter, pi, sqrt
+from math import fsum, hypot, isclose, isfinite, pi, sqrt
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
+from sm_measurement import radiation_probes, physical, same_inputs
 
 HOSTS = ('n_calchep', 'MadEvent')
-SAMPLING = {'seed', 'points', 'iterations', 'samples', 'radiation_samples', 'jet_seed', 'jet_draws'}
 COLUMNS = ['index', 'group', 'incoming_family', 'process', 'host_job', 'reference_job',
            'status', 'notes', 'mg_pb', 'mg_error_pb', 'angles', 'real_per_angle']
 for name in HOSTS:
@@ -82,31 +85,6 @@ def process(data, family):
     return f'{a} {b} -> {c} {d}'
 
 
-def physical(data):
-    return {k:v for k,v in data.items() if k not in SAMPLING}
-
-
-def same_inputs(a, b, path='inputs'):
-    # The model is serialized on different CPUs. Permit at most two
-    # adjacent representable numbers, including across a power of two.
-    if isinstance(a,dict) and isinstance(b,dict):
-        require(a.keys() == b.keys(), f'{path} keys differ {sorted(a.keys() ^ b.keys())}')
-        for k in a:
-            same_inputs(a[k], b[k], path+'.'+k)
-        return
-    if isinstance(a,list) and isinstance(b,list):
-        require(len(a) == len(b), path+' lengths differ')
-        for i,(x,y) in enumerate(zip(a,b)):
-            same_inputs(x, y, f'{path}[{i}]')
-        return
-    if type(a) in (float,int) and type(b) in (float,int):
-        ok = isfinite(a) and isfinite(b) and (a==b or
-             (type(a)==float or type(b)==float) and nextafter(nextafter(a,b),b)==b)
-    else:
-        ok = type(a)==type(b) and a==b
-    require(ok, f'{path} differs ({a!r} vs {b!r})')
-
-
 def coefficients(row, total):
     b, v, p, s, ip, r, weight = (number(row, k) for k in
                                 ('born', 'virtual', 'pole', 'soft', 'integrated_pole', 'remainder', total))
@@ -145,8 +123,8 @@ def integration(path, data, out):
 def radiation(host, ref, data, out):
     # Fractions are 2 E / sqrt(s). Different pole regulators or exclusive
     # cuts must never be compared as though they were the same observable.
-    fractions = (min(.023, .60*data['maximum_radiated_fraction']), 1e-4, 1e-6)
-    expected = {(z, b, f) for z in (-.4,.3)
+    angles, fractions = radiation_probes(data)
+    expected = {(z, b, f) for z in angles
                 for b in ('AG' if data['real_gluon'] else 'A') for f in fractions}
     def samples(path):
         result = {}
@@ -165,7 +143,7 @@ def radiation(host, ref, data, out):
         x, y = number(a,'real'), number(b,'real')
         require(min(x, y) >= 0 and number(a,'jacobian') > 0, 'invalid real matrix element or Jacobian')
         limit = number(a,'soft_limit')
-        if f == 1e-6:
+        if f == fractions[-1]:
             require(isclose(x,limit,rel_tol=2e-4), 'failed soft limit')
         out['max_pole_over_born'] = max(out['max_pole_over_born'], coefficients(a,'sum'))
         relative = abs(x-y)/max(x,y) if x or y else 0.
@@ -173,6 +151,26 @@ def radiation(host, ref, data, out):
     out['real_checks'] = len(probes)
     out['max_real_relative'] = max(r['relative_difference'] for r in probes)
     return probes
+
+
+def check_jets(ref, data, out):
+    record = json.loads((ref/'diagnostics.json').read_text())
+    real, virt = record['real'], record['virtual']
+    events = read_table(ref/'events.csv', ',')
+    require(len(events) == out['angles'] == len({r['cosine'] for r in events}),
+            'incomplete jet angular scan')
+    peak = max(number(r,'max_error_over_B') for r in events)
+    require(peak < 2.e-8 and isclose(peak, number(virt,'max_error_over_B'), abs_tol=1.e-16),
+            'four-gluon virtual check failed')
+    require(0 < real['accepted'] <= real['draws'] == out['angles']*out['real_per_angle'],
+            'missing resolved event checks')
+    phase = 389379338.*data['abs_cos_max']/(32*pi*data['energy_GeV']**2)
+    rate = phase * fsum([number(real,k) for k in ('born','unresolved','hard')] + [number(virt,'mean')])
+    error = phase * hypot(number(real,'error'), number(virt,'error'))
+    require(isclose(rate,out['mg_pb'],rel_tol=1.e-10,abs_tol=1.e-10)
+            and isclose(error,out['mg_error_pb'],rel_tol=1.e-10), 'inconsistent jet rate')
+    out.update(real_checks=real['accepted'], max_real_relative=number(real,'max_real_relative'),
+               notes='resolved jet checks in diagnostics.json')
 
 
 def reference_rate(ref, out):
@@ -228,7 +226,7 @@ def check(i, group, legs, host, ref, args):
         same_inputs(physical(data),physical(inputs['reference']))
         pulls(out)
         if group == 'fourgluon':
-            out['notes'] = 'resolved jet rates only'
+            check_jets(ref,data,out)
         else:
             out['max_pole_over_born'] = integration(ref,data,out)
             probes = radiation(host,ref,data,out)

@@ -7,18 +7,18 @@ import argparse
 import random
 from pathlib import Path
 
-import four_gluons
-
 
 def grid(energy, cut, count, seed):
-    if not (energy > 0 and 0 < cut < 1 and count >= 2):
-        raise ValueError("Need positive energy, an interior cut and at least two points")
-    # Even differential cross section. Use one independent random
-    # point per stratum, in c/(1-c), to sample the forward enhancement.
+    if not (energy > 0 and 0 < cut < 1 and count >= 2 and count % 2 == 0):
+        raise ValueError("Need positive energy, an interior cut and a positive even point count")
+    # Even differential cross section. Use two independent random
+    # draws per stratum, in c/(1-c), to sample the forward enhancement.
     rng = random.Random(seed)
-    for i in range(count):
-        r = (i+rng.random()) * cut/((1-cut)*count)
-        yield energy, r/(1+r)
+    strata = count//2
+    for i in range(strata):
+        for _ in range(2):
+            r = (i+rng.random()) * cut/((1-cut)*strata)
+            yield energy, r/(1+r)
 
 
 if __name__ == "__main__":
@@ -33,5 +33,6 @@ if __name__ == "__main__":
     reuse.add_argument("--reuse", action="store_true")
     reuse.add_argument("--replay", action="store_true")
     args = p.parse_args()
+    import four_gluons
     four_gluons.POINTS = tuple(grid(args.energy, args.cut, args.count, args.seed))
     four_gluons.run(args)
