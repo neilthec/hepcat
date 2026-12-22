@@ -111,8 +111,8 @@ class RadiationReports(unittest.TestCase):
         survey = SURVEY
         rows = [survey['benchmark_settings'](i,*row)
                 for i,row in enumerate(survey['families']())]
-        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:125,64:20,160:27})
-        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:157,64:28,128:12})
+        self.assertEqual(Counter(r['points'] for r in rows), {12:25,24:122,64:23,160:27})
+        self.assertEqual(Counter(r['reference_points'] for r in rows), {16:156,64:29,128:12})
         self.assertEqual(sum('jet_draws' in r for r in rows), 1)
         self.assertEqual(sum(bool(r.get('map_cut')) for r in rows), 36)
         for r in rows:

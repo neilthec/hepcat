@@ -48,15 +48,20 @@ def benchmark_settings(index, kind, legs):
                     reference_seed=8827+index, reference_real_seed=87631+index)
     if currents:
         settings.update(points=160, iterations=4, seed=24453+index, map_cut=True)
-    elif wz_leptons or kind=='elastic':
+    elif kind=='elastic':
+        settings.update(points=64, seed=26127+index, map_cut=True)
+    elif wz_leptons:
         settings.update(seed=24453+index, map_cut=True)
     elif mixed or index in (65,182):
         settings.update(points=64, seed=20241+index)
     # Follow-up independent grids for the least precise controls
     # and both charges of W + photon to either light quark pair.
-    if kind=='semileptonic' or index in (11,15,19,37,43,53,65,69,182):
+    if kind=='semileptonic' or index in (11,15,19,37,43,53,65,69,182,186):
         settings.update(reference_points=64, reference_seed=11537+index,
                         reference_real_seed=145637+index)
+    if index==186:
+        # Resolve the forward peak with more angles and 512 real samples each.
+        settings.update(reference_samples=512)
     # Use 64 strata for all four-lepton exchanges. The differential
     # weights can vary steeply in the last interval.
     if kind in ('exchangepair','leptonic','elastic'):
