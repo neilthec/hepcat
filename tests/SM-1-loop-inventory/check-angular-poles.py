@@ -74,21 +74,23 @@ def linear(node, inputs):
     raise ValueError("Unknown head " + name)
 
 
-def zeros(family, inputs):
+def zeros(order, inputs):
     # A loop correction at one end can induce a coupling absent at tree
     # level. There must be at least one elementary end at this order.
     s = inputs['LoopS']
-    for i, j, k, l in set(permutations(family.split())):
+    # LoopCosTheta is measured from beam 1 to daughter 3. Exchanging
+    # daughters reverses the angle. Crossing a beam changes the process.
+    i, j, third, fourth = order.split()
+    for k, l, sign in ((third, fourth, 1), (fourth, third, -1)):
         a, b, c, d = (inputs[masses[f]]**2 for f in (i, j, k, l))
         for name in links[i, k] | links[j, l]:
             lam = ((s-a-b)**2-4*a*b)*((s-c-d)**2-4*c*d)
             z = ((s+a-b)*(s+c-d)-2*s*(a+c-inputs[name]**2))/lam.sqrt()
-            yield (i, j, k, l, name, 1), z
-            yield (i, j, k, l, name, -1), -z
+            yield (i, j, k, l, name, sign), sign*z
 
 
 @lru_cache(None)
-def check(family, base):
+def check(order, base):
     tree = ast.parse(base, mode='eval').body
     possible = None
     for n in range(3):
@@ -99,10 +101,10 @@ def check(family, base):
         a, b = linear(tree, inputs)
         if not b:
             raise ValueError("Vanishing slope")
-        choices = {key for key, z in zeros(family, inputs) if abs(a/b+z) < D("1e-38")}
+        choices = {key for key, z in zeros(order, inputs) if abs(a/b+z) < D("1e-38")}
         possible = choices if possible is None else possible & choices
     if not possible:
-        raise ValueError(f"No model exchange matches {family}: {base}")
+        raise ValueError(f"No model exchange matches {order}: {base}")
 
 
 def main():
@@ -110,14 +112,24 @@ def main():
     parser.add_argument('report', type=Path)
     args = parser.parse_args()
     angular, seen = set(), set()
+    orders = {}
     count = 0
     with localcontext() as ctx, args.report.open() as stream:
         ctx.prec = 55
         for row in csv.DictReader(stream, delimiter='\t'):
             key = (row['family'], row['selector'])
             seen.add(key)
+            order = row.get('incoming_order') or ''
+            labels = row['family'].split()
+            if len(labels) == 4:
+                if sorted(order.split()) != sorted(labels):
+                    raise ValueError(f'Missing or invalid leg order for {key}. Rerun audit-denominators.py')
+                if orders.setdefault(key, order) != order:
+                    raise ValueError(f'Inconsistent leg order for {key}')
             if "LoopCosTheta" in row['base']:
-                check(row['family'], row['base'])
+                if len(labels) != 4:
+                    raise ValueError(f'Unexpected scattering angle for {key}')
+                check(order, row['base'])
                 angular.add(key)
                 count += 1
     expected = set(catalog['samples']([2, 3, 4], None))

@@ -136,7 +136,11 @@ MadGraph integration with its own matrix element, start with the
 and supply `--native-ufo`. The charged-pair example above checks a different
 observable, with real radiation included. The [radiation integrations](SM-loop-hosts.md#adding-real-radiation)
 extend the particle-list workflow to all 291 nonzero four-point families
-in their specified physical crossings. The program explains an unavailable rate instead of
+in their specified physical crossings. The observable and the coupling orders
+vary across the families. In particular, the 45 inclusive fermion-pair
+observables here include electroweak corrections. For the 36 with quarks
+in the final state they omit the additional QCD correction. The program
+explains an unavailable rate instead of
 using a virtual contribution with an uncanceled infrared pole. You can still
 calculate the symbolic projections and run the SPINAS client in this case.
 
@@ -211,8 +215,16 @@ use a common integral library. Off-shell two-point terms can be tested
 through their embedded contributions and through independent two-point
 projections.
 
-These are renormalized virtual amplitudes. The single and double infrared
-poles remain explicit. A physical NLO rate generally also requires the
+Read the selector and its table entry before interpreting the result.
+The catalog includes regularized two-point functions, bare terms,
+counterterms, projections and renormalized virtual amplitudes. For
+example, `hhh.bare` and `hhh.ct` are the two contributions to `hhh.loop`.
+Counting spin assignments in the inventory does not test every numerical
+helicity amplitude. The symbolic pole audit examines the sample selectors
+in their exported crossing. It checks angular pole locations, leaving
+residues and cancellations to separate tests.
+
+The single and double infrared poles of the virtual result remain explicit. A physical NLO rate generally also requires the
 corresponding real radiation, subtraction and phase-space integration.
 See [host integration](SM-loop-hosts.md) for the observable assigned
 to the chosen crossing of each family, and the [197 radiation comparisons](../../tests/SM-1-loop-inventory/radiation-rates.tsv)

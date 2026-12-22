@@ -195,7 +195,7 @@ From the root with Python 3.9 or later, this separate test regenerates the
 Wolfram expressions and checks their external mass labels against model 1.
 
 ~~~sh
-cmake --build "$b" --target hepcat-loop-formulas
+cmake --build "$b" --target hepcat-loop hepcat-loop-formulas
 python3 -B tests/SM-1-loop-inventory/audit-exports.py "$b/hepcat-loop-formulas"
 ~~~
 
@@ -258,8 +258,10 @@ python3 -B tests/SM-1-loop-inventory/check-angular-poles.py "$b/denominators.tsv
 ~~~
 
 The first command uses the same selectors as the export test and supports its single
-multiplicity or sector filters. The columns give the family, selector,
-exponent and unabridged base. A blank exponent and base record a selector
+multiplicity or sector filters. Build both executables together. The
+columns give the family, selector, exponent, unabridged base and, at four
+points, the all-incoming order returned by `hepcat-loop --list`. Regenerate
+old reports before running the angular check. A blank exponent and base record a selector
 with no negative powers. Use a TSV reader that handles quoted fields.
 These are occurrences in the symbolic expression graph. A kinematic
 factor in a helicity normalization, a physical exchange denominator and
@@ -270,13 +272,19 @@ four-Higgs regressions test the reductions at exceptional momenta.
 The second command needs the full table. For every inverse factor
 containing `LoopCosTheta`, it finds its zero before choosing a scattering
 angle. It looks for the same exchange shell in three independent sets
-of test masses, allowing for the possible crossings of the family and
-for an induced vertex at one end. The other end must have an elementary
-coupling in model 1. Nonlinear angular dependence, an unrecognized zero
+of test masses in the exported crossing. The angle is measured between
+beam 1 and daughter 3. Exchange with daughter 4 reverses the sign of
+the cosine. A coupling at one end may be induced by the loop. At least
+one end must have an elementary coupling in model 1. Previously the
+test accepted a match in any crossing. Those results cannot certify
+the exported leg order. Nonlinear angular dependence, an unrecognized zero
 or a missing example fails the check. This tests the location of the
 pole. The signed comparisons still have to check the residue and the
 external spin and color conventions. Factors independent of the angle
-remain in the table for separate inspection.
+remain in the table for separate inspection. The four-point export test
+also checks the mass of each leg in this order. Exercise the crossing
+and label controls independently with
+`python3 -B tests/checks/test_sm_angular_audit.py`.
 
 
 ### Check the radiation integrations

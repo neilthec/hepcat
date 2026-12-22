@@ -10,6 +10,7 @@ This checks the public export interface. It cannot certify physics agreement.
 """
 import argparse
 import csv
+from functools import lru_cache
 from itertools import islice
 import os
 from pathlib import Path
@@ -51,9 +52,25 @@ def samples(legs, sector):
                     yield row['family'], selector
 
 
-def check_rules(file, expected):
-    # The physical crossing chosen by the driver can permute the labels.
-    # Check their numbering and the multiset of mass parameters separately.
+@lru_cache(None)
+def four_point_orders(driver, family):
+    """Use the same selector and momentum slots as the public constructor."""
+    labels = family.split()
+    if len(labels) != 4:
+        raise ValueError('Four particles required for an angular audit')
+    output = subprocess.run([driver.with_name('hepcat-loop'), 'models', *labels, '--list'],
+                            cwd=ROOT, capture_output=True, text=True, timeout=360, check=True)
+    orders = {}
+    for line in output.stdout.splitlines():
+        key, fields, *_ = line.split('\t')
+        order = fields.split()
+        if not key or key in orders or sorted(order) != sorted(labels):
+            raise ValueError(f'Invalid constructor order for {family} in {line}')
+        orders[key] = ' '.join(order)
+    return orders
+
+
+def check_rules(file, expected, ordered=False):
     with file.open('rb') as stream:
         header = stream.read(2048).split(b'},', 1)[0]
         stream.seek(max(0, file.stat().st_size - 64))
@@ -62,7 +79,8 @@ def check_rules(file, expected):
     rules = MASS.findall(header)
     labels = [int(label) for label, *_ in rules]
     actual = [(zero or parameter or symbol).decode() for _, zero, parameter, symbol in rules]
-    if labels != list(range(1, len(expected) + 1)) or sorted(actual) != sorted(expected):
+    match = actual == expected if ordered else sorted(actual) == sorted(expected)
+    if labels != list(range(1, len(expected) + 1)) or not match:
         raise ValueError(f'Check {file.stem} mass rules {labels}, {actual}, expected {expected}')
 
 
@@ -138,7 +156,9 @@ def main():
                                        stdout=stream, cwd=ROOT, check=True, timeout=240)
                     if not out.stat().st_size:
                         raise ValueError(f'Empty {fmt} for {selector}')
-                check_rules(folder / (selector + '.wl'), [fields[p] for p in family.split()])
+                four = len(family.split()) == 4
+                order = four_point_orders(driver, family)[selector] if four else family
+                check_rules(folder / (selector + '.wl'), [fields[p] for p in order.split()], ordered=four)
             if args.wolfram_kernel:
                 message = run_check([shutil.which(args.wolfram_kernel), '-script',
                                      HERE / 'check-exports.wl'], ROOT,
