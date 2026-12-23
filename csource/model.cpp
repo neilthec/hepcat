@@ -8,6 +8,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -680,6 +681,21 @@ model model::without_sewing_flags() const {
     plain->origin = data_->origin;
     for (auto& row : plain->vertices) row.sewing_input = false;
     return model(plain);
+}
+
+model model::scaled_vertices(const std::vector<std::pair<std::size_t,double>>& weights) const {
+    if (is_feynman() || has_sewing_flags() || is_sewing_cubic() || is_sewing_four_point())
+        throw std::invalid_argument("Scale vertices before building a sewing model");
+    auto view=std::make_shared<data>(data_);
+    auto& a=view->arena;
+    std::set<std::size_t> seen;
+    for (const auto& [i,w]:weights) {
+        auto& row=view->vertices.at(i);
+        if (!std::isfinite(w) || !seen.insert(i).second)
+            throw std::invalid_argument("Nonfinite or repeated vertex weight");
+        row.factor=a.mul({a.exact(mpq_class(w)),row.factor});
+    }
+    return model(view);
 }
 
 bool model::same_catalog(const model& other) const {

@@ -85,6 +85,9 @@ class model {
     // Request the legacy factorization selection on this view, without
     // changing either the elementary model or a file on disk.
     model without_sewing_flags() const;
+    // Immutable elementary-model view. Only the couplings at the listed
+    // vertex indices change, never particle masses or parameter definitions.
+    model scaled_vertices(const std::vector<std::pair<std::size_t,double>>&) const;
     std::shared_ptr<const sewing_model> matched_sewing_inputs(const model* elementary = nullptr) const;
     // Bind only active model-scoped atoms and their dependencies. A foreign
     // scope belongs to another model and is omitted from the returned points.

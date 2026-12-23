@@ -1,5 +1,8 @@
 #include "sm_real_emission.hpp"
+#include "sm_yukawa.hpp"
 #include "one_loop.hpp"
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
@@ -8,12 +11,55 @@ int main(int argc, char** argv) try {
         "Usage: hepcat-loop MODELS PARTICLE PARTICLE [PARTICLE ...] [--list]\n"
         "       [--format plain|latex|mathematica] [--projection KEY] [--spin STATE]\n"
         "       [--formulas NEW_DIR] [--spinas NEW_DIR]\n"
+        "       hepcat-loop MODELS --yukawa-formulas PAIR_OR_h QUARK MU_GEV NEW_DIR\n"
         "Use all-incoming labels for model 1. For example: hepcat-loop models h A A\n";
+    const auto yukawa_scale=[](const std::string& arg) {
+        std::size_t n=0;
+        const auto scale=std::stold(arg,&n);
+        if (n!=arg.size()) throw std::invalid_argument("Invalid Yukawa scale");
+        return scale;
+    };
+    if (argc==7 && std::string(argv[2])=="--yukawa-formulas") {
+        using namespace hepcat::sm_loop;
+        const hepcat::model sm(argv[1],1,"SM",4);
+        const std::string pair=argv[3],field=argv[4];
+        const auto y=running_yukawas::at(sm,yukawa_scale(argv[5]));
+        const std::filesystem::path dst=argv[6];
+        if (!std::filesystem::create_directories(dst))
+            throw std::invalid_argument("Select a new output directory");
+        auto write=[&](const std::string& name,const hepcat::amp_expression& f) {
+            std::ofstream tex(dst/(name+".tex")),wl(dst/(name+".wl"));
+            tex<<f.latex_compact()<<'\n';
+            wl<<f.mathematica_compact()<<'\n';
+            if (!tex.flush() || !wl.flush()) throw std::runtime_error("Cannot save Yukawa formulas");
+        };
+        auto save=[&](const std::string& stem,const yukawa_qcd_expression& f) {
+            write(stem+".born",f.tree);
+            write(stem+".qcd",f.qcd);
+        };
+        if (pair=="h") {
+            for (int h:{-1,1}) save(h<0?"mm":"pp",sew_scalar_decay_qcd(sm,field,h,h,y));
+        } else save("all-spins",sew_boson_pair_qcd(sm,pair,field,y));
+        std::ofstream out(dst/"yukawa.tsv");
+        out<<"field\tmu_GeV\talpha_s_mu\tkinetic_GeV\trunning_GeV\tratio\tdelta\n"<<std::setprecision(17);
+        for (const auto& [name,q]:y.quarks)
+            out<<name<<'\t'<<y.scale<<'\t'<<y.alpha_s<<'\t'<<q.kinetic<<'\t'<<q.kinetic*q.ratio
+               <<'\t'<<q.ratio<<'\t'<<q.delta<<'\n';
+        if (!out.flush()) throw std::runtime_error("Cannot write running mass inputs");
+        return 0;
+    }
     // Internal entry point used by the host builder. The four labels
     // below have already been crossed by the model-1 projection.
-    if (argc==9 && std::string(argv[2])=="--real-emission") {
+    if ((argc==9 || argc==11) && std::string(argv[2])=="--real-emission") {
         const hepcat::model sm(argv[1],1,"SM",4);
-        hepcat::sm_loop::write_real_emission(sm,{argv[3],argv[4],argv[5],argv[6]},argv[7],argv[8]);
+        const std::vector<std::string> legs{argv[3],argv[4],argv[5],argv[6]};
+        if (argc==9) hepcat::sm_loop::write_real_emission(sm,legs,argv[7],argv[8]);
+        else {
+            if (std::string(argv[7])!="G" || std::string(argv[9])!="--yukawa-scale")
+                throw std::invalid_argument("Use --yukawa-scale with real gluon emission");
+            auto y=hepcat::sm_loop::running_yukawas::at(sm,yukawa_scale(argv[10]));
+            hepcat::sm_loop::write_real_emission(y.vertices(sm),legs,argv[7],argv[8]);
+        }
         return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--help") {

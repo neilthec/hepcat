@@ -4,6 +4,7 @@
 #include "sm_fermion_symbolic.hpp"
 #include "sm_pair_virtual_spin.hpp"
 #include "sm_boson_fermion_line.hpp"
+#include "sm_yukawa.hpp"
 #include <functional>
 #include <set>
 
@@ -124,6 +125,7 @@ struct dressing {
     input& k;
     bool strong;
     std::map<std::string,fermion_pencil> cache;
+    const running_yukawas* yukawa=nullptr;
     const auto& pencil(const std::string& name) {
         auto it=cache.find(name);
         if (it==cache.end()) it=cache.emplace(name,sew_fermion(k.sm,name,
@@ -146,7 +148,14 @@ struct dressing {
         if (name=="G.+") return 0;
         if (charged(name)) return dw*g;
         if (k.mass(col)==0 && name=="h") return 0;
-        if (name=="h") return g*(get(pencil(col).mass_ct)/k.mass(col)-dv);
+        if (name=="h") {
+            // Only the scalar vertex changes scheme. Apply the product
+            // rule to both ends of an exchange, leaving mass_ct intact.
+            S shift=get(pencil(col).mass_ct)/k.mass(col)-dv;
+            if (strong && yukawa)
+                shift=shift+k.get(k.a.exact(mpq_class(double(yukawa->quarks.at(col).delta))));
+            return g*shift;
+        }
         const S e=k.couplings(row,col,"A.+")[i];
         if (name=="Z") return g*(dw-dc)-2*k.get(k.d.e)/k.get(k.d.gz)*(de-dw)*e
                               +(external?e*read("DeltaAZ")/2:S(0));

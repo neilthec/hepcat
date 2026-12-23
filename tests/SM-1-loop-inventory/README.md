@@ -520,6 +520,54 @@ the totals divided by the square root of the number of runs and by the
 mean Born rate. This gives −0.076 ± 0.019 for up and +0.147 ± 0.023
 for down. These errors quantify sampling only.
 
+#### Running quark Yukawa couplings
+
+[The 41 signed surveys](yukawa-orders.tsv) repeat the measurements
+above with the Yukawa mass running at one loop. The first 33 use
+three scales, 500, 250 and 1000 GeV, at the same 500 GeV collision
+energy. Each group comprises three light pairs from two Higgs bosons
+and eight independent up-pair runs with a photon and a Higgs boson.
+The remaining eight complete both initial states for all six quarks
+at the central scale. All four previously negative totals are positive
+at all three scales. The photon and Higgs case still has a large QCD
+correction. No sign is imposed by the estimator or its tests.
+
+To reproduce one row from the root, set `b` to the one-loop build
+and `SP` to the SPINAS directory. The indices run from 0 through 40.
+
+```sh
+d=tests/SM-1-loop-inventory
+out=tests/results/running
+mkdir -p "$out"
+python3 -B "$d/check-yukawa.py" --run 0 -- --build "$b" --models models \
+    --spinas "$SP" --output "$out/0.json"
+python3 -B "$d/check-yukawa.py"
+```
+
+The last command checks the published rows without a new integration.
+After generating all 41 files, `--collect "$out"` checks and writes
+a replacement TSV to stdout. Each row must have an on-shell partner
+in [jet-orders.tsv](jet-orders.tsv) with the same sampling. We compare
+the EW corrections directly. For photon and Higgs beams at this QCD
+order there is only one scalar vertex. Writing its ratio as $r$ and its
+finite counterterm change as $D$, the QCD correction must become
+$r^2(\Delta\sigma_{\rm QCD}+2D\sigma_{\rm Born})$.
+The code checks this relation after integration and checks the hard
+gluon uncertainty against the predicted $r^2$ scaling. For two incident
+Higgs bosons there are both one-vertex and two-vertex terms. The full
+coherent interference is needed.
+
+The [CRunDec comparison](yukawa-inputs/README.md) tests mass evolution.
+The [MadLoop comparison](yukawa-reference/README.md) checks the Born
+and both counterterm choices in an independent virtual calculation.
+Build `test_sm_yukawa` and run `ctest --test-dir "$b" -R sm_yukawa -V`.
+The C++ test also changes top and bottom couplings separately in
+$W^+h\to t\bar b$ and checks the inclusive scalar decay limit.
+The [host instructions](../../Documentation/Source/SM-loop-hosts.md#run-the-quark-yukawa-couplings)
+explain how to run the generated integrations. Both hosts use the same
+HEPCAT amplitudes. The native MadFKS benchmarks above use different
+processes and the original mass convention.
+
 #### Angular convergence for photon and Higgs beams
 
 For `A h -> t T`, index 42, retain the original survey entry and check it

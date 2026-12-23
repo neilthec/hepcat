@@ -49,6 +49,13 @@ const hepcat::model& model_point() {
         for (unsigned i=0;i<6;++i) if (!close(actual[i],hc_parameters[i])) return false;
         for (unsigned i=0;i<x.masses.size();++i)
             if (!close(x.masses[i],hc_fermions[i])) return false;
+#ifdef HC_RUNNING_YUKAWA
+        // Threshold inputs can change without changing kinematic masses.
+        // Require agreement with the formulas and real emission at export.
+        const auto y=running_yukawas::at(sm,hc_yukawa_scale);
+        for (const auto& q:hc_yukawa_ratios)
+            if (!close(y.quarks.at(q.field).ratio,q.ratio)) return false;
+#endif
         return true;
     }();
     if (!checked) throw std::invalid_argument("Model inputs have changed since export. Re-export the project.");
@@ -62,7 +69,12 @@ long double squared() {
     const charged_project::decay d(sm,hc_key,hc_field,hc_last);
     const auto& v=d.reduced();
     const auto f=sew_decay_current(sm,hc_key,hc_field,hc_last);
+#ifdef HC_RUNNING_YUKAWA
+    const auto y=running_yukawas::at(sm,hc_yukawa_scale);
+    return inclusive_decay_weight(sm,f,v,hc_energy,hc_m[1],hc_m[2],&y);
+#else
     return inclusive_decay_weight(sm,f,v,hc_energy,hc_m[1],hc_m[2]);
+#endif
 }
 #elif defined(HC_NEUTRAL)
 long double squared() {

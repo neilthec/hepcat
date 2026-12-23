@@ -15,6 +15,8 @@ def physical(data):
 
 def check_veto_reference(data):
     """The massive veto driver omits the change of quark jet measurement."""
+    if data.get('yukawa_scale_GeV'):
+        raise ValueError('The veto reference uses on-shell Yukawas')
     if any(data.get(k) for k in ('tagged_jets','dressed_veto','resolved_jets','central_tags','qcd_only')):
         raise ValueError('The veto reference omits the jet measurement. '
                          'For tagged photon fusion use the matched MadFKS workflow.')

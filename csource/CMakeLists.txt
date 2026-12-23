@@ -434,6 +434,11 @@ if(BUILD_TESTING)
         add_test(NAME sm_tensor_laurent COMMAND test_sm_tensor_laurent "${HEPCAT_TEST_MODELS}")
         add_executable(test_sm_boson_pair ../tests/checks/sm-boson-pair.cpp)
         target_link_libraries(test_sm_boson_pair PRIVATE hepcat_sm_pair)
+        add_executable(test_sm_yukawa ../tests/checks/sm_yukawa.cpp)
+        target_link_libraries(test_sm_yukawa PRIVATE hepcat_sm_pair)
+        add_test(NAME sm_yukawa COMMAND test_sm_yukawa "${HEPCAT_TEST_MODELS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/yukawa-reference/madloop.csv")
+        set_tests_properties(sm_yukawa PROPERTIES TIMEOUT 600)
         if(SPINAS_ROOT)
             set(boson_pair_suite quick)
         else()
@@ -1292,6 +1297,10 @@ if(BUILD_TESTING)
     add_test(NAME compact COMMAND test_compact)
     add_test(NAME sm_loop_inventory COMMAND hepcat-sm-loop-inventory "${HEPCAT_TEST_MODELS}" --check)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME sm_yukawa_integrals COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/check-yukawa.py")
+        add_test(NAME sm_yukawa_counterterm COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/yukawa-reference/check.py")
         add_test(NAME sm_loop_list_comparison COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/checks/sm-loop-host-comparison.py")
         add_test(NAME sm_loop_evidence COMMAND "${Python3_EXECUTABLE}" -B

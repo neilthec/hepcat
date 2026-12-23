@@ -1,4 +1,5 @@
 #include "sm_decay_current.hpp"
+#include "sm_yukawa.hpp"
 #include "sm_gluon_cut.hpp"
 #include "model.hpp"
 #include "validation_numeric.hpp"
@@ -172,6 +173,21 @@ decay_current_expression decay_current_helicity(const decay_current_formula& f,c
     };
     if (f.ew.photon) ew=ew+exchange(f.ew.photon->vertex);
     return {expr(born),expr(ew),expr(f.qcd ? exchange(*f.qcd) : exact{})};
+}
+
+yukawa_qcd_expression sew_scalar_decay_qcd(const model& sm,const std::string& field,
+        int first,int second,const running_yukawas& y) {
+    const auto& q=y.quarks.at(field);
+    const auto f=sew_decay_current(sm,"h",field,sm.antiparticle(field));
+    const auto original=decay_current_helicity(f,sm,first,second);
+    Algebra a(&sm.algebra());
+    const auto b=validation_detail::import_expression(a,original.born);
+    const auto v=validation_detail::import_expression(a,original.qcd);
+    const auto r=a.exact(mpq_class(double(q.ratio))),d=a.exact(mpq_class(double(q.delta)));
+    const auto m=sm.particle(field).mass;
+    const std::vector<string> masses{sm.particle("h").mass,m,m};
+    return {amp_expression(a,a.mul({r,b}),masses),
+            amp_expression(a,a.mul({r,a.add({v,a.mul({d,b})})}),masses)};
 }
 
 decay_current_result evaluate_decay_current(const decay_current_formula& f,const model& sm,

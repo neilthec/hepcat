@@ -68,14 +68,28 @@ inline coefficients evaluate(const model& sm,R z,int part=0) {
     v.ew_single=v.ew_double=v.ew_finite=0;
     integrated soft{};
 #else
-    const emission photon(k,v,false);
+    // The OS photon subtraction must use the same Born as the OS
+    // photon tree and EW interference. Count only the QCD Born below.
+    auto em=v;
+#ifdef HC_RUNNING_YUKAWA
+    em.born=v.ew_born;
+#endif
+    const emission photon(k,em,false);
     auto soft=photon.sum;
+#ifdef HC_RUNNING_YUKAWA
+    if (!(em.born>0 && std::abs(v.ew_single+soft.pole)<1.e-7L*em.born))
+        throw std::runtime_error("Electroweak pole mismatch in mixed Yukawa scheme");
+#endif
 #endif
 #ifdef HC_REAL_GLUON
 #ifdef HC_GLUON_QUARK
     const gluon_beam gluon(sm,k,v);
 #else
     const emission gluon(k,v,true);
+#endif
+#ifdef HC_RUNNING_YUKAWA
+    if (!(std::abs(v.qcd_single+gluon.sum.pole)<1.e-7L*v.born))
+        throw std::runtime_error("QCD pole mismatch in mixed Yukawa scheme");
 #endif
     soft.pole+=gluon.sum.pole;
     soft.finite+=gluon.sum.finite;

@@ -13,6 +13,14 @@ four particles, link `hepcat_one_loop` and call
 Use `loop.symbolic()` for a coefficient and `loop.write_spinas(dir)` for
 the numerical project. [Build and run the example](../Documentation/Source/SM-one-loop-catalog.md)
 with its model inputs, spin selections and integration cuts.
+For quark Yukawa couplings see [running masses at NLO](../Documentation/Source/SM-loop-hosts.md#run-the-quark-yukawa-couplings).
+Use `auto y = hepcat::sm_loop::running_yukawas::at(sm, 500);` with
+[`sm_yukawa.hpp`](sm_yukawa.hpp). The expressions returned by
+`sew_boson_pair_qcd(sm, "hh", "u", y)` and
+`sew_scalar_decay_qcd(sm, "u", -1, -1, y)` have fields `tree` and
+`qcd` with the scalar counterterms included in the virtual amplitude.
+For the electroweak interference use the original electroweak Born
+amplitude. The generated integration hosts handle both terms.
 
 Separate native targets cover [massive QED at one loop](../Documentation/Source/QED-one-loop.md)
 and [Higgs decays, gluon fusion, fermion self-energies and light-quark

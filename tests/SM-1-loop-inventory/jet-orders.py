@@ -25,7 +25,8 @@ def calculation(args,root,beams,field):
                         '--spinas',args.spinas,'--models',args.models,'--output',out,
                         '--resolved-jets','--tag-pt','40','--jet-radius','.6','--jet-seed',str(args.jet_seed),
                         '--jet-draws',str(args.draws),'--seed',str(args.seed),'--radiation-samples','256',
-                        '--build-only',*options],check=True)
+                        '--build-only',*(['--yukawa-scale',str(args.yukawa_scale)]
+                                        if args.yukawa_scale is not None else []),*options],check=True)
         return json.loads((out/'inputs.json').read_text()),(out/'provider/build/location').read_text()
     data,lib=provider('full',[])
     _,qcd=provider('strong',['--qcd-only'])
@@ -57,6 +58,10 @@ def calculation(args,root,beams,field):
         stat=sqrt(fsum((a-b)**2 for a,b in zip(x[::2],x[1::2])))/n
         result[key+'_error_pb']=hypot(stat,0 if key in ('born','ew_change') else shared)
     result['shared_error_pb']=shared
+    if args.yukawa_scale is not None:
+        if data.get('yukawa_scale_GeV')!=args.yukawa_scale:
+            raise ValueError('Missing running Yukawa settings')
+        result['yukawa_scale_GeV']=args.yukawa_scale
     return result
 
 
@@ -88,6 +93,7 @@ if __name__=='__main__':
     p.add_argument('--spinas',type=Path,default=Path('../spinas'))
     p.add_argument('--beam',nargs=2,default=['h','h'])
     p.add_argument('--quark',choices=list('udscbt'))
+    p.add_argument('--yukawa-scale',type=float)
     p.add_argument('--output',type=Path)
     p.add_argument('--angles',type=int,default=64)
     p.add_argument('--seed',type=int,default=9351)

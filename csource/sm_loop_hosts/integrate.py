@@ -60,6 +60,21 @@ target_include_directories(hc_event PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hc_event PRIVATE %s-core)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location" CONTENT "$<TARGET_FILE:hc_event>")
 """ % core)
+    if data.get('yukawa_scale_GeV'):
+        mu = data['yukawa_scale_GeV']
+        run.run([str(args.build/'hepcat-loop'),str(args.models),'--yukawa-formulas',
+                 data['channel'],data['legs'][-2],str(mu),str(dst/'yukawa')],dst,'yukawa.log')
+        with (dst/'yukawa'/'yukawa.tsv').open() as src:
+            entries = list(csv.DictReader(src,delimiter='\t'))
+        if not entries:
+            raise ValueError('Missing running mass inputs')
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write('#define HC_RUNNING_YUKAWA\n')
+            f.write(f'constexpr long double hc_yukawa_scale={mu}L;\n')
+            f.write('constexpr struct { const char* field; long double ratio; } hc_yukawa_ratios[]={\n')
+            for row in entries:
+                f.write('    {'+json.dumps(row['field'])+', '+row['ratio']+'L},\n')
+            f.write('};\n')
     if data.get('radiation') == 'massive subtraction':
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"""
@@ -88,8 +103,10 @@ constexpr bool hc_central_tags={int(data.get('central_tags',False))};
                     f.write('#define HC_QCD_ONLY\n')
         for boson in (['A', 'G'] if data['real_gluon'] else ['A']):
             sub = 'photon' if boson == 'A' else 'gluon'
+            yukawa = data.get('yukawa_scale_GeV') if boson == 'G' else None
+            options = ['--yukawa-scale', str(yukawa)] if yukawa else []
             run.run([str(args.build/'hepcat-loop'), str(args.models), '--real-emission',
-                     *data['legs'], boson, str(dst/sub)], dst, sub+'.log')
+                     *data['legs'], boson, str(dst/sub), *options], dst, sub+'.log')
             # Compile with exactly the same spinor library and precision
             # as the loop. Isolate the two process.hpp files by directory.
             with (dst/'CMakeLists.txt').open('a') as f:
@@ -268,6 +285,11 @@ def main(project):
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
     p.add_argument('--output', type=Path, default=project/'integration')
     decay = data['incoming_count'] == 1
+    if ((data['provider']=='boson_pair' and data.get('real_gluon')) or
+        (decay and data['provider']=='charged' and data['channel']=='h' and
+         ' + QCD' in data['weight'])):
+        p.add_argument('--yukawa-scale',type=float,metavar='GEV',
+                       help='Run quark Yukawas in the Born and NLO QCD terms at this MS-bar scale. Keep the EW correction on shell.')
     charged_beam = data['provider'] == 'pair_closed'
     inclusive = charged_beam or data.get('radiation') == 'inclusive final pair'
     if not decay:
@@ -314,6 +336,13 @@ def main(project):
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    if getattr(args,'yukawa_scale',None) is not None:
+        if not math.isfinite(args.yukawa_scale) or args.yukawa_scale<1:
+            p.error('Expected a finite Yukawa scale of at least 1 GeV')
+        if args.native_ufo:
+            p.error('The native UFO veto reference uses on-shell Yukawas')
+        data.update(yukawa_scale_GeV=args.yukawa_scale,
+                    yukawa_scheme='MSbar QCD at one loop, OS electroweak correction')
     tagged = any(getattr(args,k,False) for k in ('dressed_veto','tagged_jets','resolved_jets'))
     if getattr(args,'central_tags',False) and not args.resolved_jets:
         p.error('--central-tags requires --resolved-jets')
@@ -431,6 +460,8 @@ def main(project):
                     iterations=args.iterations, seed=args.seed)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
+    if data.get('yukawa_scale_GeV'):
+        data['weight'] += f", MSbar Yukawas at {args.yukawa_scale:g} GeV in Born and QCD"
     (args.output/'inputs.json').write_text(json.dumps(data, indent=2)+'\n')
     os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
     i = data['incoming_count']

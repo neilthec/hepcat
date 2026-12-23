@@ -3,8 +3,11 @@
 #include "host_virtual.hpp"
 #if defined(HC_BOSON_PAIR)
 #include "boson_pair.hpp"
-#ifdef HC_QCD_ONLY
+#if defined(HC_QCD_ONLY) || defined(HC_RUNNING_YUKAWA)
 #include "sm_boson_pair_event.hpp"
+#endif
+#ifdef HC_RUNNING_YUKAWA
+#include "sm_yukawa.hpp"
 #endif
 #elif defined(HC_CHARGED_BOSON)
 #include "charged_boson.hpp"
@@ -21,30 +24,51 @@ namespace hepcat::sm_loop {
 inline host_virtual boson_virtual(const model& sm, long double roots, long double z) {
     host_virtual r;
 #if defined(HC_BOSON_PAIR)
-#ifdef HC_QCD_ONLY
+#if defined(HC_QCD_ONLY) || defined(HC_RUNNING_YUKAWA)
     // Use the same sewn all-spin tensors as boson_pair::evaluate. Avoid
     // evaluating weak boxes for a comparison at one specified QCD order.
     static const auto in=model_ew_inputs(sm);
     static const auto mode=boson_pair_detail::order(sm,hc_key,hc_field);
     static const auto limit=boson_pair_detail::threshold(sm,in,mode);
     static const auto pair=[](const model& m) {
+#ifdef HC_RUNNING_YUKAWA
+        const auto y=running_yukawas::at(m,hc_yukawa_scale);
+        const auto f=sew_boson_pair_qcd(m,hc_key,hc_field,y);
+#else
         const auto f=boson_pair_detail::all_spins(m,hc_key,hc_field);
+#endif
         return std::pair{moment_detail::prepared_tensor(f.tree),moment_detail::prepared_tensor(f.qcd)};
     }(sm);
+#ifndef HC_QCD_ONLY
+    static const auto weak=[](const model& m) {
+        const auto f=boson_pair_detail::all_spins(m,hc_key,hc_field);
+        return std::pair{moment_detail::prepared_tensor(f.tree),moment_detail::prepared_tensor(f.ew)};
+    }(sm);
+#endif
     unsigned spins=0;
     boson_pair_detail::evaluate_event(sm,in,mode,limit,model_alpha_s(sm),roots*roots,z,in.scale,
-        [&](const auto&,auto,auto& event,const auto&,const auto& args) {
+        [&](const auto&,auto,auto& event,const auto& shifts,const auto& args) {
             const auto b=event.evaluate(pair.first,{},args).finite;
             const auto v=event.evaluate(pair.second,{},args);
             r.born+=std::norm(b);
             r.qcd_single+=2*std::real(std::conj(b)*v.ir);
             r.qcd_finite+=2*std::real(std::conj(b)*v.finite);
+#ifndef HC_QCD_ONLY
+            const auto b0=event.evaluate(weak.first,{},args).finite;
+            const auto ew=event.evaluate(weak.second,shifts,args);
+            r.ew_born+=std::norm(b0);
+            r.ew_single+=2*std::real(std::conj(b0)*ew.ir);
+            r.ew_finite+=2*std::real(std::conj(b0)*ew.finite);
+#endif
             ++spins;
         });
     const auto normalization=4.L*sm.particle(hc_field).color/spins;
     r.born*=normalization;
     r.qcd_single*=normalization;
     r.qcd_finite*=normalization;
+    r.ew_born*=normalization;
+    r.ew_single*=normalization;
+    r.ew_finite*=normalization;
     r.color[5]=-4.L/3*r.born;
 #else
     // Each compiled host fixes the model, incident pair and outgoing

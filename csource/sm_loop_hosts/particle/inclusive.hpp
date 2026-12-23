@@ -1,5 +1,6 @@
 #pragma once
 #include "sm_decay_current.hpp"
+#include "sm_yukawa.hpp"
 #include <cmath>
 #include <stdexcept>
 
@@ -9,7 +10,10 @@ namespace hepcat::sm_loop {
 // value still needs the distinguishable two-body phase-space factor.
 inline long double inclusive_decay_weight(const model& sm,const decay_current_formula& f,
                                            const decay_current_result& v,long double mass,
-                                           long double m1,long double m2) {
+                                           long double m1,long double m2,
+                                           const running_yukawas* y=nullptr) {
+    if (y && !(f.parent=="h" && f.qcd && f.qcd->scalar && f.ew.field==f.ew.partner))
+        throw std::invalid_argument("Running Yukawa decay requires a scalar and a quark pair");
     const auto ew=model_ew_inputs(sm);
     const auto x=evaluate_massive_current(f.ew,sm,ew);
     if (!(std::abs(v.ew_pole+x.real.single_pole)+std::abs(x.double_pole)<1.e-9L*v.born))
@@ -31,7 +35,14 @@ inline long double inclusive_decay_weight(const model& sm,const decay_current_fo
         const auto correction=v.qcd_finite+norm*(q.soft_finite+q.real_remainder);
         if (!(std::abs((v.born+correction)*phase-q.width)<1.e-8L*phase*v.born))
             throw std::runtime_error("QCD width normalization failed");
-        total+=correction;
+        if (y) {
+            // Every QCD amplitude for the decay (including real emission)
+            // has exactly one scalar end. Interfere the shifted virtual
+            // once, then add the independently finite EW contribution.
+            const auto& a=y->quarks.at(f.ew.field);
+            total=a.ratio*a.ratio*(v.born+correction+2*a.delta*v.born)
+                +v.ew_finite+x.real.finite;
+        } else total+=correction;
     }
     return total;
 }

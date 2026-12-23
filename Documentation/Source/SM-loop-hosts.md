@@ -266,6 +266,49 @@ details the beam, recoil and exchange cuts. For four gluons, use
 `--second-jet-fraction` from 0.5 to 1 for an asymmetric dijet cut or
 `--count-jets` for an inclusive count with a common threshold.
 
+### Run the quark Yukawa couplings
+
+The particle-list exporter accepts a separate Yukawa mass scale for
+electroweak boson pairs producing quarks and for inclusive Higgs decays
+to quarks. For example, from the repository root with the build and
+external tools configured as above, use
+
+```sh
+d=tests/results/hh-up-running
+"$b/hepcat-loop" models h h u U --spinas "$d"
+python3 "$d/run_hosts.py" --models models --build "$b" --spinas "$SP" \
+    --madgraph "$MG" --calchep "$CH" --map-cut --resolved-jets \
+    --tag-pt 40 --jet-radius .6 --yukawa-scale 500
+```
+
+The last number is in GeV. Omitting the option keeps the original on-shell
+calculation. For a decay export such as `h u U`, omit the jet and angular
+options and use `--yukawa-scale 125`. Use a new output directory when changing
+the scale. An unmatched on-shell UFO veto comparison is rejected.
+
+The integration directory records the scheme in `inputs.json` and the six
+input and running masses, ratios and finite counterterm shifts in
+`provider/yukawa/yukawa.tsv`. In that folder the matched Born and virtual
+QCD expressions are given in LaTeX and Wolfram Language at the specified
+couplings. For scattering they use the same spin selectors as the host.
+The original project formulas remain in the on-shell scheme.
+To produce only the matched formulas, run
+
+```sh
+"$b/hepcat-loop" models --yukawa-formulas hh u 500 tests/results/hh-running-formulas
+"$b/hepcat-loop" models --yukawa-formulas h u 125 tests/results/h-running-formulas
+```
+
+Only the scalar quark vertices run. The external masses, propagators and
+mass counterterms are unchanged. In the QCD sector the same scalar vertices
+enter the Born amplitude, virtual amplitude, real gluon emission and soft
+subtraction. Each insertion also contributes its finite OS to MS-bar
+counterterm once to the virtual amplitude. The separately infrared-finite
+electroweak correction uses the original Born amplitude for interference
+and photon subtraction. The total counts the running Born term once.
+See the [running inputs](../../tests/SM-1-loop-inventory/yukawa-inputs/README.md)
+and [independent MadLoop check](../../tests/SM-1-loop-inventory/yukawa-reference/README.md).
+
 ### Compare radiation at individual points and after integration
 
 For a survey of all 197 families, use the
@@ -365,10 +408,11 @@ Keep the generated provider until this check is finished.
 
 The inclusive decay calculation combines the project’s virtual interference
 with integrated photon radiation and, when appropriate, integrated gluon
-radiation. The Born contribution enters once. With the current model-1
-light-quark pole masses the signed fixed-order sums for h to d D and h to u U
+radiation. The Born contribution enters once. With the original on-shell
+Yukawa prescription the signed fixed-order sums for h to d D and h to u U
 are **negative**. The correction exceeds the Born term, making a width
-prediction unreliable. Only for a constant signed inclusive decay does
+prediction unreliable. At a Yukawa scale of 125 GeV these two sums
+are positive. Only for a constant signed inclusive decay does
 the launcher integrate its magnitude and restore its sign. It writes
 `signed_check.json` and `signed_check.tsv` in place of `rates.tsv`. The raw host
 totals for this check are magnitudes. Never use these as physical widths.
