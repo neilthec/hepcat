@@ -565,8 +565,11 @@ The C++ test also changes top and bottom couplings separately in
 $W^+h\to t\bar b$ and checks the inclusive scalar decay limit.
 The [host instructions](../../Documentation/Source/SM-loop-hosts.md#run-the-quark-yukawa-couplings)
 explain how to run the generated integrations. Both hosts use the same
-HEPCAT amplitudes. The native MadFKS benchmarks above use different
-processes and the original mass convention.
+HEPCAT amplitudes. The [matched MadFKS integrations](native-yukawa/README.md)
+independently test the four originally negative rates with both on-shell
+and running Yukawa couplings, including real emission and subtraction.
+The earlier photon-fusion tests use different processes and the original
+mass convention.
 
 The [signed host integrals](yukawa-hosts.tsv) give both components of
 each cross section. To reproduce the first pair, set the paths as in

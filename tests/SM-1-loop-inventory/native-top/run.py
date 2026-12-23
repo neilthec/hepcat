@@ -86,7 +86,7 @@ def strong_input(folder):
     raise ValueError("Could not match the MadFKS alpha_s interpolation")
 
 
-def settings(folder, seed, samples):
+def settings(folder, seed, samples, field=None):
     cards = folder/"Cards"
     param = cards/"param_card.dat"
     values = dict(aEWM1=4*math.pi/.31333**2, aS=strong_input(folder),
@@ -94,7 +94,7 @@ def settings(folder, seed, samples):
                   MZ=80.385/math.sqrt(1-.474**2),
                   Gf=.31333**2/(4*math.sqrt(2)*.474**2*80.385**2))
     target = folder.name[-1]
-    values["M"+FIELD[target].upper()] = MASS[target]
+    values["M"+(field or FIELD[target]).upper()] = MASS[target]
     for q in MASS:
         if 'M'+q.upper() in values:
             values['ym'+q] = MASS[q]
@@ -105,6 +105,12 @@ def settings(folder, seed, samples):
         check(n == 1, f"Cannot set {key} in {param}")
     text = re.sub(r"(?im)^(decay\s+\d+\s+)\S+", r"\g<1>0.0", text)
     param.write_text(text)
+    integration_settings(folder, seed, samples)
+
+
+def integration_settings(folder, seed, samples):
+    """Configure a fixed CM run independently of the exported UFO inputs."""
+    cards = folder/"Cards"
     shutil.copyfile(HERE/"tagged.f", cards/"tagged.f")
     config = dict(iseed=seed,lpp1=0,lpp2=0,ebeam1=250.,ebeam2=250.,
                   req_acc_fo=-1.,npoints_fo_grid=1024,niters_fo_grid=3,

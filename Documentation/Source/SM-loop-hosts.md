@@ -309,6 +309,14 @@ and photon subtraction. The total counts the running Born term once.
 See the [running inputs](../../tests/SM-1-loop-inventory/yukawa-inputs/README.md)
 and [independent MadLoop check](../../tests/SM-1-loop-inventory/yukawa-reference/README.md).
 
+For an independent integration of the four light-quark benchmarks, follow
+the [MadFKS instructions](../../tests/SM-1-loop-inventory/native-yukawa/README.md).
+The two host runs above share an integrand. The separate driver uses
+MadGraph and MadLoop matrix elements and MadFKS subtraction in private
+exports with matched counterterms, massive-beam checks and jet cuts.
+Run `python3 -B tests/SM-1-loop-inventory/native-yukawa/compare.py` to
+recheck the stored comparisons without running external programs.
+
 ### Compare radiation at individual points and after integration
 
 For a survey of all 197 families, use the

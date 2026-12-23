@@ -1299,6 +1299,13 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME sm_yukawa_integrals COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/check-yukawa.py")
+        add_test(NAME sm_yukawa_madfks COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/native-yukawa/compare.py")
+        find_program(HEPCAT_GFORTRAN gfortran)
+        if(HEPCAT_GFORTRAN)
+            add_test(NAME sm_yukawa_emission_pole COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/native-yukawa/check-pole.py")
+        endif()
         add_test(NAME sm_yukawa_counterterm COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/../tests/SM-1-loop-inventory/yukawa-reference/check.py")
         add_test(NAME sm_loop_list_comparison COMMAND "${Python3_EXECUTABLE}" -B

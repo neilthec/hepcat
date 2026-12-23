@@ -86,4 +86,10 @@ with 500 GeV. The routine `phspncheck_nocms` in `fks_singular.f` checks
 √(2 p₁·p₂). For equal Higgs masses this gives √(s − 2 mₕ²), which reproduces
 the discrepancy exactly. The phase-space check rejects the event before
 the jet cut is applied. The grid job failed with status 1. No integrated
-rate was obtained.
+rate was obtained in this unmodified run.
+
+The [massive-beam validation](../native-yukawa/README.md) subsequently
+corrected the invariant and unequal-mass pole-test kinematics in private
+exports. It reports separate native QCD and electroweak integrals for the
+four light-quark benchmarks. The stock failure above is retained to make
+the change reproducible.
