@@ -568,6 +568,42 @@ explain how to run the generated integrations. Both hosts use the same
 HEPCAT amplitudes. The native MadFKS benchmarks above use different
 processes and the original mass convention.
 
+The [signed host integrals](yukawa-hosts.tsv) give both components of
+each cross section. To reproduce the first pair, set the paths as in
+the host instructions and run
+
+```sh
+out=tests/results/running/hu
+"$b/hepcat-loop" models h h u U --spinas "$out"
+python3 -B "$out/run_hosts.py" --build "$b" --models models --spinas "$SP" \
+    --calchep "$CH" --madgraph "$MG" --points 64 --iterations 3 \
+    --radiation-samples 128 --jet-draws 1048576 --jet-seed 571231 --seed 28433 \
+    --resolved-jets --tag-pt 40 --jet-radius .6 --map-cut --yukawa-scale 500
+```
+
+For the other pairs use a fresh directory and the particle list,
+seeds, jet draws and radiation samples in each row. The last four
+pairs repeat the photon and Higgs calculation with independent seeds
+and smaller samples. The two programs share one hard-gluon estimate
+within each pair. We include its error in each total and remove it
+when computing the uncertainty of their difference. The default
+`check-yukawa.py` run also reports the mean difference of the four
+repeats with both the propagated integration error and the standard
+error from the scatter between runs. The first photon pair differed
+by 2.88 sampling errors. Each additional pair differed by at most
+0.52 sampling errors. The mean difference (CalcHEP minus MadEvent)
+in these four runs was $(-0.025\pm0.040)\times10^{-9}$ pb using the
+propagated error.
+
+The [three extra down-quark runs](yukawa-repeats.tsv) use
+`jet-orders.py --beam h h --quark d --angles 128 --draws 1048576
+--seed 19147 --angle-seed 77821 --jet-seed 571232 --yukawa-scale 500`
+with the build, model, SPINAS and output paths as above. Increment
+all three seeds together for the next two runs. The first hard sample
+is the one used by the two hosts. For the [five inclusive widths](yukawa-decays.tsv)
+export the three legs in each row and use the decay instructions
+with `--yukawa-scale 125`.
+
 #### Angular convergence for photon and Higgs beams
 
 For `A h -> t T`, index 42, retain the original survey entry and check it

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Replay or summarize the paired jet surveys at the three mass scales."""
+"""Replay the paired scale scan and check the signed host measurements."""
 import argparse
 import csv
 import json
-from math import isfinite, log, pi, sqrt
+from math import hypot, isclose, isfinite, log, pi, sqrt
 from pathlib import Path
 from statistics import mean, stdev
 import subprocess
@@ -80,6 +80,71 @@ def validate(rows):
                   *(f'{v:.6g}' for v in (b,avg('qcd_change')/b,avg('ew_change')/b,avg('sum')/b,avg('sum'),err)))
 
 
+def hosts():
+    # Both integrators call the same compiled real weight with one common
+    # hard sample. Only the separate errors contribute to their difference.
+    rows=table('yukawa-hosts.tsv')
+    if len(rows)!=16:
+        raise ValueError('Incomplete host comparison')
+    differences=[]
+    errors=[]
+    for i in range(8):
+        a,b=rows[2*i:2*i+2]
+        q='uds'[i] if i<3 else 'u'
+        proc=('h' if i<3 else 'A')+f' h -> {q} {q.upper()}'
+        seed,jet,draws,samples=(28433+i,571231+i,1048576,128) if i<4 else (13727+i,576124+i,131072,32)
+        for r,host in zip((a,b),('n_calchep','MadEvent')):
+            if (r['host']!=host or r['process']!=proc or int(r['calls'])<1 or
+                tuple(int(r[k]) for k in ('seed','jet_seed','jet_draws','radiation_samples'))!=
+                (seed,jet,draws,samples)):
+                raise ValueError('Mismatched host inputs')
+            x,y,sig,hard,pos,neg=(float(r[k]) for k in (
+                'value_pb','error_pb','host_error_pb','shared_error_pb','positive_pb','negative_pb'))
+            if not (all(map(isfinite,(x,y,sig,hard,pos,neg))) and
+                    min(sig,hard,pos,neg)>0 and isclose(x,pos-neg,rel_tol=1e-12) and
+                    isclose(y,hypot(sig,hard),rel_tol=1e-12)):
+                raise ValueError('Inconsistent signed survey')
+        if a['shared_error_pb']!=b['shared_error_pb']:
+            raise ValueError('Expected a paired hard sample')
+        diff=float(a['value_pb'])-float(b['value_pb'])
+        err=hypot(float(a['host_error_pb']),float(b['host_error_pb']))
+        print(proc,'seed',seed,'host difference / sampling error',round(diff/err,3))
+        if i>=4:
+            differences.append(diff)
+            errors.append(err)
+    print('Four additional photon runs, mean paired difference, propagated error and empirical SEM in pb',
+          mean(differences),hypot(*errors)/len(errors),stdev(differences)/sqrt(len(differences)))
+
+    # An independent angular integration with the same hard-gluon sample.
+    repeats=table('yukawa-repeats.tsv')
+    if len(repeats)!=3:
+        raise ValueError('Incomplete down-quark repeats')
+    for i,r in enumerate(repeats):
+        if (key(r)!=('h h -> d D',128,19147+i,77821+i,571232+i,1048576)
+                or float(r['yukawa_scale_GeV'])!=500):
+            raise ValueError('Inconsistent down-quark repeat')
+        b,q,w,x,e,hard=(float(r[k+'_pb']) for k in (
+            'born','qcd_change','ew_change','sum','sum_error','shared_error'))
+        if not (all(map(isfinite,(b,q,w,x,e,hard))) and 0<hard<=e and
+                isclose(b+q+w,x,rel_tol=1e-12)):
+            raise ValueError('Inconsistent down-quark integral')
+        if i==0 and not isclose(float(rows[2]['shared_error_pb']),hard,rel_tol=1e-12):
+            raise ValueError('Down-quark run has a different hard sample')
+
+    widths=table('yukawa-decays.tsv')
+    if len(widths)!=10:
+        raise ValueError('Incomplete decay survey')
+    for i,q in enumerate('udscb'):
+        a,b=widths[2*i:2*i+2]
+        for r,host in zip((a,b),('n_calchep','MadEvent')):
+            if (r['process']!=f'h -> {q} {q.upper()}' or r['host']!=host or
+                    int(r['calls'])<1 or not isfinite(float(r['value_GeV'])) or
+                    not 0<=float(r['error_GeV'])<float('inf')):
+                raise ValueError('Inconsistent decay report')
+        if not isclose(float(a['value_GeV']),float(b['value_GeV']),rel_tol=2e-8):
+            raise ValueError('Inconsistent integrated widths')
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group()
@@ -105,3 +170,4 @@ if __name__=='__main__':
         writer.writerows(rows)
     else:
         validate(table('yukawa-orders.tsv'))
+        hosts()
