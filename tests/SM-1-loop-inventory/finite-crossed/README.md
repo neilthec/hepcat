@@ -497,3 +497,18 @@ and `--induced-precision-beam-replay "$out/quad/inverse-beam.tsv"` to
 `coverage_report.py` alongside the original `--induced-probes` grid.
 The audit checks both steps, retains all three errors and leaves the
 integrated rate untouched.
+
+With a single massive incident particle and two massless daughters,
+even stored energies adding to 500 GeV in double precision can miss
+that sum as exact numbers. If the beam test still requires review, use
+`--energy-replay --precision quadruple` as a further diagnostic.
+It keeps the massive beam energy and computes the other energy as its
+complement. Both three-momentum magnitudes equal the massless beam
+energy. The probe verifies all four components of momentum conservation
+exactly for the stored doubles. The outgoing shell bound and the original
+cuts are unchanged.
+
+Save this separate run under `$out/quad/energycheck-4/$i`. Then run
+`python3 -B "$probe" --report "$out/quad" --energy-replay`. The report
+`inverse-energy.tsv` compares back to the same fixed-precision grid.
+It does not modify the original surveys, beam test or point records.

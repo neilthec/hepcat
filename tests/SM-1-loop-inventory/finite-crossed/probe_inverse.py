@@ -73,7 +73,31 @@ def null_event(masses,cosine):
 
 def beam_event(masses,cosine):
     """Keep the null shell after forming and undoing a beam momentum sum."""
+    return _recover_beam(momenta(masses,cosine),masses)
+
+
+def energy_event(masses,cosine):
+    """Also make the energies sum exactly after storing them as doubles."""
+    if masses[:2].count(0)!=1 or tuple(masses[2:])!=(0,0):
+        raise ValueError("Need a single massive beam and two outgoing null legs")
     p = momenta(masses,cosine)
+    heavy = 4 if not masses[0] else 0
+    light = 4-heavy
+    # Keep the massive energy fixed. Its complement simultaneously
+    # determines the energy and absolute momentum of the null beam.
+    e = ENERGY-p[heavy]
+    bound = 2*math.ulp(max(p[0],p[4]))
+    if abs(e-p[light])>bound or abs(e-p[3])>bound or e<=0:
+        raise ValueError("A larger change than rounding would be needed")
+    p[light],p[3],p[7] = e,e,-e
+    p = _recover_beam(p,masses)
+    for k in range(4):
+        if Fraction(p[k])+Fraction(p[k+4])!=Fraction(p[k+8])+Fraction(p[k+12]):
+            raise ValueError("Inexact four-momentum conservation in energy replay")
+    return p
+
+
+def _recover_beam(p,masses):
     # Round the longitudinal component to a nearby number that is
     # exactly recoverable after adding or subtracting either beam.
     beam = abs(p[3])
@@ -148,6 +172,8 @@ def probe_legs(args,original,legs,method):
     event_kinematics = null_event if args.null_replay else momenta
     if getattr(args,"beam_replay",False):
         event_kinematics = beam_event
+    if getattr(args,"energy_replay",False):
+        event_kinematics = energy_event
     grid = [event_kinematics(data["masses"],z) for _,z,_ in angles()]
     with open("kinematics.tsv","w") as fp:
         out = csv.writer(fp,delimiter="\t",lineterminator="\n")
@@ -209,9 +235,11 @@ def pair_grids(raw,data,table,mode,geometry):
     return raw.parent.name,raw_error,raw_mode,max_change
 
 
-def report(root,replay=False,beam=False,original=None):
+def report(root,replay=False,beam=False,original=None,energy=False):
     """Report requested point probes separately from MC results."""
-    if beam:
+    if energy:
+        report_file,group,geometry = "inverse-energy.tsv","energycheck",energy_event
+    elif beam:
         report_file,group,geometry = "inverse-beam.tsv","beamcheck",beam_event
     elif replay:
         report_file,group,geometry = "inverse-null.tsv","nullcheck",null_event
@@ -219,7 +247,7 @@ def report(root,replay=False,beam=False,original=None):
         report_file,group,geometry = "inverse-points.tsv","point",momenta
     if original is not None:
         report_file = "inverse-precision.tsv"
-    paired = replay or beam or original is not None
+    paired = replay or beam or energy or original is not None
     audit_fields = ("raw_job","raw_max_point_relative","raw_CTModeRun","max_host_change") if paired else ()
     with (root/report_file).open("w") as fp:
         out = csv.writer(fp, delimiter="\t", lineterminator="\n")
@@ -238,7 +266,7 @@ def report(root,replay=False,beam=False,original=None):
             data = check_inputs(folder,legs)
             if data["finite_order"]["method"]!="CPT" or data["finite_order"]["source"]!=source:
                 raise ValueError("Unexpected stored beam transformation")
-            if replay or beam or (folder/"kinematics.tsv").is_file():
+            if replay or beam or energy or (folder/"kinematics.tsv").is_file():
                 verify_kinematics(rows(folder/"kinematics.tsv"),data["masses"],geometry)
             reference = json.loads((folder/"native/inputs.json").read_text())
             if any(reference[k]!=data[k] for k in ("masses","model","legs","widths")):
@@ -268,6 +296,7 @@ def main():
     mode.add_argument("--original",type=Path,help="Raw directory for a fixed-precision report")
     mode.add_argument("--null-replay",action="store_true",help="Supplemental azimuth-sensitive null-shell test")
     mode.add_argument("--beam-replay",action="store_true",help="Also preserve sums with either incident beam")
+    mode.add_argument("--energy-replay",action="store_true",help="Also preserve exact energy conservation for a mixed beam pair")
     p.add_argument("--precision",choices=("auto","quadruple"),default="auto")
     for key in ("build","spinas","madgraph","ufo"):
         p.add_argument("--"+key,type=Path)
@@ -275,7 +304,7 @@ def main():
     if args.report:
         if args.index is not None:
             p.error("Choose a point probe or --report")
-        return report(args.report,args.null_replay,args.beam_replay,args.original)
+        return report(args.report,args.null_replay,args.beam_replay,args.original,args.energy_replay)
     if args.original:
         p.error("--original requires --report")
     if args.index is None or not all((args.build,args.spinas,args.madgraph,args.ufo)):

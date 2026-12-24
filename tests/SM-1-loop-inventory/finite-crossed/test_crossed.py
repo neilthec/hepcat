@@ -17,7 +17,7 @@ from lepton import FIELDS_IN_ORDER, match as lepton_result
 from match import match as neutral_result
 from match_zero import match as zero_result
 from sector import angles
-from probe_inverse import (beam_event, momenta, null_event, verify_kinematics,
+from probe_inverse import (beam_event, energy_event, momenta, null_event, verify_kinematics,
                            verify_points, verify_reduction)
 from follow import review
 
@@ -224,6 +224,21 @@ class Crossings(unittest.TestCase):
             (ref/"reference.tsv").write_text(table.replace("AZAZ","AAZZ"))
             with self.assertRaisesRegex(ValueError,"region"):
                 neutral_result(root,key,True)
+
+    def test_mixed_beam_exact_totals(self):
+        from fractions import Fraction as F
+        for masses in ([0,91.29214308315318,0,0],[91.29214308315318,0,0,0]):
+            for _,z,_ in angles():
+                p = energy_event(masses,z)
+                self.assertEqual(abs(p[3]),p[0 if not masses[0] else 4])
+                for k in range(4):
+                    self.assertEqual(F(p[k])+F(p[k+4]),F(p[k+8])+F(p[k+12]))
+                for k in (8,12):
+                    shell = F(p[k])**2-sum(F(t)**2 for t in p[k+1:k+4])
+                    self.assertLess(abs(shell),F(p[k])**2/F(10**28))
+                self.assertLess(abs(p[11]/p[8]-z),3.e-16)
+        with self.assertRaisesRegex(ValueError,"beam"):
+            energy_event([0,0,0,0],.2)
 
     def test_recover_null_shell_after_beam_sum(self):
         for masses in ([0,0,0,0],[91.29214308315318]*2+[0,0]):
