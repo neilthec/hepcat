@@ -8,16 +8,32 @@ import tempfile
 from numpy.polynomial.legendre import leggauss
 from mpmath import mp
 
+from ew_isr import SOFT_DOT
+
 
 DRIVER = """
 program check
   implicit none
+  real(8),external :: soft_dot
+  real(8) a(0:3),b(0:3),me,u,ref
+  integer i
+  real(8),parameter :: cs(6)=[0d0,1d-13,1d-12,1d-8,0.1d0,0.8d0]
   real(8) p(0:3,5),m(5),x(2),phi,k(0:3),xmax,xnorm,xi,y,xhat,w,jac
   real(8) xifix,yfix,r,s,ms,pborn(0:3,5),xi0
   common/cxiyfix/xifix,yfix
   logical softtest,colltest,ok
   common/sctests/softtest,colltest
   integer ios,j
+  me=5d-4
+  a=[250d0,0d0,0d0,sqrt(250d0**2-me**2)]
+  if(soft_dot(a,a,me,me)/=me**2)error stop 'Electron self-term'
+  do i=1,size(cs)
+    u=cs(i)
+    b=[50d0,100d0*sqrt(u*(1-u)),0d0,50d0*(1-2*u)]
+    ref=b(0)*(me**2/(a(0)+a(3))+2*u*a(3))
+    if(abs(soft_dot(a,b,me,0d0)/ref-1)>1d-12)error stop 'Collinear soft term'
+    if(abs(soft_dot(b,a,0d0,me)/ref-1)>1d-12)error stop 'Collinear soft reverse'
+  enddo
   xifix=-2d0
   yfix=-2d0
   softtest=.false.
@@ -100,7 +116,7 @@ def main():
     src=Path(__file__).with_name('ew-isr.f').read_text().replace('@CTINY@','5d-14')
     with tempfile.TemporaryDirectory() as work:
         path=Path(work)
-        (path/'isr.f').write_text(src)
+        (path/'isr.f').write_text(src+SOFT_DOT)
         (path/'check.f90').write_text(DRIVER)
         exe=path/'check'
         subprocess.run(['gfortran','-O2','-fcheck=all','isr.f','check.f90','-o',exe],

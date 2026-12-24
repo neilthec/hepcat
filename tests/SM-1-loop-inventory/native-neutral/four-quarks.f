@@ -4,7 +4,7 @@ c     b(i), d(:,i) have 2*i powers of the strong coupling.
       implicit none
       real*8 p(0:3,4),mu2,gs,bt,ct(2,0:3)
       real*16 w(2,2,4),v(@SIZE@),mom(0:3,4),tot(0:3),s,t
-      real*16 gr,logmu,b(0:2),d(2,0:3),m(4),energy(4)
+      real*16 gr,mz2,logmu,b(0:2),d(2,0:3),m(4),energy(4)
       real*16 q(4),a(4),r(4),e,cosz,c,sn,f(2),spin(2),scale
       integer i,h
 @PARAMETERS@
@@ -26,7 +26,8 @@ c     b(i), d(:,i) have 2*i powers of the strong coupling.
       sn=sqrt((1-cosz)/2)
       a=sqrt(energy+q)
       r=m/a
-      logmu=log(real(mu2,16))
+c     Local finite variations are specified at the model Z mass.
+      logmu=log(real(mu2,16)/mz2)
       b=0
       d=0
       do h=0,15

@@ -57,9 +57,9 @@ def counterterms(folder, group, a, b):
     path.write_text(text+'\n'+routine(group,a,b))
 
 
-def run(args):
+def run(args, task=None):
     mg = fks.native.mg
-    group,a,b = TASKS[args.index]
+    group,a,b = TASKS[args.index] if task is None else task
     ufo = args.ufo.resolve(strict=True)
     root = fks.native.prepare(args.mg.resolve(strict=True),args.work.resolve())
     dest = root/'models/loop_qcd_qed_sm'

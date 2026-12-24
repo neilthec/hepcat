@@ -40,6 +40,8 @@ class Request(report.Request):
         self.factor=2**sum(f.lower() in fks.NEUTRINOS for f in self.legs[:2])
 
     def verify_export(self,folder,proc,setting):
+        if 'function soft_dot(' not in (folder/'SubProcesses/fks_singular.f').read_text():
+            raise ValueError('Missing mass-resolved soft contractions')
         slots=ordering(folder,self.legs)
         cut=fks.measurement(self.legs,'veto')
         if (folder/'Cards/tagged.f').read_text()!=cut:

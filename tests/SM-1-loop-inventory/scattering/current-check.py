@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Test the native on-shell local variations against independent MadLoop spin projections."""
+import argparse
 import csv
+import json
 from math import sqrt, isfinite
 from pathlib import Path
 import subprocess
@@ -90,7 +92,41 @@ def check(folder, task, first):
     return worst
 
 
+def check_exports(build):
+    """Verify the native order list against all supported host crossings."""
+    families = set()
+    seen = set()
+    with (HERE.parent/'four-point.tsv').open() as f:
+        for r in csv.DictReader(f,delimiter='\t'):
+            group,*fields = r['sample_selector'].split('.')
+            if group in ('leptonic','semileptonic','elastic') or (
+                    group=='exchangepair' and not fields[1].startswith('n')):
+                families.add(r['family'])
+    for family in sorted(families):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)/'export'
+            subprocess.run([build/'hepcat-loop',HERE.parents[2]/'models',*family.split(),
+                            '--spinas',project],check=True,capture_output=True)
+            info = json.loads((project/'integration.json').read_text())
+        legs = tuple(info['legs'])
+        if legs in seen or info['energy_GeV']!=500 or info['maximum_radiated_fraction']!=.04 or (
+                info['abs_cos_max']!=.8 or info['widths']!=0 or info['pdf']):
+            raise ValueError('Duplicate crossing or different observable for '+family)
+        seen.add(legs)
+        orders = sorted(order for kind,state,order in TASKS if state==legs)
+        if orders!=(['QCD','QED'] if info['real_gluon'] else ['QED']):
+            raise ValueError('Different native orders for '+family)
+    if seen!={state for _,state,_ in TASKS} or len(seen)!=30 or len(TASKS)!=48:
+        raise ValueError('Incomplete charged-current or exchange inventory')
+    print('Verified 30 exported reactions against 48 native orders')
+
+
 if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--build',type=Path,help='Also generate and inspect the C++ exports')
+    args=p.parse_args()
+    if args.build:
+        check_exports(args.build)
     with tempfile.TemporaryDirectory() as work:
         largest=max(check(Path(work),task,slot) for task in TASKS for slot in (3,4))
         print(f'{len(TASKS)*4} points in two external orders, maximum Born or local interference error {largest:.4g} in Born units')

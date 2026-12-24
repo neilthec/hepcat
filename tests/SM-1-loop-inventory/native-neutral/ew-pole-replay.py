@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
-from ew_isr import project_pair
+from ew_isr import PROJECTED_DRIVER, project_pair
 
 
 def rows(text):
@@ -55,8 +55,8 @@ def replay(folder):
     failed=rows(original)
     seed=int(re.search(r'with seed\s+(\d+)',original)[1])
     inputs=(folder/'check_poles_input.txt').read_text()
-    if inputs.split()!=['20','-1'] or not failed:
-        raise ValueError('Expected failed default 20-point test')
+    if inputs.split()!=['20','-1']:
+        raise ValueError('Expected the default 20-point test')
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp).resolve()
         for item in ('SubProcesses','Source','Cards','lib'):
@@ -73,12 +73,22 @@ def replay(folder):
         path.write_text(src.replace(key,"""         print *, 'MLPROBE ',ret_code,accuracies(0),
      $        virt_wgts(1,1),p
 """+key))
+        driver=root/'SubProcesses/check_poles.f'
+        if driver.is_symlink() or (sub/'check_poles.f').resolve()!=driver:
+            raise ValueError('Require a private pole driver')
+        source=driver.read_text()
+        projected=PROJECTED_DRIVER in source
+        if projected:
+            driver.write_text(source.replace(PROJECTED_DRIVER,
+                           '                  p_born(3,2) = -p_born(3,1)\n              endif'))
         before,old=run(sub, inputs, seed)
-        if before!=failed:
-            raise ValueError('Failed to reproduce original failures')
         project_pair(root)
+        if projected and driver.read_text()!=source:
+            raise ValueError('Failed to recover original projected driver')
         after,new=run(sub, inputs, seed)
-        for i in failed:
+        if failed!=(after if projected else before):
+            raise ValueError('Failed to reproduce original results')
+        for i in sorted(set(before+after)):
             print(json.dumps(dict(export=str(folder),seed=seed,index=i,
                               original=old[i],projected=new[i],remaining=after)),flush=True)
         return not after

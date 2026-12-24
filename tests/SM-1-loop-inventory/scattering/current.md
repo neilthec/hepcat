@@ -29,7 +29,8 @@ shifts. In elastic scattering the exchange amplitudes enter with the
 relative fermion sign. All contributions interfere with the sum of the
 Born terms before the spin sum.
 
-The check compares the Born square, finite local interference and
+With `--build` the check verifies the crossings and coupling orders of the
+30 C++ integration exports. It compares the Born square, finite local interference and
 single pole with independent spin projections at 500 and 800 GeV, at
 scales $M_Z$ and $2M_Z$. It also swaps the daughters and applies a
 transverse boost. MadGraph sometimes exchanges the two outgoing
@@ -42,7 +43,7 @@ The independent virtual checks are described for
 
 ~~~sh
 d=tests/SM-1-loop-inventory/scattering
-python3 -B "$d/current-check.py"
+python3 -B "$d/current-check.py" --build tests/results/sm-loops
 python3 -B "$d/current-fks.py" --list
 ~~~
 
@@ -87,3 +88,18 @@ their angle with the beam axis is below 0.8. No jet recombination or
 additional hard region enters this comparison. A negative vetoed
 fixed-order correction must keep its sign in the sum. Passing twenty
 pole tests and each soft test does not determine the integrated value.
+
+## Numerical controls
+
+In MG5_aMC 3.8.1 the generic scalar product in `kin_functions.f`
+rounds absolute values below $10^{-6}$ to zero. In these units
+$m_e^2=2.5\times 10^{-7}$, so the electron self term in the soft kernel
+can disappear. The private [soft kernel](../native-neutral/ew_isr.py)
+uses the on-shell scalar product evaluated without that floor. The phase
+space and pole tests use the same mass values as the real matrix element.
+
+A pilot with 256 requested samples per iteration can evaluate very few
+virtual points. Use the `madloop_calls` and `mint_rejected` columns in
+`orders.tsv` alongside the reported errors. The signed totals in that file
+retain the native spin average. The comparison table reports physical
+cross sections with the incident neutrino normalization restored.

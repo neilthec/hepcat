@@ -68,6 +68,20 @@ def patch(folder, exponent=13):
     path.write_text(text+'\n'+recoil.replace('@CTINY@','5d-'+str(exponent+1)))
 
 
+PROJECTED_DRIVER = """                  p_born(3,2) = -p_born(3,1)
+c                 Enforce exact two-body energy and momentum balance.
+                  if(nexternal.ne.5.or.nincoming.ne.2)
+     $               error stop 'Expected a two-body Born pair'
+                  prambo(0,1) = (energy**2+pmass(3)**2
+     $                         -pmass(4)**2)/(2d0*energy)
+                  prambo(0,2) = energy-prambo(0,1)
+                  prambo(1:3,1) = prambo(1:3,1)
+     $               *dsqrt((prambo(0,1)**2-pmass(3)**2)/
+     $                  sum(prambo(1:3,1)**2))
+                  prambo(1:3,2) = -prambo(1:3,1)
+              endif"""
+
+
 def project_pair(folder):
     """Keep the two-body RAMBO direction and enforce both external shells.
 
@@ -84,18 +98,7 @@ def project_pair(folder):
     text = path.read_text()
     if text.count(key)!=1:
         raise ValueError('Unexpected pole driver layout')
-    path.write_text(text.replace(key, """                  p_born(3,2) = -p_born(3,1)
-c                 Enforce exact two-body energy and momentum balance.
-                  if(nexternal.ne.5.or.nincoming.ne.2)
-     $               error stop 'Expected a two-body Born pair'
-                  prambo(0,1) = (energy**2+pmass(3)**2
-     $                         -pmass(4)**2)/(2d0*energy)
-                  prambo(0,2) = energy-prambo(0,1)
-                  prambo(1:3,1) = prambo(1:3,1)
-     $               *dsqrt((prambo(0,1)**2-pmass(3)**2)/
-     $                  sum(prambo(1:3,1)**2))
-                  prambo(1:3,2) = -prambo(1:3,1)
-              endif"""))
+    path.write_text(text.replace(key, PROJECTED_DRIVER))
 
 
 def stable_soft(folder):
@@ -122,7 +125,10 @@ def stable_soft(folder):
         if eik.count(old)!=count:
             raise ValueError('Unexpected eikonal kernel at '+old)
         eik=eik.replace(old,new)
-    path.write_text(text[:a]+eik+text[b:]+"""
+    path.write_text(text[:a]+eik+text[b:]+SOFT_DOT)
+
+
+SOFT_DOT = """
 c     Same scalar product for on-shell hard and soft momenta, computed
 c     without a small-dot floor or cancellation of nearly equal terms.
       double precision function soft_dot(a,b,ma,mb)
@@ -131,4 +137,4 @@ c     without a small-dot floor or cancellation of nearly equal terms.
       t=b(0)/a(0)
       soft_dot=(t*ma**2+(mb**2+sum((b(1:3)-t*a(1:3))**2))/t)/2d0
       end
-""")
+"""

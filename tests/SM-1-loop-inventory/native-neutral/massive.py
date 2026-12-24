@@ -88,8 +88,8 @@ def align_counterterm(folder, legs):
         path.write_text(text.replace(call, '      call os_ew_shift(p(:,(/1,2,4,3/)),qes2,os_tree,os_ct)'))
 
 
-def run(args):
-    legs, cut, order = TASKS[args.index]
+def run(args, task=None):
+    legs, cut, order = TASKS[args.index] if task is None else task
     a,b,c,d = legs
     folder = Path('ref'+str(args.index))
     ufo = args.ufo.resolve(strict=True)

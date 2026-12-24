@@ -28,8 +28,9 @@ def check(root, group, a, b):
     m = [float(terms.external(q)[0]) for q in terms.state(a,b,group)]
     missing = sum(terms.external(q)[0]**2 for q in 'udcs')
     lines, targets = [], []
-    for energy,z,mu,ratio in [(500,.4,91.29214308315318,1.),(800,-.27,400.,1.15),
-                              (500,.8,250.,.98)]:
+    for energy,z,scale,ratio in [(500,.4,1.,1.),(800,-.27,2.,1.15),
+                              (500,.8,.5,.98)]:
+        mu = scale*float(terms.weak.mz)
         ei,ef = [(energy**2+m[i]**2-m[i+1]**2)/(2*energy) for i in (0,2)]
         ki,kf = math.sqrt(ei**2-m[0]**2), math.sqrt(ef**2-m[2]**2)
         x = kf*math.sqrt(1-z*z)
@@ -37,7 +38,7 @@ def check(root, group, a, b):
                                        ef,x,0,kf*z,energy-ef,-x,0,-kf*z])))
         row = [0.]*9
         for spin in product((-1,1),repeat=4):
-            born, shifts = terms.shifts_for(group,a,b,energy,z,spin,mu,missing)
+            born, shifts = terms.shifts_for(group,a,b,energy,z,spin,scale,missing)
             row[0] += sum(x*ratio**(2*i) for i,x in enumerate(born))/36
             for i,(pole,finite,_,rational) in enumerate(shifts):
                 row[1+2*i] += (finite+rational)*ratio**(2*i)/36

@@ -77,7 +77,8 @@ class Expression:
 
 
 def routine(group, beam, field):
-    if (group,beam,field) not in set(channels()):
+    allowed = set(channels())
+    if (group,beam,field) not in allowed and (group,field,beam) not in allowed:
         raise ValueError('Unknown four-quark order')
     program = Program()
     labels = terms.state(beam, field, group)
@@ -119,5 +120,6 @@ def routine(group, beam, field):
     ops = [f'        v({i})='+expr for expr,i in program.values.items()]
     masses = [f'      m({i})='+number(terms.external(q)[0]) for i,q in enumerate(labels,1)]
     masses.append('      gr='+number(terms.GS))
+    masses.append('      mz2='+number(terms.weak.mz**2))
     return (HERE/'four-quarks.f').read_text().replace('@SIZE@',str(len(ops))).replace(
         '@PARAMETERS@','\n'.join(masses)).replace('@COEFFICIENTS@','\n'.join(ops+outputs))
