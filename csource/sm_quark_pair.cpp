@@ -50,7 +50,7 @@ struct quark_pair::data {
         const auto u=values.at(sm.particle(beam).mass),v=values.at(sm.particle(field).mass);
         auto second=[&](const std::string& name,R value) {
             if (channel==quark_channel::neutral) return value;
-            const auto& q=pair_detail::charged::down_partner(sm,sm.particle(name));
+            const auto& q=pair_detail::charged::transition(sm,sm.particle(name)).partner;
             return values.at(q.mass);
         };
         m={u,second(beam,u),v,second(field,v)};

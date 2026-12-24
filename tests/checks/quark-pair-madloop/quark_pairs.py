@@ -34,8 +34,8 @@ def channels(slot, inverse=False):
     if slot=='tb':
         yield from GENERATIONS
         return
-    if slot=='udtb':
-        yield from permutations('uct',2)
+    if slot in ('udtb','dubt'):
+        yield from permutations('uct' if slot=='udtb' else 'dsb',2)
         return
     i,j = 'ud'.index(slot[0]),'tb'.index(slot[1])
     for first,last in combinations(GENERATIONS[::-1] if inverse else GENERATIONS,2):
@@ -60,7 +60,8 @@ def parameters(beam,field,scale):
 
 def export(name,model='FullDecays-full'):
     i,j = name[0],name[-1]
-    process = "u d~ > t b~" if name=="udtb" else f"{i} {i}~ > {j} {j}~"
+    process = (f"{i} {name[1]}~ > {name[2]} {j}~" if len(name)==4
+               else f"{i} {i}~ > {j} {j}~")
     physical.pair.generate(name,['import model '+model,
         f'generate {process} QED=2 QCD=2 [virt=QED QCD]'])
     print('Generated',name,flush=True)
@@ -68,7 +69,7 @@ def export(name,model='FullDecays-full'):
 
 COUNTS = dict(ut=(5,'611(+3)',121),ub=(7,'787(+3)',154),dt=(7,'787(+3)',155),
               db=(5,'611(+3)',120),tt=(10,'1150(+6)',244),bb=(10,'1150(+6)',240),
-              tb=(7,'787(+3)',155),bt=(7,'787(+3)',155),udtb=(2,'248',34))
+              tb=(7,'787(+3)',155),bt=(7,'787(+3)',155),udtb=(2,'248',34),dubt=(2,'248',34))
 
 
 def compile_probe(name):
@@ -311,9 +312,9 @@ if __name__=='__main__':
     parser.add_argument('--inverse',action='store_true',help='Use the inverse massive annihilation channels')
     args = parser.parse_args()
     if args.inverse:
-        if any(group not in ('neutral','partners') for group in args.group or ()):
-            parser.error('Inverse annihilation requires neutral or partners')
-        SLOTS = dict(neutral=SLOTS['neutral'], partners=('bt',))
+        if 'elastic' in (args.group or ()):
+            parser.error('Elastic annihilation already includes all beam orientations')
+        SLOTS = dict(neutral=SLOTS['neutral'], partners=('bt',), charged=('dubt',))
     if not (args.replay or args.reuse):
         decays.prepare(args.mg.resolve(),args.ufo.resolve())
     for group in args.group or SLOTS:

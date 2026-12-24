@@ -322,6 +322,13 @@ struct family {
         const auto* e = antifermions[1];
         if (!is_up(*u)) std::swap(u, d);
         if (!is_up(*v)) std::swap(v, e);
+        // In the conjugate quark channel both charged currents reverse.
+        // Repeat the sewing with the actual incident members and masses.
+        if (u->color==3 && v->color==3 &&
+            (beams==labels{d->name,v->antiname} || beams==labels{v->antiname,d->name})) {
+            std::swap(u,d);
+            std::swap(v,e);
+        }
         const labels order{u->name, e->antiname, v->antiname, d->name};
         if (u->color == 3 && v->color == 3) {
             // Both lines change flavor. A gluon can correct this current

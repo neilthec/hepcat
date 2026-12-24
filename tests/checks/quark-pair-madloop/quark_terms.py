@@ -21,7 +21,10 @@ THIRD = mp.mpf(1)/3
 
 def state(beam,field,sector):
     if sector=='charged':
-        return tuple(q for u in (beam,field) for q in (u,dict(u='d',c='s',t='b')[u]))
+        partners = dict(zip('udcstb','duscbt'))
+        if beam==field or (beam in 'uct')!=(field in 'uct'):
+            raise ValueError('Expected two distinct charged currents of the same sign')
+        return beam,partners[beam],field,partners[field]
     return beam,beam,field,field
 
 

@@ -226,8 +226,14 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
     Algebra a(&sm.algebra());
     const quark_sewing solver(a,sm);
     const bool current=channel==quark_channel::charged;
-    const auto& g=current?charged::down_partner(sm,f):f;
-    const auto& v=current?charged::down_partner(sm,q):q;
+    const auto pair=[&](const model_particle& p) {
+        return current?charged::transition(sm,p):charged::quark_doublet{p,{}};
+    };
+    const auto first=pair(f), last=pair(q);
+    if (first.link!=last.link)
+        throw std::invalid_argument("Quark currents must transfer the same charge");
+    const auto& g=first.partner;
+    const auto& v=last.partner;
     auto r=current?solver.direct(f,g,q,v,h):solver.neutral({sm,beam,field,h,true});
     if (!current && has_exchange_pairing(sm,f,q)) {
         const bool same=beam==field;

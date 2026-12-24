@@ -68,6 +68,15 @@ if(NOT orientation MATCHES "LoopPairD")
     message(FATAL_ERROR "Missing the crossed charged-current box contribution")
 endif()
 
+# Both weak currents reverse. The final antiparticle is the upper
+# member, so crossing is more than swapping the order of the labels.
+check_run(negative "${CLI}" "${MODELS}" d U S c --require-crossing
+    --projection quarkcurrent.d.s.-+-+.mixed.8 --format mathematica --spinas "${out}/negative-current")
+file(READ "${out}/negative-current/integration.json" current)
+if(NOT negative MATCHES "LoopPairD" OR NOT current MATCHES "\"d\", *\"U\", *\"s\", *\"C\"")
+    message(FATAL_ERROR "Mismatched negatively charged quark beam")
+endif()
+
 # One particle from each pair is a different physical channel.
 execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"
     RESULT_VARIABLE status)

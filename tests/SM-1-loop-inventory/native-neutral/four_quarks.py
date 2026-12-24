@@ -31,6 +31,13 @@ def channels():
                 yield 'charged', a[0], b[0]
 
 
+def conjugates():
+    for a in GENERATIONS:
+        for b in GENERATIONS:
+            if a != b:
+                yield 'charged', a[1], b[1]
+
+
 def number(x):
     # At first order only the real part of the shift interferes with
     # the planar tree. There are no products of two local variations.
@@ -78,6 +85,7 @@ class Expression:
 
 def routine(group, beam, field):
     allowed = set(channels())
+    allowed.update(conjugates())
     if (group,beam,field) not in allowed and (group,field,beam) not in allowed:
         raise ValueError('Unknown four-quark order')
     program = Program()

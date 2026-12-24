@@ -1,6 +1,6 @@
 # Inverse massive annihilation pairs
 
-Three charged-lepton and fifteen quark reactions have both an incoming
+Three charged-lepton and fifteen neutral quark reactions have both an incoming
 and an outgoing massive fermion-antifermion pair of distinct flavors.
 These are the inverse of the representative annihilation reactions with
 the same quantum numbers. The two incident particles are chosen before
@@ -8,6 +8,12 @@ constructing a spin amplitude. Quarks in the same doublet include the
 charged-current contribution. A reversal keeps the invariant
 $s$ and changes which masses enter the initial spinors, the flux, the
 soft limits and the recoil phase space.
+
+Six further reactions have a charged quark current on each side.
+Specify $d_i\bar u_i\to d_j\bar u_j$ with $i\ne j$ by choosing the two
+incident particles in this order. For example, use `d U S c` with
+`--require-crossing` for `d U -> s C`. Both weak transitions, the
+external spinors and the real radiation are evaluated in that order.
 
 ## A single reaction
 
@@ -71,14 +77,14 @@ python3 -B "$d/inverse-points.py" --build "$b" --tables "$out" > "$out/points.ts
 
 The [point driver](inverse-points.py) runs both C++ tests and reports
 the largest scaled discrepancy for each process. To run one group,
-select `--group leptons`, `--group partners` or `--group direct`.
+select `--group leptons`, `--group partners`, `--group direct` or `--group charged`.
 Each process requires 64 fixed-spin records and four spin averages.
 The counterterm test separately compiles and checks the local
 variations over three scales for quarks and two scales for leptons.
 
 The charged-lepton comparison requires 192 fixed spins and 12 averages.
-The quark comparison requires 5,760 signed color and coupling projections,
-960 fixed-spin interferences resolved by coupling power and 60 averages.
+The quark comparison requires 8,064 signed color and coupling projections,
+1,344 fixed-spin interferences resolved by coupling power and 84 averages.
 
 ## Independent integration
 
@@ -105,7 +111,7 @@ python3 -B "$d/inverse.py" report --work "$out/native" \
   --records "$out/hosts" --output "$out/summary"
 ~~~
 
-Repeat both integrations for each index from 0 to 17. Use a higher
+Repeat both integrations for each index from 0 to 23. Use a higher
 numeric run directory for a new native attempt. The audit takes the
 latest for each index, verifies the subprocess and cuts, and retains
 the estimated errors and MadLoop status counts. Add `--require-complete`

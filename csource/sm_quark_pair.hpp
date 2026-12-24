@@ -17,8 +17,9 @@ template<class Born,class Virtual> struct quark_pair_terms {
 };
 using quark_pair_expression=quark_pair_terms<amp_expression,amp_expression>;
 // Neutral pairs use f fbar -> q qbar with either member of a
-// doublet incident. For charged pairs give the two
-// up-type labels and take the down-type partners from the model.
+// doublet incident. For charged pairs give both particle labels,
+// either both upper members or both lower members. The model
+// determines the corresponding antiparticle labels.
 enum class quark_channel { neutral, charged };
 quark_pair_expression sew_quark_pair(const model&,const std::string& beam,
                                      const std::string& field,std::array<int,4> helicities,

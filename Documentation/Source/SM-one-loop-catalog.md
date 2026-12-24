@@ -72,6 +72,8 @@ and SPINAS generation. For example, `m M E e` with this option gives
 `m M -> e E`. The unflagged family representative has an electron beam.
 The inverse calculation uses the muon mass on the incident legs and
 constructs the corresponding spin projections, flux and radiation.
+For two charged quark currents, the same option selects the direction
+of the charge transfer. For example, `d U S c` selects `d U -> s C`.
 A mixed incident pair such as `m e` needs different kernels. The guard
 rejects that choice for this family. See the
 [inverse comparisons](../../tests/SM-1-loop-inventory/scattering/inverse.md).

@@ -114,7 +114,8 @@ struct samples {
 #endif
         const auto m=p.masses();
         auto charge=[&](const string& x){return sm.particle(x).pdg%2?-1.L/3:2.L/3;};
-        const std::array<R,4> q{charge(b),charged?1.L/3:-charge(b),-charge(f),charged?-1.L/3:charge(f)};
+        auto mate=[&](const string& x){return charged?(charge(x)>0?-1.L/3:2.L/3):charge(x);};
+        const std::array<R,4> q{charge(b),-mate(b),-charge(f),mate(f)};
         for (int E:{500,800}) for (int scale:{1,2}) {
             const R mu=scale*in.mz,s=E*E,z=angle(E);
 #ifdef CHECK_SPINAS_QUARK_PAIR
@@ -233,6 +234,7 @@ int main(int argc,char** argv) try {
     rejected([&]{sew_pair_weak(sm,"u","c",{-1,1,-1,1});});
     rejected([&]{sew_pair_virtual(sm,"u","c",{-1,1,-1,1});});
     rejected([&]{sew_quark_pair(sm,"u","u",{-1,1,-1,1},quark_channel::charged);});
+    rejected([&]{sew_quark_pair(sm,"u","s",{-1,1,-1,1},quark_channel::charged);});
     rejected([&]{sew_quark_pair(sm,"e","m",{-1,1,-1,1});});
     rejected([&]{sew_quark_pair(sm,"u","c",{-1,0,-1,1});});
     const std::map<string,std::vector<string>> groups{
@@ -240,15 +242,20 @@ int main(int argc,char** argv) try {
         {"elastic",{"uu","dd","cc","ss","tt","bb"}},
         {"partners",{"ud","cs","tb"}},
         {"charged",{"uc","ut","cu","ct","tu","tc"}}};
-    const bool inverse=selection=="inverse" || selection=="inverse-direct" || selection=="inverse-partners";
+    const bool inverse=selection=="inverse" || selection=="inverse-direct" || selection=="inverse-partners" || selection=="inverse-charged";
     require(quick || inverse || selection=="all" || groups.count(selection),"Unknown fixture group");
     for (const auto& [group,pairs]:groups) {
-        if (inverse && group!="direct" && group!="partners") continue;
+        if (inverse && group=="elastic") continue;
         if (inverse && selection!="inverse" && selection!="inverse-"+group) continue;
         if (!inverse && selection!=group && selection!="all" && !(quick && group=="direct")) continue;
         samples test{sm,group,{}};
-        for (auto pair:pairs) {
-            if (inverse) std::swap(pair[0],pair[1]);
+        auto oriented=pairs;
+        if (inverse) for (auto& pair:oriented) {
+            std::swap(pair[0],pair[1]);
+            if (group=="charged") for (auto& label:pair)
+                label=string("dsb").at(string("uct").find(label));
+        }
+        for (const auto& pair:oriented) {
             if (quick && pair!="uc") continue;
             std::cout<<"Checking "<<group<<" "<<pair<<std::endl;
             test.sample(pair.substr(0,1),pair.substr(1));
@@ -259,8 +266,8 @@ int main(int argc,char** argv) try {
         test.check(prefix+"helicity.csv",true,false,quick);
         test.check(prefix+"averaged.csv",true,true,quick);
         if (inverse) {
-            for (const auto& pair:pairs) {
-                const string b=pair.substr(1), f=pair.substr(0,1);
+            for (const auto& pair:oriented) {
+                const string b=pair.substr(0,1), f=pair.substr(1);
                 std::cout<<"Verified pair "<<b<<" "<<f<<" "
                          <<std::setprecision(17)<<errors.at({b,f})<<" "
                          <<checks.at({b,f})[0]<<" "<<checks.at({b,f})[1]<<"\n";

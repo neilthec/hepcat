@@ -9,7 +9,7 @@ import sys
 
 from inverse import ROOT, TASKS, request
 
-GROUPS = ('leptons', 'direct', 'partners')
+GROUPS = ('leptons', 'direct', 'partners', 'charged')
 
 
 def group_index(i):

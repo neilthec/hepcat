@@ -131,7 +131,9 @@ For example, `sew_quark_pair(sm,"d","u",{-1,1,-1,1})` gives
 $d\bar d\to u\bar u$. The charged transfer and its vertex corrections
 use the orientations of the two charged interactions in the model.
 The second example gives
-$u\bar d\to t\bar b$. For charged currents give the two up-type labels.
+$u\bar d\to t\bar b$. To get $d\bar u\to b\bar t$, give the
+down-type labels `"d","b"` for that charged current. Both labels must
+belong to the same charge sector and to distinct generations.
 The model determines the two partners. The entries `electroweak` and
 `strong` are the two tree contributions, and `ew`, `mixed` and `qcd`
 carry the three one-loop orders. Couplings are included in every entry.

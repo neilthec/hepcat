@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerate the signed Feynman reference for the 18 inverse massive pairs."""
+"""Regenerate signed Feynman references for the massive inverse annihilation channels."""
+from itertools import permutations
 import argparse
 from pathlib import Path
 import sys
@@ -25,6 +26,9 @@ def generate(folder, output):
     quarks.generate(folder, output/'quark-pair-reference')
     crossings.families['partners'] = partners
     crossings.generate(folder, output/'quark-pair-reference', 'partners')
+    # Both particle labels are now the lower member of their doublet.
+    crossings.families['charged'] = list(permutations('dsb',2))
+    crossings.generate(folder, output/'quark-pair-reference', 'charged')
 
 
 if __name__=='__main__':
