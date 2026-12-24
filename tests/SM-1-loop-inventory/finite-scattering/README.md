@@ -143,3 +143,55 @@ and mark success with `passed` only after the program exits successfully.
 The audit keeps `HOST_MISSING` until the actual integrations finish.
 When both runs exist the model inputs and the angular weights must agree.
 This is optional. The complete host run checks those same angles.
+
+## Separate native check for a lost phase-space channel
+
+In the loop-induced process $Z h \to h h$, MadEvent 3.8.1 can return a
+survey total even though an individual mapping has no accepted points.
+More sampling on that same map need not resolve it. Keep the incomplete
+survey as a diagnostic. Do not discard one grid and add the others.
+
+For fixed beams, a two-body s-channel map covers the entire scattering
+angle. [This independent repeat](full_grid.py) uses the same physical
+input, seed, angular cut and generated driver. It integrates the **full
+weight** on one such map. For the example here this is configuration 1.
+Supply the `integration.json` from the HEPCAT export as `inputs`.
+
+```bash
+python3 -B "$d/full_grid.py" "$inputs" --output "$out/zh-full" \
+    --madgraph "$MG" --ufo "$UFO" --config 1 --points 240 --iterations 4 --seed 23722
+```
+
+The preliminary survey builds MadLoop and the cards. None of its rates
+enter the result. In the new `input_app.txt` the fourth and fifth lines
+are zero. They request the unpartitioned weight and the full helicity
+sum. MadLoop sums the contributions coherently before squaring. The
+script checks that the generated matrix routine uses this MadLoop
+result and only applies its channel partition when multichannel
+suppression is active. It verifies the choices in the actual run log
+and rechecks the stability counts before writing
+`full-grid/supplemental.tsv`. Keep the generated matrix routine,
+configuration list, run cards, seed record, logs and raw grids when
+reviewing this separate check. No MadLoop or MadEvent physics routine
+is changed to select this mode. A full-weight check does not turn the
+original incomplete multichannel survey into a pass. To recheck the
+retained `inputs.json` and `process/` evidence without regenerating the
+process, run
+
+```bash
+python3 -B "$d/full_grid.py" --inspect "$out/zh-full" --output "$out/review"
+```
+
+The audit also verifies the active color projection. It checks every
+generated amplitude index in the MadLoop projection table, the sum
+within each color amplitude, its coherent square, and the physical
+initial average and final symmetry divisor. Keep
+`SubProcesses/MadLoop5_resources/`, `compute_color_flows.f`,
+`loop_matrix.f` and `matrix1.f` with the archive. For an older archive
+which omitted the projector, `--projection /path/to/SubProcesses`
+accepts a separately regenerated copy only when both original matrix
+routines agree byte for byte. The optional `pole-warnings.tsv` report
+records the finite and pole values that MadEvent prints when a relative
+pole test is ill-conditioned, including for nearly zero projections.
+These printed diagnostics are capped by MadEvent. They do not replace
+the separate direct pole checks.

@@ -9,12 +9,56 @@ import unittest
 from unittest.mock import patch
 
 import reference
+import full_grid
 
 from audit import calchep_common_pb, check, check_jacobian, complete, latest, verify_grid, weight
 from sector import angles, channels, LIMIT, ZERO, ENERGY
 
 
 class AuditChecks(unittest.TestCase):
+    def test_full_weight_requires_unsuppressed_coherent_sum(self):
+        source = """      CALL ML5_0_SLOOPMATRIX_THRES(P,ANS_ML,-1.0D0,PREC,RET)
+      CALL PROCESS_MADLOOP_OUTPUT1(P,T_BEFORE,ANS,ANS_ML(1,0),
+     $     ANS_ML(2,0),ANS_ML(3,0),PREC,RET)
+      IF (MULTI_CHANNEL) THEN
+        ANS=ANS*AMP2(ICONFIG)/XTOT
+      ENDIF
+"""
+        log = """Using full amplitude.
+Explicitly summing over helicities
+Running Configuration Number: 1
+"""
+        full_grid.verify_driver(source,log,1)
+        full_grid.verify_driver(source.replace('ICONFIG','MAPCONFIG(ICONFIG)'),log,1)
+        full_grid.verify_driver(source.replace('ICONFIG','SUBDIAG(1)'),log,1)
+        config = """      DATA MAPCONFIG(1)/1/
+      DATA (IFOREST(I,-1,1),I=1,2)/4,3/
+      DATA TPRID(-1,1)/0/
+"""
+        full_grid.verify_map(config,1)
+        with self.assertRaises(RuntimeError):
+            full_grid.verify_map(config.replace('4,3','1,3'),1)
+        for matrix,run in ((source.replace("ENDIF","").replace("THEN","THEN\n      ENDIF"),log),
+                           (source.replace("SLOOPMATRIX_THRES","SLOOPMATRIXHEL_THRES"),log),
+                           (source,log.replace("full","suppressed")),
+                           (source,log.replace("Number: 1","Number: 11")),
+                           (source,log+"No points passed cuts!")):
+            with self.assertRaises(RuntimeError):
+                full_grid.verify_driver(matrix,run,1)
+
+    def test_coherent_projection(self):
+        source = """      PARAMETER (NLOOPFLOWS=1)
+      DO J=1,SIZE(LOOPCOLORPROJECTOR(I)%AMPID)
+      JAMPL(K,I,SOINDEX)=JAMPL(K,I,SOINDEX)
+     $   +PROJ_COEF*AMPL(K,LOOPCOLORPROJECTOR(I)%AMPID(J))
+      CALL ML_DO_COMPUTE_INTER_JAMP(RES_CPLX, HEL_MULT, JAMPL, JAMPL)
+      TEMP(1) = JAMPL1(1,I,M)*DCONJG(JAMPL2(1,J,N))
+"""
+        self.assertEqual(full_grid.verify_projection(source,"2 # flow 1\n 1 3 1 1 2 1",2),1)
+        for table in ("2 1 3 1 1 2 2","1 1 1 2","2 1 3 1 0 2 1"):
+            with self.assertRaises(RuntimeError):
+                full_grid.verify_projection(source,table,2)
+
     def test_channels(self):
         physical = channels()
         self.assertEqual(len(set(physical)), 55)
