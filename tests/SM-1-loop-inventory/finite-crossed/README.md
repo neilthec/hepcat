@@ -340,6 +340,18 @@ done
 python3 -B "$tool/lepton.py" audit "$out" --require-complete
 ```
 
+An independent higher-statistics native run uses the original inputs
+and a distinct seed. For the gluon and tau example, keep the initial
+survey and the follow-up in separate folders.
+
+```bash
+i=4
+python3 -B csource/sm_loop_hosts/native_mg.py "$out/elastic-1/$i/inputs.json" \
+    --madgraph "$MG" --ufo "$UFO" --seed "$((8981+i))" --precision quadruple \
+    --points 120 --iterations 4 --output "$out/recheck-1/$i" && touch "$out/recheck-1/$i/passed"
+python3 -B "$tool/follow.py" "$out" --lepton
+```
+
 ## Two incoming neutrinos or antineutrinos
 
 The 18 elastic channels comprise six with identical incoming particles
@@ -372,6 +384,47 @@ for i in {0..17}; do
 done
 python3 -B "$tool/fournu.py" audit "$out" --require-complete
 ```
+
+## Inverse point checks while the surveys run
+
+For a loop-induced inverse reaction, the exported SPINAS event callback
+can also be built with `run_hosts.py --build-only --physical-order ...`.
+In an empty directory, `probe_inverse.py` requests this callback, generates
+the physical beam order independently with MadGraph and calls MadLoop
+on the same 8 and 16 Gauss-Legendre nodes. The example uses the inverse
+of channel 13, two photons to two gluons. It uses the compiled native
+model and zero widths. The example requests fixed quadruple precision.
+The default `--precision auto` compares reduction orderings with rescue
+available. Fixed precision omits the ordering comparison.
+
+```bash
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/inverse-points
+i=13
+mkdir -p "$out/point-1/$i"
+(cd "$out/point-1/$i" && python3 -B "$tool/probe_inverse.py" "$i" --precision quadruple \
+    --build "$BUILD" --spinas "$SP" --madgraph "$MG" --ufo "$UFO" && touch passed)
+python3 -B "$tool/probe_inverse.py" --report "$out"
+```
+
+The `points.tsv` file retains both squares, both pole coefficients and
+the MadLoop return code at every angle. A successful check requires
+positive finite squares, relative differences below or equal to
+`1e-7`, and each absolute pole below or equal to `1e-7` times the largest
+MadLoop square. These are point checks only. No survey result or sampling
+uncertainty can be inferred from them.
+
+To diagnose the precision of a massless final-state momentum, repeat
+the same command in a separate `nullcheck-1/$i` folder with the same
+`--precision` and add `--null-replay`. For the same energy and longitudinal
+momentum, the transverse components can be chosen so that their squared
+sum agrees with the null-shell value to better than double precision.
+The resulting small rotation about the beam axis leaves the unpolarized
+observable unchanged. Both providers receive the same momenta, saved in
+`kinematics.tsv`. The independent MadLoop source remains unchanged.
+Use `--report "$out" --null-replay` to write `inverse-null.tsv`, separate
+from the original `inverse-points.tsv`. A precision replay cannot
+establish that the original input passed.
 
 ## Inverse survey checks at higher statistics
 

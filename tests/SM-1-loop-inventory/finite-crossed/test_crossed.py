@@ -1,4 +1,5 @@
 """Physical-order coverage is distinct from numerical agreement."""
+from fractions import Fraction
 from itertools import permutations, product
 from pathlib import Path
 import tempfile
@@ -15,6 +16,8 @@ from lepton import FIELDS_IN_ORDER, match as lepton_result
 from match import match as neutral_result
 from match_zero import match as zero_result
 from sector import angles
+from probe_inverse import null_event, verify_points, verify_reduction, momenta
+from follow import review
 
 
 def label(legs):
@@ -137,6 +140,62 @@ class Crossings(unittest.TestCase):
             (inverse/"null.tsv").write_text(table.replace("\t0\t0\t0\n","\t0\t1e-9\t0\n",1))
             with self.assertRaises(ValueError):
                 zero_result(Path(tmp),index)
+
+    def test_direct_grid_is_independent_of_surveys(self):
+        grid = [dict(order=n, cosine=z, weight=w, square=2., spinas=2.,
+                     single=0., double=0., status=120) for n,z,w in angles()]
+        self.assertEqual(verify_points(grid),(0.,0.,0.,"120"))
+        with self.assertRaisesRegex(ValueError,"Missing"):
+            verify_points(grid[:-1])
+        for change in (dict(spinas=1.),dict(spinas=float("nan")),dict(status=420),
+                       dict(single=1.e-4),dict(double=float("inf")),dict(square=0.)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify_points([dict(grid[0],**change),*grid[1:]])
+
+    def test_direct_precision_is_read_back(self):
+        model = dict(scale=91.29214308315318,alpha_s=0.0992879358956919)
+        log = """MATCHED    1.11699999999999999E+000    9.12921430831531779E+001
+  > MLReductionLib            = 1
+  > CTModeRun                 = 4
+  > UseLoopFilter             = F
+  > HelicityFilterLevel       = 0
+  > UseQPIntegrandForCutTools = T
+"""
+        verify_reduction(log,model)
+        verify_reduction(log.replace("= 4","= -1"),model,-1)
+        with self.assertRaisesRegex(ValueError,"CTModeRun"):
+            verify_reduction(log.replace("= 4","= -1"),model)
+        with self.assertRaisesRegex(ValueError,"coupling"):
+            verify_reduction(log,dict(model,alpha_s=0.118))
+
+    def test_recheck_does_not_reuse_original_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(review(root,4,lepton=True))
+            (root/"recheck-7"/"4").mkdir(parents=True)
+            self.assertIsNone(review(root,4))
+            result = review(root,4,lepton=True)
+            self.assertEqual(result["process"],"G l -> G l")
+            self.assertEqual(result["status"],"INCOMPLETE")
+            self.assertEqual(result["follow_job"],"recheck-7")
+
+    def test_null_replay_keeps_angle_and_conservation(self):
+        for masses in ([0,0,0,0],[91.,125.,0,91.],[91.,125.,91.,0]):
+            for _,z,_ in angles():
+                p = null_event(masses,z)
+                original = momenta(masses,z)
+                self.assertEqual(list(p[:8]),list(original[:8]))
+                self.assertEqual(list(p[8::4]),list(original[8::4]))
+                self.assertEqual(list(p[11::4]),list(original[11::4]))
+                self.assertEqual([p[j]+p[4+j] for j in range(4)],
+                                 [p[8+j]+p[12+j] for j in range(4)])
+                for k,mass in zip((8,12),masses[2:]):
+                    if mass==0:
+                        energy,x,y,longitudinal = map(Fraction,p[k:k+4])
+                        self.assertLess(abs(energy**2-x**2-y**2-longitudinal**2),
+                                        energy**2/Fraction(10**28))
+        with self.assertRaisesRegex(ValueError,"massless"):
+            null_event([0,0,91.,125.],0.)
 
     def test_no_implicit_pass(self):
         with tempfile.TemporaryDirectory() as tmp:

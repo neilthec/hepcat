@@ -7,6 +7,7 @@ from pathlib import Path
 from match_inverse import match, SOURCES
 from neutrino import cases as nu_cases, match as nu_match
 from match import REGIONS, match as region_match
+from lepton import FIELDS_IN_ORDER, match as lepton_match, scattering
 from audit import complete,compare,latest,check_inputs,pull,weight
 
 FIELDS = ("index process host_job initial_status initial_pb initial_error_pb "
@@ -14,22 +15,30 @@ FIELDS = ("index process host_job initial_status initial_pb initial_error_pb "
           "follow_calls madloop_16_pb follow_pull ch_pull me_pull").split()
 
 
-def review(root,i,region=False,transfer=False):
-    if transfer:
-        legs=list(nu_cases())[i][1]
+def review(root,i,region=False,transfer=False,lepton=False):
+    if lepton:
+        _,legs = scattering(FIELDS_IN_ORDER[i])
+        first_kind, follow_kind, measure = "elastic", "recheck", lepton_match
+    elif transfer:
+        legs = list(nu_cases())[i][1]
+        first_kind, follow_kind, measure = "transfer", "nativecheck", nu_match
+    elif region:
+        legs = list(i)
+        first_kind, follow_kind, measure = "host", "regioncheck", region_match
     else:
-        legs = list(i) if region else SOURCES[i][2:]+SOURCES[i][:2]
-    follow = latest(root,"nativecheck" if transfer else "regioncheck" if region else "follow",i)
+        legs = SOURCES[i][2:]+SOURCES[i][:2]
+        first_kind, follow_kind, measure = "inverse", "follow", match
+    follow = latest(root,follow_kind,i)
     if not follow:
         return None
     if weight(legs)!="loop squared":
         raise ValueError("No independent loop-induced survey for this observable")
-    initial = (nu_match if transfer else region_match if region else match)(root,i)
+    initial = measure(root,i)
     out = dict(index=i,process=initial["process"],host_job=initial["host_job"],
                initial_status=initial["status"],follow_job=follow.parent.name,status="INCOMPLETE")
     if initial["status"]=="INCOMPLETE" or not complete(follow):
         return out
-    h = latest(root,"transfer" if transfer else "host" if region else "inverse",i)
+    h = latest(root,first_kind,i)
     project = check_inputs(h,legs)
     first = check_inputs(h/"native",legs)
     new = check_inputs(follow,legs)
@@ -61,9 +70,13 @@ def review(root,i,region=False,transfer=False):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
-    p.add_argument("--transfer",action="store_true")
+    kind = p.add_mutually_exclusive_group()
+    kind.add_argument("--transfer",action="store_true")
+    kind.add_argument("--lepton",action="store_true")
     args = p.parse_args()
-    if args.transfer:
+    if args.lepton:
+        summaries = [r for i,_ in enumerate(FIELDS_IN_ORDER) if (r:=review(args.root,i,lepton=True))]
+    elif args.transfer:
         summaries = [r for i,_ in enumerate(nu_cases()) if (r:=review(args.root,i,transfer=True))]
     else:
         summaries = [r for i in SOURCES if (r:=review(args.root,i))]
