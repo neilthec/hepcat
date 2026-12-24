@@ -15,12 +15,22 @@ TASKS = [(legs,order) for legs in CASES for order in
          (('QCD','QED') if legs[1].lower() in fks.QUARKS else ('QED',))]
 
 
+def source(legs):
+    a,x,b,_ = legs
+    return a,b,x.lower(),x.upper()
+
+
 def variation(legs,order,first=3):
     if (tuple(legs),order) not in TASKS or first not in (3,4):
         raise ValueError('Expected a neutral boson and a massive charged fermion')
     a,x,b,y = legs
     base = fks.ew.routine(x.lower(),a+b,order)
-    start = base.index('      integer, parameter :: lead=')
+    return assemble(base,legs,first)
+
+
+def assemble(base,legs,first):
+    x = legs[1]
+    start = base.index('      logical flip')+len('      logical flip\n')
     end = base.index('      pa=real(p(:,1)',start)
     decl = base[start:end]+f'      integer, parameter :: first={first}\n'
     decl += '      logical, parameter :: particle='+('.true.' if x.islower() else '.false.')

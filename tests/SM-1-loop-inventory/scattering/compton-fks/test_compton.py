@@ -7,7 +7,10 @@ import subprocess
 import tempfile
 import unittest
 
-from compton import CASES, TASKS, Request, cuts, fks, variation
+from compton import Request, cuts
+from compton_ct import CASES, TASKS, fks, variation
+import g_ct
+import w_ct
 
 
 class Compton(unittest.TestCase):
@@ -24,6 +27,41 @@ class Compton(unittest.TestCase):
             self.assertEqual((req.sectors,req.factor),(2,1))
             self.assertEqual(req.vectors,2 if b=='A' else 1)
             self.assertIn('nph.ne.'+str(int(b=='A')),cuts(legs))
+
+    def test_charged(self):
+        self.assertEqual(len(set(w_ct.CASES)),192)
+        self.assertEqual(Counter(order for _,order in w_ct.TASKS),{'QED':192,'QCD':96})
+        self.assertEqual(sum(a==b for a,_,b,_ in w_ct.CASES),48)
+        for i,(legs,order) in enumerate(w_ct.TASKS):
+            req = Request(i,w_ct)
+            a,x,b,y = legs
+            self.assertIn((b,y,a,x),w_ct.CASES)
+            self.assertEqual(req.factor,2 if x.lower().startswith('n') else 1)
+            self.assertEqual(req.sectors,req.fermions+(legs.count('W+')+legs.count('W-'))*(order=='QED'))
+            self.assertEqual(req.keep_born,order=='QED')
+            w,v,f,g = req.source
+            self.assertEqual(sorted((x.lower(),y.lower())),sorted((f.lower(),g.lower())))
+            self.assertIn((w+v,f),fks.ew.weak_module().channels())
+        with self.assertRaises(ValueError):
+            w_ct.variation(('W+','e','h','Ne'),'QED')
+
+    def test_gluon(self):
+        self.assertEqual(len(set(g_ct.CASES)),48)
+        self.assertEqual(Counter(order for _,order in g_ct.TASKS),{'QED':48,'QCD':48})
+        self.assertEqual(sum(b.startswith('W') for _,_,b,_ in g_ct.CASES),12)
+        for i,(legs,order) in enumerate(g_ct.TASKS):
+            req = Request(i,g_ct)
+            self.assertTrue(req.gluon)
+            self.assertEqual(req.factor,1)
+            self.assertEqual(req.sectors,2+int(order=='QCD' or legs[2].startswith('W')))
+            self.assertEqual(req.fermions,2)
+            self.assertIn('QED=1 QCD=1',req.command)
+            self.assertEqual(req.keep_born,order=='QCD')
+            self.assertEqual(req.beam_map,g_ct.mixed_beams if order=='QCD' else fks.ew_isr.patch)
+            self.assertEqual(legs[0],'G')
+            self.assertNotEqual(legs[2],'G')
+        with self.assertRaises(ValueError):
+            g_ct.variation(('G','u','G','u'),'QCD')
 
     def test_linked_cut(self):
         cut = cuts(('A','e','A','e'))
