@@ -39,9 +39,10 @@ struct leptonic_current::data {
         };
         m1=read(initial);
         m2=read(final);
+        const int sign=initial==sm.particle(initial).antiname?1:-1;
         for (int i:{-1,1}) for (int j:{-1,1}) {
-            const std::array<int,4> h{-1,i,-1,j};
-            amplitudes.emplace(4*(i>0)+(j>0),sew_leptonic_current(sm,initial,final,h));
+            const std::array<int,4> h{sign,i,sign,j};
+            amplitudes.emplace(10*(sign>0)+4*(i>0)+(j>0),sew_leptonic_current(sm,initial,final,h));
         }
     }
 };

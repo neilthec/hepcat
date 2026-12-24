@@ -77,6 +77,13 @@ if(NOT negative MATCHES "LoopPairD" OR NOT current MATCHES "\"d\", *\"U\", *\"s\
     message(FATAL_ERROR "Mismatched negatively charged quark beam")
 endif()
 
+check_run(lepton "${CLI}" "${MODELS}" Ne e nm M --require-crossing
+    --projection leptonic.E.M.+-+-.loop --format mathematica --spinas "${out}/antineutrino")
+file(READ "${out}/antineutrino/integration.json" current)
+if(NOT lepton MATCHES "LoopPairD" OR NOT current MATCHES "\"Ne\", *\"e\", *\"Nm\", *\"m\"")
+    message(FATAL_ERROR "Mismatched antineutrino and lepton beam")
+endif()
+
 # One particle from each pair is a different physical channel.
 execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"
     RESULT_VARIABLE status)

@@ -336,8 +336,12 @@ struct family {
             const auto base = "quarkcurrent." + u->name + "." + v->name + ".-+-+";
             return {order, {base + ".ew.1"}, {base + ".mixed.1", base + ".mixed.8"}};
         }
-        if (u->color == 1 && v->color == 1)
+        if (u->color == 1 && v->color == 1) {
+            if (beams==labels{v->antiname,d->name} || beams==labels{d->name,v->antiname})
+                return {{v->antiname,d->name,u->name,e->antiname},
+                        {"leptonic." + d->antiname + "." + e->antiname + ".+-+-.loop"}};
             return {order, {"leptonic." + e->name + "." + d->name + ".-+-+.loop"}};
+        }
         const auto base = u->color == 1 ? "semileptonic." + e->name + "." + v->name + ".-+-+"
                                         : "semileptonic." + d->antiname + "." + u->antiname + ".+-+-";
         const auto leptons_first = u->color == 1 ? order : labels{v->antiname, d->name, u->name, e->antiname};

@@ -34,8 +34,8 @@ use the momentum order in the export for both programs.
 
 These counts use the unflagged export. The `--check-guard` scan also
 records the `initial_pair` status after requesting `--require-crossing`.
-This adds 24 massive [inverse annihilation](inverse.md) reactions,
-bringing the direct exports to 315, with 1,218 still giving a different
+This adds 30 [inverse annihilation and charged current](inverse.md) reactions,
+bringing the direct exports to 321, with 1,212 still giving a different
 crossing. Runtime `--physical-order` choices for already generated
 infrared-finite hosts are separate from these direct exports.
 

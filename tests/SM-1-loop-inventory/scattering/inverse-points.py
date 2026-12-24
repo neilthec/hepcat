@@ -9,11 +9,13 @@ import sys
 
 from inverse import ROOT, TASKS, request
 
-GROUPS = ('leptons', 'direct', 'partners', 'charged')
+GROUPS = ('leptons', 'direct', 'partners', 'charged', 'currents')
 
 
 def group_index(i):
     mode, task = TASKS[i]
+    if mode=='current':
+        return 'currents'
     if mode=='massive':
         return 'leptons'
     return 'direct' if task[0]=='neutral' else task[0]
@@ -23,13 +25,19 @@ def compare(args, group):
     if group=='leptons':
         cmd = [args.build/'test_sm_charged_pair_full',ROOT/'models','--compare-inverse',
                args.tables/'charged-pair-full-reference',args.tables/'leptons']
+    elif group=='currents':
+        cmd = [args.build/'test_sm_leptonic_current',ROOT/'models',args.tables,'--conjugate']
     else:
         cmd = [args.build/'test_sm_quark_pair',ROOT/'models',args.tables,'inverse-'+group]
     print(' '.join(map(str,cmd)),file=sys.stderr,flush=True)
     done = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
     print(done.stdout,file=sys.stderr,flush=True)
     done.check_returncode()
-    required = {tuple(request(i).legs[::2]):request(i).name
+    def pair(r):
+        if group=='currents':
+            return tuple(f.upper() for f in r.legs[1::2])
+        return tuple(r.legs[::2])
+    required = {pair(request(i)):request(i).name
                 for i in range(len(TASKS)) if group_index(i)==group}
     result = []
     for line in done.stdout.splitlines():
@@ -37,7 +45,7 @@ def compare(args, group):
             continue
         _, _, beam, field, raw, fixed, avg = line.split()
         error = float(raw)
-        if not (math.isfinite(error) and 0<=error<2e-10 and fixed=='64' and avg=='4'):
+        if not (math.isfinite(error) and 0<=error<2e-10 and fixed==('16' if group=='currents' else '64') and avg=='4'):
             raise ValueError('Unexpected inverse grid result '+line)
         result.append(dict(process=required.pop((beam,field)), status='compared',
                            max_scaled_error=error, fixed_spin_count=int(fixed),

@@ -1,4 +1,4 @@
-# Inverse massive annihilation pairs
+# Inverse annihilation and negative charged currents
 
 Three charged-lepton and fifteen neutral quark reactions have both an incoming
 and an outgoing massive fermion-antifermion pair of distinct flavors.
@@ -14,6 +14,14 @@ Specify $d_i\bar u_i\to d_j\bar u_j$ with $i\ne j$ by choosing the two
 incident particles in this order. For example, use `d U S c` with
 `--require-crossing` for `d U -> s C`. Both weak transitions, the
 external spinors and the real radiation are evaluated in that order.
+
+The last six reactions pair an antineutrino with a charged lepton.
+For example, `Ne e nm M` selects `Ne e -> Nm m`. The independent
+reference evaluates both charged currents before restoring the external
+leg order. Only the positive-helicity antineutrinos contribute. The
+physical spin average divides by two. The native MadGraph process
+includes both incoming spins in its flux, so the comparison multiplies
+that native result by two after checking its averaging convention.
 
 ## A single reaction
 
@@ -63,10 +71,14 @@ $M_Z$ and $2 M_Z$. The three programs below use separate inputs.
   Initial-state averages divide by 4 for charged leptons or 36 for quarks.
 
 ~~~sh
-cmake --build "$b" --target test_sm_charged_pair_full test_sm_quark_pair
+cmake --build "$b" --target test_sm_charged_pair_full test_sm_quark_pair test_sm_leptonic_current
 checks="$PWD/tests/checks"
 python3 -B "$d/inverse-reference.py" "$LIBS" "$out"
-mkdir -p "$out"/{leptons,quark-pair-madloop}
+mkdir -p "$out"/{leptons,quark-pair-madloop,leptonic-current-reference,leptonic-current-madloop}
+python3 -B "$checks/leptonic-current-reference/leptons.py" "$LIBS" \
+    "$out/leptonic-current-reference/reference.csv" --conjugate
+(cd "$out/leptonic-current-madloop" && python3 -B "$checks/leptonic-current-madloop/charged_current.py" \
+    "$MG5" "$UFO" --conjugate)
 (cd "$out/leptons" && python3 -B "$checks/charged-pair-full-madloop/currents.py" \
     "$MG5" "$UFO" --inverse)
 (cd "$out/quark-pair-madloop" && python3 -B "$checks/quark-pair-madloop/quark_pairs.py" \
@@ -77,12 +89,14 @@ python3 -B "$d/inverse-points.py" --build "$b" --tables "$out" > "$out/points.ts
 
 The [point driver](inverse-points.py) runs both C++ tests and reports
 the largest scaled discrepancy for each process. To run one group,
-select `--group leptons`, `--group partners`, `--group direct` or `--group charged`.
-Each process requires 64 fixed-spin records and four spin averages.
+select `--group leptons`, `--group partners`, `--group direct`, `--group charged` or `--group currents`.
+Each process requires four spin averages and either 16 fixed-spin records
+with two antineutrinos or 64 with four massive legs.
 The counterterm test separately compiles and checks the local
 variations over three scales for quarks and two scales for leptons.
 
-The charged-lepton comparison requires 192 fixed spins and 12 averages.
+The six negative lepton currents contribute 96 fixed spins and 24 averages.
+The charged-lepton annihilation comparison requires 192 fixed spins and 12 averages.
 The quark comparison requires 8,064 signed color and coupling projections,
 1,344 fixed-spin interferences resolved by coupling power and 84 averages.
 
@@ -111,7 +125,7 @@ python3 -B "$d/inverse.py" report --work "$out/native" \
   --records "$out/hosts" --output "$out/summary"
 ~~~
 
-Repeat both integrations for each index from 0 to 23. Use a higher
+Repeat both integrations for each index from 0 to 29. Use a higher
 numeric run directory for a new native attempt. The audit takes the
 latest for each index, verifies the subprocess and cuts, and retains
 the estimated errors and MadLoop status counts. Add `--require-complete`

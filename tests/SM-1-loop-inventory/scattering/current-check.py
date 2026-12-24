@@ -11,7 +11,7 @@ import tempfile
 from current_ct import TASKS, HERE, routine, terms
 
 
-def check(folder, task, first):
+def check(folder, task, first, tables=None):
     kind, legs, order = task
     source, program = folder/'check.f', folder/'check'
     source.write_text("""      program check
@@ -35,13 +35,15 @@ def check(folder, task, first):
         prefix = 'ew-' if order=='QED' else 'qcd-'
         labels = ('w','up','down')
     elif kind=='leptonic':
-        beam,field = b.lower(),d.lower()
+        beam,field = b.swapcase(),d.swapcase()
         prefix,labels = '',('w','scalar')
     elif kind=='elastic':
         beam,field,prefix,labels = a,c,'',('ct',)
     else:
         beam,field,prefix,labels = a,c,'charged-',('s','t','scalar')
     path = HERE.parents[1]/'checks'/(kind+('-current' if kind.endswith('leptonic') else '-pair')+'-madloop')
+    if tables is not None:
+        path = tables
     def rows(name):
         with (path/(prefix+name+'.csv')).open() as f:
             for row in csv.DictReader(f):

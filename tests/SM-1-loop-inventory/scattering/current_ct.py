@@ -25,9 +25,15 @@ TASKS = [(kind, legs, order) for kind, legs in reactions()
          for order in (('QCD','QED') if kind=='semileptonic' else ('QED',))]
 
 
+def negative_currents():
+    for kind, (a,b,c,d), order in TASKS:
+        if kind=='leptonic':
+            yield kind, (a.capitalize(), b.lower(), c.capitalize(), d.lower()), order
+
+
 def routine(kind, legs, order, first=3):
     """Return a fixed-form os_ew_shift(p,mu2,bt,ct) for spin-averaged Born and local interference."""
-    if (kind, legs, order) not in TASKS:
+    if (kind, legs, order) not in TASKS and (kind, legs, order) not in negative_currents():
         raise ValueError('Unsupported channel or order')
     weak = terms.weak
     qcd = order=='QCD'

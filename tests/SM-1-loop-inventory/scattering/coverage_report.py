@@ -115,10 +115,16 @@ def inverse_points(items, rows):
     for r in rows:
         d = items[identity(r['process'])]
         check(d['category']=='other crossing' and d['point']=='pending', 'Repeated inverse result')
-        check(r['status']=='compared' and int(r['fixed_spin_count'])==64 and
+        # Four angular/scale samples with exactly one physical helicity
+        # for each massless chiral neutrino, two for each massive fermion.
+        labels=d['family'].split()
+        check(all(t.lower() in ('ne','nm','nl',*'emludcstb') and t!='G' for t in labels),
+              'Expected four fermions')
+        count=4*math.prod(1 if t.lower() in ('ne','nm','nl') else 2 for t in labels)
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==count and
               int(r['average_count'])==4 and 0<=float(r['max_scaled_error'])<2e-10,
               'Invalid inverse comparison')
-        d.update(point='compared', fixed_spin_count=64, average_count=4)
+        d.update(point='compared', fixed_spin_count=count, average_count=4, max_scaled_error=r['max_scaled_error'])
 
 
 def rates(d, r, left, right):
@@ -132,6 +138,8 @@ def rates(d, r, left, right):
             err = r[('ch' if label=='CH' else 'me')+'_error_pb']
         check(isfinite(float(val)) and 0 < float(err) < float('inf'), 'Invalid host estimate')
         d[label+'_error_pb'] = err
+        if r.get(source+'_calls'):
+            d[label+'_calls']=int(r[source+'_calls'])
     for col in ('native_pb','native_error_pb','madloop_16_pb','confirm_pb','confirm_error_pb'):
         if r.get(col):
             check(isfinite(float(r[col])), 'Invalid reference estimate')
@@ -161,10 +169,13 @@ def add_finite(items, rows, extra=False):
         rates(d,r,*(['ch','me'] if extra else ['n_calchep','madevent']))
         error = r.get('max_point_relative' if extra else 'max_relative_diff')
         if error:
+            d['max_point_relative']=error
             d['point'] = 'compared' if 0<=float(error)<=1e-7 and 'POINT_REVIEW' not in mark else 'review'
+        if r.get('native_calls'):
+            d['native_calls']=int(r['native_calls'])
         if 'native_pb' in d:
             d['reference']='MG5 loop squared'
-        elif 'madloop_16_pb' in d:
+        elif 'madloop_16_pb' in d and weight(d['family'].split())!='loop squared':
             d['reference']='MadLoop quadrature'
         if mark=='PASS':
             check(d['family'] not in NULLS, 'Expected a null grid')
@@ -199,6 +210,39 @@ def add_fks(items, rows):
                       rel_tol=1e-9,abs_tol=1e-10), 'Review '+r['process'])
 
 
+def review_repeat(items, rows, native=False):
+    # Retain the survey draw. A more precise follow-up can only address
+    # an integration outlier, never a point mismatch or a missing sample.
+    for r in rows:
+        d=items[identity(r['process'])]
+        if r['status'] not in ('compared','FOLLOWUP_AGREES'):
+            continue
+        if native:
+            check(d['notes']=='RATE_REVIEW' and r['initial_status']=='RATE_REVIEW'
+                  and d['reference']=='MG5 loop squared' and
+                  int(r['follow_calls'])>d['native_calls'] and
+                  float(d['native_pb'])==float(r['initial_pb']) and
+                  float(d['native_error_pb'])==float(r['initial_error_pb']) and
+                  0<float(r['follow_error_pb'])<float(r['initial_error_pb']),
+                  'Different initial or repeat survey')
+            check(max(abs(float(r[k])) for k in ('follow_pull','ch_pull','me_pull'))<=4,
+                  'Inconsistent native confirmation')
+            d.update(confirm_pb=r['follow_pb'],confirm_error_pb=r['follow_error_pb'])
+        else:
+            check(d['reference']=='MadFKS' and d['integrated']=='review' and
+                  all(float(d[k])==float(r[k]) for k in ('native_pb','native_error_pb')),
+                  'Different MadFKS estimate')
+            follow={identity(r['process']):dict(category=d['category'],reference='')}
+            add_fks(follow,[r])
+            values=next(iter(follow.values()))
+            for host in ('CH','ME'):
+                check(values[host+'_calls']>d[host+'_calls'], 'Insufficient repeat statistics')
+                for k in ('_pb','_error_pb','_pull','_calls'):
+                    d[host+'_repeat'+k]=values[host+k]
+        check(d['point']=='compared' and d['integrated']=='review','Missing original review')
+        d.update(integrated='compared',notes='Initial rate flagged. Higher statistics agree.')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('inventory',type=Path)
@@ -208,6 +252,8 @@ def main():
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
+    p.add_argument('--madfks-repeat',type=Path,action='append',default=[])
+    p.add_argument('--native-repeat',type=Path,action='append',default=[])
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--require-complete',choices=('families','crossings'))
     a=p.parse_args()
@@ -241,6 +287,10 @@ def main():
         inverse_points(items,table(path))
     for path in a.madfks:
         add_fks(items,table(path))
+    for path in a.madfks_repeat:
+        review_repeat(items,table(path))
+    for path in a.native_repeat:
+        review_repeat(items,table(path),native=True)
     summary = Counter()
     with a.output.open('w') as stream:
         w=csv.DictWriter(stream,fieldnames=dict.fromkeys(k for d in items.values() for k in d),

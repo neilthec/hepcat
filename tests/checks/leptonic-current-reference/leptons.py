@@ -167,15 +167,27 @@ def amplitude(initial,final,box,energy,scale):
     return tree,total
 
 
-def generate(folder,path):
+def generate(folder,path,conjugate=False):
+    if conjugate:
+        # Generate both open lines directly in particle, antiparticle
+        # order. The charged particle is now first on each line.
+        sys.path.insert(0,str(here.parent/'semileptonic-current-reference'))
+        import semileptons as negative
+        def states_for(name,E,x):
+            return negative.States(name.upper(),E,x,True)
+        def project(*args):
+            return negative.vertex(*args)[:2]
+        evaluate_boxes = negative.boxes
+    else:
+        states_for,project,evaluate_boxes = States,vertex,boxes
     rows,checks,previous = [],[],{}
     for scale in (1,2):
         _,tensor = ex.integrals(folder/"ew-weak-lower-reference.so",scale)
         tasks = []
         for (i,j),(E,x) in product(families,grid):
-            a,b = States(i,E,1.),States(j,E,x)
-            box = boxes(tensor,a,b,E,False)
-            repeat = boxes(tensor,a,b,E,True)
+            a,b = states_for(i,E,1.),states_for(j,E,x)
+            box = evaluate_boxes(tensor,a,b,E,False)
+            repeat = evaluate_boxes(tensor,a,b,E,True)
             tasks.append((a,b,box,abs(box-repeat).max(),E,x))
         library = folder/"ew-ww-current-reference.so"
         tensor = ww.tensors(library)
@@ -187,9 +199,9 @@ def generate(folder,path):
                 raise ArithmeticError("Expected binary128 COLLIER")
         @lru_cache(None)
         def current(name,incident,E,x):
-            states = States(name,E,x)
-            A,B = vertex(tensor,states,incident,E,scale,False)
-            C,D = vertex(tensor,states,incident,E,scale,True)
+            states = states_for(name,E,x)
+            A,B = project(tensor,states,incident,E,scale,False)
+            C,D = project(tensor,states,incident,E,scale,True)
             np.testing.assert_allclose([*A,*B[1]],[*C,*D[1]],rtol=1.e-11,atol=1.e-11)
             return A,B
 
@@ -197,14 +209,18 @@ def generate(folder,path):
             i,j = a.field,b.field
             initial = current(i,True,E,1.)
             final = current(j,False,E,x)
-            B,(uv,finite,ir) = amplitude(initial,final,box,E,scale)
+            raw = amplitude(initial,final,box,E,scale)
+            if conjugate:
+                # Return the physical neutrino-first convention only after integration.
+                raw = [v.swapaxes(-1,-2).swapaxes(-3,-4) for v in raw]
+            B,(uv,finite,ir) = raw
             norm = np.linalg.norm(B)
             if not norm or not np.isfinite([B,uv,ir,finite]).all():
                 raise ValueError("Invalid amplitude")
-            r = ww.dot(a.q,b.q)/(a.mass*b.mass)
+            r = (ww.dot(a.p,b.p)/(a.mass[0]*b.mass[0]) if conjugate else ww.dot(a.q,b.q)/(a.mass*b.mass))
             soft = 2*ww.C*ww.e**2*(acosh(r)/sqrt(1-1/r**2)-1)
             off = np.ones(B.shape,bool)
-            off[0,:,0,:] = False
+            off[int(conjugate),:,int(conjugate),:] = False
             inactive = max(abs(A[off]).max() for A in [B,uv,ir,finite])
             key = i,j,E
             delta = 0. if scale==1 else abs(finite-previous[key]-log(4)*ir).max()
@@ -232,5 +248,6 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument('--conjugate', action='store_true')
     args = parser.parse_args()
-    generate(args.folder,args.output)
+    generate(args.folder,args.output,args.conjugate)

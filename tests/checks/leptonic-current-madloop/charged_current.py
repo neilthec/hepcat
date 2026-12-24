@@ -24,10 +24,14 @@ import scalar as hhhh
 NAME = 'current'
 
 
-def generate(mg,ufo):
+def reaction(name):
+    return 've~ e- > vm~ mu-' if name=='conjugate' else 've e+ > vm mu+'
+
+
+def generate(mg,ufo,name=NAME):
     decays.prepare(mg.resolve(),ufo.resolve())
-    physical.pair.generate(NAME,['import model FullDecays-full',
-        'generate ve e+ > vm mu+ QED=2 QCD=0 [virt=QED]'])
+    physical.pair.generate(name,['import model FullDecays-full',
+        'generate '+reaction(name)+' QED=2 QCD=0 [virt=QED]'])
 
 
 def compile_probe(name):
@@ -36,7 +40,7 @@ def compile_probe(name):
         raise ValueError('Unexpected MadLoop content in '+name)
     folder, = Path(name,'SubProcesses').glob('P*_*')
     source = (folder/'loop_matrix.f').read_text()
-    if ('Process: ve e+ > vm mu+ ' not in source
+    if ('Process: '+reaction(name)+' ' not in source
             or not re.search(r'DATA IDEN/\s*4/',source)
             or not re.search(r'NCOMB\s*=\s*16\b',source)):
         raise ValueError('Unexpected process or spin count in '+name)
@@ -118,7 +122,8 @@ def scan(name,folder,beam,field,scale,phase,variant):
             if abs(fsum(fixed)/4-avg)>1.e-10*rows[()][0]:
                 raise ValueError('Inconsistent spin sum')
         for h in list(rows):
-            if h and (h[0]!=-1 or h[2]!=-1):
+            sign = 1 if name=='conjugate' else -1
+            if h and (h[0]!=sign or h[2]!=sign):
                 if max(map(abs,rows.pop(h)))>1.e-25*rows[()][0]:
                     raise ValueError('Nonzero sterile state in '+str(raw))
         rows[()] = tuple(2*a for a in rows[()])
@@ -199,28 +204,28 @@ def combine(name,folder,beam,field,scale,variant):
 
 
 def run(args):
+    name = 'conjugate' if args.conjugate else NAME
     if not (args.reuse or args.replay):
-        generate(args.mg,args.ufo)
+        generate(args.mg,args.ufo,name)
     fixed = 'h1 h2 h3 h4 '
     key = 'beam field energy cosine mu '
     result = 'born ir_re ir_im re im'
     files = ['averaged','helicity','native-averaged','native-helicity','subtractions']
     with ExitStack() as stack:
         writers = {}
-        for name in files:
-            out = csv.writer(stack.enter_context(open(name+'.csv','w')),lineterminator='\n')
-            header = key+(fixed if 'averaged' not in name else '')
-            if name=='subtractions':
+        for stem in files:
+            out = csv.writer(stack.enter_context(open(stem+'.csv','w')),lineterminator='\n')
+            header = key+(fixed if 'averaged' not in stem else '')
+            if stem=='subtractions':
                 header += 'bare_pole bare_re bare_im w_pole w_re scalar_pole scalar_re'
             else:
                 header += result
             out.writerow(header.split())
-            writers[name] = out
+            writers[stem] = out
         worst = {k:0. for k in ('scale','native')}
         diagnostic = csv.writer(stack.enter_context(open('pole-checks.csv','w')),lineterminator='\n')
         diagnostic.writerow((key+'shell_error native_error native_status').split())
         physical_count = native_failures = 0
-        name = NAME
         if args.replay:
             folder = None
         elif args.reuse:
@@ -228,6 +233,7 @@ def run(args):
         else:
             folder = compile_probe(name)
         for beam,field in permutations('eml',2):
+            labels = [beam.upper(), field.upper()] if args.conjugate else [beam, field]
             base = {}
             for scale in (1,2):
                 mu = physical.inputs()['MU_R']*scale
@@ -243,7 +249,7 @@ def run(args):
                         raise ArithmeticError('Unexpected massive pole')
                     failed = unmatched>1.e-11
                     native_failures += failed
-                    diagnostic.writerow([beam,field,*point,mu,primary,unmatched,'FAIL' if failed else 'PASS'])
+                    diagnostic.writerow([*labels,*point,mu,primary,unmatched,'FAIL' if failed else 'PASS'])
                     for h,row in table.items():
                         values = row[:5]
                         raw = native[point][h][:5]
@@ -257,7 +263,7 @@ def run(args):
                         worst['native'] = max(worst['native'],max(
                             abs(a-b) for a,b in zip(values,raw))/norm)
                         stem = 'helicity' if h else 'averaged'
-                        head = [beam,field,*point,mu,*h]
+                        head = [*labels,*point,mu,*h]
                         writers[stem].writerow(head+list(values))
                         writers['native-'+stem].writerow(head+list(raw))
                         if h:
@@ -273,6 +279,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mg',type=Path)
     parser.add_argument('ufo',type=Path)
+    parser.add_argument('--conjugate', action='store_true',help='Generate antineutrino and lepton currents')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--reuse',action='store_true',help='reuse compiled probes')
     group.add_argument('--replay',action='store_true',help='recover from saved logs')

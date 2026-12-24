@@ -7,7 +7,8 @@ namespace hepcat::sm_loop {
 
 // Distinct doublets, physical order nu_i, anti-lepton_i, nu_j,
 // anti-lepton_j. Use the model's charged particle names for i and j.
-// The scattering angle is that between the two neutrinos.
+// Using both anti-names selects anti-neutrino and lepton on both sides.
+// The scattering angle is that between the two neutral particles.
 struct leptonic_current_expression {
     amp_expression born,loop;
 };
@@ -22,7 +23,7 @@ struct leptonic_current_result {
     std::array<spin,16> amplitudes{};
     spin helicity(std::array<int,4>) const;
     long double born{};
-    ct_value virt{}; // 2 B*V averaged over just the initial antilepton
+    ct_value virt{}; // 2 B*V averaged over the incoming charged spin
 };
 
 // Keep the elementary model alive. The spin projections use exact

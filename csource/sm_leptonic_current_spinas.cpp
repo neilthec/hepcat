@@ -68,14 +68,17 @@ int main(int argc,char** argv) try {
     leptonic_current_project::process pair(sm,i,j);
     pair.set_kinematics(E*E,z);
     const auto v=pair.result().virt;
-    const auto h=pair.amp({-1,1,-1,1});
-    std::cout<<std::setprecision(16)<<"Neutrino and antilepton, "<<i<<" -> "<<j
+    const bool negative=i==sm.particle(i).antiname;
+    const int s=negative?1:-1;
+    const auto h=pair.amp({s,-s,s,-s});
+    std::cout<<std::setprecision(16)
+             <<(negative?"Antineutrino and lepton, ":"Neutrino and antilepton, ")<<i<<" -> "<<j
              <<" doublet at "<<E<<" GeV, cos(theta) "<<z<<'\n'
              <<"Born square                 "<<pair.amp2()<<'\n'
              <<"Virtual EW correction, 2 B*V\n"
              <<"  Single infrared pole      "<<v.ir<<'\n'
              <<"  Finite part               "<<v.finite<<'\n'
-             <<"Fixed -+-+ finite amplitude "<<h.loop.finite<<'\n'
+             <<"Fixed "<<(negative?"+-+-":"-+-+")<<" finite amplitude "<<h.loop.finite<<'\n'
              <<"A cross section also requires real photon emission.\n";
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 )cpp";
@@ -89,14 +92,16 @@ void write_leptonic_current_spinas(const model& sm,const std::filesystem::path& 
     auto charged=[](const auto& p){return p.spin2==1 && p.color==1 && p.mass!="0";};
     for (const auto& f:sm.particles()) if (charged(f))
         for (const auto& g:sm.particles()) if (charged(g) && f.name!=g.name)
-            for (int i:{-1,1}) for (int j:{-1,1}) {
-                const std::array<int,4> h{-1,i,-1,j};
-                std::string key=f.name+"."+g.name+".";
+            for (int s:{-1,1}) for (int i:{-1,1}) for (int j:{-1,1}) {
+                const std::array<int,4> h{s,i,s,j};
+                const auto& a=s<0?f.name:f.antiname;
+                const auto& b=s<0?g.name:g.antiname;
+                std::string key=a+"."+b+".";
                 for (int sign:h) key+=sign>0?'p':'m';
-                const auto x=sew_leptonic_current(sm,f.name,g.name,h);
+                const auto x=sew_leptonic_current(sm,a,b,h);
                 linked::formula(dir,key+".born",x.born);
                 linked::formula(dir,key+".loop",x.loop);
-                index<<f.name<<'\t'<<g.name;
+                index<<a<<'\t'<<b;
                 for (int sign:h) index<<'\t'<<sign;
                 index<<'\t'<<key<<'\n';
             }

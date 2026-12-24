@@ -6,6 +6,15 @@ particles in model 1, for example `e` and `m` for an incident positron
 and outgoing antimuon. Neutrinos have helicity $-1/2$. Both helicities
 of each massive antilepton contribute. This gives 24 complex amplitudes.
 
+Using both antiparticle names, such as `E` and `M`, gives a further
+24 spin amplitudes for $\bar\nu_i\ell_i^-\to\bar\nu_j\ell_j^-$.
+The two antineutrinos have helicity $+1/2$. On each open line the
+charged particle now precedes the neutral antiparticle, which reverses
+the charged links at the two ends. Orient both lines this way before
+contraction. The scattering angle is unchanged because both three-momenta
+defining it reverse. The result is returned with the neutral legs first
+in each pair, in the same order as the positive current.
+
 ## Sewing two different lepton doublets
 
 Take $p_1$ and $p_2$ incoming, $p_3$ and $p_4$ outgoing. In their
@@ -70,20 +79,22 @@ with `HEPCAT_SM_PAIR=ON` and `SPINAS_ROOT` to the SPINAS source tree.
 ```sh
 "$build/hepcat-loop-formulas" models sm leptonic.e.m.-+-+.loop mathematica
 "$build/hepcat-loop-formulas" models sm leptonic.e.m.----.loop latex
+"$build/hepcat-loop-formulas" models sm leptonic.E.M.+-+-.loop latex
 dir=tests/results/leptonic-current
 "$build/hepcat-sm-loop" models leptonic-current --spinas "$dir"
 cmake -S "$dir" -B "$dir/build" -DHEPCAT_BUILD="$build" -DSPINAS_ROOT="$SPINAS_ROOT"
 cmake --build "$dir/build"
 "$dir/build/pair-run" models e m 500 0.4
+"$dir/build/pair-run" models E M 500 0.4
 ctest --test-dir "$build" -R 'sm_leptonic_current|sm_pair_exchange' --output-on-failure
 ```
 
-The export writes 24 pairs of Born and loop formulas in Mathematica
+The export writes 48 pairs of Born and loop formulas in Mathematica
 and LaTeX. Its linked SPINAS process accepts four momenta in physical
 order or `set_kinematics(s,z)`. It evaluates the symbolic projections
 through HEPCAT and the same tensor integrals. `amp(h)` returns a
 signed Born and the complex loop coefficients. `amp2()` averages the
-Born square over the two initial antilepton spins. `result().virt`
+Born square over the two incoming charged-lepton spins. `result().virt`
 uses the same average of $2B^*V$. Widths vanish. Avoid the pole and
 the exact forward and backward directions.
 
@@ -105,5 +116,7 @@ $$
 $$
 
 The pole remains in the virtual result. Real radiation is required for
-a cross section. Other crossings, including the leptonic decays, are
-outside this comparison.
+a cross section. For example, `hepcat-loop models Ne e nm M --require-crossing
+--spinas tests/results/negative-muon` selects the antineutrino and
+electron beams. See the [integrated comparisons](../../tests/SM-1-loop-inventory/scattering/inverse.md).
+Leptonic decays are outside this comparison.

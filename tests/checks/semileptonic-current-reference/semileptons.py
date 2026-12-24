@@ -46,7 +46,8 @@ def exchanges(beam,final):
         for name,near in product(names,(True,False)):
             X,Y = ("W",name) if order else (name,"W")
             mf = final.mass[order if near else 1-order]
-            yield X,Y,near,mi,mf
+            if mf or name=="Z":
+                yield X,Y,near,mi,mf
 
 
 def boxes(tensor,beam,final,energy,reverse):
@@ -100,7 +101,7 @@ def vertex(tensor,states,incident,energy,scale,rotate):
                   for axis in axes.vectors])*ww.gw
     V = ch.two_fermions(tensor,"W",energy,"Z",left,left,pair,axes.vectors,right)
     Q = np.zeros_like(V)
-    if not incident:
+    if not incident and all(states.mass):
         V += ch.two_fermions(tensor,"W",energy,"h",left,left,pair,axes.vectors,right)
         photon = ch.two_fermions(tensor,"W",energy,"A",left,left,pair,axes.vectors,right)
         V += photon

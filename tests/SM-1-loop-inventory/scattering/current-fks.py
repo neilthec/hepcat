@@ -27,11 +27,11 @@ def ordering(folder, legs):
 
 
 class Request(report.Request):
-    def __init__(self,index):
+    def __init__(self,index,task=None):
         self.project_pair=fks.ew_isr.project_pair
         self.stable_soft=fks.ew_isr.stable_soft
         self.mode,self.index,self.cut='current',index,'veto'
-        self.kind,self.legs,self.order=TASKS[index]
+        self.kind,self.legs,self.order=TASKS[index] if task is None else task
         self.command=fks.command(self.legs,self.order)
         self.name=' '.join(self.legs[:2])+' -> '+' '.join(self.legs[2:])
         self.keep_born=self.kind!='semileptonic' or self.order=='QCD'
@@ -58,21 +58,21 @@ class Request(report.Request):
                 raise ValueError('Missing or extraneous FKS sectors')
         if (proc/'matrix_1.f').read_text().count('CALL EXT_FFV1_')!=self.sectors:
             raise ValueError('Missing stable radiation pole')
-        ct=routine(*TASKS[self.index],slots[2])
+        ct=routine(self.kind,self.legs,self.order,slots[2])
         if ct not in (folder/'SubProcesses/BinothLHA.f').read_text():
             raise ValueError('Mismatched local variation')
 
 
-def audit(index,work):
-    req=Request(index)
+def audit(index,work,task=None):
+    req=Request(index,task)
     row=report.audit.audit(work,req)
     row.update(index=index,spin_factor=req.factor)
     print(json.dumps(row),flush=True)
     (work/'result.json').write_text(json.dumps(row,indent=2)+'\n')
 
 
-def run(args):
-    req = Request(args.index)
+def run(args,task=None):
+    req = Request(args.index,task)
     kind, legs, order = req.kind, req.legs, req.order
     folder = Path('ref'+str(args.index))
     ufo = args.ufo.resolve(strict=True)
@@ -100,7 +100,7 @@ def run(args):
     fks.native.mg.check(fks.native.mg.integrate(folder),'Native integration failed')
     fks.check_measurement(folder,cut)
     print(next((folder/'Events').glob('run_*/res_1.txt')).read_text(),flush=True)
-    audit(args.index,Path.cwd())
+    audit(args.index,Path.cwd(),task)
 
 
 if __name__=='__main__':

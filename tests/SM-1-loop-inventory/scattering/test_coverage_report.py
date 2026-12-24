@@ -64,6 +64,29 @@ class Evidence(unittest.TestCase):
         cov.add_finite(items,[dict(sample,native_pb='1',native_error_pb='.1',native_calls='800')])
         self.assertEqual(items[cov.identity(label)]['integrated'],'compared')
 
+    def test_chiral_spins(self):
+        name='Ne e -> Nm m'
+        items=item(name,'other crossing')
+        row=dict(process=name,status='compared',fixed_spin_count=16,
+                 average_count=4,max_scaled_error='1e-11')
+        with self.assertRaises(ValueError):
+            cov.inverse_points(items,[dict(row,fixed_spin_count=64)])
+        cov.inverse_points(items,[row])
+        self.assertEqual(items[cov.identity(name)]['fixed_spin_count'],16)
+
+    def test_keep_initial_estimate(self):
+        initial=dict(self.rate,n_calchep_pb=10,status='review')
+        cov.add_fks(self.items,[initial])
+        d=self.items[cov.identity(self.name)]
+        d['point']='compared'
+        with self.assertRaises(ValueError):
+            cov.review_repeat(self.items,[self.rate])
+        repeat=dict(self.rate,n_calchep_calls=500,MadEvent_calls=2000)
+        cov.review_repeat(self.items,[repeat])
+        self.assertEqual(d['integrated'],'compared')
+        self.assertEqual(d['CH_pb'],10)
+        self.assertEqual(d['CH_repeat_pb'],'8')
+
     def test_zero_has_no_rate(self):
         name='A A -> A h'
         probe=dict(process=name,status='ZERO_CHECK',max_square_diff='1e-37')
