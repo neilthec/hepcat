@@ -20,6 +20,20 @@ class Evidence(unittest.TestCase):
                          n_calchep_pull='2',MadEvent_pb='7',MadEvent_error_pb='0.2',
                          MadEvent_pull='0',MadEvent_calls='31')
 
+    def test_precision_uses_repeats_and_preserves_negative_rates(self):
+        d = dict(integrated='compared', native_pb='-2', native_error_pb=.5,
+                 confirm_pb='-2.5', confirm_error_pb=.25, CH_error_pb=.75,
+                 ME_error_pb=1., ME_repeat_error_pb=.125)
+        cov.survey_precision(d)
+        self.assertEqual(d['native_error_over_reference'],.1)
+        self.assertEqual(d['CH_error_over_reference'],.3)
+        self.assertEqual(d['ME_error_over_reference'],.05)
+        self.assertEqual(d['native_pb'],'-2')
+        for state,ref in [('pending',5),('compared',0)]:
+            d = dict(integrated=state, madloop_16_pb=str(ref), CH_error_pb=.1)
+            cov.survey_precision(d)
+            self.assertNotIn('CH_error_over_reference',d)
+
     def test_finite_supplement_requires_matched_stable_survey(self):
         name = 'h ne -> h ne'
         def original():

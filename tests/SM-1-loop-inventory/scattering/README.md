@@ -132,6 +132,14 @@ remain visible and are outside the physical reaction count.
 
 Use `--require-complete families` for the 297 primary reactions or
 `--require-complete crossings` for all 1,553 physical beam choices.
+The `CH_error_over_reference` and `ME_error_over_reference` columns
+give the reported one-standard-error uncertainty divided by the
+absolute reference rate. A value of 0.2 means a 20% uncertainty on
+that scale. A compatible result can still have poor precision. The
+columns use a verified repeat when present and stay blank for a zero
+reference. `native_error_over_reference` applies to native Monte
+Carlo results. An angular quadrature has no Monte Carlo sampling error.
+
 Either option returns an error for incomplete coverage after saving
 the report. To produce an empty checklist, omit all numerical inputs.
 

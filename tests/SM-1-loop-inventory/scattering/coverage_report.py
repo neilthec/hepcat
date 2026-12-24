@@ -617,6 +617,23 @@ def review_repeat(items, rows, native=False):
         d.update(integrated='compared',notes='Initial rate flagged. Higher statistics agree.')
 
 
+def survey_precision(d):
+    """Show how well resolved an agreement is without changing the pass criteria."""
+    if d['integrated'] not in ('compared','review'):
+        return
+    ref = d.get('confirm_pb') or d.get('native_pb') or d.get('madloop_16_pb')
+    if not ref or not float(ref):
+        return
+    scale = abs(float(ref))
+    for term in ('CH','ME'):
+        error = d.get(term+'_repeat_error_pb') or d.get(term+'_error_pb')
+        if error:
+            d[term+'_error_over_reference'] = float(error)/scale
+    error = d.get('confirm_error_pb') or d.get('native_error_pb')
+    if error:
+        d['native_error_over_reference'] = float(error)/scale
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('inventory',type=Path)
@@ -710,6 +727,8 @@ def main():
         review_repeat(items,table(path),native=True)
     for path in a.finite_supplement:
         add_supplement(items,table(path))
+    for d in items.values():
+        survey_precision(d)
     summary = Counter()
     with a.output.open('w') as stream:
         w=csv.DictWriter(stream,fieldnames=dict.fromkeys(k for d in items.values() for k in d),
