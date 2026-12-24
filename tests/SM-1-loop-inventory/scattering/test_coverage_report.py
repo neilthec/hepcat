@@ -1,0 +1,82 @@
+"""A public export is neither a point comparison nor an integrated rate."""
+import unittest
+
+import coverage_report as cov
+
+
+def item(name,category):
+    legs = name.replace(' -> ',' ').split()
+    return {cov.key(legs):dict(family=' '.join(sorted(cov.crossed(legs))),
+                               point='pending', integrated='pending',
+                               reference='',category=category)}
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        self.name = 'e E -> m M'
+        self.items = item(self.name, 'inclusive')
+        self.rate = dict(process=self.name,status='compared',native_pb='7',native_error_pb='0.4',
+                         n_calchep_pb='8',n_calchep_error_pb='0.3',n_calchep_calls='20',
+                         n_calchep_pull='2',MadEvent_pb='7',MadEvent_error_pb='0.2',
+                         MadEvent_pull='0',MadEvent_calls='31')
+
+    def test_inventory(self):
+        counts = cov.Counter(group for name,group in cov.index().values())
+        self.assertEqual(counts, dict(inclusive=45,radiation=197,zero=6,finite=49))
+        self.assertEqual(sum(cov.weight(f.split())=='loop squared'
+                             for f,(_,k) in cov.index().items() if k=='finite'),34)
+
+    def test_point_and_reaction_are_separate(self):
+        inv = 'm M -> e E'
+        self.items.update(item(inv,'other crossing'))
+        cov.add_fks(self.items,[dict(self.rate,process='E e -> M m')])
+        d=self.items[cov.identity(self.name)]
+        self.assertEqual(d['point'],'pending')
+        self.assertEqual(d['integrated'],'compared')
+        self.assertEqual(self.items[cov.identity(inv)]['integrated'],'pending')
+        with self.assertRaises(ValueError):
+            cov.add_fks(self.items,[self.rate])
+
+    def test_no_pass_without_audited_rates(self):
+        for update in [dict(MadEvent_pb=''),dict(n_calchep_error_pb='0'),
+                       dict(native_pb='nan'),dict(n_calchep_pull='0'),
+                       dict(MadEvent_calls='0'),dict(n_calchep_pb='20')]:
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                cov.add_fks(item(self.name,'inclusive'), [dict(self.rate,**update)])
+
+    def test_no_implicit_inverse_points(self):
+        row=dict(process='m M -> e E',status='compared',fixed_spin_count='64',
+                 average_count='4',max_scaled_error='1e-14')
+        items=item(row['process'],'other crossing')
+        with self.assertRaises(ValueError):
+            cov.inverse_points(items,[dict(row,fixed_spin_count='63')])
+        cov.inverse_points(items,[row])
+        self.assertEqual(items[cov.identity(row['process'])]['integrated'],'pending')
+
+    def test_no_pass_by_quadrature_alone_for_induced(self):
+        label='A A -> A A'
+        sample=dict(process=label, status='PASS', n_calchep_pb='1',ch_error_pb='.2',
+                    madevent_pb='1',me_error_pb='.3',max_relative_diff='2e-15',
+                    madloop_16_pb='1',madloop_8_pb='1')
+        with self.assertRaises(ValueError):
+            cov.add_finite(item(label,'finite'),[sample])
+        items=item(label,'finite')
+        cov.add_finite(items,[dict(sample,native_pb='1',native_error_pb='.1',native_calls='800')])
+        self.assertEqual(items[cov.identity(label)]['integrated'],'compared')
+
+    def test_zero_has_no_rate(self):
+        name='A A -> A h'
+        probe=dict(process=name,status='ZERO_CHECK',max_square_diff='1e-37')
+        items=item(name,'zero')
+        cov.add_finite(items,[probe])
+        self.assertEqual(items[cov.identity(name)]['integrated'],'inapplicable')
+        with self.assertRaises(ValueError):
+            cov.add_finite(items,[probe])
+        with self.assertRaises(ValueError):
+            cov.add_finite(item(name,'zero'),[dict(probe,max_square_diff='1e-12')])
+        with self.assertRaises(ValueError):
+            cov.add_finite(item('A A -> Z h','finite'),[dict(probe,process='A A -> Z h')])
+
+
+if __name__=='__main__':
+    unittest.main()

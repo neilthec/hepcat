@@ -69,3 +69,43 @@ the common host export uses W beams.
 No row certifies a numerical comparison with MadLoop or a native MadFKS
 integration. In particular, never assign the integral for one reaction
 to all crossings of its family.
+
+## Numerical coverage by family and by reaction
+
+Use [coverage_report.py](coverage_report.py) after running the sector
+audits. It writes every reaction even if no results are available yet.
+It never assigns the result for one choice of beams to another. A point
+comparison and an integrated comparison have separate columns.
+
+~~~sh
+d=tests/SM-1-loop-inventory/scattering
+python3 -B "$d/coverage_report.py" tests/results/scattering.tsv \
+  --radiation "$reports/validation.tsv" \
+  --inclusive-points "$ew" "$nu" "$strong" "$nu_strong" \
+  --finite "$finite/integrals.tsv" \
+  --extra "$orders/inverse.tsv" --extra "$orders/crossed.tsv" \
+  --extra "$finite/inverse-zero.tsv" \
+  --inverse-points "$inverse/points.tsv" \
+  --madfks "$neutral/comparison.tsv" --madfks "$massive/comparison.tsv" \
+  --madfks "$quarks/comparison.tsv" --madfks "$gluons/comparison.tsv" \
+  --madfks "$current/comparison.tsv" --madfks "$elastic/comparison.tsv" \
+  --madfks "$inverse/comparison.tsv" --output tests/results/coverage.tsv
+~~~
+
+Supply only the inputs you have. Use the [inclusive](inclusive.md),
+[inverse](inverse.md), [current](current.md), [radiation](../README.md),
+[finite](../finite-scattering/README.md), [other beam orders](../finite-crossed/README.md)
+and [MadFKS](../native-neutral/README.md) instructions to produce them.
+The radiation survey contributes point checks only. Its comparison using
+the same subtraction and phase space does not count as independent
+MadFKS integration. A radiative rate needs the independently audited
+native estimate and both unmodified host runs, all at the same settings.
+For a loop-induced reaction the reference includes a native MadEvent
+survey. For finite interference it is the MadLoop angular integral.
+A verified zero needs a point check only. One-adjoint color controls
+remain visible and are outside the physical reaction count.
+
+Use `--require-complete families` for the 297 primary reactions or
+`--require-complete crossings` for all 1,553 physical beam choices.
+Either option returns an error for incomplete coverage after saving
+the report. To produce an empty checklist, omit all numerical inputs.

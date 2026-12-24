@@ -60,6 +60,13 @@ endfunction()
 check_inverse(m M e E "ewpair[.]m[.]e[.]")
 check_inverse(c C u U "quarkpair[.]c[.]u[.]")
 check_inverse(b B t T "quarkpair[.]b[.]t[.]")
+# The reverse W transfer must also work in the symbolic kernel. Listing
+# selectors and writing a manifest do not execute that contraction.
+check_run(orientation "${CLI}" "${MODELS}" d D U u --require-crossing
+    --projection quarkpair.d.u.-+-+.ew.8 --format mathematica --spinas "${out}/reverse-partners")
+if(NOT orientation MATCHES "LoopPairD")
+    message(FATAL_ERROR "Missing the crossed charged-current box contribution")
+endif()
 
 # One particle from each pair is a different physical channel.
 execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"

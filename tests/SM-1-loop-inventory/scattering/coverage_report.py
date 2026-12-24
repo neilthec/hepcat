@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Join audited *physical* reactions. No missing file implies agreement."""
+import argparse
+from collections import Counter
+import csv
+import math
+from math import isfinite
+from pathlib import Path
+import re
+import sys
+
+from inventory import table, key, crossed, check
+from inclusive import cases
+
+BASE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE/'finite-scattering'))
+from sector import ZERO, channels, weight
+
+NULLS = {' '.join(sorted(crossed(row.split()))) for row in ZERO}
+
+
+def identity(name):
+    a, b = name.split(' -> ')
+    check(len(a.split()) == len(b.split()) == 2, 'Expected two particles on each side')
+    return key((a+' '+b).split())
+
+
+def reaction(name):
+    return name[:2] + ['->'] + name[2:]
+
+
+def index():
+    """Map every family to a single, declared physical reaction."""
+    canonical = {}
+    def record(labels, program):
+        family = ' '.join(sorted(crossed(labels)))
+        check(family not in canonical, 'Duplicate primary reaction '+family)
+        canonical[family] = (' '.join(reaction(labels)), program)
+    for legs in channels():
+        record(legs.split(), 'zero' if legs in ZERO else 'finite')
+    for _, a, b in cases():
+        record([a, a.capitalize(), b, b.capitalize()], 'inclusive')
+    for row in table(BASE/'radiation-rates.tsv'):
+        # Use this table strictly as an inventory, never as results.
+        record(row['process'].replace(' -> ', ' ').split(), 'radiation')
+    actual = {r['family'] for r in table(BASE/'four-point.tsv') if r['role']!='one-adjoint'}
+    check(set(canonical) == actual and len(actual) == 297, 'Family inventory mismatch')
+    return canonical
+
+
+def inventory(rows):
+    primary = index()
+    items = {}
+    roles = {r['family']:r['role'] for r in table(BASE/'four-point.tsv')}
+    for row in rows:
+        label = row['process']
+        k = identity(label)
+        check(k not in items and key(crossed(row['all_incoming'].split())) == k, 'Bad crossing '+label)
+        f = row['family']
+        check(' '.join(sorted(row['all_incoming'].split())) == f, 'Wrong family '+f)
+        check(roles[f]==row['role'], 'Bad classification '+f)
+        if row['role']=='one-adjoint':
+            kind = 'color control'
+        else:
+            name, program = primary[f]
+            kind = program if identity(name) == k else 'other crossing'
+        items[k] = dict(family=f, process=label, category=kind, default_host=row['host_status'],
+                        strict_host=row.get('initial_pair','not inspected'),
+                        point='pending', integrated='pending', reference='', notes='')
+        if kind=='color control':
+            items[k].update(point='excluded by color', integrated='inapplicable')
+        elif row['host_status']=='unavailable':
+            items[k].update(notes=row['reason'])
+    check(Counter(d['category'] for d in items.values()) ==
+          Counter({'radiation':197,'inclusive':45,'finite':49,'zero':6,
+                   'color control':198,'other crossing':1256}), 'Missing reaction(s)')
+    return items
+
+
+def inclusive_points(items, locations):
+    """Require all matching standalone EW and, for quarks, strong comparisons."""
+    probes = set()
+    patterns = (r'1344 signed amplitudes, 84 spin averages',
+                r'396 records.*108 records', r'1152 MadLoop polarized results',
+                r'288 MadLoop polarized results')
+    for channel, folder in enumerate(locations):
+        path = folder/'check.txt'
+        if not path.is_file():
+            continue
+        text = path.read_text()
+        errors = re.findall(r'(?:max(?:imum)?) scaled (?:discrepancy|error) ([0-9.+eE-]+)', text, re.I)
+        if not re.search(patterns[channel],text) or not errors:
+            continue
+        check(all(0<=float(x)<1e-8 for x in errors), 'Failed standalone point test')
+        fname = ('neutrino-' if channel==3 else '')+'averaged.csv'
+        groups = {}
+        with (folder/fname).open() as f:
+            for r in csv.DictReader(f):
+                pair = (r.get('beam',r.get('lepton')), r.get('field',r.get('quark')))
+                groups.setdefault(pair,set()).add(tuple(float(r[k]) for k in ('energy','cosine','mu')))
+                check(all(isfinite(float(r[k])) for k in ('born','ir_re','ir_im','re','im')),
+                      'Nonfinite comparison')
+        for pair, grid in groups.items():
+            check(len(grid)==4 and len({p[:2] for p in grid})==2 and len({p[2] for p in grid})==2,
+                  'Incomplete inclusive grid')
+            probes.add((channel,*pair))
+    for _,a,b in cases():
+        i = int(a.startswith('n'))
+        d = items[key([a,a.capitalize(),b,b.capitalize()])]
+        if (i,a,b) in probes and (b not in 'udcstb' or (i+2,a,b) in probes):
+            d['point']='compared'
+
+
+def inverse_points(items, rows):
+    for r in rows:
+        d = items[identity(r['process'])]
+        check(d['category']=='other crossing' and d['point']=='pending', 'Repeated inverse result')
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==64 and
+              int(r['average_count'])==4 and 0<=float(r['max_scaled_error'])<2e-10,
+              'Invalid inverse comparison')
+        d.update(point='compared', fixed_spin_count=64, average_count=4)
+
+
+def rates(d, r, left, right):
+    for source,label in ((left,'CH'), (right,'ME')):
+        val = r.get(source+'_pb')
+        if not val:
+            continue
+        d[label+'_pb'] = val
+        err = r.get(source+'_error_pb')
+        if not err:
+            err = r[('ch' if label=='CH' else 'me')+'_error_pb']
+        check(isfinite(float(val)) and 0 < float(err) < float('inf'), 'Invalid host estimate')
+        d[label+'_error_pb'] = err
+    for col in ('native_pb','native_error_pb','madloop_16_pb','confirm_pb','confirm_error_pb'):
+        if r.get(col):
+            check(isfinite(float(r[col])), 'Invalid reference estimate')
+            d[col] = r[col]
+
+
+def add_finite(items, rows, extra=False):
+    for r in rows:
+        d = items[identity(r['process'])]
+        check(d['category'] in (('other crossing',) if extra else ('zero','finite')),
+              'Not a finite reaction '+r['process'])
+        check(not d.get('finite_report'), 'Duplicate finite comparison')
+        d['finite_report'] = 'crossed' if extra else 'primary'
+        mark = r['status']
+        d['notes'] = mark
+        if mark=='ZERO_CHECK':
+            check(d['family'] in NULLS, 'Unexpected zero')
+            if extra:
+                limits = ('max_spinas','max_canonical','max_inverse','max_inverse_spin')
+                check(all(0<=float(r[k])<=2e-30 for k in limits), 'Nonzero inverse')
+                d['notes'] = 'Canonical SPINAS and direct inverse MadLoop null grids'
+            else:
+                check(0<=float(r['max_square_diff'])<=4e-30, 'Nonzero residual')
+            d.update(point='compared', integrated='inapplicable', reference='MadLoop zero')
+            continue
+        check(d['integrated']=='pending', 'Duplicate finite comparison')
+        rates(d,r,*(['ch','me'] if extra else ['n_calchep','madevent']))
+        error = r.get('max_point_relative' if extra else 'max_relative_diff')
+        if error:
+            d['point'] = 'compared' if 0<=float(error)<=1e-7 and 'POINT_REVIEW' not in mark else 'review'
+        if 'native_pb' in d:
+            d['reference']='MG5 loop squared'
+        elif 'madloop_16_pb' in d:
+            d['reference']='MadLoop quadrature'
+        if mark=='PASS':
+            check(d['family'] not in NULLS, 'Expected a null grid')
+            # A loop-induced rate also needs a direct event integration.
+            if weight(d['family'].split())=='loop squared':
+                check('native_pb' in d and float(d.get('native_error_pb',0))>0 and
+                      int(r['native_calls'])>0, 'Missing loop-induced MG5 integration')
+            check(all(k in d for k in ('CH_pb','ME_pb','madloop_16_pb')) and d['point']=='compared',
+                  'Incomplete finite pass')
+            d['integrated']='compared'
+        elif 'REVIEW' in mark:
+            d['integrated']='review'
+
+
+def add_fks(items, rows):
+    for r in rows:
+        d = items[identity(r['process'])]
+        check(d['category'] in ('inclusive','radiation','other crossing') and not d['reference'],
+              'Duplicate or unexpected MadFKS result')
+        d.update(reference='MadFKS', notes=r.get('notes',''), integrated=r['status'])
+        rates(d,r,'n_calchep','MadEvent')
+        if r['status']=='compared':
+            check(all(k in d for k in ('CH_pb','ME_pb','native_pb','native_error_pb')) and
+                  float(d['native_error_pb'])>0,
+                  'Missing estimate for '+r['process'])
+            for host,label in [('n_calchep','CH'), ('MadEvent','ME')]:
+                check(int(r[host+'_calls'])>0, 'No host calls')
+                delta = float(d[label+'_pb']) - float(d['native_pb'])
+                sigma = math.hypot(float(d[label+'_error_pb']), float(d['native_error_pb']))
+                d[label+'_pull'] = delta/sigma
+                check(abs(delta/sigma)<=3 and math.isclose(delta/sigma,float(r[host+'_pull']),
+                      rel_tol=1e-9,abs_tol=1e-10), 'Review '+r['process'])
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('inventory',type=Path)
+    p.add_argument('--radiation',type=Path)
+    p.add_argument('--inclusive-points',type=Path,nargs=4,metavar=('EW','NU','QCD','NU_QCD'))
+    p.add_argument('--finite',type=Path)
+    p.add_argument('--inverse-points',type=Path,action='append',default=[])
+    p.add_argument('--extra',type=Path,action='append',default=[])
+    p.add_argument('--madfks',type=Path,action='append',default=[])
+    p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--require-complete',choices=('families','crossings'))
+    a=p.parse_args()
+    items = inventory(table(a.inventory))
+    if a.inclusive_points:
+        inclusive_points(items,a.inclusive_points)
+    if a.radiation:
+        for r in table(a.radiation):
+            if not r['process']:
+                continue
+            d = items[identity(r['process'])]
+            check(d['category']=='radiation' and d['family']==r['incoming_family'] and
+                  d['point']=='pending','Unexpected radiation reaction')
+            if r['status']=='PASS':
+                check(int(r['virtual_checks'])>0 and int(r['real_checks'])>0 and
+                      all(0<=float(r[c])<1e-7 for c in
+                          ('max_real_relative','max_virtual_over_born','max_pole_over_born')),
+                      'Missing or failed radiation points')
+                for k in ('max_virtual_over_born','max_real_relative','max_pole_over_born'):
+                    d[k] = r[k]
+                d['point']='compared'
+                d['virtual_checks']=r['virtual_checks']
+                d['real_checks']=r['real_checks']
+            else:
+                d['point']='review' if r['status'] in ('FAIL','REVIEW') else 'pending'
+    if a.finite:
+        add_finite(items,table(a.finite))
+    for path in a.extra:
+        add_finite(items,table(path),extra=True)
+    for path in a.inverse_points:
+        inverse_points(items,table(path))
+    for path in a.madfks:
+        add_fks(items,table(path))
+    summary = Counter()
+    with a.output.open('w') as stream:
+        w=csv.DictWriter(stream,fieldnames=dict.fromkeys(k for d in items.values() for k in d),
+                         delimiter='\t',lineterminator='\n')
+        w.writeheader()
+        for d in items.values():
+            w.writerow(d)
+            complete = d['point']=='compared' and (d['integrated']=='compared' or
+                       (d['family'] in NULLS and d['integrated']=='inapplicable'))
+            if d['category']!='color control':
+                for level in (['crossings'] if d['category']=='other crossing' else ['crossings','families']):
+                    summary[level,'complete']+=int(complete)
+                    summary[level,'point']+=int(d['point']=='compared')
+                    summary[level,'integrated']+=int(d['integrated']=='compared')
+    for level,n in [('families',297),('crossings',1553)]:
+        print(level,n,*[f'{k}={summary[level,k]}' for k in ('point','integrated','complete')])
+        if a.require_complete==level and summary[level,'complete']!=n:
+            raise SystemExit('Incomplete '+level)
+
+
+if __name__=='__main__':
+    main()
