@@ -2,6 +2,7 @@
 """Join audited *physical* reactions. No missing file implies agreement."""
 import argparse
 from collections import Counter
+from itertools import combinations
 import csv
 import math
 from math import isfinite
@@ -674,6 +675,55 @@ def survey_precision(d):
         d['native_error_over_reference'] = float(error)/scale
 
 
+def complete_reaction(d):
+    if d['category']=='color control' or d['point']!='compared':
+        return False
+    if d['family'] in NULLS:
+        return d['integrated']=='inapplicable' and d['reference']=='MadLoop zero'
+    return d['integrated']=='compared'
+
+
+def family_summary(rows):
+    """One primary reaction is sufficient for a family test, never for all its crossings."""
+    groups = {}
+    for d in rows:
+        if d['category']!='color control':
+            groups.setdefault(d['family'],[]).append(d)
+    result = []
+    for family, group in sorted(groups.items()):
+        primary = [d for d in group if d['category']!='other crossing']
+        check(len(primary)==1, 'Expected one primary reaction in '+family)
+        expected = set(combinations(sorted(family.split()),2))
+        for d in group:
+            beams, daughters = identity(d['process'])
+            check(' '.join(sorted(crossed(beams+daughters)))==family and beams in expected,
+                  'Wrong or repeated reaction in '+family)
+            expected.remove(beams)
+        check(not expected, 'Missing beam choices in '+family)
+        points = [d['process'] for d in group if d['point']!='compared']
+        rates = [d['process'] for d in group if d['integrated']!='compared' and family not in NULLS]
+        count = sum(complete_reaction(d) for d in group)
+        result.append(dict(family=family,primary=primary[0]['process'],
+                           primary_complete=int(complete_reaction(primary[0])),
+                           crossings=len(group),point_compared=len(group)-len(points),
+                           rate_required=0 if family in NULLS else len(group),
+                           rate_compared=sum(d['integrated']=='compared' for d in group),
+                           complete=count,all_complete=int(count==len(group)),
+                           outstanding_points=' | '.join(points),outstanding_rates=' | '.join(rates)))
+    return result
+
+
+def write_families(rows, output):
+    report = family_summary(rows)
+    check(len(report)==297,'Incomplete physical family inventory')
+    with output.open('w') as stream:
+        writer = csv.DictWriter(stream,fieldnames=list(report[0]),delimiter='\t',lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(report)
+    print('Families with every crossing complete',sum(r['all_complete'] for r in report),
+          'of',len(report))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('inventory',type=Path)
@@ -702,6 +752,8 @@ def main():
     p.add_argument('--precision-repeat',type=Path,action='append',default=[],
                    help='One host_repeat.py record for a low-statistics interference survey')
     p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--families-output',type=Path,
+                   help='Summarize all beam choices and list unfinished checks by family')
     p.add_argument('--require-complete',choices=('families','crossings'))
     a=p.parse_args()
     items = inventory(table(a.inventory))
@@ -768,6 +820,9 @@ def main():
         finite_precision_repeat(items,table(path))
     for d in items.values():
         survey_precision(d)
+    if a.families_output:
+        check(a.output.resolve()!=a.families_output.resolve(),'Choose separate reaction and family reports')
+        write_families(items.values(), a.families_output)
     summary = Counter()
     with a.output.open('w') as stream:
         w=csv.DictWriter(stream,fieldnames=dict.fromkeys(k for d in items.values() for k in d),
@@ -775,8 +830,7 @@ def main():
         w.writeheader()
         for d in items.values():
             w.writerow(d)
-            complete = d['point']=='compared' and (d['integrated']=='compared' or
-                       (d['family'] in NULLS and d['integrated']=='inapplicable'))
+            complete = complete_reaction(d)
             if d['category']!='color control':
                 for level in (['crossings'] if d['category']=='other crossing' else ['crossings','families']):
                     summary[level,'complete']+=int(complete)

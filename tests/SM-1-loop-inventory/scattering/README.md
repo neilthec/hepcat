@@ -111,6 +111,13 @@ per reaction with its direct MadLoop grid. The point comparison stays
 pending until both checks are available. The integrated comparison
 requires a separate native MadFKS calculation with the requested beams.
 
+Add `--families-output tests/results/sm-loop-families.tsv` for a
+297-row summary. `primary_complete` applies to the single reaction
+chosen for each family. `all_complete` requires every distinct choice of
+incident particles. The last two columns list the reactions still
+needing point or rate checks. A verified zero requires a MadLoop point
+check. The 37 color controls stay in the detailed reaction report.
+
 Supply only the inputs you have. Use the [inclusive](inclusive.md),
 [inverse](inverse.md), [current](current.md), [radiation](../README.md),
 [finite](../finite-scattering/README.md), [other beam orders](../finite-crossed/README.md)

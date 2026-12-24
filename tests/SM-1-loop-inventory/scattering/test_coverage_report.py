@@ -20,6 +20,31 @@ class Evidence(unittest.TestCase):
                          n_calchep_pull='2',MadEvent_pb='7',MadEvent_error_pb='0.2',
                          MadEvent_pull='0',MadEvent_calls='31')
 
+    def test_primary_and_crossing_coverage_are_distinct(self):
+        primary=dict(family='A A Z Z',process='A A -> Z Z',category='finite',
+                     point='compared',integrated='compared')
+        mixed=dict(primary,process='A Z -> A Z',category='other crossing',point='review')
+        reverse=dict(primary,process='Z Z -> A A',category='other crossing',integrated='pending')
+        rows=[primary,mixed,reverse,dict(category='color control')]
+        report,=cov.family_summary(rows)
+        self.assertEqual((report['primary_complete'],report['all_complete'],report['complete']),(1,0,1))
+        self.assertEqual(report['outstanding_points'],mixed['process'])
+        self.assertEqual(report['outstanding_rates'],reverse['process'])
+        for group in ([primary,mixed],[primary,mixed,mixed],[primary,mixed,dict(reverse,process='Z Z -> h h')]):
+            with self.assertRaises(ValueError):
+                cov.family_summary(group)
+        mixed['point']=reverse['integrated']='compared'
+        self.assertEqual(cov.family_summary(rows)[0]['all_complete'],1)
+
+    def test_verified_zero_needs_direct_evidence_for_each_beam(self):
+        primary=dict(family='A A A h',process='A A -> A h',category='zero',
+                     point='compared',integrated='inapplicable',reference='MadLoop zero')
+        reverse=dict(primary,process='A h -> A A',category='other crossing')
+        report,=cov.family_summary([primary,reverse])
+        self.assertEqual((report['all_complete'],report['rate_required']),(1,0))
+        for change in (dict(point='pending'),dict(reference='')):
+            self.assertFalse(cov.complete_reaction(dict(reverse,**change)))
+
     def test_precision_repeat_requires_same_grid_and_new_statistics(self):
         scale=389379338./389379660.
         original=dict(point='compared', integrated='compared', reference='MadLoop quadrature',
