@@ -40,7 +40,7 @@ def inputs(legs):
         meta['boson_inverse']=dict(source=src+[t.swapcase() for t in legs[:2]],indices=[2,3,0,1])
     return dict(**meta,outgoing_charge_thirds=charges,provider='gluon_quark',channel=channel,real_gluon=True,
                 final_gluon='G' in legs[2:],soft_slicing=.001,collinear_slicing=1.e-6,
-                tag_pt_GeV=10.,jet_radius=.4,abs_cos_max=.8,
+                tag_pt_GeV=10.,minimum_transfer_GeV=10.,jet_radius=.4,abs_cos_max=.8,
                 legs=list(legs),energy_GeV=500.,maximum_radiated_fraction=.04,
                 masses=list(map(float,m)),model=params,incoming_count=2,widths=0,pdf=False)
 

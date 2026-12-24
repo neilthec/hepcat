@@ -20,10 +20,12 @@ def reorder(data, requested):
     """Apply CPT to the two-body coefficients only. Real radiation is sewn anew."""
     source = data["legs"]
     target = list(requested)
-    if (data["provider"]!="boson_pair" or data.get("status")!="available"
+    gluons=data["provider"]=="gluon_quark"
+    if (data["provider"] not in ("boson_pair","gluon_quark") or data.get("status")!="available"
             or data.get("incoming_count")!=2 or data.get("radiation")!="massive subtraction"
             or "boson_inverse" in data or len(target)!=4 or len(source)!=4
-            or any(x not in BOSONS for x in source[:2])
+            or (gluons and ("G" not in source[:2] or "_" in data["channel"]))
+            or any(x not in BOSONS and not (gluons and x=="G") for x in source[:2])
             or any(x.lower() not in FERMIONS for x in source[2:])):
         raise ValueError("Expected an original model-1 boson-pair export")
     for a,b in ((0,0),(1,0),(0,1),(1,1)):
@@ -32,7 +34,7 @@ def reorder(data, requested):
             continue
         # Simultaneous charge conjugation and crossing leaves the
         # all-outgoing charges invariant. Their order does change.
-        mapping = dict(source=source,method="CPT",virtual_cosine_sign=(-1)**(a+b),
+        mapping = dict(source=source,indices=indices,method="CPT",virtual_cosine_sign=(-1)**(a+b),
                        source_states=states(source[0])*states(source[1]),
                        beam_states=states(target[0])*states(target[1]))
         return dict(data,legs=target,masses=[data["masses"][i] for i in indices],

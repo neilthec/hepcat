@@ -13,7 +13,7 @@ uses the MSbar convention. Negative coefficients are retained.
 
 * For a massive electroweak boson (W, Z, h) and a quark on opposite sides
   of the reaction, require their momentum difference squared to be
-  negative. Do this on the actual particles before clustering, including
+  less than −100 GeV², the negative square of the jet pT cut. Do this on the actual particles before clustering, including
   a quark that subsequently merges into a jet. This removes a real
   on-shell exchange in the zero-width calculation.
 * Cluster all final gluons and massive quarks with the native FastJet
@@ -72,6 +72,16 @@ the archived pilot directory with
 python3 ../compton-fks/vector_soft.py ORIGINAL_REF NEW_LOG_DIRECTORY --pairs 3 --gluon-jets
 ```
 
+The first Z u to G u QCD trials used a transfer squared strictly below
+zero. At the upper endpoint the exchanged light-quark denominator was
+still as small as the squared quark mass. The 2,048-point trial gave
+114 ± 29 pb, but the 32,768-point trial gave 139,714 ± 29,087 pb.
+Keep these as diagnostics of the nearly singular region only. The
+comparison uses a common 10 GeV minimum spacelike transfer, recorded
+as `minimum_transfer_GeV` in the public host data. The native audit
+checks the corresponding bound in the actual linked cut. A host lacking
+that setting on an affected channel is unverified.
+
 The initial diagnostic run used 2,048 points per production iteration
 and 256 per grid iteration. It is separate from the 32,768-point study.
 Retain both logs. The first q qbar to gg QCD audit expected four sectors
@@ -104,3 +114,35 @@ the quark mass. At zero rapidity and 10 GeV pT, z starts near 0.0016
 for a light quark. This low-energy region can give a large signed beam
 coefficient. Varying the slicing parameters separately is a useful check.
 Do not infer a passing integrated comparison from a pole or soft test.
+
+## Reproducing the HEPCAT calculation
+
+The [host commands](../../../../Documentation/Source/SM-loop-hosts.md#resolved-final-gluons-on-one-quark-line)
+run both surveys from a normal SPINAS export. To repeat every ordering,
+set `b`, `SP`, `CH` and `MG` as there. Use a new output name for each run.
+From the repository root,
+
+~~~sh
+s=tests/SM-1-loop-inventory/scattering
+out="$PWD/tests/results/gluon-jet-comparison"
+for i in $(seq 0 89)
+do
+    python3 -B "$s/nu-fks/hosts.py" --final-gluon --index "$i" \
+        --project "$out/projects/$i" --records "$out/records" \
+        --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG"
+done
+~~~
+
+The driver calls `hepcat-loop` and the generated `run_hosts.py`,
+checks the physical beam order and archives their reports. For a
+separate check of the two infrared poles use the generated gluon
+client, the same color correlations and the analytic unresolved terms.
+This check does not run or validate either integration.
+
+~~~sh
+"$b/hepcat-loop" models G G U u --list --spinas "$out/source"
+cmake -S "$s/gluon-jets" -B "$out/build" -DHC_PROJECT="$out/source" \
+    -DSPINAS_ROOT="$SP" -DHEPCAT_BUILD="$b" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$out/build"
+python3 -B "$s/gluon-jets/poles.py" "$out/build" models
+~~~

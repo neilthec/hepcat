@@ -1102,3 +1102,64 @@ The two incident color charges give $-4/3$ times the Born weight in
 their color correlation. The callback tests the matrix elements on
 shared samples. The separate native MadFKS integration tests the
 integrated rate with its own subtraction and sampling.
+
+### Resolved final gluons on one quark line
+
+With model 1, all six quarks are massive. A final gluon can split into
+two collinear gluons even when all the quarks are massive. We define an
+exclusive jet rate for these channels and include real gluon emission
+over the whole three-body phase space allowed by the measurement.
+The following commands use the same exports as a point calculation.
+Here `$b` is the CMake build, `$SP` is the SPINAS tree and `$CH` and
+`$MG` are the CalcHEP and MadGraph installations.
+
+~~~sh
+d=tests/results/jet-up
+"$b/hepcat-loop" models A u G U --require-crossing --list --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --models models --spinas "$SP" \
+    --calchep "$CH" --madgraph "$MG"
+~~~
+
+To integrate $u\bar u\to gg$ use the gluon fusion export and specify
+the physical order in the generated script.
+
+~~~sh
+d=tests/results/up-two-jets
+"$b/hepcat-loop" models G G U u --list --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --models models --spinas "$SP" \
+    --calchep "$CH" --madgraph "$MG" --physical-order u U G G
+~~~
+
+The inverse uses CPT for the two-body terms. The code permutes the
+color correlations, changes the initial average and builds both
+five-point real amplitudes with the requested beams. For $gg$ in
+the final state the host divides by $2!$. In the resolved three-gluon
+contribution the integration chooses the gluon with the least
+transverse momentum as the extra particle. The three equivalent
+choices cancel the extra factor of three in $3!$.
+
+At 500 GeV we cluster final quarks and gluons by anti-$k_T$ with
+radius 0.4 in rapidity and azimuth, using four-momentum addition.
+Keep jets above 10 GeV in transverse momentum. Require two jets for
+a quark and gluon or two gluons, and one jet for a gluon recoiling
+against an electroweak boson. A final quark must be in an accepted
+jet. A tagged photon has energy above 10 GeV. Veto additional photons
+above 10 GeV. The two tags satisfy $|\cos\theta|<0.8$ in their
+common rest frame, using a rotation-free boost. With a massive
+electroweak boson and a quark on opposite sides of the reaction
+require $(p_V-p_q)^2<-p_{T,\min}^2$ before clustering. This excludes
+the physical intermediate-quark pole and the narrow region beside
+it. A cut at zero alone can leave a very large contribution when
+the quark mass is small. The default is $-100\ {\rm GeV}^2$.
+
+Use `--tag-pt` and `--jet-radius` for the jet selection and
+`--radiation-fraction` for the photon veto. The gluon calculation
+uses two-cutoff phase-space slicing with $2E_g/\sqrt{s}<10^{-3}$
+in the soft region and $2p_i\cdot p_j/s<10^{-6}$ in the hard
+collinear region. These are numerical parameters. Repeat at smaller
+`--soft-slicing` and `--collinear-slicing` values to assess the
+cutoff error separately from the statistical error. An incident
+gluon also requires the reduced-energy $\overline{\mathrm{MS}}$
+convolution. This is a fixed-beam coefficient with no PDF.
+Check `integration/inputs.json` for the actual cuts and beams.
+The two signed rates and sampling errors are in `integration/rates.tsv`.

@@ -416,7 +416,11 @@ extern "C" int hc_radiation_check(double z,double w,double cos_theta,double phi,
     const R phase=x.recoil(energy,n,p);
     out[0]=real(p);
 #ifdef HC_GLUON_QUARK
+#ifdef HC_FINAL_GLUON
+    const auto f=strong?gluon_final(model_point(),x,h).local(n):emission(x,h,false).local(n);
+#else
     const auto f=strong?gluon_beam(model_point(),x,h).local(n):emission(x,h,false).local(n);
+#endif
 #else
     const auto f=emission(x,h,strong).local(n);
 #endif

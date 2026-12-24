@@ -18,6 +18,9 @@ inline host_virtual gluon_virtual(const hepcat::model& sm,long double roots,long
     host_virtual out;
 #ifdef HC_GLUON_QUARK
     static gluon_quark_project::process p(sm,hc_key,hc_field);
+#ifdef HC_BOSON_INVERSE
+    z*=HC_BOSON_INVERSE;
+#endif
     p.set_kinematics(roots*roots,z);
     const auto& event=p.result();
     const auto avg=event.sum();
@@ -31,8 +34,9 @@ inline host_virtual gluon_virtual(const hepcat::model& sm,long double roots,long
     if (event.linear.begin()->second.size()==1) {
         // The open pair is in the adjoint. T3.T4=(CA-2 CF)/2.
         if (std::string(hc_key).find('_')!=std::string::npos) {
-            // G q -> X q. Only legs 1, 2 and 4 carry color.
-            out.color[0]=out.color[2]=-1.5L*out.born;
+            // G q -> X q or X q -> G q. The quark pair is an octet.
+            const bool initial=hc_key[0]=='G';
+            out.color[initial?0:3]=out.color[initial?2:5]=-1.5L*out.born;
             out.color[4]=out.born/6;
         } else {
             const unsigned i=hc_key[0]=='G'?1:3;
@@ -51,11 +55,27 @@ inline host_virtual gluon_virtual(const hepcat::model& sm,long double roots,long
             t+=-8*std::norm(a)+overlap+std::norm(b);
             u+=std::norm(a)+overlap-8*std::norm(b);
         }
-        const auto norm=4.L/(64*event.linear.size());
+        const auto norm=event.beam_states?1.L/event.beam_states:4.L/(64*event.linear.size());
         t*=norm;
         u*=norm;
-        out.color={-3*out.born-t-u,t,u,u,t,-4*out.born/3-t-u};
+        const auto gg=-3*out.born-t-u,qq=-4*out.born/3-t-u;
+        if (event.beam_states) {
+            // The first tensor connects gluon 1 to the outgoing quark
+            // or, by crossing, to the incoming antiquark.
+            if (sm.particle(hc_field).name==hc_field) std::swap(t,u);
+            out.color={t,gg,u,u,qq,t};
+        } else out.color={gg,t,u,u,t,qq};
     }
+#ifdef HC_BOSON_INVERSE
+    const auto source=out.color;
+    for (auto* a:{&out.born,&out.ew_single,&out.ew_double,&out.ew_finite,
+                  &out.qcd_single,&out.qcd_double,&out.qcd_finite}) *a*=hc_virtual_ratio;
+    unsigned index=0;
+    for (unsigned i=0;i<4;++i) for (unsigned j=i+1;j<4;++j) {
+        const auto a=std::min(hc_order[i],hc_order[j]),b=std::max(hc_order[i],hc_order[j]);
+        out.color[index++]=hc_virtual_ratio*source[a*(7-a)/2+b-a-1];
+    }
+#endif
 #else
     // Keep the symbolic tensors across phase-space points. At tree level
     // products of transverse contractions vanish for an odd number of

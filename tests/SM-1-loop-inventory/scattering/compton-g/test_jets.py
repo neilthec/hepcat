@@ -49,7 +49,16 @@ class JetReference(unittest.TestCase):
         self.assertLess(abs(jets.mass_squared(P[2])),1.e-9)
         self.assertLess(abs(jets.mass_squared(P[0]-P[3])-m*m),1.e-9)
         self.assertEqual(len(jets.cluster([(p,i==3) for i,p in enumerate(P) if i>1],.4)),2)
-        P[3,0]-=.01
+        # A transfer just below zero passes the sign selection but
+        # remains arbitrarily close to the crossed pole.
+        e=(mass**2+m*m+25.)/(2*E[0])
+        k=math.sqrt(e*e-m*m)
+        x=(Q*Q-2*Q*e+m*m)/(2*(Q-e+k*math.cos(.1)))
+        P[3]=[e,k,0.,0.]
+        P[4]=[x,x*math.cos(.1),0.,x*math.sin(.1)]
+        P[2]=P[0]+P[1]-P[3]-P[4]
+        self.assertAlmostEqual(jets.mass_squared(P[0]-P[3]),-25.)
+        self.assertTrue(jets.accepts(dict(data,minimum_transfer_GeV=0.),P))
         self.assertFalse(jets.accepts(data,P))
 
     def test_photon_veto(self):
@@ -67,7 +76,7 @@ class JetReference(unittest.TestCase):
                         if (labels.intersection(('W+','W-','Z','h')) and
                                 any(map(jets.quark,labels))):
                             high=transfer_interval(500.,.8,.04,m[i],m[1-i],m[j],m[5-j])[1]
-                            self.assertLess(high,0.)
+                            self.assertLess(high,-data['minimum_transfer_GeV']**2)
                             count+=1
         self.assertEqual(count,72)
 

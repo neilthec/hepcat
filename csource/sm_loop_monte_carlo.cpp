@@ -63,8 +63,6 @@ channel describe(const model& sm,const std::vector<std::string>& incoming, loop_
                 physical[i]=sm.antiparticle(physical[i]);
         if (family=="fourgluon") return {"four_gluon","GGGG",physical,true};
         if (family=="gluontransfer") {
-            if (physical[2]=="G")
-                return unavailable("A final gluon requires an infrared-safe jet selection.");
             return {"gluon_quark",pair.substr(0,pair.size()-1),physical,true};
         }
         if (family=="bosontransfer") return {"boson_transfer",pair,physical,true};

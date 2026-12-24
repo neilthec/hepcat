@@ -13,10 +13,16 @@ from compton import disable_recombination
 import vector_soft
 
 
+def transfer_gap(legs):
+    return any(x in ('W+','W-','Z','h') for x in legs)
+
+
 def cuts(legs):
     tag = not ct.ORDER['annihilation'](legs)
     nj = 2 if tag else legs[2:].count('G')
-    return (ct.HERE/'tags.f').read_text().replace('@PHOTONS@',str(legs[2:].count('A'))).replace(
+    gap = '-100d0' if transfer_gap(legs) else ''
+    text = (ct.HERE/'tags.f').read_text().replace('@GAP@',gap)
+    return text.replace('@PHOTONS@',str(legs[2:].count('A'))).replace(
         '@JETS@',str(nj)).replace('@TAGQUARK@','.true.' if tag else '.false.')
 
 
@@ -71,7 +77,11 @@ class Request(report.Request):
                 data.get('jet_radius')==.4 and data.get('provider')=='gluon_quark' and
                 0 < data['collinear_slicing'] < .05*data['soft_slicing'] < .005):
             raise ValueError('Missing or different exclusive gluon jet measurement')
-        return dict(soft_slicing=data['soft_slicing'],collinear_slicing=data['collinear_slicing'])
+        gap = transfer_gap(self.legs)
+        if gap and data.get('minimum_transfer_GeV')!=10:
+            raise ValueError('Missing or different spacelike transfer cut')
+        return dict(soft_slicing=data['soft_slicing'],collinear_slicing=data['collinear_slicing'],
+                    minimum_transfer_GeV=(10 if gap else ''))
 
     def powers(self):
         n = 2*self.legs.count('G')
@@ -163,6 +173,11 @@ def run(args,req):
     disable_recombination(folder)
     cut = cuts(req.legs)
     (folder/'Cards/tagged.f').write_text(cut)
+    measurement = dict(process=req.name,jet_radius=.4,tag_pt_GeV=10,abs_cos_max=.8,
+                       hard_photon_GeV=10,
+                       minimum_transfer_GeV=10 if transfer_gap(req.legs) else None,
+                       ew_transfer_limit_GeV2=-100 if transfer_gap(req.legs) else None)
+    Path('measurement.json').write_text(json.dumps(measurement,indent=2)+'\n')
     fks.prepare_phase_space(folder,args.exponent,2,True,multiplicity=req.vectors)
     if req.charged:
         vector_soft.stable(folder,1,False)

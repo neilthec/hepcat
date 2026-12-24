@@ -25,7 +25,7 @@ c     on-shell particle. Exclude that region before jet clustering.
             if((quark.and.b.ge.23.and.b.le.25).or.
      $         (heavy.and.b.ge.1.and.b.le.6))then
                q=p(0:3,j)-p(0:3,i)
-               if(q(0)**2.ge.sum(q(1:3)**2))return
+               if(q(0)**2.ge.sum(q(1:3)**2)@GAP@)return
             endif
          enddo
          if(code.eq.21.or.quark)then

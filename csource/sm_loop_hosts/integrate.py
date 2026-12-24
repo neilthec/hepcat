@@ -120,6 +120,17 @@ constexpr double hc_fraction={args.radiation_fraction};
 constexpr unsigned hc_spin_workers={data.get('spin_workers',1)};
 constexpr int hc_thirds[]={{{numbers(data['outgoing_charge_thirds'])}}};
 """)
+            if data.get('final_gluon'):
+                legs=data['legs']
+                f.write(f"""
+#define HC_FINAL_GLUON
+constexpr double hc_radius={args.jet_radius},hc_pt={args.tag_pt};
+constexpr double hc_ds={args.soft_slicing},hc_dc={args.collinear_slicing};
+constexpr bool hc_is_g[]={{{numbers([int(x=='G') for x in legs])}}};
+constexpr bool hc_is_q[]={{{numbers([int(x.lower() in tuple('udcstb')) for x in legs])}}};
+constexpr bool hc_is_tag_photon[]={{{numbers([int(x=='A') for x in legs])}}};
+constexpr unsigned hc_order[]={{{numbers(mapping.get("indices",range(4)))}}};
+""")
             if data['real_gluon']:
                 f.write('#define HC_REAL_GLUON\n')
             if data.get('dressed_veto') or data.get('tagged_jets') or data.get('resolved_jets'):
@@ -359,7 +370,10 @@ def main(project):
                 p.add_argument('--central-tags', action='store_true',
                                help='Also cut both jet angles in the beam frame above the resolved threshold')
                 p.add_argument('--qcd-only', action='store_true', help='Keep only the QCD correction to a colorless initial state')
-                p.add_argument('--tag-pt', type=float, default=40., help='Minimum tagged jet transverse momentum (GeV)')
+                if data['provider']=='gluon_quark':
+                    p.add_argument('--soft-slicing', type=float, default=.001)
+                    p.add_argument('--collinear-slicing', type=float, default=.000001)
+                p.add_argument('--tag-pt', type=float, help='Minimum tagged jet transverse momentum (GeV)')
                 p.add_argument('--jet-radius', type=float, default=.4)
                 p.add_argument('--jet-draws', type=int, default=131072)
                 p.add_argument('--jet-seed', type=int, default=42513)
@@ -391,7 +405,7 @@ def main(project):
     if getattr(args,"precision","auto")!="auto" and (not args.native_ufo or args.build_only):
         p.error("--precision requires a native comparison with --native-ufo")
     if args.physical_order:
-        if data["provider"]=="boson_pair":
+        if data["provider"] in ("boson_pair","gluon_quark"):
             from boson_inverse import reorder
         else:
             from finite_order import reorder
@@ -406,11 +420,21 @@ def main(project):
             p.error('The native UFO veto reference uses on-shell Yukawas')
         data.update(yukawa_scale_GeV=args.yukawa_scale,
                     yukawa_scheme='MSbar QCD at one loop, OS electroweak correction')
+    if hasattr(args,'tag_pt') and args.tag_pt is None:
+        args.tag_pt=10. if data['provider']=='gluon_quark' and 'G' in data['legs'][2:] else 40.
     tagged = any(getattr(args,k,False) for k in ('dressed_veto','tagged_jets','resolved_jets'))
     if getattr(args,'central_tags',False) and not args.resolved_jets:
         p.error('--central-tags requires --resolved-jets')
     if getattr(args,'qcd_only',False) and not tagged:
         p.error('Select a quark jet measurement with --qcd-only')
+    if data['provider']=='gluon_quark' and 'G' in data['legs'][2:]:
+        if tagged:
+            p.error('An observed gluon already requires the exclusive jet measurement')
+        data.update(final_gluon=True, weight='NLO EW + QCD with exclusive gluon jets',
+                    jet_radius=args.jet_radius, tag_pt_GeV=args.tag_pt,
+                    minimum_transfer_GeV=args.tag_pt, soft_slicing=args.soft_slicing, collinear_slicing=args.collinear_slicing)
+    elif data['provider']=='gluon_quark' and (args.soft_slicing!=.001 or args.collinear_slicing!=.000001):
+        p.error('Slicing is only used for a final gluon')
     if tagged and "boson_inverse" in data:
         p.error("Fermion annihilation to bosons has no final-state quark tags")
     if tagged and args.native_ufo:
@@ -467,6 +491,20 @@ def main(project):
                 check_transfers(args.roots, args.cut, w, args.masses)
             except ValueError as exc:
                 p.error(str(exc))
+            if data.get('final_gluon'):
+                m,n=args.masses[2:]
+                q=args.roots*math.sqrt(1-w)
+                k=math.sqrt((q*q-(m+n)**2)*(q*q-(m-n)**2))/(2*q)
+                if not (0<args.cut<1 and 0<args.jet_radius<=1 and
+                        0<args.soft_slicing<.1 and 0<args.collinear_slicing<args.soft_slicing*.05
+                        and args.roots*args.soft_slicing/2<args.tag_pt<k*math.sqrt(1-args.cut**2)-w*args.roots):
+                    p.error('Choose jet and slicing cuts that leave the whole Born and photon recoil interval resolved')
+                try:
+                    from sm_measurement import check_jet_transfers
+                    check_jet_transfers(data['legs'],args.masses,args.roots,args.cut,w,args.tag_pt)
+                    check_jet_resolution(args.cut,args.soft_slicing,args.collinear_slicing,args.jet_radius)
+                except ValueError as exc:
+                    p.error(str(exc))
             data.update(maximum_radiated_fraction=w, radiation_samples=args.radiation_samples)
             if tagged:
                 if not (0 < args.jet_radius <= 1 and 1 < args.jet_draws < 2**32 and 0 < args.jet_seed < 2**32):

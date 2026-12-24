@@ -7,6 +7,9 @@
 #include "boson_virtual.hpp"
 #elif defined(HC_GLUON_QUARK)
 #include "gluon_beam.hpp"
+#ifdef HC_FINAL_GLUON
+#include "gluon_final.hpp"
+#endif
 #else
 #include "fermion_virtual.hpp"
 #endif
@@ -82,7 +85,9 @@ inline coefficients evaluate(const model& sm,R z,int part=0) {
 #endif
 #endif
 #ifdef HC_REAL_GLUON
-#ifdef HC_GLUON_QUARK
+#ifdef HC_FINAL_GLUON
+    const gluon_final gluon(sm,k,v);
+#elif defined(HC_GLUON_QUARK)
     const gluon_beam gluon(sm,k,v);
 #else
     const emission gluon(k,v,true);

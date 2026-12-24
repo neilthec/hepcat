@@ -21,15 +21,15 @@ def pt(p):
     return hypot(p[1],p[2])
 
 
-def transfer(legs,P):
-    """Spacelike massive EW-quark transfers before clustering."""
+def transfer(legs,P,minimum):
+    """Exclude crossed EW-quark resonances and their tails before clustering."""
     def ew(x):
         return x in ('W+','W-','Z','h')
     for i in (0,1):
         for j in (2,3):
             if ((quark(legs[i]) and ew(legs[j])) or (ew(legs[i]) and quark(legs[j]))):
                 q=P[i]-P[j]
-                if q[0]**2>=q[1:]@q[1:]:
+                if q[0]**2+minimum**2>=q[1:]@q[1:]:
                     return False
     return True
 
@@ -81,7 +81,7 @@ def angle(a,b):
 
 def accepts(data,P):
     legs=data['legs']
-    if not transfer(legs,P):
+    if not transfer(legs,P,data['minimum_transfer_GeV']):
         return False
     parts=[(P[4],False)]
     tags=[]
@@ -253,7 +253,8 @@ def integrate(data,rows,work,samples,seed,output,ref):
     Q,cut=data['energy_GeV'],data['abs_cos_max']
     m=data['masses']
     if (not 0<data['collinear_slicing']<data['soft_slicing']<1
-            or not 0<data['jet_radius']<pi or data['tag_pt_GeV']<=0):
+            or not 0<data['jet_radius']<pi or data['tag_pt_GeV']<=0
+            or data['minimum_transfer_GeV']!=data['tag_pt_GeV']):
         raise ValueError('Invalid final-gluon jet or slicing settings')
     # With this restriction the massive photon-veto integral has the
     # ordinary central two-body selection for its entire allowed recoil.
@@ -262,6 +263,17 @@ def integrate(data,rows,work,samples,seed,output,ref):
     boost=(Q*Q-M*M)/(2*M)
     if k*sqrt(1-cut*cut)-boost<=data['tag_pt_GeV']:
         raise ValueError('A hard tag can leave the jet selection inside the photon veto')
+    # Photon recoil uses the massive veto formula only if the new
+    # transfer condition cannot remove an event within that veto.
+    from sm_measurement import transfer_interval
+    for i in (0,1):
+        for j in (2,3):
+            labels={data['legs'][i],data['legs'][j]}
+            if labels.intersection(('W+','W-','Z','h')) and any(map(quark,labels)):
+                high=transfer_interval(Q,cut,data['maximum_radiated_fraction'],
+                                       m[i],m[1-i],m[j],m[5-j])[1]
+                if high>=-data['minimum_transfer_GeV']**2:
+                    raise ValueError('Massive transfer selection can enter the photon recoil window')
     tree=ref.build_tree(data,'') if data['legs'][0]=='G' else None
     rng=np.random.default_rng(seed)
     flux=389379338.*cut/(16*pi*Q*Q)*ref.momentum(Q,*m[2:])/ref.momentum(Q,*m[:2])

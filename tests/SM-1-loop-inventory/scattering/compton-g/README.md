@@ -89,9 +89,11 @@ in the rest frame of the two tags. At 500 GeV veto additional photons
 above 10 GeV. A tagged photon must be above that threshold.
 
 For a massive electroweak boson and a quark on opposite sides of
-the reaction, impose $(p_V-p_q)^2<0$ **before clustering**. For
+the reaction, impose $(p_V-p_q)^2<-p_{T,\min}^2$ **before clustering**.
+The `minimum_transfer_GeV` field equals `tag_pt_GeV`, 10 GeV by default.
+The sign condition alone retains the near-pole tail. For
 example $Zu\to Gug$ can put the exchanged quark on shell inside
-a merged jet. The [tests](test_jets.py) construct this configuration,
+a merged jet. The [tests](test_jets.py) construct the pole and a nearby spacelike event,
 check the Born and photon-veto region, and exercise the reduced flux
 and the three-gluon symmetry factor.
 

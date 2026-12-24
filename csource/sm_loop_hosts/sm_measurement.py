@@ -88,6 +88,20 @@ def check_transfers(roots, cut, fraction, masses):
                     'or choose another --roots.')
 
 
+def check_jet_transfers(legs, masses, roots, cut, fraction, pt):
+    """Prove the Born and photon-recoil sample lies inside the jet transfer cut."""
+    for i in (0,1):
+        for j in (2,3):
+            a,b=legs[i],legs[j]
+            if not ((a in ('W+','W-','Z','h') and b.lower() in tuple('udcsbt')) or
+                    (b in ('W+','W-','Z','h') and a.lower() in tuple('udcsbt'))):
+                continue
+            order=[masses[k] for k in (i,1-i,j,5-j)]
+            _,upper=transfer_interval(roots,cut,fraction,*order)
+            require(upper < -pt*pt, 'The transfer cut could remove a Born or photon event. '
+                    'Reduce --tag-pt or tighten the angular cut.')
+
+
 def check_jet_resolution(cut, soft, collinear, radius):
     # Keep the slicing approximation away from the jet resolution scale.
     # This hierarchy does not replace a cutoff stability study.

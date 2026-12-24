@@ -17,6 +17,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group()
     group.add_argument('--lepton-pair',action='store_true',help='Quark annihilation to leptons')
+    group.add_argument('--final-gluon',action='store_true',help='Exclusive jets with final gluons')
     group.add_argument('--gluon',action='store_true',help='Gluon beam scattering on a quark')
     group.add_argument('--compton-w',action='store_true',help='Physical charged-vector scattering on a fermion')
     group.add_argument('--compton',action='store_true',help='Neutral boson scattering on charged matter')
@@ -67,6 +68,10 @@ def main():
         import runpy
         folder=Path(__file__).resolve().parents[1]/'quark-leptons'
         reactions=list(runpy.run_path(str(folder/'order.py'))['channels']())
+    if a.final_gluon:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'gluon-jets'))
+        from jet_channels import channels as jets
+        reactions=list(jets())
     if a.compton or a.compton_w or a.gluon:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'compton-fks'))
         if a.gluon:
@@ -87,7 +92,10 @@ def main():
         return x[0].swapcase()+x[1:]
     incoming=[n,f,reverse(u),reverse(v)]
     models=ROOT/'models'
-    subprocess.run([a.build/'hepcat-loop',models,*incoming,'--require-crossing',
+    inverse=a.final_gluon and n.lower() in tuple('udcstb')
+    crossing=['--physical-order',n,f,u,v] if inverse else []
+    strict=[] if inverse else ['--require-crossing']
+    subprocess.run([a.build/'hepcat-loop',models,*incoming,*strict,
                     '--list','--spinas',a.project],check=True)
     data=json.loads((a.project/'integration.json').read_text())
     with (a.project/'process.tsv').open() as stream:
@@ -111,19 +119,28 @@ def main():
     if a.lepton_pair:
         provider='quark_leptons'
         expected={'ew','qcd'}
-    if a.gluon:
+    if a.gluon or a.final_gluon:
         provider='gluon_quark'
         expected={'ew','qcd'}
-    if (data['provider']!=provider or data['legs']!=list(reactions[a.index])
-            or {r['selector'].split('.',4)[-1] for r in rows}!=expected
-            or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):
+    if inverse:
+        source=data['legs']
+        if (sorted(map(reverse,source[:2]))!=sorted([u,v]) or
+                sorted(map(reverse,source[2:]))!=sorted([n,f])):
+            raise ValueError('Unexpected conjugate project')
+        incoming=[*source[:2],*map(reverse,source[2:])]
+    kinds={r['selector'].split('.')[-1] if inverse else r['selector'].split('.',4)[-1] for r in rows}
+    if (data['provider']!=provider or (not inverse and data['legs']!=list(reactions[a.index]))
+            or kinds!=expected or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):
         raise ValueError('Wrong transfer, charge assignment or corrections')
     seed=a.seed if a.seed is not None else 19131+a.index
-    subprocess.run([sys.executable,'-B',a.project/'run_hosts.py',
+    subprocess.run([sys.executable,'-B',a.project/'run_hosts.py',*crossing,
                     '--build',a.build,'--models',models,'--spinas',a.spinas,
                     '--calchep',a.calchep,'--madgraph',a.madgraph,
                     '--points',str(a.points),'--iterations',str(a.iterations),
                     '--seed',str(seed),'--radiation-samples',str(a.radiation_samples)],check=True)
+    measured=json.loads((a.project/'integration/inputs.json').read_text())
+    if measured['legs']!=[n,f,u,v] or (a.final_gluon and not measured.get('final_gluon')):
+        raise ValueError('Host integrated the wrong physical process')
     dest=a.records/str(a.index)
     dest.mkdir(parents=True,exist_ok=False)
     for name in ('inputs.json','rates.tsv','components.tsv'):
