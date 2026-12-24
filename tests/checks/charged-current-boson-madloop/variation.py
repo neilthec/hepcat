@@ -78,8 +78,19 @@ def variation(process,field,energy,c,spin,sector,scheme='physical'):
     x = spinor(h3 if sign>0 else h4,False,C1,S1,*u)
     y = spinor(h4 if sign>0 else h3,True,C1,S1,*v)
     a = (pols[0][h1],pols[1][h2])
-    s = mp.mpf(energy)**2
+    return open_line(p,f,b,sign,Q,a,x,y,sector,scheme)
+
+
+def open_line(p,f,b,sign,Q,a,x,y,sector,scheme='physical'):
+    """Use directed momenta in canonical order for both annihilation and transfer.
+
+    The slots carry incoming W, incoming second boson, outgoing fermion
+    and outgoing antifermion momenta. In a transfer the crossed legs have
+    negative energy and their external states are evaluated before routing.
+    """
     k,l,X,Y = Q
+    P = add(k,l)
+    s = dot(P,P)
     m,q,A,L,dm,pm = data(f,sector,scheme)
     n,t,B,R,dn,pn = data(b,sector,scheme)
     dz,dh,dt,dv,dw,dg,wave,mix,vec,dvec,phi,dphi,de,ds,dgz = couplings(sector)

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Direct MadLoop checks with a boson and a fermion in each physical state."""
 import argparse
-import csv
 from itertools import product
-import math
 from pathlib import Path
 import sys
 
@@ -56,66 +54,24 @@ def scan(index,folder,field,scale,grid=GRID):
 
 def combine(index,folder,field,scale,grid=GRID):
     from terms import variations
+    from interference import project
     process,anti,slot=TASKS[index]
     colors=1 if slot=='lepton' else 3
     n=2*len(v.SPINS[process[0]])
     tables=scan(index,folder,field,scale,grid)
-    for point in grid:
-        cols={}
-        norm=math.fsum(x[0] for x in tables[point].values())/n
-        for spin,record in tables[point].items():
-            B=record[0]
-            b,local,expected=variations(process,field,*point,spin,scale)
-            if abs(B-b)>1.e-10*norm:
-                raise ValueError('Born mismatch '+str((process,field,point,spin,B,b,norm)))
-            row=[B]
-            for i,(pole,finite) in enumerate(local):
-                if not i or colors==3:
-                    F,P=record[1+i*3:3+i*3]
-                    # The captured complex phase precedes the color average.
-                    P=complex(P.real,P.imag/colors)+pole
-                    F=complex(F.real,F.imag/colors)+finite
-                    if abs(P-expected[i])>1.e-9*norm:
-                        raise ValueError('Pole mismatch '+str((process,field,point,spin,i,P,expected[i],norm)))
-                    row.extend([P.real,P.imag,F.real,F.imag])
-                else:
-                    row.extend([0.]*4)
-            a,b,c,d=spin
-            cols[2*a,b,2*c,d]=row
-        cols[()]=[math.fsum(x)/n for x in zip(*cols.values())]
-        yield point,cols
+    allowed=set(product(v.SPINS[process[0]],(-1,1),v.SPINS[process[1]],(-1,1)))
+    return project(tables,grid,(process,field),colors,n,allowed,
+                   lambda e,c,h: variations(process,field,e,c,h,scale))
 
 
 def run(index,args):
+    from interference import write
     process,anti,slot=TASKS[index]
     name='compton'+str(index)
     folder=None if args.replay else (next(Path(name,'SubProcesses').glob('P*_*'))
         if args.reuse else compile_probe(index))
-    with Path(name+'.csv').open('w') as out:
-        w=csv.writer(out,lineterminator='\n')
-        w.writerow('process field energy cosine mu h1 h2 h3 h4 born ew_ir_re ew_ir_im ew_re ew_im qcd_ir_re qcd_ir_im qcd_re qcd_im'.split())
-        for f in v.FIELDS[slot]:
-            field=f.upper() if anti else f
-            base={}
-            worst=0.
-            for scale in (1,2):
-                mu=v.physical.inputs()['MZ']*scale
-                for point,rows in combine(index,folder,field,scale):
-                    norm=rows[()][0]
-                    for h,row in rows.items():
-                        if not all(map(math.isfinite,row)):
-                            raise ValueError('Nonfinite result')
-                        if scale==1:
-                            base[point,h]=row
-                        else:
-                            b=base[point,h]
-                            err=max(abs(x-b[k]-(math.log(4)*b[k-2] if k in (3,4,7,8) else 0))
-                                    for k,x in enumerate(row))
-                            worst=max(worst,err/norm)
-                        w.writerow([process,field,*point,mu,*(h or ('',)*4),*row])
-            print(index,process,field,'scale residual',worst,flush=True)
-            if worst>1.e-9:
-                raise ValueError('Failed scale check')
+    fields=((process,f.upper() if anti else f) for f in v.FIELDS[slot])
+    write(index,fields,lambda f,scale: combine(index,folder,f,scale),v.physical.inputs()['MZ'])
 
 
 def main():
