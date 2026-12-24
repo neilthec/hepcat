@@ -89,7 +89,7 @@ def external_pole(i):
 """
 
 
-def stable_radiation(folder, *, emitters=2, incoming=False, matrix=1):
+def stable_radiation(folder, *, emitters=2, incoming=False, matrix=1, multiplicity=1):
     """Only external massive fermions with outgoing massless radiation.
 
     Keep all generated helicity numerators. Evaluate the external pole
@@ -103,6 +103,7 @@ def stable_radiation(folder, *, emitters=2, incoming=False, matrix=1):
     ext={}
     targets=set()
     legs=set()
+    external_pairs=[]
     lines=[]
     for line in text.splitlines(keepends=True):
         wave=re.fullmatch(r'      CALL ([IOV])XXXXX\(P\(0,(\d+)\),(\w+),NHEL\(\d+\),([+-])1\*IC\(\d+\),W\(1,(\d+)\)\)\n',line)
@@ -116,6 +117,7 @@ def stable_radiation(folder, *, emitters=2, incoming=False, matrix=1):
                 and f[3]==call[5] and f[3]!='ZERO'):
                 targets.add(call[2])
                 legs.add(f[2])
+                external_pairs.append((f[2],k[2]))
                 line=line.replace('CALL FFV1_', 'CALL EXT_FFV1_').rstrip()[:-1]
                 sign = (',1D0' if out else ',-1D0') if incoming else ''
                 line+=f',\n     $ P(0,{f[2]}),P(0,{k[2]}){sign})\n'
@@ -124,8 +126,13 @@ def stable_radiation(folder, *, emitters=2, incoming=False, matrix=1):
         if wave:
             ext[wave[5]]=wave
         lines.append(line)
-    mg.check(len(legs)==emitters and sum('CALL EXT_FFV1_' in l for l in lines)==emitters,
-             f'Expected {emitters} external fermion emitters, found {sorted(legs)}')
+    # Every final photon may be the soft one. With quark beams the
+    # radiated gluon can accompany one or two photons in the Born state.
+    vectors={k for f,k in external_pairs}
+    mg.check(len(legs)==emitters and len(vectors)==multiplicity
+             and len(external_pairs)==len(set(external_pairs))==emitters*multiplicity
+             and sum('CALL EXT_FFV1_' in l for l in lines)==len(external_pairs),
+             f'Expected {emitters} external fermions x {multiplicity} vectors, found {external_pairs}')
     for i in sorted(targets):
         src=(folder/f'Source/DHELAS/FFV1_{i}.f').read_text()
         begin=src.index(f'      SUBROUTINE FFV1_{i}(')

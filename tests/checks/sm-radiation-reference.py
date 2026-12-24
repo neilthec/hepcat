@@ -18,6 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 from itertools import combinations
+from collections import Counter
 from math import pi, sqrt, log, asinh, acosh, sinh, tanh, expm1, hypot, fsum
 
 import numpy as np
@@ -157,8 +158,11 @@ quit
     physical=math.prod(1 if a.lower().startswith('n') else states.get(a,2)
                        for a in data['legs'][:2])
     allowed=2**sum(a.lower().startswith('n') for a in data['legs'][:2])
-    if den not in {physical,physical*allowed}:
-        raise ValueError(f'Unexpected real-emission denominator {den} vs {physical}')
+    # The integration uses a labeled soft leg and applies the hard
+    # identical-particle divisor once in the two-body phase space.
+    symmetry=math.prod(math.factorial(n) for n in Counter(names[2:]).values())
+    if den not in {physical*symmetry,physical*allowed*symmetry}:
+        raise ValueError(f'Unexpected real-emission denominator {den} vs {physical} x {symmetry}')
     print(proc,'generated average',den,'physical',physical,flush=True)
     return folder,den/physical
 

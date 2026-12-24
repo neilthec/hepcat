@@ -311,6 +311,41 @@ and samples the exact real spin sum minus the local subtraction. The
 sample count is per radiator. Increase it together with the host survey
 size and check convergence with independent seeds.
 
+### Fermion annihilation into electroweak bosons
+
+Run the same two-photon project with muon beams by changing the
+physical order. Keep the output directories separate.
+
+~~~sh
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --physical-order m M A A --output "$d/annihilation" --roots 500 --cut .8 \
+  --radiation-fraction .04 --points 200 --iterations 4 --radiation-samples 128
+~~~
+
+This option also accepts the inverses of the other model-1 electroweak
+boson pairs producing two fermions. For example, a project with beams
+W- and A producing Ne and e accepts `ne E W+ A`. The 102 reactions
+comprise 54 neutral-boson pairs, 36 with one W and 12 with two W bosons.
+They are extra physical orderings of the same families in the table.
+
+CPT relates the unpolarized Born and virtual coefficients at the
+corresponding two-body angle. The host changes the spin and color
+averages, flux and identical-particle divisor. It sews the radiative
+amplitudes for the requested beams and evaluates the soft subtraction
+in that frame. For two photons in the Born process we integrate over
+two hard photon slots and one soft slot with a single divisor of two
+for the hard pair. The veto must lie below the least possible hard
+photon energy throughout the recoil interval.
+
+With `--native-ufo "$UFO"` the comparison uses a MadLoop grid for the
+boson beams with a separate CPT transformation, and fresh MadGraph
+real amplitudes for the requested fermion beams. The grid before
+crossing is in `native/source-virtual.csv`. This comparison shares the
+two-body crossing assumption. A [separate MadFKS driver](../../tests/SM-1-loop-inventory/scattering/annihilation.md)
+generates the inverse physical process directly.
+
+### Checking transfers after radiation
+
 With zero widths a cut on the two-body angle does not by itself exclude
 an exchange pole after recoil. For example, in `W+ h -> t B` at 300 GeV
 the bottom pole is at `cos(theta) = 0.80987` before emission. Radiation

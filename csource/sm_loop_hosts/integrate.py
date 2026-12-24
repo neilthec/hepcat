@@ -33,7 +33,7 @@ def build(args, project, data):
     core = target if target in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral', 'charged'} else 'pair'
     dst = args.output/'provider'
     dst.mkdir()
-    mapping = data.get('finite_order', {})
+    mapping = data.get('finite_order', data.get('boson_inverse', {}))
     source = mapping.get('source', data['legs'])
     params = data['model']
     inputs = [params[k] for k in ('mz', 'mw', 'mh', 'alpha', 'alpha_s', 'scale')]
@@ -60,6 +60,10 @@ constexpr bool hc_born={int(data['weight'].startswith('Born'))};
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"#define HC_NU_PAIR_TRANSFER {mapping['nu_pair_sign']}\n")
             f.write(f"constexpr bool hc_like={int(mapping['like'])};\n")
+    if "virtual_cosine_sign" in mapping:
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"#define HC_BOSON_INVERSE {mapping['virtual_cosine_sign']}\n")
+            f.write(f"constexpr long double hc_virtual_ratio={mapping['source_states']}.L/{mapping['beam_states']};\n")
     if "fusion_cosine_sign" in mapping:
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"#define HC_FUSION_TRANSFER {mapping['fusion_cosine_sign']}\n")
@@ -90,7 +94,7 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location" CONTENT "$<TARGET_FILE:hc_ev
     if data.get('yukawa_scale_GeV'):
         mu = data['yukawa_scale_GeV']
         run.run([str(args.build/'hepcat-loop'),str(args.models),'--yukawa-formulas',
-                 data['channel'],data['legs'][-2],str(mu),str(dst/'yukawa')],dst,'yukawa.log')
+                 data['channel'],source[-2],str(mu),str(dst/'yukawa')],dst,'yukawa.log')
         with (dst/'yukawa'/'yukawa.tsv').open() as src:
             entries = list(csv.DictReader(src,delimiter='\t'))
         if not entries:
@@ -313,7 +317,7 @@ def main(project):
     p.add_argument('--native-ufo', type=Path,
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
     p.add_argument('--physical-order', nargs=4, metavar=('IN1','IN2','OUT1','OUT2'),
-                   help='Choose physical beams and daughters for a supported finite two-body rate')
+                   help='Choose a supported two-body order, including fermion beams for electroweak boson pairs')
     p.add_argument('--output', type=Path, default=project/'integration')
     decay = data['incoming_count'] == 1
     if ((data['provider']=='boson_pair' and data.get('real_gluon')) or
@@ -382,7 +386,10 @@ def main(project):
     if getattr(args,"precision","auto")!="auto" and (not args.native_ufo or args.build_only):
         p.error("--precision requires a native comparison with --native-ufo")
     if args.physical_order:
-        from finite_order import reorder
+        if data["provider"]=="boson_pair":
+            from boson_inverse import reorder
+        else:
+            from finite_order import reorder
         try:
             data = reorder(data, args.physical_order)
         except ValueError as e:
@@ -399,6 +406,8 @@ def main(project):
         p.error('--central-tags requires --resolved-jets')
     if getattr(args,'qcd_only',False) and not tagged:
         p.error('Select a quark jet measurement with --qcd-only')
+    if tagged and "boson_inverse" in data:
+        p.error("Fermion annihilation to bosons has no final-state quark tags")
     if tagged and args.native_ufo:
         p.error('The separate UFO veto calculation has different cuts. For tagged photon fusion use tests/SM-1-loop-inventory/native-top/compare-jets.py.')
     if getattr(args,'map_cut',False):
@@ -446,6 +455,9 @@ def main(project):
                 if leg=='G' and w>=1-(args.masses[1-i]/args.roots)**2:
                     p.error('Radiation veto must lie below the incident gluon energy')
             try:
+                if "boson_inverse" in data:
+                    from boson_inverse import check_photon_cut
+                    check_photon_cut(data,args.roots,w)
                 check_transfers(args.roots, args.cut, w, args.masses)
             except ValueError as exc:
                 p.error(str(exc))

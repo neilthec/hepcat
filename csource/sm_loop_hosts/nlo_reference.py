@@ -41,6 +41,47 @@ def seeds(args, data, default):
     return angle, real
 
 
+def annihilation_grid(data, virtual, out):
+    """Transform an independent boson-beam MadLoop grid before the veto.
+
+    The raw coefficients have no final-state divisor. Reconstruct the
+    inverse ordering and beam averages independently of the SPINAS map.
+    The real trees and the soft integral use the requested physical order.
+    """
+    source = data['boson_inverse']['source']
+    target = data['legs']
+    charge = {'A':'A','h':'h','Z':'Z','W+':'W-','W-':'W+'}
+    reverse = [x[0].swapcase()+x[1:] for x in source[2:]]+[charge[x] for x in source[:2]]
+    sign = 1
+    for start in (0,2):
+        pair = reverse[start:start+2]
+        if pair != target[start:start+2]:
+            if pair[::-1] != target[start:start+2]:
+                raise ValueError("Inconsistent MadLoop annihilation beams")
+            sign *= -1
+    boson = {'A':2,'h':1,'Z':3,'W+':3,'W-':3}
+    colored = target[0].lower() in set('udcsbt')
+    states = [6 if colored else (1 if x.lower().startswith('n') else 2) for x in target[:2]]
+    average = boson[source[0]]*boson[source[1]]/math.prod(states)
+    path = virtual/'virtual.csv'
+    out.mkdir(exist_ok=True)
+    (out/'source-virtual.csv').write_bytes(path.read_bytes())
+    with path.open() as f:
+        rows = list(csv.DictReader(f))
+    if not rows or any(r['process']!=''.join(source[:2]) or r['field']!=source[2] for r in rows):
+        raise ValueError("Unexpected source MadLoop virtual process")
+    with path.open('w') as f:
+        w = csv.DictWriter(f,fieldnames=[*rows[0],'color12','color34'],lineterminator='\n')
+        w.writeheader()
+        for row in rows[::sign]:
+            row.update(process=''.join(target[:2]),field=''.join(target[2:]),
+                       cosine=sign*float(row['cosine']))
+            for key in ('born','ew_single','ew_finite','qcd_single','qcd_finite'):
+                row[key] = average*float(row[key])
+            row.update(color12=(-4*row['born']/3 if colored else 0.),color34=0.)
+            w.writerow(row)
+
+
 def run(args, data, out, seed):
     seed, real_seed = seeds(args, data, seed)
     angles, samples = args.reference_points, args.reference_samples
@@ -63,13 +104,16 @@ def run(args, data, out, seed):
         if provider in ('boson_pair', 'charged_boson', 'gluon_quark'):
             kind = 'gluon' if provider == 'gluon_quark' else 'boson'
             script = CHECKS/f'sm-{kind}-madloop-mc.py'
-            options = [*mg, '--channel', ''.join(data['legs'][:2]), '--field', data['legs'][2]]
+            source = data.get('boson_inverse',{}).get('source',data['legs'])
+            options = [*mg, '--channel', ''.join(source[:2]), '--field', source[2]]
         else:
             script = CHECKS/'sm-four-fermion-madloop.py'
             # This script reads the physical crossing from the manifest alone.
             (Path(tmp)/'integration.json').write_text(inputs.read_text())
             options = ['--project', tmp, '--reference-only', '--madgraph', mg[1], '--native-ufo', mg[3]]
         subprocess.run([sys.executable, '-B', script, *options, *common, '--output', virtual], check=True)
+        if 'boson_inverse' in data:
+            annihilation_grid(data,virtual,out)
         invoke('sm-radiation-reference.py', *mg, '--inputs', inputs,
                '--virtual', virtual/'virtual.csv', '--samples', str(samples), '--seed', str(real_seed))
         (out/'virtual.csv').write_bytes((virtual/'virtual.csv').read_bytes())

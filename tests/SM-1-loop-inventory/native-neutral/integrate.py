@@ -65,7 +65,7 @@ def select_ew(folder, include_born):
     card.write_text(text.replace(key, '#VirtualFraction\n0.05d0'))
 
 
-def prepare_phase_space(folder, exponent, emitters=2, incoming=False):
+def prepare_phase_space(folder, exponent, emitters=2, incoming=False, *, multiplicity=1):
     native.massive_checks(folder)
     ew_isr.project_pair(folder)
     native.mg.stable_replay(folder)
@@ -73,7 +73,7 @@ def prepare_phase_space(folder, exponent, emitters=2, incoming=False):
     ew_isr.stable_soft(folder)
     native.angular_map(folder)
     if emitters:
-        native.stable_radiation(folder, emitters=emitters, incoming=incoming)
+        native.stable_radiation(folder, emitters=emitters, incoming=incoming, multiplicity=multiplicity)
     spec = importlib.util.spec_from_file_location('soft_test', YUKAWA/'soft-check.py')
     soft = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(soft)

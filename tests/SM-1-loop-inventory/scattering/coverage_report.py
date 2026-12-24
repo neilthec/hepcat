@@ -127,6 +127,37 @@ def inverse_points(items, rows):
         d.update(point='compared', fixed_spin_count=count, average_count=4, max_scaled_error=r['max_scaled_error'])
 
 
+def annihilation_points(items, rows):
+    # A CPT transformation relates the two-body terms to their reverse
+    # grids. Radiation must have been evaluated with the actual beams.
+    from annihilation import catalog
+    targets = catalog()
+    seen = set()
+    for r in rows:
+        i = int(r['index'])
+        k = identity(r['process'])
+        check(i in targets and key(targets[i][2])==k and i not in seen,
+              'Wrong or duplicate annihilation record')
+        seen.add(i)
+        d = items[k]
+        check(d['category']=='other crossing' and d['point']=='pending',
+              'Annihilation already tested')
+        if r['status']!='compared':
+            check(r['status'] in ('pending','unverified'),'Unknown annihilation status')
+            if r['status']=='unverified':
+                d.update(point='review', point_notes=r['notes'])
+            continue
+        angles = int(r['angles'])
+        real = 12 if any(t.lower() in tuple('udscbt') for t in targets[i][2][:2]) else 6
+        check(angles>=4 and angles%2==0 and int(r['real_count'])==real,
+              'Incomplete annihilation tests')
+        for field in ('max_virtual_over_born','max_real_relative','max_pole_over_born'):
+            check(0<=float(r[field])<1e-7,'Failed annihilation comparison')
+            d[field] = r[field]
+        d.update(point='compared',virtual_checks=angles,real_checks=real,
+                 point_notes='CPT of reverse MadLoop grid and direct MadGraph radiation')
+
+
 def rates(d, r, left, right):
     for source,label in ((left,'CH'), (right,'ME')):
         val = r.get(source+'_pb')
@@ -252,9 +283,18 @@ def review_repeat(items, rows, native=False):
                   float(d['native_error_pb'])==float(r['initial_error_pb']) and
                   0<float(r['follow_error_pb'])<float(r['initial_error_pb']),
                   'Different initial or repeat survey')
-            check(max(abs(float(r[k])) for k in ('follow_pull','ch_pull','me_pull'))<=4,
-                  'Inconsistent native confirmation')
-            d.update(confirm_pb=r['follow_pb'],confirm_error_pb=r['follow_error_pb'])
+            value, error = float(r['follow_pb']), float(r['follow_error_pb'])
+            grid = float(d['madloop_16_pb'])
+            check(grid==float(r['madloop_16_pb']) and int(r['initial_calls'])==d['native_calls'],
+                  'Different quadrature or initial survey')
+            pulls = {'follow_pull': (value-grid)/error}
+            for host in ('CH','ME'):
+                pulls[host.lower()+'_pull'] = ((float(d[host+'_pb'])-value)/
+                                              math.hypot(error,float(d[host+'_error_pb'])))
+            check(all(abs(x)<=4 and math.isclose(x,float(r[k]),rel_tol=1e-9,abs_tol=1e-10)
+                      for k,x in pulls.items()), 'Inconsistent native confirmation')
+            d.update(confirm_pb=r['follow_pb'],confirm_error_pb=r['follow_error_pb'],
+                     confirm_calls=r['follow_calls'])
         else:
             check(d['reference']=='MadFKS' and d['integrated']=='review' and
                   all(float(d[k])==float(r[k]) for k in ('native_pb','native_error_pb')),
@@ -277,6 +317,7 @@ def main():
     p.add_argument('--inclusive-points',type=Path,nargs=4,metavar=('EW','NU','QCD','NU_QCD'))
     p.add_argument('--finite',type=Path)
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
+    p.add_argument('--annihilation-points',type=Path)
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
     p.add_argument('--madfks-repeat',type=Path,action='append',default=[])
@@ -313,6 +354,8 @@ def main():
         add_finite(items,table(path),extra=True)
     for path in a.inverse_points:
         inverse_points(items,table(path))
+    if a.annihilation_points:
+        annihilation_points(items,table(a.annihilation_points))
     for path in a.madfks:
         add_fks(items,table(path))
     for path in a.madfks_repeat:

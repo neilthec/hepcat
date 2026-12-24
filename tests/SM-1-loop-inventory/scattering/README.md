@@ -85,12 +85,18 @@ python3 -B "$d/coverage_report.py" tests/results/scattering.tsv \
   --finite "$finite/integrals.tsv" \
   --extra "$orders/inverse.tsv" --extra "$orders/crossed.tsv" \
   --extra "$finite/inverse-zero.tsv" \
+  --annihilation-points "$annihilation/points.tsv" --madfks "$annihilation/comparison.tsv" \
   --inverse-points "$inverse/points.tsv" \
   --madfks "$neutral/comparison.tsv" --madfks "$massive/comparison.tsv" \
   --madfks "$quarks/comparison.tsv" --madfks "$gluons/comparison.tsv" \
   --madfks "$current/comparison.tsv" --madfks "$elastic/comparison.tsv" \
   --madfks "$inverse/comparison.tsv" --output tests/results/coverage.tsv
 ~~~
+
+For [annihilation to bosons](annihilation.md) the two-body comparison
+uses the CPT transform of the reverse MadLoop grid. The radiative points
+use the requested beams directly. The integrated comparison requires
+a separate native MadFKS calculation for the requested reaction.
 
 Supply only the inputs you have. Use the [inclusive](inclusive.md),
 [inverse](inverse.md), [current](current.md), [radiation](../README.md),

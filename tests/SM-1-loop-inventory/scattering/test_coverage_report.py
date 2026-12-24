@@ -113,6 +113,37 @@ class Evidence(unittest.TestCase):
         self.assertEqual((rec['CH_pb'],rec['CH_repeat_pb']),('2','1.1'))
         self.assertEqual(rec['integrated'],'compared')
 
+    def test_annihilation_needs_the_correct_beams_and_radiators(self):
+        name='e E -> A A'
+        sample=dict(index=3,process=name,status='compared',angles=8,real_count=6,
+                    max_virtual_over_born='2e-15',max_real_relative='2e-14',max_pole_over_born='0')
+        for edits in [dict(index=0),dict(angles=0),dict(real_count=0),dict(max_real_relative='nan'),
+                      dict(index=0,process="b B -> A A"),dict(process='A A -> e E')]:
+            with self.subTest(edits=edits),self.assertRaises(ValueError):
+                cov.annihilation_points(item(edits.get('process',name),'other crossing'),[dict(sample,**edits)])
+        items=item(name,'other crossing')
+        cov.annihilation_points(items,[sample])
+        rec=items[cov.identity(name)]
+        self.assertEqual((rec['point'],rec['integrated']),('compared','pending'))
+
+    def test_recompute_native_confirmation(self):
+        name='nl Nl -> A A'
+        initial=dict(process=name,status='RATE_REVIEW',ch_pb='1',ch_error_pb='.02',ch_calls=100,
+                     me_pb='1',me_error_pb='.02',me_calls=150,max_point_relative='1e-13',
+                     madloop_16_pb='1',native_pb='.5',native_error_pb='.1',native_calls=200)
+        follow=dict(process=name,status='FOLLOWUP_AGREES',initial_status='RATE_REVIEW',
+                    initial_pb='.5',initial_error_pb='.1',initial_calls=200,follow_pb='1',
+                    follow_error_pb='.01',follow_calls=600,madloop_16_pb='1',follow_pull=0,ch_pull=0,me_pull=0)
+        items=item(name,'other crossing')
+        cov.add_finite(items,[initial],extra=True)
+        for change in [dict(follow_pb='.7'),dict(madloop_16_pb='1.4'),dict(ch_pull='1')]:
+            with self.assertRaises(ValueError):
+                cov.review_repeat(items,[dict(follow,**change)],native=True)
+        cov.review_repeat(items,[follow],native=True)
+        rec=items[cov.identity(name)]
+        self.assertEqual((rec['native_pb'],rec['confirm_pb']),('.5','1'))
+        self.assertEqual(rec['integrated'],'compared')
+
     def test_zero_has_no_rate(self):
         name='A A -> A h'
         probe=dict(process=name,status='ZERO_CHECK',max_square_diff='1e-37')

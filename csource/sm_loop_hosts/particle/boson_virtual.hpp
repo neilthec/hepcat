@@ -23,6 +23,11 @@ namespace hepcat::sm_loop {
 // Keep the EW and QCD interferences separate for the real subtraction.
 inline host_virtual boson_virtual(const model& sm, long double roots, long double z) {
     host_virtual r;
+#ifdef HC_BOSON_INVERSE
+    // The exchanged pair can be ordered either way. Apply the angle
+    // reversal only here. Radiation is generated in the target frame.
+    z*=HC_BOSON_INVERSE;
+#endif
 #if defined(HC_BOSON_PAIR)
 #if defined(HC_QCD_ONLY) || defined(HC_RUNNING_YUKAWA)
     // Use the same sewn all-spin tensors as boson_pair::evaluate. Avoid
@@ -98,6 +103,13 @@ inline host_virtual boson_virtual(const model& sm, long double roots, long doubl
     r.born = ew.born;
     r.ew_single = ew.ir.real();
     r.ew_finite = ew.interference.real();
+#endif
+#ifdef HC_BOSON_INVERSE
+    for (auto v:{&r.born,&r.ew_born,&r.ew_finite,&r.ew_single,&r.ew_double,
+                 &r.qcd_finite,&r.qcd_single,&r.qcd_double}) *v*=hc_virtual_ratio;
+    // This color singlet is now on the incoming fermion pair.
+    r.color[0]=hc_virtual_ratio*r.color[5];
+    r.color[5]=0;
 #endif
     return r;
 }
