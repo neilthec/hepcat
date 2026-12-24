@@ -191,6 +191,7 @@ const std::map<std::string, shared_client> shared_clients = {
     {"neutralboson", {"neutral-boson",clients::neutral_boson}},
     {"neutralelastic",{"neutral-elastic",clients::neutral_elastic}},
     {"neutralpair",  {"neutral-pair",clients::neutral_pair}},
+    {"quarkleptons", {"quark-leptons",clients::quark_leptons}},
     {"neutraltransfer", {"neutral-transfer",clients::neutral_transfer}},
     {"semileptonic", {"semileptonic-current",clients::semileptonic_current}}
 };
@@ -232,7 +233,7 @@ project route(const model& sm, const labels& legs, const labels& selectors) {
         }
         return p;
     }
-    if (kind == "gluonquark") {
+    if (kind == "gluonquark" || kind == "gluontransfer") {
         // The last digit indexes the symbolic color projection. The
         // numerical client handles all color components of the same pair.
         if (x.empty() || x.back() < '0' || x.back() > '9')

@@ -402,6 +402,55 @@ joins legs 2 and 4. With two quark lines the second singlet joins
 legs 1 and 3. The comparison retains the separate EW and QCD poles,
 the common Born weight and the physical incoming spin and color average.
 
+### Elastic quark transfer and Compton scattering
+
+Reuse the survey command above after creating either of these projects.
+The first two particle names select the beams. All four names in the
+constructor are incoming.
+
+~~~sh
+d="$PWD/tests/results/quark-transfer-uc"
+"$b/hepcat-loop" models u c U C --require-crossing --list --spinas "$d"
+~~~
+
+For $u c\to u c$ the [independent MadLoop sampler](../../tests/SM-1-loop-inventory/scattering/quark-transfer/virtual.py)
+keeps both color structures and all four interference orders. Each
+of the six color correlations is evaluated from the independent Born
+currents. The check includes the exchange term for identical quarks
+and the additional charged current for weak partners. The divisor for
+two identical final particles enters once in the phase space.
+
+~~~sh
+d="$PWD/tests/results/compton-Ae"
+"$b/hepcat-loop" models A e A E --require-crossing --list --spinas "$d"
+~~~
+
+For $\gamma e^-\to\gamma e^-$ specify the boson first in each pair.
+The [neutral Compton sampler](../../tests/SM-1-loop-inventory/scattering/compton/)
+accepts both fermion charges and any ordered pair of $\gamma,Z,h$.
+It samples $1/(m_f^2-u)$ and includes the angular Jacobian in the
+integral. The two tagged particles and the extra photon are labeled.
+The energy veto distinguishes the extra photon. For a quark the
+color correlation runs from leg 2 to leg 4.
+
+For a [charged-vector transfer](../../tests/SM-1-loop-inventory/scattering/compton-w/)
+use the same flags. For example $W^+e^-\to\gamma\nu_e$ has inputs
+
+~~~sh
+d="$PWD/tests/results/compton-We"
+"$b/hepcat-loop" models W+ e A Ne --require-crossing --list --spinas "$d"
+~~~
+
+Its inverse has inputs `A ne W- E`. The independent sampler uses
+uniform angular strata with a separate spin average for each beam.
+For a quark and its weak partner both masses enter the kinematics.
+
+In each case `--native-ufo` uses the generated physical order,
+the supplied energy and cuts and the model-1 pole inputs. The optional
+MadGraph comparison tests the virtual and real matrix elements at
+individual points and integrates them using the same veto prescription.
+A separate native MadFKS run also tests the subtraction.
+
 ### Checking transfers after radiation
 
 With zero widths a cut on the two-body angle does not by itself exclude
@@ -1041,3 +1090,15 @@ The two hosts integrate the same HEPCAT provider. The MadEvent labels
 stand for three distinct massless daughters. No unweighted events are
 produced. The runs can reuse random sequences, so the individual errors
 should not be combined as if the estimates were independent.
+
+### Quark beams producing leptons
+
+Use `hepcat-loop models u U E e --require-crossing --list --spinas "$d"`
+for $u\bar u\to e^- e^+$. Run the exported `run_hosts.py` with the
+same model masses and cuts as the independent integration. The optional
+MadLoop callback for `quark_leptons` uses the physical angle of the
+outgoing lepton, uniform angular strata and both QED and QCD radiation.
+The two incident color charges give $-4/3$ times the Born weight in
+their color correlation. The callback tests the matrix elements on
+shared samples. The separate native MadFKS integration tests the
+integrated rate with its own subtraction and sampling.

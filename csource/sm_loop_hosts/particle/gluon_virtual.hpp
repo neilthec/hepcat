@@ -30,9 +30,15 @@ inline host_virtual gluon_virtual(const hepcat::model& sm,long double roots,long
     out.qcd_double=avg.qcd.ir2.real();
     if (event.linear.begin()->second.size()==1) {
         // The open pair is in the adjoint. T3.T4=(CA-2 CF)/2.
-        const unsigned i=hc_key[0]=='G'?1:3;
-        out.color[i]=out.color[i+1]=-1.5L*out.born;
-        out.color[5]=out.born/6;
+        if (std::string(hc_key).find('_')!=std::string::npos) {
+            // G q -> X q. Only legs 1, 2 and 4 carry color.
+            out.color[0]=out.color[2]=-1.5L*out.born;
+            out.color[4]=out.born/6;
+        } else {
+            const unsigned i=hc_key[0]=='G'?1:3;
+            out.color[i]=out.color[i+1]=-1.5L*out.born;
+            out.color[5]=out.born/6;
+        }
     } else {
         // In (T^a T^b,T^b T^a), T1.T3 has matrix (-8,1;1,1) after
         // contraction with the color metric. The crossed insertion

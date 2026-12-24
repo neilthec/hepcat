@@ -86,8 +86,19 @@ def transfer(field):
     return Terms(0,0,1j*dict(A=w/W,Z=(z-w)/(Z-W)+az/(Z*S*C),h=0)[field])
 
 
-def correction(name,energy,cosine,spin,project=True):
-    p,options = frame(name,energy,cosine)
+def crossed_frame(name,energy,cosine,slots):
+    """Take physical momenta and polarization states to the local subtraction slots."""
+    if slots is None:
+        return frame(name,energy,cosine)
+    if sorted(slots)!=list(range(4)):
+        raise ValueError('Expected a permutation of four physical bosons')
+    order = ''.join(name[slots.index(i)] for i in range(4))
+    p,states = frame(order,energy,cosine)
+    return tuple(p[i] for i in slots),tuple(states[i] for i in slots)
+
+
+def correction(name,energy,cosine,spin,project=True,slots=None):
+    p,options = crossed_frame(name,energy,cosine,slots)
     a = [opts[h] for opts,h in zip(options,spin)]
     dz,dh,dt,dv,dw,dg,wave,mix,g,dgV,k,dk = parameters()
     total_wave = sum(wave[q] for q in name)
@@ -129,7 +140,8 @@ def correction(name,energy,cosine,spin,project=True):
         return born,variation
 
     x = name[:2]
-    s = energy**2
+    total = add(p[0],p[1])
+    s = energy**2 if slots is None else dot(total,total)
     if x=='hh':
         term(2*W/V**2*pair(2,3),dw/W-2*dv)
         term(6*H*W/V**2*pair(2,3)/(s-H),(dh+dt)/H+dw/W-2*dv+dh/(s-H))
@@ -167,9 +179,9 @@ def correction(name,energy,cosine,spin,project=True):
 
 
 @lru_cache(None)
-def soft(name,energy,cosine):
+def soft(name,energy,cosine,slots=None):
     """Single soft-photon pole of 2B*V divided by the Born square."""
-    p,_ = frame(name,energy,cosine)
+    p,_ = crossed_frame(name,energy,cosine,slots)
     labels = [i for i,q in enumerate(name) if q=='W']
     charges = (-1,1,1,-1)
     pole = 0j

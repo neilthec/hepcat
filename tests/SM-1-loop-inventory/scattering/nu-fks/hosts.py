@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[4]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group()
+    group.add_argument('--lepton-pair',action='store_true',help='Quark annihilation to leptons')
+    group.add_argument('--gluon',action='store_true',help='Gluon beam scattering on a quark')
     group.add_argument('--compton-w',action='store_true',help='Physical charged-vector scattering on a fermion')
     group.add_argument('--compton',action='store_true',help='Neutral boson scattering on charged matter')
     group.add_argument('--weak',action='store_true',help='Charge transfer between distinct doublets')
@@ -61,9 +63,15 @@ def main():
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'weak-fks'))
         from weak_channels import channels as weak
         reactions=list(weak())
-    if a.compton or a.compton_w:
+    if a.lepton_pair:
+        import runpy
+        folder=Path(__file__).resolve().parents[1]/'quark-leptons'
+        reactions=list(runpy.run_path(str(folder/'order.py'))['channels']())
+    if a.compton or a.compton_w or a.gluon:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'compton-fks'))
-        if a.compton_w:
+        if a.gluon:
+            from g_channels import channels as compton
+        elif a.compton_w:
             from w_channels import channels as compton
         else:
             from compton_channels import channels as compton
@@ -100,6 +108,12 @@ def main():
     if a.compton or a.compton_w:
         provider='boson_transfer'
         expected={'ew','qcd'} if f.lower() in tuple('udscbt') else {'ew'}
+    if a.lepton_pair:
+        provider='quark_leptons'
+        expected={'ew','qcd'}
+    if a.gluon:
+        provider='gluon_quark'
+        expected={'ew','qcd'}
     if (data['provider']!=provider or data['legs']!=list(reactions[a.index])
             or {r['selector'].split('.',4)[-1] for r in rows}!=expected
             or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):

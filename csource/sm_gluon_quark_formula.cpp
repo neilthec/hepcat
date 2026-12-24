@@ -1,5 +1,5 @@
 #include "sm_gluon_quark_internal.hpp"
-#include "sm_boson_pair_sewing.hpp"
+#include "sm_boson_transfer.hpp"
 #include "sm_gluon_coupling.hpp"
 
 namespace hepcat::sm_loop {
@@ -79,21 +79,40 @@ static gluon_quark_expression assemble(const model& sm,const std::string& pair,
     Algebra a(&sm.algebra());
     input k{a,sm,mode,symbolic::inputs(sm,a)};
     const auto gs=k.get(gluon_detail::strong_coupling(sm,a));
-    k.set_spin(dynamic?k.read("LoopInputFermion"):S(h3>0),
-               dynamic?k.read("LoopInputAntifermion"):S(h4>0));
-    const auto m=k.mass(mode.first),n=k.mass(mode.second);
-    const S q=sqrt((k.s-(m+n)*(m+n))*(k.s-(m-n)*(m-n)))/(2*k.E);
-    const auto X=k.incoming(mode.first,first,(k.s+m*m-n*n)/(2*k.E),q,1);
-    const auto Y=k.incoming(mode.second,second,(k.s+n*n-m*m)/(2*k.E),q,-1);
-    const auto t=k.r2+m*m-(k.s+k.r2-k.c2)*(k.s+m*m-n*n)/(2*k.s)+k.dir*2*q*k.kf*k.z;
-    const auto u=k.r2+k.c2+m*m+n*n-k.s-t;
+    auto prepare=[&]() -> transfer_frame {
+        if (mode.transfer) {
+            auto frame=prepare_transfer(k,first,second,h3,h4,dynamic);
+            // The single-adjoint tensor basis takes the charged vector
+            // first, or the gluon first for neutral bosons. Interchange
+            // both the insertions and the associated open-line invariants.
+            if (charged(mode.second) || (mode.second=="G.+" && mode.first!="G.+" &&
+                                        !charged(mode.first))) {
+                std::swap(frame.first,frame.second);
+                std::swap(frame.direct,frame.crossed);
+            }
+            return frame;
+        }
+        k.set_spin(dynamic?k.read("LoopInputFermion"):S(h3>0),
+                   dynamic?k.read("LoopInputAntifermion"):S(h4>0));
+        const auto m=k.mass(mode.first),n=k.mass(mode.second);
+        const S q=sqrt((k.s-(m+n)*(m+n))*(k.s-(m-n)*(m-n)))/(2*k.E);
+        const auto X=k.incoming(mode.first,first,(k.s+m*m-n*n)/(2*k.E),q,1);
+        const auto Y=k.incoming(mode.second,second,(k.s+n*n-m*m)/(2*k.E),q,-1);
+        const auto t=k.r2+m*m-(k.s+k.r2-k.c2)*(k.s+m*m-n*n)/(2*k.s)+k.dir*2*q*k.kf*k.z;
+        const auto u=k.r2+k.c2+m*m+n*n-k.s-t;
+        return {X,Y,t,u};
+    };
+    const auto [X,Y,t,u]=prepare();
     auto channel=[&](bool gluon){
         dressing d{k,gluon,{}};
-        return adjoint{k,d,gs}.project(X,Y,t,u,pair=="GG");
+        return adjoint{k,d,gs}.project(X,Y,t,u,X.field=="G.+" && Y.field=="G.+");
     };
     const auto ew=channel(false),qcd=channel(true);
     auto formula=[&](S b){
         for (char p:{first,second}) if (p=='y') b=b*k.read("I");
+        if (mode.transfer)
+            return amp_expression(a,b.get(a),{sm.particle(mode.first).mass,sm.particle(mode.incident()).mass,
+                      sm.particle(mode.second).mass,sm.particle(mode.scattered()).mass});
         return amp_expression(a,b.get(a),{sm.particle(X.field).mass,sm.particle(Y.field).mass,
                   sm.particle(mode.final3()).mass,sm.particle(mode.final4()).mass});
     };

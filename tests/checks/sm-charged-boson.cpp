@@ -178,6 +178,21 @@ int main(int argc,char** argv) {
         check_rate(averaged,sum,r.madloop);
         std::cout<<process<<" at "<<e<<" GeV, Born "<<sum.born<<" interference "<<sum.interference<<std::endl;
     }
+    // A requested crossing changes the beam spin average and can change
+    // both thresholds. Averaging over three W states gives 4/9 of the
+    // corresponding AA result before applying final symmetry factors.
+    const auto axes=charged_boson_axes("AW+W+h");
+    check(axes==std::array<std::string,4>{"xy","xyL","tyL","h"},"Crossed axes");
+    for (const auto key:{"AW+AW-","W+W+ZZ","W-AA","AAZZ","W-WhW+"}) {
+        bool bad=false;
+        try { charged_boson_axes(key); } catch (const std::invalid_argument&) { bad=true; }
+        check(bad,"Accepted invalid charged-boson order");
+    }
+    const auto control=all.at({"AAW+W-",300,.3L}).madloop;
+    const auto inverse=charged_boson_kernel(sm,"W+W-AA",in).evaluate(300,.3L).average();
+    compare(averaged,inverse.born,4.L/9*control.born,control.born,"Inverse Born");
+    compare(averaged,inverse.ir,4.L/9*control.ir,control.born,"Inverse pole");
+    compare(averaged,inverse.interference,4.L/9*control.interference,control.born,"Inverse finite");
     check(pole<1.e-9L,"Uncancelled UV");
     std::cout<<"918 linear and circular amplitudes "<<linear<<" "<<circular
              <<", 918 MadLoop interferences "<<mad<<", 21 averages "<<averaged<<", UV "<<pole<<", analytic soft "<<soft<<", raw photon "<<raw<<", continued "<<ward<<'\n';

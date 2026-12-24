@@ -3,8 +3,8 @@
 #include "massive_subtraction.hpp"
 #include "sm_boson_pair_event.hpp"
 
-// Massless adjoint beams with massive quarks in the final state. Charges
-// on all other legs vanish at QCD order. The two cut variables are the
+// One or two incoming gluons and two massive quark legs. Either quark
+// may be crossed into the beam. The two cut variables are the
 // CM gluon fraction x=2E5/Q and the direction of leg 3 in the 34 frame.
 namespace hepcat::sm_loop::massive_ir {
 
@@ -25,6 +25,8 @@ public:
     }
     R operator()(R s,R z) const {
         gluon_quark_result p;
+        if (mode.transfer)
+            p.beam_states=3*8*2*boson_pair_detail::polarizations(mode.first).size();
         boson_pair_detail::evaluate_event(sm,in,mode,threshold,alpha_s,s,z,in.scale,
             [&](const auto& slot,auto phase,auto& event,const auto&,const auto& args) {
                 auto& colors=p.linear[slot];
@@ -60,6 +62,7 @@ class gluon_beam {
     const gluon_beam_tree& tree;
     std::array<dipole,6> terms{};
     std::array<bool,2> beam{};
+    std::array<unsigned,2> quarks{};
     R born;
     static const gluon_beam_tree& prepared(const model& sm) {
         // One compiled callback fixes the model and incident channel.
@@ -68,7 +71,7 @@ class gluon_beam {
     }
     R density(direction n) const {
         R f=1;
-        for (unsigned i:{2,3}) {
+        for (unsigned i:quarks) {
             const auto& a=b.p[i];
             f+=a.k/(a.rapidity()*a.projection(n));
         }
@@ -100,8 +103,11 @@ public:
     gluon_beam(const model& sm,const born_point& k,const host_virtual& v)
         :b(k),tree(prepared(sm)),beam{hc_key[0]=='G',std::string(hc_key).back()=='G'},born(v.born) {
         const R L=std::log(2*k.c.cut/k.c.scale);
-        if (!(beam[0] || beam[1]) || !(k.p[2].mass>0 && k.p[3].mass>0))
-            throw std::invalid_argument("Expected gluon beams and a massive final pair");
+        const bool transfer=std::string(hc_key).find('_')!=std::string::npos;
+        quarks={transfer?1u:2u,3u};
+        if (!(beam[0] || beam[1]) || !(k.p[quarks[0]].mass>0 && k.p[quarks[1]].mass>0)
+            || (transfer && (!beam[0] || beam[1])))
+            throw std::invalid_argument("Expected incoming gluons and two massive quark legs");
         unsigned index=0;
         for (unsigned i=0;i<4;++i) for (unsigned j=i+1;j<4;++j,++index) {
             const R weight=-k.c.alpha_s*v.color[index]/pi;
@@ -109,11 +115,11 @@ public:
             const auto& a=k.p[i];const auto& d=k.p[j];
             const R prod=a.e*d.projection(a.n)+a.lower()*d.k*dot(a.n,d.n);
             terms[index]={i,j,prod,weight};
-            if (i>=2) {
+            if (a.mass>0 && d.mass>0) {
                 const auto t=soft(a,d,prod,L);
                 sum.pole+=weight*t.pole;
                 sum.finite+=weight*t.finite;
-            } else if (j>=2) {
+            } else if (d.mass>0) {
                 const auto H=std::log(d.projection(a.n)/d.mass);
                 double_pole+=weight/2;
                 sum.pole+=weight*(.5L-L-H);
@@ -165,7 +171,7 @@ public:
             // In the collinear limit kT^2=(2E5)^2 y, y=(1-cos)/2.
             // After MSbar subtraction the finite term is log(4 E5^2/mu_F^2).
             R value=(beam[0]+beam[1])*delta*2*std::log(2*energy/b.c.scale);
-            for (unsigned i:{0,2,3}) {
+            for (unsigned i:{0u,quarks[0],quarks[1]}) {
                 auto v=draw(i,h,phi);
                 R total=0,d=0;
                 for (int r=0;r<4;++r) {

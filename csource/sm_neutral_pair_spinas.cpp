@@ -144,6 +144,77 @@ void write_neutral_pair_spinas(const model& sm,const std::filesystem::path& outp
     clients::neutral_pair(sm,output);
 }
 
+void clients::quark_leptons(const model&,const std::filesystem::path& output) {
+    linked::file(output/"quark_leptons.hpp")<<R"cpp(#pragma once
+#include "sm_quark_leptons.hpp"
+#include <spinas.h>
+
+namespace quark_leptons_project {
+class process final : public spinas::process {
+    hepcat::sm_loop::quark_leptons kernel_;
+    std::optional<hepcat::sm_loop::neutral_transfer_result> point_;
+public:
+    process(const hepcat::model& sm,const std::string& beam,const std::string& field,
+            hepcat::sm_loop::ew_inputs in) : kernel_(sm,beam,field,in) {}
+    process(const hepcat::model& sm,const std::string& beam,const std::string& field)
+        :process(sm,beam,field,hepcat::sm_loop::model_ew_inputs(sm)) {}
+    void set_kinematics(ldouble s,ldouble z) {
+        point_.reset();
+        point_=kernel_.evaluate(s,z);
+    }
+    void set_momenta(const ldouble a[],const ldouble b[],const ldouble q[],const ldouble r[]) override {
+        point_.reset();
+        for (auto v:{a,b,q,r}) if (!(v[0]>0)) throw std::invalid_argument("Nonpositive energy");
+        for (unsigned i=0;i<4;++i)
+            if (!(std::abs(a[i]+b[i]-q[i]-r[i])<=1.e-10L*(a[0]+b[0])))
+                throw std::invalid_argument("Momentum mismatch");
+        const auto m=kernel_.beam_mass(),n=kernel_.mass();
+        const spinas::particle p1(a,m),p2(b,m),p3(q,n);
+        const auto s=2*(m*m+p1.dot(p2));
+        if (!(s>4*m*m && s>4*n*n)) throw std::invalid_argument("Pair threshold");
+        set_kinematics(s,(s-4*p1.dot(p3))/std::sqrt((s-4*m*m)*(s-4*n*n)));
+    }
+    const auto& result() const {
+        if (!point_) throw std::logic_error("Set the kinematics first");
+        return *point_;
+    }
+    auto amp(std::array<int,4> h) const {
+        unsigned index=0;
+        for (int x:h) {
+            if (x!=1 && x!=-1) throw std::invalid_argument("Invalid helicity");
+            index=2*index+(x>0);
+        }
+        return result().amplitudes.at(index);
+    }
+    ldouble amp2() const {return result().born;}
+};
+}
+)cpp";
+    linked::file(output/"run.cpp")<<R"cpp(#include "quark_leptons.hpp"
+#include <iomanip>
+#include <iostream>
+int main(int argc,char** argv) try {
+    if (argc!=6) throw std::invalid_argument("Usage: pair-run models quark lepton energy_GeV cosine");
+    const hepcat::model sm(argv[1],1,"SM",4);
+    const ldouble e=std::stold(argv[4]);
+    if (!(e>0)) throw std::invalid_argument("Expected positive energy");
+    quark_leptons_project::process p(sm,argv[2],argv[3]);
+    p.set_kinematics(e*e,std::stold(argv[5]));
+    const auto& v=p.result();
+    std::cout<<std::setprecision(16)<<argv[2]<<" "<<sm.antiparticle(argv[2])<<" -> "
+             <<argv[3]<<" "<<sm.antiparticle(argv[3])<<"\n"
+             <<"Born square              "<<p.amp2()<<"\n"
+             <<"Electroweak interference "<<v.ew.finite<<"    single IR pole "<<v.ew.ir<<"\n"
+             <<"Strong interference      "<<v.strong.finite<<"    single IR pole "<<v.strong.ir<<"\n";
+} catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
+)cpp";
+    linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)
+    message(FATAL_ERROR "Set HEPCAT_BUILD to the matching one-loop build")
+endif()
+set(pair_loop_definition PAIR_NEUTRAL)
+)cmake"<<pair_build::link_nlo;
+}
+
 void clients::neutral_transfer(const model&,const std::filesystem::path& output) {
     linked::file(output/"neutral_transfer.hpp")<<R"cpp(#pragma once
 #include "model.hpp"

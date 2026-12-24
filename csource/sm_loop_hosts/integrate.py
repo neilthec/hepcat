@@ -28,14 +28,14 @@ def build(args, project, data):
     if target not in {'four_gluon', 'boson_pair', 'charged_boson', 'leptonic_current', 'semileptonic_current',
                       'elastic_pair', 'quark_pair', 'gluon_quark', 'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
                       'gluon_fusion', 'neutral_boson', 'neutrino_boson', 'gluon_current',
-                      'neutral', 'charged', 'pair_closed', 'neutral_pair', 'neutral_transfer', 'exchange_pair'}:
+                      'neutral', 'charged', 'pair_closed', 'neutral_pair', 'neutral_transfer', 'quark_leptons', 'exchange_pair'}:
         raise ValueError('No host for this SPINAS project')
     core = target if target in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral', 'charged'} else 'pair'
     dst = args.output/'provider'
     dst.mkdir()
     mapping = data.get('finite_order', data.get('boson_inverse', {}))
     source = mapping.get('source', data['legs'])
-    if data['provider']=='boson_transfer':
+    if data['provider']=='boson_transfer' or (target=='gluon_quark' and '_' in data['channel']):
         source = [source[0],source[2],source[1],source[3]]
     params = data['model']
     inputs = [params[k] for k in ('mz', 'mw', 'mh', 'alpha', 'alpha_s', 'scale')]
@@ -460,7 +460,8 @@ def main(project):
                 if leg=='G' and w>=1-(args.masses[1-i]/args.roots)**2:
                     p.error('Radiation veto must lie below the incident gluon energy')
             try:
-                if "boson_inverse" in data or data["provider"]=="boson_transfer":
+                if ("boson_inverse" in data or data["provider"] in ("boson_transfer","charged_boson") or
+                    (data["provider"]=="gluon_quark" and "_" in data["channel"])):
                     from boson_inverse import check_photon_cut
                     check_photon_cut(data,args.roots,w)
                 check_transfers(args.roots, args.cut, w, args.masses)

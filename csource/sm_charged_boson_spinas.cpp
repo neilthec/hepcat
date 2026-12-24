@@ -74,7 +74,9 @@ int main(int argc,char** argv) {
     const auto e=argc==2?300.L:std::stold(argv[3]),z=argc==2?.3L:std::stold(argv[4]);
     const charged_boson_project::process p(sm,key,e,z);
     const auto result=p.average();
-    std::cout<<std::setprecision(15)<<key.substr(0,key.size()-4)<<" -> W+W-"<<" at "<<e<<" GeV, cos(theta) "<<z
+    std::size_t split=0;
+    for (int i=0;i<2;++i) split+=key.at(split)=='W'?2:1;
+    std::cout<<std::setprecision(15)<<key.substr(0,split)<<" -> "<<key.substr(split)<<" at "<<e<<" GeV, cos(theta) "<<z
              <<"\nSpin averaged Born square = "<<result.born
              <<"\nSpin averaged 2 Re(B* V) = "<<result.interference.real()
              <<"\nSpin averaged soft coefficient = "<<result.ir.real()<<'\n';

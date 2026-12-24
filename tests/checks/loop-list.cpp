@@ -77,6 +77,14 @@ int main(int argc, char** argv) try {
     require(construct_one_loop({"A","e","W+","Ne"},sm,requested).projections().at(0).incoming==
             labels{"A","e","W+","Ne"},"Outgoing W changed charge");
     reject([&] { construct_one_loop({"h","A","A","A"}, sm, requested); });
+    const auto gluon=construct_one_loop({"G","u","A","U"},sm,requested);
+    require(gluon.projections().front().incoming==labels{"G","u","A","U"} &&
+            gluon.projections().front().with_spin("x-t-")=="gluontransfer.G_A1.u.x-t-.qcd" &&
+            !gluon.symbolic().latex().empty(),"Missing incoming gluon projection");
+    const auto lepton=construct_one_loop({"u","U","Ne","ne"},sm,requested);
+    require(lepton.projections().front().incoming==labels{"u","U","Ne","ne"} &&
+            lepton.projections().front().with_spin("-+-+")=="quarkleptons.u.ne.-+-+.ew" &&
+            !lepton.symbolic().latex().empty(),"Missing quark annihilation projection");
     const auto weak=construct_one_loop({"b","ne","T","E"},sm,requested);
     require(weak.projections().at(0).incoming==labels{"ne","b","E","T"} &&
             weak.projections().at(0).with_spin("-++-")=="weaktransfer.ne.b.-++-.ew.1" &&

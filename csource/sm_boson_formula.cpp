@@ -5,6 +5,7 @@
 #include "sm_neutral_elastic.hpp"
 #include "sm_massive_exchange.hpp"
 #include "sm_charged_boson.hpp"
+#include "sm_charged_boson_order.hpp"
 #include <type_traits>
 #include "sm_gluon_current.hpp"
 #include "sm_four_gluon.hpp"
@@ -974,11 +975,7 @@ const std::vector<std::string>& charged_boson_channels() {
 }
 
 std::array<std::string,4> charged_boson_axes(const std::string& key) {
-    const auto& list=charged_boson_channels();
-    if (std::find(list.begin(),list.end(),key)==list.end())
-        throw std::invalid_argument("Expected neutral boson or W pair into W+W-");
-    auto axis=[](char c)->std::string{return c=='h'?"h":c=='A'?"xy":"xyL";};
-    return {axis(key[0]),axis(key[1]),"tyL","tyL"};
+    return charged_detail::order(key).axes();
 }
 
 #include "sm_charged_boson_basis.inc"
@@ -988,15 +985,28 @@ charged_boson_formula sew_charged_bosons(const model& sm,const std::string& key,
     Algebra a;
     scope active(a);
     symbolic_input d(sm,a);
-    const auto axes=charged_boson_axes(key);
-    // One character per all-incoming end. Cross the two outgoing charges.
-    const auto code=key[0]=='W'?"WwwW":key.substr(0,2)+"wW";
-    const auto k=spin=="****"?charged_basis_frame(d,code,axes):make_neutral_frame(d,code,spin,axes);
+    const charged_detail::order order(key);
+    const auto axes=order.axes();
+    const auto frame=spin=="****"?charged_basis_frame(d,order.code,axes):
+                                  make_neutral_frame(d,order.code,spin,axes);
+    const auto& slots=order.slots;
+    // Reorder whole external dyads after setting the physical kinematics.
+    // Carry the pair invariants into the same order, including spacelike
+    // transfers. Never analytically continue a precomputed spin average.
+    neutral_frame k;
+    for (unsigned i=0;i<4;++i) {
+        k.legs[i]=frame.legs[slots[i]];
+        k.squares[i]=frame.squares[slots[i]];
+    }
+    const auto pair=[&](unsigned j) {return frame.invariant((1u<<slots[0])|(1u<<slots[j]));};
+    k.s=pair(1);
+    k.t=pair(2);
+    k.u=pair(3);
     const auto p=expand?neutral_cycle<true>(d,k.legs,k.squares,k):
                         neutral_cycle<false>(d,k.legs,k.squares,k);
     const auto t=combine_vector_pairs(d,k,false,expand);
     std::vector<std::string> masses;
-    for (const auto& x:k.legs) masses.push_back(sm.particle(x.field).mass);
+    for (const auto& x:frame.legs) masses.push_back(sm.particle(x.field).mass);
     auto term=[&](scalar x){return amp_expression(a,x.id,masses);};
     return {term(t.born),term(p),term(t.joined),term(t.insertion),term(t.local),
             term(p+t.joined+t.insertion+t.local),term(t.derivative)};

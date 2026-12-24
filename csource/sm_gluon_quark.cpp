@@ -42,6 +42,10 @@ gluon_quark::gluon_quark(const model& sm,const std::string& pair,const std::stri
 gluon_quark_result gluon_quark::evaluate(R s,R z) const {return evaluate(s,z,p->in.scale);}
 gluon_quark_result gluon_quark::evaluate(R s,R z,R scale) const {
     gluon_quark_result result;
+    if (p->mode.transfer) {
+        const unsigned colors=p->mode.first=="G.+"?8:1;
+        result.beam_states=colors*3*2*boson_pair_detail::polarizations(p->mode.first).size();
+    }
     boson_pair_detail::evaluate_event(p->sm,p->in,p->mode,p->threshold,p->strong,s,z,scale,
             [&](const auto& slot,C phase,auto& event,const auto& shifts,const auto& inputs) {
         auto& entries=result.linear[slot];
@@ -81,7 +85,8 @@ gluon_quark_spin gluon_quark_result::sum() const {
     if (linear.empty()) throw std::invalid_argument("No spin data to sum");
     const auto colors=linear.begin()->second.size()==1?8:64;
     gluon_quark_spin out;
-    for (const auto& [slot,v]:linear) add(out,4.L/(colors*linear.size()),interfere(v));
+    const R average=beam_states?1.L/beam_states:4.L/(colors*linear.size());
+    for (const auto& [slot,v]:linear) add(out,average,interfere(v));
     return out;
 }
 } // namespace hepcat::sm_loop

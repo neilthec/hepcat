@@ -211,10 +211,19 @@ struct family {
             base = "gluonfusion." + join(rest);
             order = {"G", "G", rest[0], rest[1]};
         } else if (pairs) {
-            labels initial = pairs == 2 ? labels{"W+", "W-"} : labels{};
-            for (const auto& b : rest) if (!charged(b)) initial.push_back(b);
-            base = "chargedboson." + join(initial) + "W+W-";
-            order = {initial[0], initial[1], "W+", "W-"};
+            if (beams.size()==2) {
+                // Keep the requested beams. Order only the two physical
+                // daughters, before assigning their spin axes.
+                for (const auto& b:beams) rest.erase(std::find(rest.begin(),rest.end(),b));
+                for (auto& b:rest) if (charged(b)) b=sm.antiparticle(b);
+                std::sort(rest.begin(),rest.end());
+                order={beams[0],beams[1],rest[0],rest[1]};
+            } else {
+                labels initial = pairs == 2 ? labels{"W+", "W-"} : labels{};
+                for (const auto& b : rest) if (!charged(b)) initial.push_back(b);
+                order = {initial[0], initial[1], "W+", "W-"};
+            }
+            base = "chargedboson." + join(order);
         } else {
             const auto key = join(rest);
             if (key == "hhhh") return {legs, {"hhhh.loop"}};
@@ -229,7 +238,7 @@ struct family {
         if (!gluons && !pairs && order[3] == "h" && (order[1] == "h" || order[2] == "Z"))
             spin[0] = 'y';
         // The names above use outgoing W charges. Momentum labels do not.
-        if (charged(order[2])) std::swap(order[2], order[3]);
+        for (unsigned i:{2u,3u}) if (charged(order[i])) order[i]=sm.antiparticle(order[i]);
         return {order, {base + "." + spin + ".loop"}};
     }
 
@@ -238,7 +247,7 @@ struct family {
         const auto& g = *antifermions.front();
         // Select a complete boson-fermion crossing before doing any
         // spin projections. The boson defines the scattering angle.
-        if (beams.size()==2 && std::find(bosons.begin(),bosons.end(),"G")==bosons.end() &&
+        if (beams.size()==2 && (f.color==3 || std::find(bosons.begin(),bosons.end(),"G")==bosons.end()) &&
             (f.mass!="0" || g.mass!="0" || charged(bosons[0]))) {
             const auto it=std::find_if(beams.begin(),beams.end(),[&](const auto& s) {
                 return std::find(bosons.begin(),bosons.end(),s)!=bosons.end();
@@ -252,6 +261,16 @@ struct family {
                     const labels order{*it,fermion,next,end};
                     const string spin=string(*it=="h"?"h":"x")+(fermion==f.name?"-":"+")+
                                       (next=="h"?"h":"t")+(end==g.antiname?"-":"+");
+                    if (*it=="G" || next=="G") {
+                        const auto base="gluontransfer."+pair;
+                        const auto suffix="."+fermion+"."+spin+".";
+                        labels others{base+"1"+suffix+"ew"};
+                        if (*it=="G" && next=="G")
+                            for (const auto* color : {"2","3"})
+                                for (const auto* correction : {"ew","qcd"})
+                                    others.push_back(base+color+suffix+correction);
+                        return {order,{base+"1"+suffix+"qcd"},others};
+                    }
                     const auto base="bosontransfer."+pair+"."+fermion+"."+spin+".";
                     return {order,{base+"ew"},f.color==3?labels{base+"qcd"}:labels{}};
                 }
@@ -304,6 +323,11 @@ struct family {
         if (rank(b) < rank(a)) std::swap(a, b);
         // Allow the complete incident pair to select its direction.
         // Moving just one particle would select a different physical cut.
+        if (a->color==1 && b->color==3 &&
+            (beams==labels{b->name,b->antiname} || beams==labels{b->antiname,b->name})) {
+            const auto base="quarkleptons."+b->name+"."+a->name+".-+-+.";
+            return {{b->name,b->antiname,a->antiname,a->name},{base+"ew"},{base+"qcd"}};
+        }
         if (a != b && a->color == b->color && b->mass != "0" &&
             (beams == labels{b->name, b->antiname} || beams == labels{b->antiname, b->name}))
             std::swap(a,b);

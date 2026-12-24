@@ -1,4 +1,5 @@
 #include "sm_charged_boson_point.hpp"
+#include "sm_charged_boson_order.hpp"
 #include "sm_tensor_event.hpp"
 #include "sm_gluon_cut.hpp"
 #include <algorithm>
@@ -14,7 +15,9 @@ using R=long double;
 using C=std::complex<R>;
 void require_scattering(R e,R z,const ew_inputs& in,const std::string& key) {
     auto mass=[&](char b)->R {return b=='A'?0:b=='h'?in.mh:b=='Z'?in.mz:in.mw;};
-    if (!(e>2*in.mw && e>mass(key[0])+mass(key[1]) && std::isfinite(e) && std::abs(z)<1))
+    const auto code=charged_detail::order(key).code;
+    if (!(e>mass(code[2])+mass(code[3]) && e>mass(code[0])+mass(code[1]) &&
+          std::isfinite(e) && std::abs(z)<1))
         throw std::invalid_argument("Expected an open W pair channel and an interior angle");
 }
 std::map<std::string,ew_term> variations(const model& sm,const ew_inputs& in) {

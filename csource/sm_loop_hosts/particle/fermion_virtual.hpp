@@ -1,6 +1,8 @@
 #pragma once
 #include "host_virtual.hpp"
-#ifdef HC_NEUTRAL_TRANSFER
+#ifdef HC_QUARK_LEPTONS
+#include "quark_leptons.hpp"
+#elif defined(HC_NEUTRAL_TRANSFER)
 #include "neutral_transfer.hpp"
 #elif defined(HC_QUARK_PAIR)
 #include "quark_pair.hpp"
@@ -56,7 +58,9 @@ inline std::array<long double,6> quark_color_products(const model& sm,const quar
 // The tree and virtual coefficients already include the spin and color
 // averages, the relative signs between pairings and any s/t interference.
 inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,long double z) {
-#if defined(HC_NEUTRAL_TRANSFER)
+#if defined(HC_QUARK_LEPTONS)
+    static quark_leptons_project::process p(sm,hc_key,hc_field);
+#elif defined(HC_NEUTRAL_TRANSFER)
     static neutral_transfer_project::process p(sm,hc_key,hc_last);
 #elif defined(HC_QUARK_PAIR)
     static quark_pair_project::process p(sm,quark_pair_project::beam,
@@ -86,6 +90,10 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
     const auto strong=terms[1]+terms[2]+terms[3];
     if (result.singlet_norm==9) v.color=quark_color_products(sm,result);
     else if (result.singlet_norm==3) v.color[4]=-4.L/3*v.born;
+#elif defined(HC_QUARK_LEPTONS)
+    const auto& ew=result.ew;
+    const auto& strong=result.strong;
+    v.color[0]=-4.L/3*v.born;
 #elif defined(HC_NEUTRAL_TRANSFER)
     const auto& ew=result.ew;
     const auto& strong=result.strong;
@@ -101,7 +109,7 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
 #endif
     v.ew_finite=ew.finite.real();
     v.ew_single=ew.ir.real();
-#if defined(HC_QUARK_PAIR) || defined(HC_SEMILEPTONIC_CURRENT) || defined(HC_NEUTRAL_TRANSFER)
+#if defined(HC_QUARK_PAIR) || defined(HC_SEMILEPTONIC_CURRENT) || defined(HC_NEUTRAL_TRANSFER) || defined(HC_QUARK_LEPTONS)
     v.qcd_finite=strong.finite.real();
     v.qcd_single=strong.ir.real();
 #endif

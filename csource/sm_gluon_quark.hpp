@@ -16,6 +16,9 @@ using gluon_quark_colors=std::vector<gluon_quark_spin>;
 struct gluon_quark_result {
     using slot=boson_pair_result::slot;
     std::map<slot,gluon_quark_colors> linear;
+    // For crossed scattering only. Canonical fusion infers the average
+    // from the adjoint color basis and the number of final-spin slots.
+    unsigned beam_states=0;
     gluon_quark_colors helicity(int h1,int h2,int h3,int h4) const;
     gluon_quark_spin sum() const;
 };

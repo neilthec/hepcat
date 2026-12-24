@@ -86,3 +86,52 @@ by its momentum is a separate diagnostic. For a W treated at its real
 mass, keep the raw residual and the result including the imaginary part
 of the internal W pole variation. This variation is used only for the
 momentum replacement. The physical helicity comparison uses zero widths.
+
+## Cross a W into the incident state
+
+The symbolic constructor and the charged-boson SPINAS client also accept
+the four physical particles in order, including the signs of the W bosons.
+The first two particles are incident. The angle is between the first and
+third particles. To compute $\gamma W^+\to W^+ Z$ use
+
+~~~cpp
+const auto f = hepcat::sm_loop::sew_charged_bosons(sm,"AW+W+Z","xLty");
+const auto wl = f.loop.mathematica();
+const auto tex = f.loop.latex();
+~~~
+
+For the same process at $\sqrt{s}=500$ GeV, include the generated
+`charged_boson.hpp` and use
+
+~~~cpp
+charged_boson_project::process p(sm,"AW+W+Z",500,-0.4);
+const auto v = p.amp({2,0,2,-2});
+const auto average = p.average();
+~~~
+
+The external spinors, polarization bases and momenta are constructed in
+the requested physical frame. Crossing an outgoing W changes its charge
+in the all-incoming list. We reorder the resulting ends for sewing,
+including the pair invariants. In this example the invariant of the
+two neutral particles becomes $(p_1-p_4)^2$ in physical momenta.
+The spin average divides by six. For the inverse process $W^+W^-\to
+\gamma\gamma$ use `W+W-AA`, with nine initial spin states.
+The client omits the final identical-particle factor.
+
+To request this same order from the ordinary model-1 constructor,
+use all-incoming labels. With the HEPCAT executable in `build`, run
+
+~~~sh
+build/hepcat-loop models A W+ W- Z --require-crossing --format latex \
+    --spinas tests/results/AW-WZ
+~~~
+
+The first two labels specify the incident particles. The other two
+labels give the crossed charges. The command prints a symbolic
+projection and writes a complete spin-resolved client. Check the
+physical order printed in `integration.json` before integrating.
+
+The [direct comparison](../../tests/SM-1-loop-inventory/scattering/w-transfer/)
+generates a separate MadLoop process for each physical reaction. This
+tests the virtual coefficients. An infrared-finite cross section also
+requires the matching real emission and integrated subtraction.

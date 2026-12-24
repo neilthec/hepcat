@@ -17,6 +17,7 @@
 #include "sm_neutral_boson.hpp"
 #include "sm_gluon_current.hpp"
 #include "sm_pair_gluon.hpp"
+#include "sm_quark_leptons.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_boson_pair.hpp"
 #include "sm_gluon_quark.hpp"
@@ -71,7 +72,7 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
-    if (field=="bosontransfer") {
+    if (field=="bosontransfer" || field=="gluontransfer") {
         std::istringstream source(part);
         std::string pair,f,h,kind;
         if (!std::getline(source,pair,'.') || !std::getline(source,f,'.') ||
@@ -80,7 +81,17 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
             (h[1]!='+' && h[1]!='-') || (h[3]!='+' && h[3]!='-') ||
             (kind!="ew" && kind!="tree" && kind!="qcd"))
             throw std::invalid_argument("Use bosontransfer.A_A.e.x-t-.ew");
-        const auto x=sew_boson_pair(table,pair,f,h[0],h[2],h[1]=='+'?1:-1,h[3]=='+'?1:-1);
+        const int i=h[1]=='+'?1:-1,j=h[3]=='+'?1:-1;
+        const auto x=[&]() {
+            if (field=="bosontransfer") return sew_boson_pair(table,pair,f,h[0],h[2],i,j);
+            if (pair.back()<'1' || pair.back()>'3')
+                throw std::invalid_argument("Expected one of the gluon transfer color projections");
+            const unsigned component=pair.back()-'1';
+            pair.pop_back();
+            auto terms=sew_gluon_quark(table,pair,f,h[0],h[2],i,j);
+            if (component>=terms.size()) throw std::invalid_argument("A single gluon has only color 1");
+            return std::move(terms[component]);
+        }();
         return {kind=="tree"?x.tree:kind=="ew"?x.ew:x.qcd,true};
     }
     if (field=="bosonpair" || field=="gluonquark") {
@@ -153,19 +164,21 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
         const auto x=sew_elastic_pair(table,beam,h);
         return {kind=="born"?x.born:kind=="direct"?x.direct:kind=="exchange"?x.exchange:x.loop,true};
     }
-    if (field=="neutraltransfer" || field=="semileptonic" || field=="leptonic" || field=="gluonpair" || field=="neutralpair" || field=="exchangepair") {
+    if (field=="quarkleptons" || field=="neutraltransfer" || field=="semileptonic" || field=="leptonic" || field=="gluonpair" || field=="neutralpair" || field=="exchangepair") {
         std::istringstream source(part);
         std::string beam,q,spins,kind;
         if (!std::getline(source,beam,'.') || !std::getline(source,q,'.') ||
             !std::getline(source,spins,'.') || !std::getline(source,kind) ||
             spins.size()!=4 || spins.find_first_not_of("+-")!=spins.npos ||
             (kind!="loop" && kind!="born" &&
-             !((field=="semileptonic" || field=="neutraltransfer") && (kind=="ew" || kind=="qcd")) &&
+             !((field=="semileptonic" || field=="quarkleptons" || field=="neutraltransfer") && (kind=="ew" || kind=="qcd")) &&
              !(field=="neutralpair" && (kind=="weak" || kind=="photonic")) &&
              !(field=="exchangepair" && (kind=="direct" || kind=="exchange"))))
             throw std::invalid_argument("Use semileptonic.e.t.-+-+.ew, leptonic.e.m.-+-+.loop, gluonpair.e.b.-+-+.loop, neutralpair.ne.t.-+-+.loop or exchangepair.ne.ne.-+-+.loop");
         std::array<int,4> helicity;
         for (int j=0;j<4;++j) helicity[j]=spins[j]=='+'?1:-1;
+        if (field=="quarkleptons")
+            return {quark_lepton_coefficient(table,beam,q,helicity,kind),true};
         if (field=="neutraltransfer") {
             const auto x=sew_neutral_transfer(table,beam,q,helicity);
             if (kind=="loop") throw std::invalid_argument("Choose born, ew or qcd for neutraltransfer");

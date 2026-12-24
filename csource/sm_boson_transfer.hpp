@@ -6,7 +6,12 @@ namespace hepcat::sm_loop::boson_pair_detail {
 // Vector or scalar scattering on a physical fermion. The argument
 // of the central current is the boson momentum transfer. Never use
 // that invariant to build the external CM spinors.
-inline boson_pair_expression transfer_projection(input& k,char first,char second,
+struct transfer_frame {
+    state first,second;
+    S direct,crossed;
+};
+
+inline transfer_frame prepare_transfer(input& k,char first,char second,
                                                   int incident,int outgoing,bool dynamic) {
     const auto& m=k.mode;
     const auto s=k.s,r=k.E,z=k.z;
@@ -59,8 +64,15 @@ inline boson_pair_expression transfer_projection(input& k,char first,char second
     }
     // The order of the two boson insertions follows the fermion
     // column. Reversing the charge interchanges the s and u channels.
+    return {X,Y,m.anti?s:u,m.anti?u:s};
+}
+
+inline boson_pair_expression transfer_projection(input& k,char first,char second,
+                                                  int incident,int outgoing,bool dynamic) {
+    const auto& m=k.mode;
+    const auto frame=prepare_transfer(k,first,second,incident,outgoing,dynamic);
     auto sew=[&](bool strong) {
-        return dressing{k,strong,{}}.project(X,Y,m.anti?s:u,m.anti?u:s);
+        return dressing{k,strong,{}}.project(frame.first,frame.second,frame.direct,frame.crossed);
     };
     auto formula=[&](S value) {
         for (char pol:{first,second}) if (pol=='y') value=value*k.read("I");

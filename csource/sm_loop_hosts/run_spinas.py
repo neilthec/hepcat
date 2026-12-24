@@ -20,7 +20,7 @@ def commands(row, models):
                   'neutral-elastic', 'elastic-pair'}:
         yield [models, fields[1], *point]
     elif kind in {'neutral-pair', 'exchange-pair', 'leptonic-current',
-                  'semileptonic-current', 'neutral-transfer', 'pair-gluon'}:
+                  'semileptonic-current', 'neutral-transfer', 'quark-leptons', 'pair-gluon'}:
         yield [models, fields[1], fields[2], *point]
     elif kind in {'four-gluon', 'boson-pair', 'gluon-quark', 'neutrino-boson',
                   'quark-pair', 'quark-current'}:

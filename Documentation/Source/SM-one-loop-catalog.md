@@ -106,6 +106,20 @@ integrators use the physical initial flux and the new outgoing masses.
 With this veto we integrate a signed fixed-order prediction. A veto
 far below the beam energy can give a large negative correction.
 
+For quark annihilation into leptons and quark scattering with an
+incident gluon, the same commands select the initial color average
+and the radiation from those initial particles. For example,
+
+~~~sh
+"$b/hepcat-loop" models u U E e --require-crossing --list --spinas tests/results/up-electron
+"$b/hepcat-loop" models G u A U --require-crossing --list --spinas tests/results/gluon-up
+~~~
+
+The final particles are $e^- e^+$ and $\gamma u$, respectively.
+Run the generated host script as below, changing the output directory.
+Both examples include the electroweak and strong corrections. A reversed
+process needs its own initial spin and color averages and subtraction.
+
 For Compton scattering put the initial boson first, followed by the
 incoming fermion, the crossed final boson and the crossed final fermion.
 For example, to integrate $\gamma e^-\to\gamma e^-$ at 500 GeV,
