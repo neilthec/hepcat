@@ -14,6 +14,8 @@ struct spinas_component {
     amp_expression expression;
 };
 
+enum class NumericalMethod { Automatic, Compiled, Graph };
+
 enum class spinas_code_style { optimized, readable };
 
 struct spinas_export_options {
@@ -29,9 +31,13 @@ struct spinas_export_options {
     // Calls per helicity row. Zero favors polarized use without disabling spin sums.
     std::uint64_t expected_spin_sums = 100000;
     // Optional spin workspace per schedule, in complex or conditioned coefficients.
-    std::size_t max_spin_coefficients = 262144;
+    // The compiled code generator caps its own schedules at 262144.
+    std::size_t max_spin_coefficients = 4194304;
     // Use the external mass shells in soft two-particle channels.
     bool stable_radiation = false;
+    NumericalMethod numerical_method = NumericalMethod::Automatic;
+    // Automatic switches large optimized exports to data plus a small adapter.
+    std::size_t graph_leaf_threshold = 10000000;
 };
 
 // Relative cost estimates for one helicity, excluding common polarized code,
@@ -64,6 +70,7 @@ struct spinas_project {
     std::vector<std::size_t> conjugate_partners;
     std::vector<std::size_t> integration_multiplicities;
     std::size_t shared_spin_operations = 0;
+    NumericalMethod numerical_method = NumericalMethod::Compiled;
 };
 
 spinas_project write_spinas_process(const std::filesystem::path& directory, const model& vertices,

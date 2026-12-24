@@ -526,6 +526,21 @@ int main(int argc, char** argv) {
             throw std::runtime_error("incorrect eeAA process metadata");
         if (project.integration_multiplicities != std::vector<size_t>{1,2,0,1})
             throw std::runtime_error("The final photon pair must have three integrated helicity classes");
+        // Test the large-family decision on a tiny process. The archived
+        // graph and native source must expose the same physical states.
+        auto graph_options=opts;
+        graph_options.graph_leaf_threshold=1;
+        const auto graph=write_spinas_process(directory/"graph",m,family,graph_options);
+        if (project.numerical_method!=NumericalMethod::Compiled ||
+            graph.numerical_method!=NumericalMethod::Graph ||
+            graph.helicities!=project.helicities || graph.normalization!=project.normalization ||
+            !graph.has_fixed_helicity_spin_sum || !fs::file_size(graph.directory/"process.hcg") ||
+            !fs::exists(graph.directory/"numerical_projection.hpp"))
+            throw std::runtime_error("Automatic spinor graph export lost process metadata or data");
+        graph_options.numerical_method=NumericalMethod::Compiled;
+        if (write_spinas_process(directory/"forced",m,family,graph_options).numerical_method!=
+            NumericalMethod::Compiled)
+            throw std::runtime_error("Forced native export ignored");
         // Exercise the normal large-family build layout on a small physical process.
         auto split_options = opts;
         split_options.compilation_unit_bytes = 1;

@@ -265,9 +265,10 @@ auto project = hepcat::write_spinas_process(
 Each call to `spin_sum()` or `amp2()` counts once per massless helicity row.
 The default is 100,000 calls per row. Set `expected_spin_sums` to zero for
 polarized work. You can still call the spin sums. `max_spin_coefficients`
-limits auxiliary storage per schedule per thread to 262,144 complex or
-error-tracked coefficients by default. Lower it to save memory, or set it
-to zero to use no auxiliary spin coefficients.
+limits the optional spin projection workspace per schedule. The default
+allows 4,194,304 coefficients on the graph path. The compiled path caps
+its schedules at 262,144. Set it to zero to skip these projections.
+The compiled exporter makes the following additional choices.
 
 For each row in `project.helicities`, the corresponding entry in
 `project.spin_plans` reports the chosen `method` and `workspace_coefficients`.
@@ -327,6 +328,20 @@ For large tables of spinor products with a massless vector and higher
 massive spins, the optimized evaluator reads each distinct SPINAS spinor
 and momentum matrix once per point. Chains with the same initial sequence
 share intermediate products within the workspace limit.
+
+#### Evaluating large expressions directly
+
+[Direct SPINAS evaluation](../Documentation/Source/SPINAS-graph.md) uses
+`hepcat::numerical_process` to evaluate a family in memory. This avoids
+compiling a large C++ function for each helicity. The standalone exporter
+can also write the arithmetic operations to `process.hcg` and compile a
+small reader. Keep the data file with the exported process.
+
+`options.numerical_method` defaults to `hepcat::NumericalMethod::Automatic`.
+For optimized exports it considers a graph at 10 million expanded leaves
+across the supplied expressions. Small processes keep the compiled path.
+Use `NumericalMethod::Compiled` or `NumericalMethod::Graph` to specify a
+method. The returned `project.numerical_method` records which one ran.
 
 #### Integrating over identical final particles
 

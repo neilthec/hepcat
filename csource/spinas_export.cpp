@@ -1,4 +1,6 @@
 #include "spinas_export.hpp"
+#include "numerical_plan.hpp"
+#include "numerical_archive.hpp"
 #include "spinas_spin_cost.hpp"
 #include "spinas_helicity_pairs.hpp"
 #include "spinas_open_current.hpp"
@@ -1199,7 +1201,7 @@ export_color_basis color_basis_for_export(Algebra& tree, Id root, const ints& di
 // Normalize only the order of the three slots of f, retaining its sign.
 // This bounds the tensor inventory by unoriented trees when the same
 // internal color labels appear in opposite orders in other helicities.
-Id orient_structures(Algebra& a, const std::vector<Id>& tensors, std::vector<Id> factors) {
+Id orient_structures(Algebra& a, const std::vector<Id>& tensors, std::vector<Id> factors, int* phase=nullptr) {
     int sign = 1;
     for (auto t : tensors) {
         const auto& node = a.node(t);
@@ -1215,7 +1217,8 @@ Id orient_structures(Algebra& a, const std::vector<Id>& tensors, std::vector<Id>
         }
         factors.push_back(t);
     }
-    if (sign < 0) factors.push_back(a.integer(-1));
+    if (phase) *phase=sign;
+    else if (sign < 0) factors.push_back(a.integer(-1));
     return a.mul(std::move(factors));
 }
 
@@ -1232,7 +1235,7 @@ std::string color_literal(const color_constant& z) {
 }
 
 std::optional<std::string> emit_color_lines(Algebra& a, const ints& reps, const std::vector<Id>& tensors,
-                                           color_gram& gram) {
+                                           color_gram& gram, graph_detail::graph_data* graph=nullptr) {
     using namespace validation_detail;
     std::vector<color_flows> flows;
     color_polynomial split(a);
@@ -1248,6 +1251,28 @@ std::optional<std::string> emit_color_lines(Algebra& a, const ints& reps, const 
     for (size_t i=0; i<n; ++i)
         for (size_t j=i; j<n; ++j) gram[i][j]=color_overlap(flows[i],flows[j],na);
 
+    if (graph) {
+        if (ends>=64) throw graph_detail::unsupported("Too many color endpoints");
+        auto weight=[](const color_constant& z) {
+            return graph_detail::number{std::stold(z.real().get_num().get_str()),std::stold(z.imag().get_num().get_str()),
+                                        std::stold(z.real().get_den().get_str()),std::stold(z.imag().get_den().get_str())};
+        };
+        for (size_t i=0;i<n;++i)
+            for (const auto& [pair,w]:flows[i])
+                graph->lines.push_back({unsigned(i),weight(w),{pair.begin(),pair.end()}});
+        for (const auto& matrix:color_basis::instance().b)
+            for (bool flip:{false,true})
+                for (unsigned i=0;i<3;++i) {
+                    graph_detail::color_step step{};
+                    for (unsigned j=0;j<3;++j) {
+                        auto z=flip?matrix[j][i]:matrix[i][j];
+                        if (z!=std::complex<int>{})
+                            step={j,{static_cast<long double>(z.real()),static_cast<long double>(z.imag())}};
+                    }
+                    graph->steps.push_back(step);
+                }
+        return std::string{};
+    }
     std::ostringstream out;
     out << "namespace {\n"
         << "struct color_line { unsigned basis; cdouble factor; unsigned pair[" << ends << "]; };\n"
@@ -1851,7 +1876,9 @@ void choose_joint_sum(plan& p, Algebra& tree, const ints& ranks,
     p.spin_declarations.push_back("    ldouble joint_spin_sum() const;");
 }
 
-void compile_family(plan& p, const std::vector<spinas_component>& family) {
+#include "numerical_build.inc"
+
+void compile_family(plan& p, const std::vector<spinas_component>& family, graph_builder* graph=nullptr) {
     const auto& names = family.front().particles;
     const size_t n = names.size();
     // Permute labels while the expression still has its analytic all-incoming
@@ -1868,7 +1895,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     // Share the color metric across helicities without changing the spin
     // evaluator. Keep the existing unrolled path for small color spaces.
     const double assignments = std::accumulate(dimensions.begin(), dimensions.end(), 1., std::multiplies<>{});
-    const bool shared = p.optimized && p.colored && assignments >= 4096;
+    const bool shared = p.colored && (graph || (p.optimized && assignments >= 4096));
     std::vector<Id> roots, normalized;
     for (auto& row : family) {
         if (row.expression.particle_count() != n || row.particles.size() != n)
@@ -1884,10 +1911,14 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
         if (!provided.insert(spins).second)
             throw std::invalid_argument("duplicate explicit helicity component");
         Id root = validation_detail::import_expression(tree, row.expression);
+        if (graph && graph->automatic && !p.colored && !p.exchangeable.empty() &&
+            condition_sensitive(tree,root))
+            throw graph_detail::unsupported("Retain native cancellation checks for inverse spinor chains");
         sources.push_back({root, spins});
         if (!projected.count(root)) {
             validation_detail::color_polynomial colors(tree);
             std::vector<Id> oriented;
+            std::map<Id,std::vector<Id>> color_groups;
             if (p.colored && root != tree.integer(0)) {
                 // A stripped kinematic coefficient cannot be promoted to a full color amplitude.
                 for (auto& term : colors.split(root)) {
@@ -1902,11 +1933,22 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                         if (p.project.color_dimensions[i] > 1 && !external.count(i + 1))
                             throw std::invalid_argument("incomplete external color tensor on leg " +
                                                         std::to_string(i + 1));
-                    if (shared)
+                    if (graph) {
+                        // Collect each color tensor once. Repeatedly rebuilding a
+                        // growing symbolic sum is quadratic in the number of terms.
+                        int phase;
+                        auto tensor=orient_structures(tree,term.tensors,{},&phase);
+                        if (phase<0) term.coefficients.push_back(tree.integer(-1));
+                        color_groups[tensor].push_back(tree.mul(std::move(term.coefficients)));
+                    } else if (shared)
                         oriented.push_back(orient_structures(tree, term.tensors, std::move(term.coefficients)));
                 }
             }
-            if (oriented.empty()) {
+            for (auto& [tensor,coeffs]:color_groups)
+                oriented.push_back(tree.mul({tensor,tree.add(std::move(coeffs))}));
+            if (graph && (!p.colored || root==tree.integer(0))) {
+                projected[root].amplitudes.push_back(root);
+            } else if (oriented.empty()) {
                 projected.emplace(root, color_basis_for_export(tree, root, dimensions, p.colored));
             } else {
                 projected.try_emplace(root);
@@ -1917,7 +1959,9 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     }
     if (!roots.empty()) {
         auto basis = decompose_color(tree, dimensions, normalized);
-        if (!basis.tensors.empty()) {
+        if (graph && !basis.tensors.empty()) {
+            graph->colors(tree,basis.tensors);
+        } else if (!basis.tensors.empty()) {
             auto& tables = !p.has_higher_spin && assignments > 32768 ? p.color_tables : p.tensor_color_tables;
             tables = shared_color_code(tree, dimensions, basis.tensors, p.real_metric);
         }
@@ -1935,7 +1979,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     // must provide a conditioned tensor. Mixed families keep scalar retries.
     // Include spin-1/2 pairs in the joint retry. Higher-rank binary-only
     // products have a separate staged sum with its own fallback.
-    const bool batch = p.optimized && (p.has_higher_spin || p.binary_spin_legs.size() == 2) &&
+    const bool batch = !graph && p.optimized && (p.has_higher_spin || p.binary_spin_legs.size() == 2) &&
         !p.colored && !p.exchangeable.empty() &&
         std::all_of(projected.begin(), projected.end(), [&](const auto& row) {
             const auto& amps = row.second.amplitudes;
@@ -2002,6 +2046,10 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
                         if (species(names[i]) == species(names[j]) && perm[i] > perm[j])
                             sign = -sign;
             const auto& basis = projected.at(source.expr);
+            if (graph) {
+                graph->component(tree,basis.amplitudes,perm,sign,target);
+                return;
+            }
             const auto& colors = basis.profiles;
             // Only the same real, shared color metric permits a coefficient
             // conjugation proof. A color permutation is not that proof.
@@ -2215,6 +2263,7 @@ void compile_family(plan& p, const std::vector<spinas_component>& family) {
     };
     ints t;
     append(t);
+    if (graph) return graph->finish();
     // An ill-conditioned external spin projection may request another
     // helicity. Compare the entire family, including every retry partner.
     if (batch) {
@@ -2807,7 +2856,20 @@ std::string main_example(const std::string& name) {
            "        if(!std::isfinite(value) || value<0) return 1;\n        std::cout << \"Point \" << i+1 "
            "<< \"  |M|^2 = \" << value << '\\n';\n    }\n}\n";
 }
+#include "numerical_adapter.inc"
 } // namespace
+
+graph_detail::graph_data prepare_numerical_graph(const model& vertices,
+        const std::vector<spinas_component>& family, const spinas_export_options& options,
+        spinas_project& project) {
+    if (family.empty()) throw std::invalid_argument("No SPINAS components");
+    plan p(vertices,options,family.front().particles);
+    graph_builder graph(p,family.front().particles,options);
+    compile_family(p,family,&graph);
+    project=std::move(p.project);
+    return std::move(graph.g);
+}
+
 spinas_project write_spinas_process(const fs::path& directory, const model& vertices,
                                     const std::vector<spinas_component>& family,
                                     const spinas_export_options& options) {
@@ -2818,7 +2880,32 @@ spinas_project write_spinas_process(const fs::path& directory, const model& vert
         !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
         throw std::invalid_argument("expected a C++ process identifier");
     plan p(vertices, options, family.front().particles);
-    compile_family(p, family);
+    // Keep the established native optimizer on small or readable exports.
+    // Above the source budget prefer a compact data file to unrolling every
+    // occurrence of shared nodes in a large generated translation unit.
+    bool graph=options.numerical_method==NumericalMethod::Graph;
+    if (options.numerical_method==NumericalMethod::Automatic && p.optimized) {
+        std::size_t remaining=options.graph_leaf_threshold;
+        for (const auto& row:family) {
+            const auto count=row.expression.leaf_count();
+            if (count>=remaining) { graph=true; break; }
+            remaining-=count;
+        }
+    }
+    if (graph && !p.optimized)
+        throw std::invalid_argument("Readable source requires the compiled SPINAS backend");
+    graph_detail::graph_data program;
+    if (graph) {
+        try {
+            program=prepare_numerical_graph(vertices,family,options,p.project);
+            p.defaults.clear();
+            for (auto z:program.defaults) p.defaults.emplace_back(z.re,z.im);
+        } catch (const graph_detail::unsupported&) {
+            if (options.numerical_method==NumericalMethod::Graph) throw;
+            graph=false;
+        }
+    }
+    if (!graph) compile_family(p, family);
     p.project.directory = fs::absolute(directory);
     const fs::path templates = options.runtime_directory.empty()
                                    ? fs::path(__FILE__).parent_path().parent_path() / "source/internal/export"
@@ -2833,9 +2920,21 @@ spinas_project write_spinas_process(const fs::path& directory, const model& vert
     // Form and validate every output before opening any project source.
     const auto units = component_units(p.functions, options.compilation_unit_bytes);
     std::map<std::string, std::string> files{{"CMakeLists.txt", cmake(name, spinas, units.empty() ? 0 : units.back())},
-                                             {"process.cpp", source(p, units)},
-                                             {"process.hpp", header(p)},
                                              {"main.cpp", main_example(name)}};
+    if (graph) {
+        files.emplace("process.hcg",graph_detail::pack(program));
+        graph_adapter(p,files);
+        for (const char* file:{"numerical_runtime.hpp","numerical_archive.hpp","numerical_plan.hpp",
+                               "numerical_kinematics.hpp","numerical_projection.hpp","numerical_tape.hpp"}) {
+            auto path=fs::path(__FILE__).parent_path()/file;
+            std::ifstream in(path,std::ios::binary);
+            if (!in) throw std::runtime_error("Cannot read numerical runtime "+path.string());
+            files.emplace(file,std::string(std::istreambuf_iterator<char>(in),{}));
+        }
+    } else {
+        files.emplace("process.cpp",source(p,units));
+        files.emplace("process.hpp",header(p));
+    }
     strings runtime_files{"spinas-runtime.hpp", "spinas-validation.hpp"};
     if (!p.conditioned_components.empty())
         runtime_files.push_back("spinas-conditioning.hpp");

@@ -18,6 +18,46 @@ chart = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(chart)
 
 
+class GraphReplaySources(unittest.TestCase):
+    def test_graph_headers_and_binary_are_copied_only_for_a_graph_export(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            export, include = root/'export', root/'spinas/include'
+            for path in (export, include, include.parent/'source', root/'wide', root/'compiled'):
+                path.mkdir(parents=True)
+            (include/'types.h').write_text(
+                '#if defined WITH_LONG_DOUBLE\ntypedef long double ldouble;\n'
+                '#else\ntypedef double ldouble;\n#endif\n')
+            for unit in ('cmatrix', 'cvector', 'particle', 'sproduct', 'propagator'):
+                (include.parent/'source'/f'{unit}.cpp').touch()
+            for name in ('spinas-runtime.hpp', 'process.hpp', 'numerical_archive.hpp',
+                         'numerical_tape.hpp', 'numerical_unused.hpp'):
+                (export/name).touch()
+            (export/'process.cpp').write_text(
+                '#include "numerical_runtime.hpp"\n#include "numerical_archive.hpp"\n')
+            (export/'numerical_runtime.hpp').write_text(
+                '#include "numerical_projection.hpp"\n#include "numerical_archive.hpp"\n'
+                'auto y = std::tan(z) + std::exp(z);\n')
+            (export/'numerical_projection.hpp').write_text('#include "numerical_tape.hpp"\n')
+            # Deliberately invalid UTF-8 spanning more than one copy chunk.
+            binary = b'\x00\xffstd::abs(z)\r\n' * 80000
+            (export/'process.hcg').write_bytes(binary)
+            target, _, hashes = chart.prepare_spinas(root/'wide', export, include)
+            self.assertEqual((target/'process.hcg').read_bytes(), binary)
+            for name in ('process.hcg', 'numerical_runtime.hpp', 'numerical_projection.hpp',
+                         'numerical_tape.hpp', 'numerical_archive.hpp'):
+                self.assertTrue((target/name).is_file())
+                self.assertEqual(hashes[name], chart.digest(export/name))
+            self.assertNotIn('numerical_unused.hpp', hashes)
+            self.assertIn('hepcat_quad::tan(z) + hepcat_quad::exp(z)',
+                          (target/'numerical_runtime.hpp').read_text())
+            # Ignore a previous graph still present in a compiled export directory.
+            (export/'process.cpp').write_text('#include "process.hpp"\n')
+            target, _, hashes = chart.prepare_spinas(root/'compiled', export, include)
+            self.assertFalse((target/'process.hcg').exists())
+            self.assertNotIn('numerical_runtime.hpp', hashes)
+
+
 class ReplayInputs(unittest.TestCase):
     def test_widths_are_not_reference_parameters_in_either_export_format(self):
         inputs = runpy.run_path(str(MODULE.with_name('calchep-precision.py')))['validation_inputs']
@@ -145,6 +185,10 @@ int main() {
     if (hepcat_quad::abs(-x) - 1 != delta || hepcat_quad::sqrt(z*z).imag() != delta) return 1;
     if (real_limits::epsilon() != 0x1p-112Q || !hepcat_quad::isnormal(real_limits::min())) return 2;
     if (hepcat_quad::isnormal(real_limits::min()/2) || hepcat_quad::isfinite(real_limits::infinity())) return 3;
+    static_assert(std::is_same_v<decltype(hepcat_quad::abs(-3)), int>);
+    const complex small{delta, delta};
+    if (hepcat_quad::sin(small) != small || hepcat_quad::tan(small) != small) return 4;
+    if (hepcat_quad::exp(small).real() - 1 != delta || hepcat_quad::cos(small).real() != 1) return 5;
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

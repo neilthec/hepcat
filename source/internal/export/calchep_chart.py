@@ -98,19 +98,28 @@ def prepare_spinas(chart, export, include):
     target.mkdir()
     header = Path(__file__).with_name('spinas-quad.hpp')
     shutil.copyfile(header, target / header.name)
-    math = re.compile(r'\bstd::(abs|acos|arg|atan2|copysign|cos|floor|fma|frexp|hypot|isfinite|isnormal|ldexp|log|polar|pow|sin|sqrt|to_string)\b')
+    math = re.compile(r'\bstd::(abs|acos|arg|atan2|copysign|cos|exp|floor|fma|frexp|hypot|isfinite|isnormal|ldexp|log|polar|pow|sin|sqrt|tan|to_string)\b')
     sources = sorted(include.glob('*.h'))
     units = ['cmatrix', 'cvector', 'particle', 'sproduct', 'propagator']
     sources += [include.parent / 'source' / (name + '.cpp') for name in units]
     sources += [export / name for name in ('spinas-runtime.hpp', 'process.hpp', 'process.cpp')]
     if (export / "spinas-conditioning.hpp").is_file():
         sources.append(export / "spinas-conditioning.hpp")
+    # Follow the graph headers actually included by this export. A compiled
+    # process can share a directory with stale files from a previous export.
+    graph_headers = set()
+    graph_include = re.compile(r'^\s*#\s*include\s*"(numerical_\w+\.hpp)"', re.MULTILINE)
     hashes = {}
     for source in sources:
         if source.name in hashes:
             raise ValueError('Ambiguous SPINAS source name.')
         hashes[source.name] = digest(source)
         text = source.read_text()
+        if source.name in ('process.hpp', 'process.cpp') or source.name in graph_headers:
+            for name in graph_include.findall(text):
+                if name not in graph_headers:
+                    graph_headers.add(name)
+                    sources.append(export / name)
         if source.name == 'types.h':
             text, n = re.subn(r'#if\s+defined\s+WITH_LONG_DOUBLE\s+typedef long double ldouble;'
                               r'\s+#else\s+typedef double ldouble;\s+#endif',
@@ -119,6 +128,15 @@ def prepare_spinas(chart, export, include):
                 raise ValueError('Unrecognized SPINAS scalar type declaration.')
         text = text.replace('std::numeric_limits<ldouble>', 'hepcat_quad::real_limits')
         (target / source.name).write_text(math.sub(r'hepcat_quad::\1', text))
+    if graph_headers:
+        # Keep the packed instructions byte-for-byte identical. Stream even
+        # very large graphs, hashing the same bytes the replay will read.
+        checksum = hashlib.sha256()
+        with (export / 'process.hcg').open('rb') as src, (target / 'process.hcg').open('wb') as dst:
+            for chunk in iter(lambda: src.read(1024 * 1024), b''):
+                checksum.update(chunk)
+                dst.write(chunk)
+        hashes['process.hcg'] = checksum.hexdigest()
     return target, units, hashes
 
 

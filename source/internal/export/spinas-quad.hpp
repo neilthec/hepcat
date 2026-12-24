@@ -8,6 +8,7 @@
 #include <limits>
 #include <quadmath.h>
 #include <string>
+#include <type_traits>
 
 namespace hepcat_quad {
 using real = __float128;
@@ -25,10 +26,16 @@ static_assert(real_limits::digits == 113 && sizeof(real) == 16);
 using std::to_string;
 inline bool isfinite(real x) { return finiteq(x) != 0; }
 inline bool isnormal(real x) { return finiteq(x) && fabsq(x) >= real_limits::min(); }
+// Integer momentum labels must stay integral when the private copy replaces
+// std::abs by hepcat_quad::abs.
+template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
+inline auto abs(T x) { return std::abs(x); }
 inline real abs(real x) { return fabsq(x); }
 inline real sqrt(real x) { return sqrtq(x); }
 inline real sin(real x) { return sinq(x); }
 inline real cos(real x) { return cosq(x); }
+inline real tan(real x) { return tanq(x); }
+inline real exp(real x) { return expq(x); }
 inline real acos(real x) { return acosq(x); }
 inline real atan2(real y, real x) { return atan2q(y,x); }
 inline real hypot(real x, real y) { return hypotq(x,y); }
@@ -48,19 +55,17 @@ inline __complex128 quad_complex(const complex& z) {
     __imag__ x = z.imag();
     return x;
 }
-inline complex log(const complex& z) {
-    const auto value = clogq(quad_complex(z));
-    return {crealq(value),cimagq(value)};
-}
+inline complex from_quad_complex(__complex128 z) { return {crealq(z),cimagq(z)}; }
+inline complex sin(const complex& z) { return from_quad_complex(csinq(quad_complex(z))); }
+inline complex cos(const complex& z) { return from_quad_complex(ccosq(quad_complex(z))); }
+inline complex tan(const complex& z) { return from_quad_complex(ctanq(quad_complex(z))); }
+inline complex exp(const complex& z) { return from_quad_complex(cexpq(quad_complex(z))); }
+inline complex log(const complex& z) { return from_quad_complex(clogq(quad_complex(z))); }
 inline complex pow(const complex& x, const complex& y) {
-    const auto value = cpowq(quad_complex(x),quad_complex(y));
-    return {crealq(value),cimagq(value)};
+    return from_quad_complex(cpowq(quad_complex(x),quad_complex(y)));
 }
 inline complex pow(const complex& x, real y) { return pow(x,complex{y,0}); }
-inline complex sqrt(const complex& z) {
-    const auto result = csqrtq(quad_complex(z));
-    return {crealq(result),cimagq(result)};
-}
+inline complex sqrt(const complex& z) { return from_quad_complex(csqrtq(quad_complex(z))); }
 inline std::string to_string(real x) {
     char buffer[128];
     quadmath_snprintf(buffer,sizeof(buffer),"%.36Qg",x);
