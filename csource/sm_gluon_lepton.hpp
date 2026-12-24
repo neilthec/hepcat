@@ -21,6 +21,10 @@ class gluon_leptons {
 public:
     gluon_leptons(const model&,const std::string& lepton);
     amp_expression amplitude(std::array<int,4>) const; // doubled physical helicities
+    // Unpolarized elastic gluon plus lepton or antilepton. LoopT is the
+    // signed momentum transfer between the gluons, t <= 0.
+    amp_expression elastic_squared_formula() const;
+    long double elastic_squared(long double t) const;
     gluon_lepton_result evaluate(long double energy,unsigned order=96) const;
     gluon_lepton_result evaluate(long double energy,const ew_inputs&,long double alpha_s,
                                  unsigned order=96) const;

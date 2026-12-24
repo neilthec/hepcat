@@ -8,7 +8,9 @@
 
 namespace hepcat::sm_loop {
 // Exact four-leg coefficient per adjoint delta. Incoming G,G with the
-// first along +z, outgoing pair in the xz plane. The labels x,y and
+// first along +z, outgoing pair in the xz plane. For G X -> G Y use
+// the physical channel key GXGY (e.g. GZGh or GW+GW+). The angle is
+// measured between the two gluons in this case. The labels x,y and
 // t,y use common transverse axes. L is longitudinal, h is scalar and
 // q inserts the incoming momentum divided by its absolute energy.
 struct fusion_formula {

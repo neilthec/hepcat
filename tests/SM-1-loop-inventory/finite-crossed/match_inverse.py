@@ -78,10 +78,10 @@ def check_rates(out,h,legs,data,grid,native):
         selection = beam_polarizations(legs)
         if any(inputs["run_card"].get(k)!=v for k,v in selection.items()):
             raise ValueError("Missing or wrong native polarization")
-        count = math.prod({"A":2,"Z":3,"h":1}[x] for x in legs[2:])
+        count = math.prod({"A":2,"Z":3,"h":1}.get(x,2) for x in legs[2:]+[t for t in legs[:2] if t in ("A","Z","h")])
         for r in reference:
             if int(r["physical_configs"])!=count or not math.isclose(
-                    float(r["square"]),4*float(r["unpolarized"]),rel_tol=1e-7):
+                    float(r["square"]),2**len(selection)*float(r["unpolarized"]),rel_tol=1e-7):
                 raise ValueError("Unverified active neutrino beam states")
         out["active_configs"] = count
         out["native_unpolarized_16_pb"] = jac*math.fsum(

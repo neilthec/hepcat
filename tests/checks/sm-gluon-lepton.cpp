@@ -1,4 +1,7 @@
 #include "sm_gluon_lepton.hpp"
+#include "higgs_triangle.hpp"
+#include "sm_symbolic_inputs.hpp"
+#include "sm_gluon_cut.hpp"
 #include "model.hpp"
 #ifdef CHECK_GLUON_LEPTON
 #include "gluon_lepton.hpp"
@@ -16,6 +19,36 @@ using R=long double;
 using C=std::complex<R>;
 static void require(bool ok,const std::string& msg) {
     if (!ok) throw std::runtime_error(msg);
+}
+// Evaluate the symbolic simplex densities directly near the forward
+// direction, independently of the closed-form spacelike moments.
+static R simplex_sum(const hepcat::model& sm,const hepcat::amp_expression& formula,R t) {
+    using namespace hepcat;
+    Algebra a;
+    const auto raw=validation_detail::import_expression(a,formula);
+    validation::parameters values;
+    for (auto [k,v]:symbolic::bindings(sm,model_ew_inputs(sm),model_alpha_s(sm))) values[k]=v;
+    values["LoopT"]=t;
+    std::function<Id(Id)> integrate=[&](Id id) {
+        auto x=a.node(id);
+        if (!x.compound || x.head=="ModelParameter") return id;
+        if (x.head=="LoopX") return a.atom("coord"+a.format(x.args.at(0)));
+        for (auto& y:x.args) y=integrate(y);
+        if (x.head!="LoopSimplex") return a.call(x.head,x.args);
+        const auto key="moment"+std::to_string(id);
+        C sum=0;
+        hepcat::sm_loop::detail::quadrature(10,[&](R u,R w) {
+            values["coord1"]=u;
+            hepcat::sm_loop::detail::quadrature(10,[&](R v,R r) {
+                values["coord2"]=(1-u)*v;
+                sum+=w*r*(1-u)*validation::evaluate_scalar(a,x.args.at(1),values);
+            });
+        });
+        values[key]=sum;
+        return a.atom(key);
+    };
+    const auto projected=integrate(raw);
+    return validation::evaluate_scalar(a,projected,values).real();
 }
 int main(int argc,char** argv) {
     require(argc==3,"Supply models and checks directories");
@@ -101,6 +134,29 @@ int main(int argc,char** argv) {
         }
     }
     require(cache.size()==18 && count[0]==288 && count[1]==180 && count[2]==18,"Incomplete check");
+    for (std::string f:{"e","m","l","ne","nm","nl"}) {
+        const gluon_leptons process(sm,f);
+        const auto text=process.elastic_squared_formula().mathematica_compact();
+        const bool massive=f.size()==1;
+        if (massive)
+            require(text.find("LoopT")!=text.npos && text.find("LoopSimplex")!=text.npos &&
+                    text.find("LoopS,")==text.npos,"Invalid spacelike symbolic projection");
+        require(process.elastic_squared(0)==0,"Forward amplitude must vanish");
+        const R test_t=-1.e-6L;
+        const R check=simplex_sum(sm,process.elastic_squared_formula(),test_t);
+        require(std::abs(check-process.elastic_squared(test_t))<=1.e-10L*check,
+                "Symbolic integration disagrees with the spacelike moments");
+        for (R t:{-1.e-30L,-1.e-12L,-.01L,-50000.L,-250000.L}) {
+            const R sq=process.elastic_squared(t);
+            require(std::isfinite(sq) && (massive?sq>0:sq==0),"Invalid spacelike spin sum");
+#ifdef CHECK_GLUON_LEPTON
+            require(gluon_lepton_project::point::elastic_squared(process,t)==sq,"Crossed SPINAS mismatch");
+#endif
+        }
+        bool failed=false;
+        try { process.elastic_squared(1); } catch (const std::invalid_argument&) { failed=true; }
+        require(failed,"Timelike input to spacelike channel");
+    }
     const auto pole=gluon_leptons(sm,"e").evaluate(inputs.mz);
     require(std::norm(pole.axial)>0 && std::isfinite(std::norm(pole.axial)),"False Z pole");
     std::cout<<"288 signed checks "<<signed_peak<<", 180 MadLoop helicities "<<spin_peak

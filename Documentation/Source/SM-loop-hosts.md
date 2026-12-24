@@ -94,6 +94,58 @@ are $16^2$ and $2^2$. The identical gluons require a factor $1/2$.
 The new event weight is therefore 32 times the original at corresponding
 angles. Each host evaluates the phase space and flux for the new masses.
 
+The same `G G e E` export accepts `--physical-order G e G e` or
+`--physical-order G E G E`. These are elastic processes. The triangle
+invariant is $t=-2k^2(1-\cos\theta_g)$, with $k=(s-m_e^2)/(2\sqrt{s})$
+and $\theta_g$ the angle between the gluons. The host recomputes the
+scalar and axial moments for spacelike $t$ and averages over the
+32 incident spin and color states. The formula for the spin-summed
+and averaged square uses `LoopT` in `formulas/e.elastic_squared.wl`
+and its LaTeX counterpart. The same prescription applies to the
+other charged-lepton flavors.
+
+The native loop-induced surveys use MadLoop's automatic stability
+checks and rescue by default. When that leaves exceptional calls, use
+`--native-ufo "$UFO" --precision quadruple` for a separate fixed-precision
+survey. This switch applies only to the independent MadLoop integration.
+It disables MadLoop's comparison between reduction orderings. Keep the
+stability log and compare with separate angular samples.
+
+For instance, the `ne Ne nm Nm` export accepts both
+`--physical-order ne nm ne nm` and `--physical-order ne Nm ne Nm`.
+These two amplitudes require different orientations of the second
+neutrino current. HEPCAT contracts the external spinors at the physical
+spacelike transfers. For `--physical-order ne ne ne ne` use the
+`ne Ne ne Ne` export. The two assignments of the daughters enter
+with the relative Fermi sign before taking the interference. Only the
+final rate includes the factor $1/2$. Symbolic Born and one-loop
+expressions in the SPINAS project's `scattering/` directory use
+`like` for two neutrinos or two antineutrinos, and `unlike` for a
+neutrino and an antineutrino of different flavors. The canonical
+annihilation expressions are unchanged.
+
+For gluon scattering on a boson, begin with the two-gluon fusion
+export. For example, use `G G Z h` and choose `--physical-order G Z G h`
+or `--physical-order G h G Z` when running the hosts. For `G G W+ W-`
+choose `--physical-order G W+ G W+` or `--physical-order G W- G W-`.
+The gluons now carry spacelike transfer. For $G X \to G Y$ it is
+$t=-(s-m_X^2)(s-m_Y^2)(1-\cos\theta_g)/(2s)$.
+The four-link spinor products and the scalar and axial terms are
+evaluated in this region. The two gluons carry a common adjoint index.
+Summing over the final color cancels the average over the initial color.
+The incident spin divisor is $2(2J_X+1)$ for a massive boson and 4 for
+a photon. Each host prepares the symbolic polarization amplitudes once
+per channel and recomputes the tensor integrals at each point.
+For a symbolic projection with a longitudinal incoming Z, run
+
+```sh
+cmake --build "$b" --target hepcat-loop-formulas
+"$b/hepcat-loop-formulas" models sm gluonfusion.GZGh.xLyh.loop mathematica
+```
+
+Here the spin labels follow the physical order $G,Z,G,h$. Replace
+`mathematica` by `latex` for the same projection in LaTeX.
+
 A single exchange between an incoming and an outgoing particle generally
 changes the physical region of the loop integrals. For a loop-induced
 channel made entirely of photons, Z bosons and Higgs bosons,
@@ -235,14 +287,18 @@ interval before building the project. Its bound is conservative. If it
 cannot exclude a pole, reduce `--cut` or `--radiation-fraction`, or
 change `--roots`. At 300 GeV a cut of 0.5 works for this example.
 
-For a total rate use `--map-cut` to sample only the accepted angular
-interval. The integration variable \(x\) still runs from \(-1\) to \(1\).
+For fixed-energy radiation vetoes and jet rates, both hosts now use
+`--map-cut` by default for the two-body integral. They sample only the
+accepted angular interval. The integration variable \(x\) still runs from \(-1\) to \(1\).
 The host evaluates at \(z=cx\) and multiplies the integrand by \(c\),
 where \(c\) is the upper bound on \(|z|\). This avoids sampling a
 discontinuity inside the last accepted VEGAS cell. Pointwise calls to
 `hc_event` and `hc_event_part` keep the physical angle and return zero outside
-the cut. With the map enabled the host coordinates alone cannot be used
-to histogram the physical angle.
+the cut. Use `--no-map-cut` to restore the earlier rejection sampling
+or when histogramming physical angles from the host coordinates. A
+coarse integration with rejection can underestimate its error if both
+points in the boundary cell fall on the same side of the cut. Mapping
+does not change the measurement or the separate resolved-jet integral.
 
 For incident gluons the initial collinear subtraction uses the MSbar
 prescription at the model Z mass. The four-gluon calculation has its own

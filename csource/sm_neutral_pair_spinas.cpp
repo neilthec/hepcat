@@ -74,13 +74,32 @@ int main(int argc,char** argv) try {
              <<"Charged final states require real photon emission for a cross section.\n";
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 )cpp";
+void scattering(const model& sm,const std::filesystem::path& output,bool repeated) {
+    const auto dir=output/"scattering";
+    std::filesystem::create_directories(dir);
+    for (const auto& f:sm.particles()) {
+        if (f.spin2!=1 || f.color!=1 || f.mass!="0") continue;
+        for (const auto& g:sm.particles()) {
+            if (g.spin2!=1 || g.color!=1 || g.mass!="0" || (f.name==g.name)!=repeated ||
+                f.name>g.name) continue;
+            for (bool like:{false,true}) {
+                if (repeated && !like) continue;
+                const auto x=sew_neutrino_scattering(sm,f.name,g.name,like);
+                const auto key=f.name+"."+g.name+(like?".like":".unlike");
+                linked::formula(dir,key+".born",x.born);
+                linked::formula(dir,key+".loop",x.loop);
+            }
+        }
+    }
+}
 void project(const std::filesystem::path& output,bool exchange) {
     const std::string name=exchange?"exchange_pair":"neutral_pair";
     const auto header=exchange?"sm_pair_exchange.hpp":"sm_neutral_pair.hpp";
     linked::file(output/(name+".hpp"))
-        <<"#pragma once\n#include \""<<header<<"\"\n"
+        <<"#pragma once\n#include \""<<header<<"\"\n#include \"sm_pair_exchange.hpp\"\n"
         <<"#include \"model.hpp\"\n#include <spinas.h>\n#include <optional>\n#include <stdexcept>\n"
         <<"namespace "<<name<<"_project {\n"
+        <<"using elastic=hepcat::sm_loop::neutrino_scattering;\n"
         <<"using kernel_type=hepcat::sm_loop::"<<name<<";\n"
         <<"using result_type=hepcat::sm_loop::"<<name<<"_result;\n"
         <<client;
@@ -125,7 +144,8 @@ void write_neutral_pair_spinas(const model& sm,const std::filesystem::path& outp
     clients::neutral_pair(sm,output);
 }
 
-void clients::neutral_pair(const model&,const std::filesystem::path& output) {
+void clients::neutral_pair(const model& sm,const std::filesystem::path& output) {
+    scattering(sm,output,false);
     project(output,false);
 }
 
@@ -155,7 +175,8 @@ void write_exchange_pair_spinas(const model& sm,const std::filesystem::path& out
     clients::exchange_pair(sm,output);
 }
 
-void clients::exchange_pair(const model&,const std::filesystem::path& output) {
+void clients::exchange_pair(const model& sm,const std::filesystem::path& output) {
+    scattering(sm,output,true);
     project(output,true);
 }
 } // namespace hepcat::sm_loop

@@ -94,9 +94,74 @@ class FiniteOrder(unittest.TestCase):
                 self.assertIn(reason,test.stderr)
                 self.assertFalse((folder/"integration").exists())
 
+    def test_precision_requires_native_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            data = manifest("gluon_lepton","G G e E",[0.,0.,.0005,.0005])
+            data.update(energy_GeV=500.,abs_cos_max=.8)
+            (folder/"integration.json").write_text(json.dumps(data))
+            command = [sys.executable, "-B", "-c",
+                       "import sys; from pathlib import Path; "
+                       f"sys.path.insert(0,{str(path.parent)!r}); "
+                       "import integrate; integrate.main(Path.cwd())",
+                       "--build",".","--physical-order","G","e","G","e",
+                       "--precision","quadruple"]
+            test = subprocess.run(command,cwd=folder,text=True,capture_output=True)
+            self.assertEqual(test.returncode,2,test.stderr)
+            self.assertIn("--precision requires a native comparison",test.stderr)
+            self.assertFalse((folder/"integration").exists())
+
+    def test_neutrino_elastic(self):
+        for b in ("ne","nm"):
+            data = manifest("exchange_pair" if b=="ne" else "neutral_pair",
+                            f"ne Ne {b} {b.capitalize()}",[0.]*4)
+            data["weight"] = "Born + 2 Re(Born* virtual)"
+            for x,y in (("ne",b),("Ne",b.capitalize()),("ne",b.capitalize()),("Ne",b)):
+                for beam in ([x,y],[y,x]):
+                    for daughter in ([x,y],[y,x]):
+                        result = order.reorder(data,beam+daughter)
+                        if b=="ne" and x!=y:
+                            self.assertNotIn("nu_pair_sign",result.get("finite_order",{}))
+                            continue
+                        self.assertEqual(result["finite_order"],dict(source=data["legs"],
+                            method="neutral_transfer",like=x.islower()==y.islower(),
+                            nu_pair_sign=1 if beam==daughter else -1))
+            with self.assertRaises(ValueError):
+                order.reorder(data,["ne",b,"Ne",b])
+
+    def test_gluon_transfer(self):
+        for field in ("e","m","l"):
+            source = manifest("gluon_lepton",f"G G {field} {field.upper()}",[0.,0.,1.,1.])
+            for charge in (field,field.upper()):
+                for beam in (["G",charge],[charge,"G"]):
+                    for daughter in (["G",charge],[charge,"G"]):
+                        data = order.reorder(source,beam+daughter)
+                        self.assertEqual(data["masses"],[float(x!="G") for x in beam+daughter])
+                        self.assertEqual(data["finite_order"],dict(source=source["legs"],
+                            method="spacelike",gluon_cosine_sign=1 if beam==daughter else -1))
+                with self.assertRaises(ValueError):
+                    order.reorder(source,["G",charge,"G",charge.swapcase()])
+
+    def test_spacelike_gluon_boson(self):
+        masses = {"A":0., "G":0., "Z":91., "h":125., "W+":80., "W-":80.}
+        pairs = [(x,y) for x in "AZh" for y in "AZh"]+[("W+","W+"),("W-","W-")]
+        for x,y in pairs:
+            source = ["G","G",*sorted([order.CONJUGATE[x],y])]
+            data = manifest("gluon_fusion"," ".join(source),[masses[t] for t in source])
+            for beam in (["G",x],[x,"G"]):
+                for daughter in (["G",y],[y,"G"]):
+                    out = order.reorder(data,beam+daughter)
+                    self.assertEqual(out["legs"],beam+daughter)
+                    self.assertEqual(out["masses"],[masses[t] for t in beam+daughter])
+                    self.assertEqual(out["channel"],"G"+x+"G"+y)
+                    self.assertEqual(out["finite_order"],dict(source=source,method="gluon_transfer",
+                        fusion_cosine_sign=1 if beam.index("G")==daughter.index("G") else -1))
+            with self.assertRaises(ValueError):
+                order.reorder(data,["G",x,"G","A" if y!="A" else "Z"])
+
     def test_wrong_region_or_observable(self):
         data = manifest("gluon_fusion", "G G W+ W-", [0.,0.,80.,80.])
-        for request in ("G W+ G W+", "G G W+ W+", "W- W+ G", "Q Q G G"):
+        for request in ("G W+ G W-", "G G W+ W+", "W- W+ G", "Q Q G G"):
             with self.assertRaises(ValueError):
                 order.reorder(data, request.split())
         for altered in (dict(radiation="massive subtraction"), dict(incoming_count=1),

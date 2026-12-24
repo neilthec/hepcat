@@ -35,5 +35,21 @@ class exchange_pair {
     struct data;
     std::shared_ptr<const data> p;
 };
+// Massless chiral elastic scattering in the physical spacelike region.
+// Use particle names for both flavors. like=true selects two neutrinos
+// or two antineutrinos. For a repeated flavor of opposite sign use
+// exchange_pair, which includes the annihilation channel. No final
+// identical-state divisor is included in an amplitude.
+exchange_pair_expression sew_neutrino_scattering(const model&,const std::string& beam,
+                                                 const std::string& field,bool like);
+class neutrino_scattering {
+  public:
+    neutrino_scattering(const model&,const std::string& beam,const std::string& field,
+                        bool like,ew_inputs);
+    exchange_pair_result::spin evaluate(long double s,long double cosine) const;
+  private:
+    struct data;
+    std::shared_ptr<const data> p;
+};
 void write_exchange_pair_spinas(const model&,const std::filesystem::path&);
 } // namespace hepcat::sm_loop

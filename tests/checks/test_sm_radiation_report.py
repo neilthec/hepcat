@@ -3,9 +3,12 @@ import csv
 import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 TOOLS = runpy.run_path(str(Path(__file__).resolve().parents[1]/
                            'SM-1-loop-inventory/radiation-report.py'))
@@ -186,6 +189,53 @@ class RadiationReports(unittest.TestCase):
                     self.assertAlmostEqual(pull,float(row[host+'_pull']),places=12)
                     self.assertLessEqual(abs(pull),4.)
 
+
+    def test_host_angular_default(self):
+        # Use the same entry point as run_hosts.py. Only the numerical
+        # build is replaced, so the real parser and C++ flags are checked.
+        source = Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'
+        launcher = """from pathlib import Path
+import sys
+sys.path.insert(0,sys.argv.pop(1))
+import integrate
+def headers(args,project,data):
+    args.component=1
+    integrate.configure(args,args.output)
+integrate.build=headers
+integrate.main(Path.cwd())
+"""
+        info = dict(self.data,legs=['W-','A','Ne','e'],masses=[80.385,0.,0.,.0005],
+                    model=dict(mz=91.292,mw=80.385,mh=125.,scale=91.292),
+                    weight='NLO EW with radiation veto',radiation='massive subtraction',
+                    provider='boson_pair',channel='W-A')
+        jets = dict(info,legs=['G']*4,masses=[0.]*4,radiation='gluon jets',
+                    provider='four_gluon',jet_radius=.4,soft_slicing=.001,collinear_slicing=1.e-6)
+        for sample in (info,jets):
+            (self.root/'integration.json').write_text(json.dumps(sample))
+            for key,flags,enabled in [('default',[],True),('map',['--map-cut'],True),
+                                      ('direct',['--no-map-cut'],False)]:
+                dest = self.root/(sample['provider']+'-'+key)
+                command = [sys.executable,'-B','-c',launcher,str(source),'--build','.',
+                           '--spinas','.','--models','.','--build-only','--output',str(dest),*flags]
+                result = subprocess.run(command,cwd=self.root,text=True,capture_output=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                data = json.loads((dest/'inputs.json').read_text())
+                self.assertEqual(bool(data.get('map_cut')),enabled)
+                self.assertEqual('#define HC_MAP_CUT' in (dest/'inputs.h').read_text(),enabled)
+                self.assertEqual(data['abs_cos_max'],sample['abs_cos_max'])
+
+    def test_survey_angular_options(self):
+        benchmark = ['--benchmark','--calchep','ch','--madgraph','mg','--native-ufo','ufo']
+        mapped = next(i for i,f in enumerate(SURVEY['families']())
+                      if SURVEY['benchmark_settings'](i,*f).get('map_cut'))
+        for index,options,expected in [(22,[],'--map-cut'),(36,['--no-map-cut'],'--no-map-cut'),
+                                       (22,benchmark,'--no-map-cut'),(mapped,benchmark,'--map-cut')]:
+            argv=['survey','--index',str(index),'--build','b','--output','out',*options]
+            with patch.object(sys,'argv',argv), patch('subprocess.run') as run, \
+                    patch.dict(SURVEY['main'].__globals__,probe=lambda path:None), patch('builtins.print'):
+                SURVEY['main']()
+            flags=run.call_args.args[0]
+            self.assertEqual([x for x in flags if x in ('--map-cut','--no-map-cut')],[expected])
 
     def test_cut_mapping(self):
         tool = SURVEY

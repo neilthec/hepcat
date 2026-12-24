@@ -36,15 +36,28 @@ def lookup():
         for field, a, b in [('ne', 've', 'e'), ('nm', 'vm', 'mu'), ('nl', 'vt', 'ta'),
                             ('u', 'u', 'd'), ('c', 'c', 's'), ('t', 't', 'b')]:
             plus, minus = ('p', 'm') if field.startswith('n') else ('x', '')
-            yield ('wp'+other.lower(), a+b+plus), (charged, 'W+'+other, field)
             # MadFKS can choose the opposite final-state order from
-            # standalone MadLoop for W- beams. The sign of cos(theta)
+            # standalone MadLoop for W beams. The sign of cos(theta)
             # must then follow the same tagged leg.
+            for final in (a+b+plus, b+plus+a):
+                yield ('wp'+other.lower(), final), (charged, 'W+'+other, field)
             for final in (a+'x'+b+minus, b+minus+a+'x'):
                 yield ('wm'+other.lower(), final), (charged, 'W-'+other, field.capitalize())
 
 
-def replay(folder, qp, order):
+def scan_points(path, beam, field, order):
+    """Read an independent standalone MadLoop virtual.csv from radiation-survey."""
+    with path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    if not rows or any((r['process'],r['field']) != (beam, field) for r in rows):
+        raise ValueError('Mismatched standalone virtual scan')
+    if len({(r['energy'],r['cosine'],r['mu']) for r in rows}) != len(rows):
+        raise ValueError('Repeated scan point')
+    sector = 'ew' if order == 'QED' else 'qcd'
+    return [dict(row,ir_re=row[sector+'_single'],re=row[sector+'_finite']) for row in rows]
+
+
+def replay(folder, qp, order, scan=None):
     sub, = (folder/'SubProcesses').glob('P0_*')
     if 'call os_ew_shift(' not in (sub/'BinothLHA.f').read_text():
         raise ValueError('Expected an EW export with the independent local shift')
@@ -55,11 +68,14 @@ def replay(folder, qp, order):
         if order != 'QED':
             raise ValueError('Expected an electroweak correction to the W pair')
         filename = 'averaged.csv'
-    with (HERE.parents[1]/'checks'/directory/filename).open() as stream:
-        rows = [{**r, 'field': field} for r in csv.DictReader(stream)
-                if (r['process'], r.get('field', 'W+')) == (beam, field)]
-    if len(rows) != 3:
-        raise ValueError('Expected three independent angles')
+    if scan is not None:
+        rows = scan_points(scan, beam, field, order)
+    else:
+        with (HERE.parents[1]/'checks'/directory/filename).open() as stream:
+            rows = [{**r, 'field': field} for r in csv.DictReader(stream)
+                    if (r['process'], r.get('field', 'W+')) == (beam, field)]
+        if len(rows) != 3:
+            raise ValueError('Expected three independent angles')
     POINTS['build'](sub, qp, gs=reference_gs() if order == 'QCD' else None)
     print('beam field E cos(theta) MadLoop_status |dBorn|/B |dpole|/B |dfinite|/B')
     swapped = 'call os_ew_shift(p(:,(/1,2,4,3/)),' in (sub/'BinothLHA.f').read_text()
@@ -73,6 +89,7 @@ def main():
     parser.add_argument('export', type=Path, nargs='+')
     parser.add_argument('--qp', action='store_true', help='Force the native QP rescue test')
     parser.add_argument('--order', choices=('QED', 'QCD'), default='QED')
+    parser.add_argument('--virtual', type=Path, help='Replay the standalone MadLoop virtual.csv scan')
     args = parser.parse_args()
     for original in args.export:
         original = original.resolve()
@@ -81,7 +98,7 @@ def main():
             for name in ('SubProcesses', 'Source', 'Cards', 'lib'):
                 shutil.copytree(original/name, folder/name, symlinks=True)
             try:
-                replay(folder, args.qp, args.order)
+                replay(folder, args.qp, args.order, args.virtual)
             except Exception:
                 archive = Path(tempfile.mkdtemp(dir=original.parent, prefix='ew-probe-failed-'))
                 for log in folder.glob('SubProcesses/P0_*/ew-point-*.log'):

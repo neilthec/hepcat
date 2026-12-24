@@ -66,4 +66,27 @@ exchange_pair_result exchange_pair::evaluate(R s,R cosine) const {
     }
     return out;
 }
+
+struct neutrino_scattering::data {
+    const model& sm;
+    ew_inputs in;
+    moment_detail::prepared_tensor born,loop;
+    data(const model& sm,ew_inputs in,const exchange_pair_expression& x)
+        :sm(sm),in(in),born(x.born),loop(x.loop) {}
+};
+
+neutrino_scattering::neutrino_scattering(const model& sm,const std::string& beam,
+                                         const std::string& field,bool like,ew_inputs in)
+    :p(std::make_shared<data>(sm,in,sew_neutrino_scattering(sm,beam,field,like))) {}
+
+exchange_pair_result::spin neutrino_scattering::evaluate(R s,R cosine) const {
+    if (!(s>0 && std::isfinite(s) && std::abs(cosine)<1))
+        throw std::invalid_argument("Expected positive s and an interior angle");
+    moment_detail::tensor_event event(p->sm,p->in,s,cosine,model_alpha_s(p->sm));
+    const auto b=event.evaluate(p->born),v=event.evaluate(p->loop);
+    if (!(std::abs(b.finite.imag())<1.e-12L && std::abs(v.uv)+std::abs(v.ir)<1.e-10L &&
+          std::isfinite(std::abs(b.finite)+std::abs(v.finite))))
+        throw std::runtime_error("Invalid neutrino scattering or uncanceled pole");
+    return {b.finite.real(),v};
+}
 } // namespace hepcat::sm_loop

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "sm_neutrino_boson.hpp"
 #include "sm_neutrino_boson_links.hpp"
 #include "sm_ww_partner.hpp"
@@ -14,10 +15,9 @@ using namespace neutrino_detail;
 std::string species(char c) {return c=='A'?"A.+":std::string(1,c);}
 const mat unit{1,0,0,1};
 struct doublet {
-    S energy,cosine,sine;
+    S norm,row0,row1,col0,col1;
     S operator()(mat m) const {
-        // (-sin,cos) and (cos,sin) are the outgoing massless ends.
-        return energy*(cosine*(m.c*cosine+m.d*sine)-sine*(m.a*cosine+m.b*sine));
+        return norm*(row0*(m.a*col0+m.b*col1)+row1*(m.c*col0+m.d*col1));
     }
     S operator()(unsigned,unsigned,mat x) const {return (*this)(x);}
     mat dual() const {
@@ -36,7 +36,8 @@ struct kinematics {
     S s=read("LoopS"),z=read("LoopCosTheta"),E=sqrt(s);
     S mz=get(d.mass("Z")),mz2=mz*mz,H=get(d.vector_higgs("Z"));
     S g=get(d.coupling(sm.particle(field),sm.particle(field),"Z").first);
-    const doublet spin{E,sqrt((1+z)/2),sqrt((1-z)/2)};
+    S half_c=sqrt((1+z)/2),half_s=sqrt((1-z)/2);
+    doublet spin{E,-1*half_s,half_c,half_c,half_s};
     mat K=E*unit;
     mat p3=(E/2)*mat{1+z,sqrt(1-z*z),sqrt(1-z*z),1-z};
     mat p=p3-K,q=-1*p3;
@@ -98,12 +99,48 @@ struct kinematics {
         return {b,v};
     }
 
-    std::pair<S,S> project(const std::string& pair,char first,char second) {
+    std::pair<S,S> project(std::string pair,char first,char second,neutrino_channel channel) {
+        if (channel!=neutrino_channel::pair) {
+            // X + nu -> Y + nu, with all momenta flowing in. The
+            // neutrino spinors point opposite the two boson directions.
+            // Keep the beam energy in LoopS, but the current carries the
+            // spacelike transfer (X-Y)^2. The crossed pair is ordered
+            // only after its states and both invariants have been built.
+            const bool anti=channel==neutrino_channel::anti_scattering;
+            const auto m=get(d.mass(species(pair[0]))),n=get(d.mass(species(pair[1])));
+            const S k=(s-m*m)/(2*E),l=(s-n*n)/(2*E),ey=(s+n*n)/(2*E);
+            const S r=2*sqrt(k*l),x=sqrt(1-z*z);
+            auto X=incoming(pair[0],first,(s+m*m)/(2*E),k,1);
+            auto Y=incoming(pair[1],second,ey,l,1);
+            Y.k=-1*mat{ey+l*z,l*x,l*x,ey-l*z};
+            if (second=='x') Y.v={-1*x,z,z,x};
+            if (second=='L') Y.v={(l+ey*z)/n,ey*x/n,ey*x/n,(l-ey*z)/n};
+            const mat in{0,0,0,2*k},out=-1*l*mat{1-z,-1*x,-1*x,1+z};
+            spin=anti?doublet{r,1,0,half_c,half_s}:doublet{r,half_c,half_s,1,0};
+            p=anti?out:in;
+            q=anti?in:out;
+            K=X.k+Y.k;
+            const S other=m*m-2*l*(E-k+k*z);
+            S t=anti?s:other,u=anti?other:s;
+            s=-2*k*l*(1-z);
+            if (pair[1]<pair[0]) {
+                std::swap(pair[0],pair[1]);
+                std::swap(X,Y);
+                std::swap(t,u);
+                std::swap(first,second);
+            }
+            return project_links(pair,first,second,X,Y,t,u);
+        }
         const auto m=get(d.mass(species(pair[0]))),n=get(d.mass(species(pair[1])));
         const S k=sqrt((s-(m+n)*(m+n))*(s-(m-n)*(m-n)))/(2*E);
         const auto X=incoming(pair[0],first,(s+m*m-n*n)/(2*E),k,1);
         const auto Y=incoming(pair[1],second,(s+n*n-m*m)/(2*E),k,-1);
         const S t=(m*m+n*n-s)/2+E*k*z,u=(m*m+n*n-s)/2-E*k*z;
+        return project_links(pair,first,second,X,Y,t,u);
+    }
+
+    std::pair<S,S> project_links(const std::string& pair,char first,char second,
+                                 const state& X,const state& Y,S t,S u) {
         const auto [bt,vt]=channel(X,Y,t);
         const auto [bu,vu]=channel(Y,X,u);
         S b=bt+bu,v=boxes(X,Y,t,u)+vt+vu;
@@ -135,13 +172,18 @@ struct kinematics {
 } // namespace
 
 neutrino_boson_expression sew_neutrino_boson(const model& sm,const std::string& pair,
-                                            const std::string& field,char first,char second) {
-    check(sm,pair,field);
+                                            const std::string& field,char first,char second,
+                                            neutrino_channel channel) {
+    auto order=pair;
+    if (channel!=neutrino_channel::pair) std::sort(order.begin(),order.end());
+    check(sm,order,field);
     Algebra a(&sm.algebra());
     kinematics k{a,sm,field,symbolic::inputs(sm,a)};
-    const auto [tree,loop]=k.project(pair,first,second);
-    auto formula=[&](S f){return amp_expression(a,f.get(a),{sm.particle(species(pair[0])).mass,
-                                                sm.particle(species(pair[1])).mass,"0","0"});};
+    const auto [tree,loop]=k.project(pair,first,second,channel);
+    std::vector<std::string> masses{sm.particle(species(pair[0])).mass,
+                                    sm.particle(species(pair[1])).mass,"0","0"};
+    if (channel!=neutrino_channel::pair) std::swap(masses[1],masses[2]);
+    auto formula=[&](S f){return amp_expression(a,f.get(a),masses);};
     return {formula(tree),formula(loop)};
 }
 } // namespace hepcat::sm_loop

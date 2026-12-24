@@ -33,6 +33,10 @@ struct point {
         return linear(cvector(n,cdouble(0,i*n/2)),cvector(n,cdouble(0,-j*n/2)),h,k);
     }
     ldouble amp2() const {return form.averaged();}
+    // The crossed spin and color sum is real in the spacelike region.
+    static ldouble elastic_squared(const gluon_leptons& channel,ldouble t) {
+        return channel.elastic_squared(t);
+    }
 };
 }
 )cpp";
@@ -66,7 +70,11 @@ void write_gluon_lepton_spinas(const model& sm,const std::filesystem::path& dir)
     clients::gluon_lepton(sm,dir);
 }
 
-void clients::gluon_lepton(const model&,const std::filesystem::path& dir) {
+void clients::gluon_lepton(const model& sm,const std::filesystem::path& dir) {
+    const auto dst=dir/"formulas";
+    std::filesystem::create_directories(dst);
+    for (std::string name:{"e","m","l","ne","nm","nl"})
+        linked::formula(dst,name+".elastic_squared",gluon_leptons(sm,name).elastic_squared_formula());
     linked::project(dir,"gluon_lepton",header,driver);
 }
 } // namespace hepcat::sm_loop

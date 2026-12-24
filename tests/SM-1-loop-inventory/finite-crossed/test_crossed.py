@@ -7,8 +7,11 @@ import unittest
 from inverse import SOURCES, channels, ZERO, weight, physical_beams
 from native_mg import beam_polarizations
 from neutral import REGIONS
+from fusion import PAIRS, scattering, match as fusion_result
 from finite_order import CONJUGATE, reorder
 from match_inverse import match as inverse_result
+from fournu import CASES, match as nu_pair_result
+from lepton import FIELDS_IN_ORDER, match as lepton_result
 from match import match as neutral_result
 from match_zero import match as zero_result
 from sector import angles
@@ -32,6 +35,14 @@ class Crossings(unittest.TestCase):
                 data["provider"] = "neutral_boson"
             if sorted(legs)==list("ZZhh"):
                 data["provider"] = "neutral_elastic"
+            if legs[:2]==["G","G"] and legs[2] in ("A","Z","h","W+"):
+                data["provider"] = "gluon_fusion"
+            if legs[:2]==["G","G"] and legs[2] in ("e","m","l"):
+                data["provider"] = "gluon_lepton"
+            if legs[0] in ("A","Z","h") and legs[2] in ("ne","nm","nl"):
+                data["provider"]="neutrino_boson"
+            if legs[0] in ("ne","nm","nl"):
+                data["provider"]="exchange_pair" if legs[0]==legs[2] else "neutral_pair"
             if i in SOURCES:
                 target = legs[2:]+legs[:2]
                 transformed = reorder(data,target)
@@ -51,8 +62,30 @@ class Crossings(unittest.TestCase):
         self.assertEqual(len(inverse),43)
         self.assertEqual(sum(weight(v)=="loop squared" for v in SOURCES.values()),33)
         self.assertEqual(neutral,set(REGIONS))
-        self.assertEqual(available,original|inverse|set(map(tuple,REGIONS)))
-        self.assertEqual((len(available),len(possible)),(101,188))
+        gluons = {label(["G",x,"G",x]) for x in "eEmMlL"}
+        mixed={label([a,n,b,n]) for n in ("ne","nm","nl","Ne","Nm","Nl")
+               for a in "AZh" for b in "AZh"}
+        fusion = {label(scattering(pair)[1]) for pair in PAIRS}
+        self.assertEqual(len(fusion),9)
+        neutrinos={label(legs) for _,legs in CASES}
+        self.assertEqual(len(neutrinos),18)
+        self.assertEqual(available,original|inverse|set(map(tuple,REGIONS))|gluons|mixed|fusion|neutrinos)
+        self.assertEqual(available,possible)
+        self.assertEqual(len(available),188)
+
+    def test_single_neutrino_beam(self):
+        for flavor,sign in (("ne",-1),("Nl",1)):
+            legs=["Z",flavor,"A",flavor]
+            card=beam_polarizations(legs)
+            self.assertEqual(card,{"polbeam2":100*sign})
+            source="DATA IDEN/ 6/\nDATA HELAVGFACTOR/6/"
+            compiled=f"PB1 = 0\nPB2 = {sign}D+02"
+            states=list(product((-1,0,1),(-1,1),(-1,1),(-1,1)))
+            table="\n".join(" ".join(map(str,s)) for s in states)
+            ids=physical_beams(legs,source,table,card,compiled)
+            self.assertEqual(ids,[j for j,s in enumerate(states,1) if s[1]==sign])
+            with self.assertRaises(ValueError):
+                physical_beams(legs,source,table,card,"PB2 = 0")
 
     def test_beams(self):
         source = "DATA IDEN/ 8/\nDATA HELAVGFACTOR/4/"
@@ -107,7 +140,9 @@ class Crossings(unittest.TestCase):
 
     def test_no_implicit_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for f,keys in ((inverse_result,SOURCES),(neutral_result,REGIONS),(zero_result,range(49,55))):
+            for f,keys in ((inverse_result,SOURCES),(neutral_result,REGIONS),
+                           (fusion_result,range(len(PAIRS))),(zero_result,range(49,55)),
+                           (nu_pair_result,range(len(CASES))),(lepton_result,range(len(FIELDS_IN_ORDER)))):
                 for k in keys:
                     self.assertEqual(f(Path(tmp),k)["status"],"INCOMPLETE")
 

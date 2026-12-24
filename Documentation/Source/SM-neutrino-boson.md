@@ -95,3 +95,44 @@ MadLoop observable is \(|V|^2\). For tree rows it is the Born square
 and complex interference. A second scale is checked separately on one
 event per incident pair. These finite samples do not establish an
 identity at arbitrary kinematics.
+
+## Scattering on a neutrino beam
+
+For a neutrino in both the initial and final state give the incident
+boson first and the outgoing boson second. The following example
+calculates the virtual correction for a photon and an electron
+antineutrino producing a Z and an electron antineutrino. The
+corresponding tree amplitude vanishes.
+
+~~~sh
+"$b/hepcat-loop-formulas" models sm neutrinotransfer.AZ.Ne.xL.loop mathematica
+"$b/hepcat-loop" models A Z ne Ne --spinas "$d-transfer"
+python3 "$d-transfer/run_hosts.py" --physical-order A Ne Z Ne \
+    --build "$b" --models models --spinas "$SP" --calchep "$CH" \
+    --madgraph "$MG" --native-ufo "$UFO" --roots 500 --cut 0.8
+~~~
+
+Set the installation paths as in the [host guide](SM-loop-hosts.md).
+For `ZZ`, `Zh` and `hZ` the first correction is the interference
+with the tree amplitude. Omit `--native-ufo` and use the separate
+[MadLoop calculation](../../tests/SM-1-loop-inventory/finite-crossed/README.md)
+for that comparison. Replace `Ne` with `ne` for a neutrino. The
+same convention applies to the other flavors. The last two symbols
+before `.loop` in the formula selector describe the linear boson
+polarizations. The outgoing transverse x axis lies in the scattering
+plane and is orthogonal to the outgoing momentum.
+
+With the incident boson along the positive z axis, let $z$ be the
+cosine of the angle of the outgoing boson. The magnitudes of the
+incident and outgoing three-momenta are $k=(s-m_1^2)/(2\sqrt{s})$
+and $q=(s-m_3^2)/(2\sqrt{s})$. The invariant carried by the neutral
+current is $-2kq(1-z)$. For a neutrino its open spin product is
+$2\sqrt{kq}(\cos(\theta/2),\sin(\theta/2)) X (1,0)^T$. For an
+antineutrino exchange the two end spinors. Both the momentum
+insertions and the loop integrals use the crossed momenta. Only
+the incident boson contributes a spin average. In C++ use the last
+argument `neutrino_channel::scattering` or
+`neutrino_channel::anti_scattering` of `sew_neutrino_boson` and
+`neutrino_boson`. The `linear` coefficients refer to the incoming and
+outgoing bosons. The pair-production helicity accessor rejects this
+frame.

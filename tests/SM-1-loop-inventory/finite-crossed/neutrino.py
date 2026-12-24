@@ -1,0 +1,56 @@
+"""Direct scattering with one neutrino or antineutrino and one neutral boson."""
+import argparse
+import csv
+from itertools import product
+from pathlib import Path
+
+from inverse import run_export, weight
+from audit import check_inputs, complete, latest
+from match_inverse import check_rates, FIELDS
+
+
+def cases():
+    for flavor, incoming, outgoing in product(("ne","nm","nl"), "AZh", "AZh"):
+        source = sorted([incoming,outgoing])+[flavor,flavor.capitalize()]
+        for beam in source[2:]:
+            yield source,[incoming,beam,outgoing,beam]
+
+
+def match(root, i):
+    original,legs = list(cases())[i]
+    native = weight(original)=="loop squared"
+    h = latest(root,"transfer",i)
+    m = h if native else latest(root,"transferml",i)
+    name = " ".join(legs[:2])+" -> "+" ".join(legs[2:])
+    out = dict(index=i, process=name, host_job=h.parent.name if h else "",
+               grid_job=m.parent.name if m else "")
+    if not (complete(h) and complete(m)):
+        out["status"] = "INCOMPLETE"
+        return out
+    data = check_inputs(h,legs)
+    mapping = data["finite_order"]
+    if (mapping["method"]!="transfer" or mapping["source"]!=original or
+            mapping["bosons"]!=legs[0]+legs[2] or mapping["anti"]!=(legs[1]==original[3])):
+        raise ValueError("Incorrect physical transfer")
+    return check_rates(out,h,legs,data,m/"direct.tsv",native)
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--report",type=Path)
+    mode.add_argument("--index",type=int,choices=range(54))
+    for key in ("build","spinas","madgraph","calchep","ufo"):
+        p.add_argument("--"+key,type=Path)
+    args=p.parse_args()
+    if args.report:
+        results = [match(args.report,i) for i in range(54)]
+        with (args.report/"transfer.tsv").open("w") as fp:
+            writer = csv.DictWriter(fp, fieldnames=FIELDS, delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(results)
+    else:
+        if any(Path.cwd().iterdir()):
+            p.error("Run from a fresh empty directory")
+        original,legs=list(cases())[args.index]
+        run_export(args,original,legs,"transfer",17331+args.index)

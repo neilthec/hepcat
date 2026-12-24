@@ -123,6 +123,15 @@ long double averaged(long double z, int part) {
     if (!(std::abs(v.virt.single_pole+pole)+std::abs(v.virt.double_pole)<1.e-8L*v.born))
         throw std::runtime_error("Uncancelled soft pole in charged pair");
     return v.born*(1+r.real.finite/r.born)+v.virt.finite;
+#elif defined(HC_NU_PAIR_TRANSFER)
+#ifdef HC_NEUTRAL_PAIR
+    using elastic=neutral_pair_project::elastic;
+#else
+    using elastic=exchange_pair_project::elastic;
+#endif
+    static const elastic p(sm,hc_key,hc_field,hc_like,hepcat::sm_loop::model_ew_inputs(sm));
+    const auto v=p.evaluate(e*e,HC_NU_PAIR_TRANSFER*z);
+    return v.born*(v.born+2*v.loop.finite.real());
 #elif defined(HC_NEUTRAL_PAIR) || defined(HC_EXCHANGE_PAIR)
 #ifdef HC_NEUTRAL_PAIR
     static neutral_pair_project::process p(sm,hc_key,hc_field);
@@ -149,14 +158,26 @@ long double averaged(long double z, int part) {
 #endif
     return p.amp2()+v.finite.real();
 #elif defined(HC_GLUON_FUSION)
-    return gluon_fusion_project::process(sm,hc_key,e,z).amp2();
+    static const gluon_fusion_project::channel prepared(sm,hc_key);
+#ifdef HC_FUSION_TRANSFER
+    z*=HC_FUSION_TRANSFER;
+#endif
+    return gluon_fusion_project::process(prepared,e,z).amp2();
 #elif defined(HC_GLUON_CURRENT)
     return gluon_current_project::evaluate(sm,hc_key,{{e,z}}).at(0).averaged();
 #elif defined(HC_GLUON_LEPTON)
-    // This spin sum depends only on the fixed incident invariant.
     static const hepcat::sm_loop::gluon_leptons p(sm,hc_key);
+#ifdef HC_GLUON_TRANSFER
+    // Both gluons have CM energy (s-m^2)/(2 sqrt(s)).
+    constexpr long double m=hc_m[0]+hc_m[1];
+    constexpr auto k=(e-m)*(e+m)/(2*e);
+    const auto t=-2*k*k*(1-HC_GLUON_TRANSFER*z);
+    return gluon_lepton_project::point::elastic_squared(p,t);
+#else
+    // Fusion and its CPT inverse depend only on the incident invariant.
     static const gluon_lepton_project::point x{p.evaluate(e)};
     return x.amp2();
+#endif
 #elif defined(HC_NEUTRAL_BOSON)
     return neutral_boson_project::process(sm,hc_key,e,z).amp2();
 #elif defined(HC_NEUTRAL_ELASTIC)
@@ -164,9 +185,14 @@ long double averaged(long double z, int part) {
     return x.born+x.interference.real();
 #elif defined(HC_NEUTRINO_BOSON)
     using namespace neutrino_boson_project;
+#ifdef HC_NEUTRINO_TRANSFER
+    static const transfer scattering(sm,hc_bosons,field,hc_anti);
+    return scattering.weight(e*e,HC_NEUTRINO_TRANSFER*z);
+#else
     static process p(sm,incident,field);
     p.set_kinematics(e*e,z);
     return p.amp2()+(hc_born?p.interference().finite.real():0);
+#endif
 #elif defined(HC_FOUR_HIGGS)
     static hepcat::sm_loop::higgs_spinas p(sm);
     const auto m=hepcat::sm_loop::model_ew_inputs(sm).mh;

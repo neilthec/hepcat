@@ -82,6 +82,27 @@ public:
         return r/ldouble(result().linear.size());
     }
 };
+// Directly evaluate B nu -> B' nu with a single active beam helicity.
+// z is the cosine between the incoming and outgoing bosons.
+class transfer {
+    neutrino_boson kernel_;
+    std::size_t incident_spins_;
+    bool induced_;
+public:
+    transfer(const hepcat::model& sm,const std::string& pair,const std::string& field,bool anti)
+      :kernel_(sm,pair,field,model_ew_inputs(sm),anti?neutrino_channel::anti_scattering:
+                                                 neutrino_channel::scattering),
+       incident_spins_(pair.at(0)=='h'?1:pair[0]=='Z'?3:2),
+       induced_(pair!="ZZ" && pair!="Zh" && pair!="hZ") {}
+    ldouble weight(ldouble s,ldouble z) const {
+        const auto point=kernel_.evaluate(s,z);
+        long double sum=0;
+        for (const auto& [spin,value]:point.linear)
+            sum+=induced_?std::norm(value.finite):
+                std::norm(value.tree)+2*std::real(std::conj(value.tree)*value.finite);
+        return sum/incident_spins_;
+    }
+};
 } // namespace neutrino_boson_project
 )cpp";
 constexpr auto example=R"cpp(#include "neutrino_boson.hpp"

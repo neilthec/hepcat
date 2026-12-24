@@ -13,8 +13,14 @@ constexpr auto header=R"cpp(#pragma once
 #include <stdexcept>
 
 namespace gluon_fusion_project {
+struct channel : hepcat::sm_loop::gluon_fusion_kernel {
+    channel(const hepcat::model& sm,const std::string& key)
+        :gluon_fusion_kernel(sm,key,hepcat::sm_loop::model_ew_inputs(sm),
+                             hepcat::sm_loop::model_alpha_s(sm)) {}
+};
 struct process {
     hepcat::sm_loop::fusion_point point;
+    process(const channel& prepared,ldouble e,ldouble z):point(prepared.evaluate(e,z)) {}
     process(const hepcat::model& sm,const std::string& daughters,ldouble e,ldouble z)
         :point(hepcat::sm_loop::evaluate_gluon_fusion(sm,daughters,e,z,
               hepcat::sm_loop::model_ew_inputs(sm),hepcat::sm_loop::model_alpha_s(sm))) {}
@@ -59,7 +65,9 @@ int main(int argc,char** argv) {
     const std::string key=argc==2?"AA":argv[2];
     const auto e=argc==2?300.L:std::stold(argv[3]),z=argc==2?.3L:std::stold(argv[4]);
     const gluon_fusion_project::process p(sm,key,e,z);
-    std::cout<<std::setprecision(15)<<"gg -> "<<key<<" at "<<e<<" GeV, cos(theta) "<<z
+    const auto label=key.front()=='G'?key.substr(0,key.find('G',1))+" -> "+key.substr(key.find('G',1)):
+                                      "gg -> "+key;
+    std::cout<<std::setprecision(15)<<label<<" at "<<e<<" GeV, cos(theta) "<<z
              <<", averaged |M|^2 = "<<p.amp2()<<'\n';
 }
 )cpp";

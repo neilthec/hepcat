@@ -92,14 +92,22 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
         }();
         return {kind=="tree"?x.tree:kind=="ew"?x.ew:x.qcd,true};
     }
-    if (field=="neutrinoboson") {
+    if (field=="neutrinoboson" || field=="neutrinotransfer") {
         std::istringstream source(part);
         std::string pair,nu,pol,kind;
         if (!std::getline(source,pair,'.') || !std::getline(source,nu,'.') ||
             !std::getline(source,pol,'.') || !std::getline(source,kind) ||
             pol.size()!=2 || (kind!="loop" && kind!="tree"))
             throw std::invalid_argument("Use neutrinoboson.Zh.ne.Lh.loop or neutrinoboson.ZZ.nm.xy.tree");
-        const auto x=sew_neutrino_boson(table,pair,nu,pol[0],pol[1]);
+        auto channel=neutrino_channel::pair;
+        if (field=="neutrinotransfer") {
+            const auto& f=table.particle(nu);
+            const bool anti=f.name!=nu;
+            if (anti && f.antiname!=nu) throw std::invalid_argument("Invalid neutrino label");
+            channel=anti?neutrino_channel::anti_scattering:neutrino_channel::scattering;
+            nu=f.name;
+        }
+        const auto x=sew_neutrino_boson(table,pair,nu,pol[0],pol[1],channel);
         return {kind=="tree"?x.tree:x.loop,true};
     }
     if (field=="quarkpair" || field=="quarkcurrent") {

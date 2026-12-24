@@ -297,6 +297,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_gluon_fusion_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm gluonfusion.Zh.xyLh.loop mathematica)
     set_tests_properties(sm_gluon_fusion_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
+    add_test(NAME sm_gluon_transfer_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm gluonfusion.GZGh.xLyh.loop mathematica)
+    set_tests_properties(sm_gluon_transfer_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
     add_test(NAME sm_gluon_current_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm gluoncurrent.gZ.xxty.f mathematica)
     set_tests_properties(sm_gluon_current_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")
@@ -309,6 +312,9 @@ if(BUILD_TESTING)
     add_test(NAME sm_neutrino_boson_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm neutrinoboson.Ah.ne.xh.loop mathematica)
     set_tests_properties(sm_neutrino_boson_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairMoment")
+    add_test(NAME sm_neutrino_transfer_formula COMMAND hepcat-loop-formulas
+        "${HEPCAT_TEST_MODELS}" sm neutrinotransfer.hA.Ne.hx.loop mathematica)
+    set_tests_properties(sm_neutrino_transfer_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairMoment")
     add_test(NAME sm_quark_pair_formula COMMAND hepcat-loop-formulas
         "${HEPCAT_TEST_MODELS}" sm quarkpair.u.c.-+-+.qcd.8 mathematica)
     set_tests_properties(sm_quark_pair_formula PROPERTIES PASS_REGULAR_EXPRESSION "LoopPairD")

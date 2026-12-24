@@ -90,8 +90,69 @@ int main(int argc,char** argv) {
           "Unexpected scalar projection in gluon fusion");
     auto in=model_ew_inputs(sm);
     const R a=model_alpha_s(sm);
+    // Exchange one gluon with a boson. The gluon pair now carries a
+    // spacelike invariant. Compare opposite beam directions before
+    // averaging over spins and check both charge orientations of W.
+    {
+        const R e=500.L,z=.337L;
+        std::map<std::string,R> sums;
+        for (std::string key:{"GAGA","GAGZ","GZGA","GZGZ","GhGh","GZGh","GhGZ",
+                              "GW+GW+","GW-GW-","GAGh","GhGA"}) {
+#ifdef CHECK_SPINAS_GLUON_FUSION
+            const gluon_fusion_project::process sp(sm,key,e,z);
+            const auto& pt=sp.point;
+            check(sp.amp2()==pt.averaged(),"Scattering SPINAS projection");
+#else
+            const auto pt=evaluate_gluon_fusion(sm,key,e,z,in,a);
+            moment_detail::tensor_event event(sm,in,e*e,z,a);
+            for (int j=0;j<4;++j) if (pt.axes[j].size()==2) {
+                std::string spin;
+                for (const auto& basis:pt.axes) spin+=basis.back();
+                spin[j]='q';
+                auto v=event.evaluate(sew_gluon_fusion(sm,key,spin).amplitude);
+                check(std::abs(v.finite)+std::abs(v.uv)+std::abs(v.ir)<1e-10L,
+                      "Scattering Ward contraction "+key);
+            }
+#endif
+            check(pt.divisor==2*pt.axes[1].size(),"Scattering color and spin average");
+            const R total=pt.averaged()*pt.divisor;
+            check(std::isfinite(total) && (key=="GAGh" || key=="GhGA"?total<1e-23L:total>0),
+                  "Charge reversal or nonfinite scattering "+key);
+            sums[key]=total;
+        }
+        for (auto pair:{std::pair{"GZGA","GAGZ"},std::pair{"GZGh","GhGZ"},std::pair{"GW+GW+","GW-GW-"}})
+            check(std::abs(sums.at(pair.first)/sums.at(pair.second)-1)<1e-8L,
+                  std::string("Crossed spin sum ")+pair.first);
+        bool rejected=false;
+        try { (void)evaluate_gluon_fusion(sm,"GZGh",in.mh,z,in,a); }
+        catch (const std::invalid_argument&) {rejected=true;}
+        check(rejected,"Closed scattering threshold");
+        rejected=false;
+        try { (void)fusion_axes("GW+GW-"); }
+        catch (const std::invalid_argument&) {rejected=true;}
+        check(rejected,"Changed W charge");
+    }
     const auto all=read(argv[2],in.mz);
     check(all.size()==21,"Mismatched fusion points");
+    // A photon and a gluon have identical spin couplings up to their
+    // couplings and color. In the two-gluon trace their generators
+    // commute. Interchanging the two species therefore changes only
+    // the incident color average, by a factor of eight. Use three
+    // distinct (s,z) points on the same immutable channel.
+#ifdef CHECK_SPINAS_GLUON_FUSION
+    const gluon_fusion_project::channel prepared(sm,"GAGA");
+#else
+    const gluon_fusion_kernel prepared(sm,"GAGA",in,a);
+#endif
+    for (const auto& [key,ref]:all) if (std::get<0>(key)=="AA") {
+        const auto e=std::get<1>(key),z=std::get<2>(key);
+#ifdef CHECK_SPINAS_GLUON_FUSION
+        const auto value=gluon_fusion_project::process(prepared,e,z).amp2();
+#else
+        const auto value=prepared.evaluate(e,z).averaged();
+#endif
+        check(std::abs(value/(8*ref.average)-1)<3e-8L,"Prepared gluon-photon transfer");
+    }
     R linear=0,circular=0,mad=0,square=0,average=0,zero=0,ward=0,poles=0;
     unsigned n=0,nw=0;
     for (const auto& [key,ref]:all) {

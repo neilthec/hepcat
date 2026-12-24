@@ -1,5 +1,6 @@
 #include "sm_gluon_fusion_point.hpp"
 #include "sm_tensor_event.hpp"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -27,26 +28,63 @@ C fusion_point::helicity(std::array<int,4> h) const {
 R fusion_point::averaged() const {
     R sum=0;
     for (const auto& [spin,v]:linear) sum+=std::norm(v);
-    return sum/32; // eight equal colors, average over 4*64 initial states
+    return sum/divisor;
+}
+
+namespace {
+R threshold_for(const std::string& key,const ew_inputs& in) {
+    auto mass=[&](char c){return c=='Z'?in.mz:c=='h'?in.mh:0.L;};
+    if (key.front()=='G')
+        return key[1]=='W'?in.mw:std::max(mass(key[1]),mass(key[3]));
+    return key=="W+W-"?2*in.mw:mass(key[0])+mass(key[1]);
+}
+void check_point(R threshold,R energy,R z) {
+    if (!(energy>threshold && std::isfinite(energy) && std::abs(z)<1))
+        throw std::invalid_argument("Expected an open two-body point");
+}
+}
+
+struct gluon_fusion_kernel::state {
+    const model& sm;
+    ew_inputs in;
+    R alpha;
+    std::array<std::string,4> axes;
+    R threshold;
+    unsigned divisor;
+    std::map<std::string,moment_detail::prepared_tensor> projections;
+    state(const model& sm,const std::string& key,const ew_inputs& in,R alpha)
+        :sm(sm),in(in),alpha(alpha),axes(fusion_axes(key)),threshold(threshold_for(key,in)),
+         // The single incident adjoint cancels the color trace in scattering.
+         divisor(key.front()=='G'?2*axes[1].size():32) {
+        for (char a:axes[0]) for (char b:axes[1]) for (char c:axes[2]) for (char d:axes[3]) {
+            const std::string spin{a,b,c,d};
+            projections.try_emplace(spin,sew_gluon_fusion(sm,key,spin).amplitude);
+        }
+    }
+};
+gluon_fusion_kernel::gluon_fusion_kernel(const model& sm,const std::string& key,
+                                         const ew_inputs& in,R alpha)
+    :p(std::make_shared<state>(sm,key,in,alpha)) {}
+
+fusion_point gluon_fusion_kernel::evaluate(R energy,R z) const {
+    check_point(p->threshold,energy,z);
+    fusion_point pt{p->axes,{},p->divisor};
+    moment_detail::tensor_event event(p->sm,p->in,energy*energy,z,p->alpha);
+    for (const auto& [spin,formula]:p->projections) {
+        const auto t=event.evaluate_laurent(formula);
+        if (!(std::isfinite(std::abs(t.finite)) &&
+              std::abs(t.uv)+std::abs(t.ir)+std::abs(t.ir2)<=1e-10L*(1+std::abs(t.finite))))
+            throw std::domain_error("Nonfinite result or uncancelled pole in induced gluon fusion");
+        pt.linear.emplace(spin,t.finite);
+    }
+    return pt;
 }
 
 fusion_point evaluate_gluon_fusion(const model& sm,const std::string& key,
                                    R energy,R z,const ew_inputs& in,R alpha) {
-    auto axes=fusion_axes(key);
-    auto mass=[&](char c){return c=='Z'?in.mz:c=='h'?in.mh:0.L;};
-    const R threshold=key=="W+W-"?2*in.mw:mass(key[0])+mass(key[1]);
-    if (!(energy>threshold && std::isfinite(energy) && std::abs(z)<1))
-        throw std::invalid_argument("Expected an open two-body point");
-    fusion_point pt{axes,{}};
-    moment_detail::tensor_event event(sm,in,energy*energy,z,alpha);
-    for (char a:axes[0]) for (char b:axes[1]) for (char c:axes[2]) for (char d:axes[3]) {
-        const std::string spin{a,b,c,d};
-        const auto f=sew_gluon_fusion(sm,key,spin);
-        const auto t=event.evaluate(f.amplitude);
-        if (std::abs(t.uv)+std::abs(t.ir)>1e-10L*(1+std::abs(t.finite)))
-            throw std::domain_error("Uncancelled pole in induced gluon fusion");
-        pt.linear.emplace(spin,t.finite);
-    }
-    return pt;
+    // Reject an invalid key or closed channel before symbolic preparation.
+    (void)fusion_axes(key);
+    check_point(threshold_for(key,in),energy,z);
+    return gluon_fusion_kernel(sm,key,in,alpha).evaluate(energy,z);
 }
 } // namespace hepcat::sm_loop

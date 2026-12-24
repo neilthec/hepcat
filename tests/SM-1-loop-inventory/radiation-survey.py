@@ -171,8 +171,11 @@ def main():
     p.add_argument('--records',type=Path,help='Archive compact reports from both hosts and --native-ufo')
     p.add_argument('--run-id',type=int,default=1,help='Unique increasing run number for --records')
     p.add_argument('--index',type=int,choices=range(197),metavar='0..196')
-    p.add_argument('--benchmark',action='store_true',
-                   help='Use the documented two-host and external survey statistics')
+    sampling=p.add_mutually_exclusive_group()
+    sampling.add_argument('--benchmark',action='store_true',
+                          help='Reproduce the archived sampling settings, including each angular map')
+    sampling.add_argument('--map-cut',action=argparse.BooleanOptionalAction,default=None,
+                          help='Sample the accepted angular interval directly (default for new runs)')
     p.add_argument('--build',type=Path)
     p.add_argument('--output',type=Path)
     p.add_argument('--probe',type=Path)
@@ -198,9 +201,14 @@ def main():
         other = sorted(f for f in flags if f.startswith('--') and f not in allowed)
         if other:
             p.error('Omit --benchmark to override '+', '.join(other))
-        for name,value in benchmark_settings(args.index,key,legs).items():
+        settings = benchmark_settings(args.index,key,legs)
+        # Runs archived before the change of default rejected angles
+        # outside the cut unless the map was requested explicitly.
+        args.map_cut = settings.pop('map_cut',False)
+        for name,value in settings.items():
             option = '--'+name.replace('_','-')
             extra.extend([option] if value is True else [option,str(value)])
+    extra.append('--no-map-cut' if args.map_cut is False else '--map-cut')
     print(key,legs,flush=True)
     directory=args.output.resolve()
     build=args.build.resolve()

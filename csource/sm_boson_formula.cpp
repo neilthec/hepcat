@@ -375,9 +375,26 @@ four_link_terms four_link_product(symbolic_input& d,const std::array<ends,4>& le
       },opt);
     return {scalar::get(a.add(total)),scalar::get(a.add(odd)),admits_join};
 }
+// Physical G X -> G Y. W and w denote the two charges after crossing
+// the outgoing boson into the all-incoming sewing data.
+std::string gluon_transfer_code(const std::string& key) {
+    if (key=="GW+GW+") return "GWGw";
+    if (key=="GW-GW-") return "GwGW";
+    if (key.size()!=4 || key[0]!='G' || key[2]!='G' ||
+        std::string{key[1],key[3]}.find_first_not_of("AZh")!=std::string::npos)
+        throw std::invalid_argument("Expected GXGY with two neutral bosons or equal W charges");
+    return key;
+}
 } // namespace
 
 std::array<std::string,4> fusion_axes(const std::string& key) {
+    if (!key.empty() && key[0]=='G') {
+        const auto code=gluon_transfer_code(key);
+        auto axes=[](char f,bool initial) {
+            return f=='h'?std::string("h"):std::string(initial?"xy":"ty")+(f=='A'?"":"L");
+        };
+        return {"xy",axes(code[1],true),"ty",axes(code[3],false)};
+    }
     auto pair=daughters_of(key);
     auto basis=[](const std::string& f){return f=="h"?"h":(f=="A.+" || f=="G.+")?"ty":"tyL";};
     return {"xy","xy",basis(pair[0]),basis(pair[1])};
@@ -481,7 +498,8 @@ neutral_frame make_neutral_frame(symbolic_input& d,const std::string& key,const 
     const auto e=root_of(k.s),z=scalar::get(arena->atom("LoopCosTheta")),x=root_of(1-z*z);
     std::array<scalar,4> m,energy;
     for (int j=0;j<4;++j) {
-        k.legs[j].field=key[j]=='W'?"W+":key[j]=='w'?"W-":key[j]=='A'?"A.+":key.substr(j,1);
+        k.legs[j].field=key[j]=='W'?"W+":key[j]=='w'?"W-":key[j]=='A'?"A.+":
+                         key[j]=='G'?"G.+":key.substr(j,1);
         m[j]=d.mass(k.legs[j].field);
         k.squares[j]=m[j]*m[j];
     }
@@ -500,7 +518,7 @@ neutral_frame make_neutral_frame(symbolic_input& d,const std::string& key,const 
         const auto b=p[j/2],nx=j<2?scalar(0):x,nz=j<2?scalar(1):z;
         leg.p=dyad(f*energy[j],f*w*b*nx,0,f*w*b*nz);
         auto& y=leg.polarization;
-        if (spin[j]=='q' && key[j]=='A') {
+        if (spin[j]=='q' && (key[j]=='A' || key[j]=='G')) {
             for (int l=0;l<4;++l) y[l]=leg.p[l]/energy[j];
         } else if (axes[j].find(spin[j])==std::string::npos)
             throw std::invalid_argument("Invalid polarization for "+leg.field);
@@ -1138,21 +1156,41 @@ gluon_current_formula sew_gluon_current(const model& sm,const std::string& key,c
             formula(boxes.antisymmetric),formula(joined)};
 }
 
+namespace {
+fusion_kinematics transfer_ends(symbolic_input& d,const std::string& key,const std::string& spin) {
+    const auto code=gluon_transfer_code(key);
+    const auto k=make_neutral_frame(d,code,spin,fusion_axes(key));
+    const auto& p=k.legs;
+    const auto m=d.mass(p[1].field),n=d.mass(p[3].field);
+    const auto e=root_of(k.s),z=scalar::get(arena->atom("LoopCosTheta"));
+    // Group the gluons for the color trace and triangle. With both
+    // gluons null, these exact products avoid a subtraction at t=0.
+    const auto ab=(k.s-m*m)*(k.s-n*n)/(4*k.s);
+    const auto t=-2*ab*(1-z),u=m*m*n*n/k.s-2*ab*(1+z);
+    return {{p[0],p[2],p[1],p[3]}, {p[1].field,p[3].field},t,k.s,u,e,m,n,
+            spin.find('q')!=std::string::npos};
+}
+} // namespace
+
 fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std::string& spin) {
     Algebra a;
     scope active(a);
     symbolic_input d(sm,a);
-    const auto [legs,pair,s,t,u,e,m,n,ward]=fusion_ends(d,key,spin);
+    const bool crossed=!key.empty() && key.front()=='G';
+    const auto [legs,pair,s,t,u,e,m,n,ward]=crossed?transfer_ends(d,key,spin):fusion_ends(d,key,spin);
     if (legs[2].field=="G.+") throw std::invalid_argument("Use sew_gluon_current for three gluons");
     const auto box=four_link_product(d,legs,{0,0,m*m,n*n},s,t,u).symmetric;
-    // The two incoming transverse dyads select a scalar (equal axes)
-    // or the divergence of an axial current (crossed axes). Reversing
+    // The two transverse gluon dyads select the scalar or the axial
+    // divergence. For scattering the scalar contraction on (x,t) and
+    // (y,y) is -1 and +1. The antisymmetric contraction has the same
+    // sign on (x,y) and (y,t) after crossing the second gluon. Reversing
     // the charged loop removes the vector current. In the axial product
     // the mass-independent term sums to zero over complete doublets.
     scalar higgs=0,axial=0;
     const bool hh=pair[1]=="h" && pair[0]=="h";
-    const bool vv=!hh && pair[1]!="h" && pair[0]!="A.+";
-    if (!ward && spin[0]==spin[1] && (hh || vv)) {
+    const bool vv=pair[0]!="h" && pair[1]!="h" && pair[0]!="A.+" && pair[1]!="A.+";
+    const bool equal=(spin[0]=='y')==(spin[crossed?2:1]=='y');
+    if (!ward && equal && (hh || vv)) {
         const auto mh=d.mass("h");
         const auto tail=hh?d.scalar(3):-scalar::get(d.input.vector_higgs(pair[0]))*
                                       inner(legs[2].polarization,legs[3].polarization);
@@ -1167,10 +1205,15 @@ fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std
             higgs+=2*g*g*y*mq*(2-(s-4*r)*triangle);
         }
         higgs=higgs*tail/((s-mh*mh)*16*scalar::get(a.pow(a.atom("Pi"),2)));
+        if (crossed && spin[0]=='x') higgs=-higgs;
     }
-    if (!ward && spin[0]!=spin[1] && pair[0]=="Z" && pair[1]=="h") {
-        const auto tail=-scalar::get(d.input.vector_higgs("Z"))*
-                (legs[2].polarization[0]+legs[2].polarization[3])/(2*m*m);
+    if (!ward && !equal && ((pair[0]=="Z" && pair[1]=="h") ||
+                            (pair[1]=="Z" && pair[0]=="h"))) {
+        const auto& pol=legs[pair[0]=="Z"?2:3].polarization;
+        const auto mz=d.mass("Z");
+        const auto projection=crossed?inner(legs[0].p,pol)+inner(legs[1].p,pol):
+                                        e*(pol[0]+pol[3])/2;
+        const auto tail=-scalar::get(d.input.vector_higgs("Z"))*projection/(mz*mz);
         for (const auto& name:sew_higgs_cycles(sm,"gg").fermions) {
             const auto& q=sm.particle(name);
             const auto g=d.coupling(q,q,"G.+").first;
@@ -1180,10 +1223,11 @@ fusion_formula sew_gluon_fusion(const model& sm,const std::string& key,const std
                 a.integer(0),a.integer(0),s.id,q2.id,q2.id,q2.id}));
             axial+=2*g*g*(l-r)*j;
         }
-        axial=axial*tail*e*d.imaginary()*scalar(spin[0]=='x'?1:-1)/
+        axial=axial*tail*d.imaginary()*scalar(crossed || spin[0]=='x'?1:-1)/
               (16*scalar::get(a.pow(a.atom("Pi"),2)));
     }
-    const std::vector<std::string> masses{"0","0",sm.particle(pair[0]).mass,sm.particle(pair[1]).mass};
+    std::vector<std::string> masses{"0","0",sm.particle(pair[0]).mass,sm.particle(pair[1]).mass};
+    if (crossed) std::swap(masses[1],masses[2]);
     auto formula=[&](scalar x){return amp_expression(a,x.id,masses);};
     return {formula(box),formula(higgs),formula(axial),formula(box+higgs+axial)};
 }

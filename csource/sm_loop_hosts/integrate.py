@@ -53,6 +53,21 @@ constexpr double hc_energy={args.roots},hc_cut={args.cut};
 constexpr int hc_symmetry={2 if data['legs'][-1]==data['legs'][-2] else 1};
 constexpr bool hc_born={int(data['weight'].startswith('Born'))};
 """)
+    if "nu_pair_sign" in mapping:
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"#define HC_NU_PAIR_TRANSFER {mapping['nu_pair_sign']}\n")
+            f.write(f"constexpr bool hc_like={int(mapping['like'])};\n")
+    if "fusion_cosine_sign" in mapping:
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"#define HC_FUSION_TRANSFER {mapping['fusion_cosine_sign']}\n")
+    if "gluon_cosine_sign" in mapping:
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"#define HC_GLUON_TRANSFER {mapping['gluon_cosine_sign']}\n")
+    if "transfer_cosine_sign" in mapping:
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"#define HC_NEUTRINO_TRANSFER {mapping['transfer_cosine_sign']}\n")
+            f.write(f"constexpr char hc_bosons[]={json.dumps(mapping['bosons'])};\n")
+            f.write(f"constexpr bool hc_anti={int(mapping['anti'])};\n")
     if "cosine_sign" in mapping:
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"""
@@ -288,8 +303,10 @@ def main(project):
     p.add_argument('--calchep', type=Path)
     if data.get('radiation') in ('massive subtraction','gluon jets'):
         compare.nlo_reference.add_options(p)
-        p.add_argument('--map-cut', action='store_true',
-                       help='Map the two-body angular integral to the accepted range')
+        p.add_argument('--map-cut', action=argparse.BooleanOptionalAction,
+                       default=data.get('sampling') == 'signed smooth' and data['incoming_count'] == 2,
+                       help='Sample the accepted angular interval directly for total rates (default). '
+                            'Use --no-map-cut for the original host coordinates and cut rejection.')
     p.add_argument('--native-ufo', type=Path,
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
     p.add_argument('--physical-order', nargs=4, metavar=('IN1','IN2','OUT1','OUT2'),
@@ -313,7 +330,10 @@ def main(project):
                            help='Samples per emitter at each projected Born angle')
             p.add_argument('--radiation-fraction', type=float, default=data['maximum_radiated_fraction'],
                            help='Veto at 2 E_radiation / sqrt(s). For --tagged-jets this only separates the gluon integration regions.')
-            if data['real_gluon']:
+            # An incident quark pair can radiate while both final tags are leptons.
+            outgoing_leptons = (data['provider']=='semileptonic_current' and
+                                 data['masses'][2]==0.)
+            if data['real_gluon'] and not outgoing_leptons:
                 choice = p.add_mutually_exclusive_group()
                 choice.add_argument('--dressed-veto', action='store_true',
                                     help='Allow hard gluons recombined with either tagged quark')
@@ -343,10 +363,15 @@ def main(project):
                            help='Minimum invariant mass of the final pair, in GeV')
         elif not inclusive:
             p.add_argument('--cut', type=float, default=data['abs_cos_max'], help='Upper bound on |cos(theta)|')
+    if not decay and data.get("weight")=="loop squared":
+        p.add_argument("--precision",choices=("auto","double","quadruple"),default="auto",
+                       help="Native loop-induced MadLoop survey precision with --native-ufo")
     if data['provider'] == 'charged_boson':
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    if getattr(args,"precision","auto")!="auto" and (not args.native_ufo or args.build_only):
+        p.error("--precision requires a native comparison with --native-ufo")
     if args.physical_order:
         from finite_order import reorder
         try:
@@ -371,6 +396,8 @@ def main(project):
         if data.get('sampling') != 'signed smooth':
             p.error('The angular map requires a signed radiation survey')
         data['map_cut'] = True
+    else:
+        data.pop('map_cut', None)
     if data['provider'] == 'charged_boson':
         if not 1 <= args.spin_workers <= 81:
             p.error('Use between 1 and 81 spin workers')

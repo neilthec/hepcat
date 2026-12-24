@@ -27,26 +27,30 @@ SOURCES = {i:label.split() for i,label in enumerate(channels())
 
 def physical_beams(legs, source, helicities, run_card, compiled):
     """Audit the native beam denominator and find active MadLoop helicities."""
-    if legs[0] not in ("ne","Ne","nm","Nm","nl","Nl"):
+    from native_mg import beam_polarizations
+    card = beam_polarizations(legs)
+    if not card:
         return []
-    if legs[0][0].swapcase()+legs[0][1:]!=legs[1]:
-        raise ValueError("Expected a neutrino and its antiparticle")
-    signs = tuple(-1 if x.startswith("n") else 1 for x in legs[:2])
-    for i,sign in enumerate(signs,1):
+    signs = {i:card["polbeam"+str(i+1)]//100 for i in range(2) if "polbeam"+str(i+1) in card}
+    for idx,sign in signs.items():
+        i=idx+1
         name = "polbeam"+str(i)
         value, = re.findall(r"(?im)^\s*PB"+str(i)+r"\s*=\s*(\S+)",compiled)
         if run_card.get(name)!=100*sign or float(value.upper().replace("D","E"))!=100*sign:
             raise ValueError("Unexpected native beam polarization")
-    denom = 4*(2 if legs[2]==legs[3] else 1)
-    for key,n in (("IDEN",denom),("HELAVGFACTOR",4)):
+    spins = {"A":(-1,1), "Z":(-1,0,1), "h":(0,)}
+    for flavor in ("ne","nm","nl","Ne","Nm","Nl"):
+        spins[flavor] = (-1,1)
+    factor = len(spins[legs[0]])*len(spins[legs[1]])
+    denom = factor*(2 if legs[2]==legs[3] else 1)
+    for key,n in (("IDEN",denom),("HELAVGFACTOR",factor)):
         if not re.search(r"DATA "+key+r"/\s*"+str(n)+"/",source):
             raise ValueError("Unexpected native "+key)
-    spins = {"A":(-1,1), "Z":(-1,0,1), "h":(0,)}
-    expected = list(product((-1,1),(-1,1),spins[legs[2]],spins[legs[3]]))
+    expected = list(product(*(spins[x] for x in legs)))
     configs = [tuple(map(int,row.split())) for row in helicities.splitlines() if row.strip()]
     if sorted(configs)!=expected:
         raise ValueError("MadLoop helicity table does not cover both beam spins")
-    return [i for i,h in enumerate(configs,1) if h[:2]==signs]
+    return [i for i,h in enumerate(configs,1) if all(h[j]==sign for j,sign in signs.items())]
 
 
 def sample_madloop(folder, data, grid):
@@ -103,7 +107,11 @@ def sample_madloop(folder, data, grid):
                         int(code)//100%10==4 or not all(math.isfinite(float(x)) for x in (v,q,r))):
                     raise ValueError("Invalid fixed-helicity MadLoop result")
             square,single,double = (math.fsum(float(t[i]) for t in pieces) for i in (3,4,5))
-            if not math.isclose(square,4*float(raw),rel_tol=1e-7):
+            from native_mg import beam_polarizations
+            active = 2**len(beam_polarizations(data["legs"]))
+            average = math.prod({"A":2,"Z":3,"h":1}.get(x,1) for x in data["legs"][:2])
+            square,single,double = square/average,single/average,double/average
+            if not math.isclose(square,active*float(raw),rel_tol=1e-7):
                 raise ValueError("Active spin sum differs from raw average with inactive beam states")
         yield square,single,double,status,raw,len(ids)
 
@@ -118,16 +126,23 @@ def main():
         p.error("Run in a fresh empty directory")
     original = SOURCES[args.index]
     legs = original[2:]+original[:2]
+    run_export(args, original, legs, "CPT", 7821+args.index)
+
+
+def run_export(args, original, legs, method, seed):
+    """Run both public hosts and a fresh native loop-induced comparison."""
     project = Path("project").resolve()
     subprocess.run([args.build/"hepcat-loop", ROOT/"models", *original, "--spinas",project],check=True)
     command = [sys.executable,"-B","-u",project/"run_hosts.py","--build",args.build,
                "--spinas",args.spinas,"--models",ROOT/"models","--physical-order",*legs,
                "--madgraph",args.madgraph,"--calchep",args.calchep,
-               "--roots",str(ENERGY),"--cut",str(LIMIT),"--seed",str(7821+args.index),
+               "--roots",str(ENERGY),"--cut",str(LIMIT),"--seed",str(seed),
                "--points","40","--iterations","3"]
     induced = weight(original)=="loop squared"
     if induced:
         command.extend(["--native-ufo",args.ufo])
+        if getattr(args,"precision","auto")!="auto":
+            command.extend(["--precision",args.precision])
     status = subprocess.run(command)
     folder = project/"integration"
     for name in ("inputs.json","rates.tsv","native/inputs.json","native/rates.tsv",
@@ -136,7 +151,7 @@ def main():
             Path(name).parent.mkdir(exist_ok=True)
             shutil.copyfile(folder/name,name)
     data = json.loads(Path("inputs.json").read_text())
-    if data["legs"]!=legs or data["finite_order"]["method"]!="CPT":
+    if data["legs"]!=legs or data["finite_order"]["method"]!=method:
         raise ValueError("Wrong physical crossing")
     grid = [momenta(data["masses"],z) for _,z,_ in angles()]
     event = ctypes.CDLL((folder/"provider/build/location").read_text().strip()).hc_event

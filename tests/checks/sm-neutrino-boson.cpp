@@ -158,6 +158,28 @@ int main(int argc,char** argv) try {
     auto in=model_ew_inputs(sm);
     const std::string mode=argv[3];
     if (mode!="all" && mode!="quick") throw std::invalid_argument("Use quick or all");
+    // Direct physical MadLoop grids from finite-crossed/neutrino.py
+    // and neutrino_virtual.py, at the first eight-node angle. Average
+    // over the incident boson only. The neutrino beam is left handed.
+    for (const auto& [pair,ref]:std::map<std::string,R>{
+            {"AA",0.00020571819278485728L},{"ZZ",0.23998048855907209L},
+            {"Zh",0.006816226560039691L}}) {
+        constexpr R z=-0.768231885198029L;
+#ifdef CHECK_SPINAS_NEUTRINO_BOSON
+        const neutrino_boson_project::transfer transfer(sm,pair,"ne",false);
+        const R value=transfer.weight(250000.L,z);
+#else
+        const neutrino_boson transfer(sm,pair,"ne",in,neutrino_channel::scattering);
+        R value=0;
+        for (const auto& [state,v]:transfer.evaluate(250000.L,z).linear) {
+            if (std::abs(v.uv)+std::abs(v.ir)>1.e-9L)
+                throw std::runtime_error("Unexpected pole in neutrino transfer");
+            value+=pair=="AA"?std::norm(v.finite):std::norm(v.tree)+2*std::real(std::conj(v.tree)*v.finite);
+        }
+        value/=pair=="AA"?2:3;
+#endif
+        compare(value,ref,max_madloop,2.e-8L,"Physical transfer "+pair,ref);
+    }
     const auto data=calculate(sm,in,mode=="quick");
     const directory refs=directory(argv[2])/"neutrino-boson-reference";
     const directory mg=directory(argv[2])/"neutrino-boson-madloop";

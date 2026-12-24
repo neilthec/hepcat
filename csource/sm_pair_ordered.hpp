@@ -13,6 +13,10 @@ struct pairing {
     std::array<int,4> helicity;
     bool isolate=false;
     bool exchange_rows=false;
+    // Elastic currents with two incoming neutrinos, and the second
+    // assignment of the two outgoing spinors for identical fermions.
+    bool reverse_second=false;
+    bool swap_daughters=false;
 
     pair_virtual_expression photons() const;
 

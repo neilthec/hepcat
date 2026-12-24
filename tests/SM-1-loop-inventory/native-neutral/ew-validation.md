@@ -127,6 +127,11 @@ python3 -B "$d/ew-point.py" --order QCD --qp "$w/ref49"
 
 For reversed daughter order the cosine changes sign to follow the same
 tagged particle. Both commands build the probes in temporary copies.
+To use all the matching standalone angles from a radiation survey,
+pass `--virtual /path/to/virtual.csv` to `ew-point.py`. The file
+contains the independently generated MadLoop coefficients. The replay
+requires the same process and rejects duplicate phase-space points.
+Omit `--qp` to test the native precision selection used by the integration.
 
 ## Fixed-energy radiation from a massive beam
 

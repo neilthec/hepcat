@@ -351,8 +351,14 @@ angular and resolved phase space. `REVIEW` flags a difference above four
 combined sampling errors. This threshold is a diagnostic, not a
 precision guarantee.
 
-`--benchmark` selects the sampling settings. No stored
-amplitudes, rates or event records are read. It uses the larger surveys
+New runs sample directly over the accepted angular interval. Use
+`--no-map-cut` to sample all angles and reject those outside the cut.
+Both choices measure the same total rate. Mapping avoids a jump in
+the integrand within a boundary cell of the sampling grid.
+
+`--benchmark` reproduces the archived settings, including the original
+choice of angular sampling. No stored amplitudes, rates or event records
+are read. It uses the larger surveys
 where we repeated a sector or reference grid. For the 27 leptonic, semileptonic and
 same-generation exchange channels, three elastic charged-lepton families
 and the six WZ channels producing leptons, we integrate directly over
@@ -438,7 +444,8 @@ of final pulls cannot be used as an independent goodness-of-fit test.
 
 To repeat a pilot run, omit `--benchmark` and pass the settings from
 that row as options. For example, `reference_real_seed` becomes
-`--reference-real-seed`. Include `--map-cut` only for `True`.
+`--reference-real-seed`. Use `--map-cut` for `True` and `--no-map-cut` for
+`False`.
 Use a separate records directory to keep the two studies distinct.
 
 ### Changing the jet measurement

@@ -194,3 +194,198 @@ python3 -B "$tool/match_zero.py" "$base" --require-complete
 Here `base` is the same directory that holds `zero-*` and `ml-*`.
 The audit writes `inverse-zero.tsv` with the maximum residual over
 each grid and the largest individual helicity contribution to the inverse.
+
+## Spacelike gluon and boson scattering
+
+The nine [gluon and boson orders](fusion.py) include both W charges
+and both directions for the photon and Z or the Z and Higgs.
+The two photon and Higgs orders have zero rate and are checked
+separately. The two gluon legs enter with opposite energy signs
+in the sewing, so their invariant is the momentum transfer.
+Use an empty output directory and absolute installation paths.
+
+```sh
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/gluon-boson-transfer
+for i in $(seq 0 8); do
+    dir=$out/transfer-1/$i
+    mkdir -p "$dir"
+    (cd "$dir" && python3 -B "$tool/fusion.py" run "$i" \
+        --build "$BUILD" --spinas "$SP" --calchep "$CH" \
+        --madgraph "$MG" --ufo "$UFO" && touch passed)
+done
+python3 -B "$tool/fusion.py" audit "$out" --require-complete
+```
+
+The table `transfer.tsv` compares both public hosts with a native
+loop-induced MadEvent survey and 24 direct MadLoop angular probes.
+There is no tree contribution for these processes, so no MadFKS
+subtraction is needed at the leading loop-squared order.
+
+## Elastic gluon and charged lepton
+
+The same generated `G G e E` project can calculate `G e -> G e` and
+`G E -> G E`. The scalar and axial terms use the gluon momentum
+transfer $t$ instead of the incoming energy squared. With $r=t/m_q^2$
+and $x+y\le1$, the two real moments are
+\[
+ I_0 = \int dx\,dy\,\frac{1}{1-rxy}
+     = -\frac{2}{r}\operatorname{asinh}^2\!\frac{\sqrt{-r}}2,
+ \qquad I_{xy} = \frac{I_0-1/2}{r}.
+\]
+The Taylor series at zero removes the small difference in the second
+moment. Crossing one fermion changes the scalar spin factor to
+$4m_\ell^2-t$ and the axial one to $-t$. The transverse structures have
+vanishing interference in this spin sum. Averaging the incident gluon
+and lepton gives 32 states. The export includes the expression for the
+averaged square in LaTeX and Wolfram notation, in addition to the
+original fusion formulas.
+
+Indices 0 to 5 correspond to `e E m M l L`. The host seed is 12487 plus
+the index. The 24 angles and the integration settings are the same as
+for the inverse checks.
+
+```bash
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/gluon-lepton
+for i in {0..5}; do
+    dir="$out/elastic-1/$i"
+    mkdir -p "$dir"
+    (cd "$dir" && python3 -B "$tool/lepton.py" run "$i" --build "$BUILD" \
+        --spinas "$SP" --madgraph "$MG" --ufo "$UFO" --calchep "$CH" && touch passed)
+done
+python3 -B "$tool/lepton.py" audit "$out" --require-complete
+```
+
+## A higher-statistics native survey
+
+An independent follow-up can test whether a rate discrepancy persists.
+The following example uses a fresh seed and requests 600 points over
+five iterations. The first result and its original status stay in
+`inverse.tsv`. The table `follow.tsv` includes both results. A
+`FOLLOWUP_AGREES` flag refers only to the precision replay.
+
+```bash
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/neutral-crossings
+i=27
+source_dir="$out/inverse-1/$i"
+dir="$out/follow-1/$i"
+python3 -B csource/sm_loop_hosts/native_mg.py "$source_dir/inputs.json" \
+    --madgraph "$MG" --ufo "$UFO" --seed "$((8981+i))" --points 600 \
+    --iterations 5 --output "$dir" && touch "$dir/passed"
+python3 -B "$tool/follow.py" "$out"
+```
+
+## Neutral boson scattering on a neutrino or antineutrino
+
+The [54 physical orders](neutrino.py) are the product of three neutrino
+flavors, two choices of particle or antiparticle, three incident bosons
+and three outgoing bosons. Each rate uses a fresh public export.
+For 36 loop-induced reactions run the native MadEvent survey with the
+active neutrino beam helicity and compare the spin sums at 24 angles.
+The remaining 18 have a tree contribution. Run their independent
+[virtual check](neutrino_virtual.py) in a separate directory. The transfer
+in the mass variation of the exchanged Z is spacelike. There is no
+real photon subtraction for these neutral external particles.
+
+~~~sh
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/nu-transfer
+for i in $(seq 0 53); do
+    dir=$out/transfer-1/$i
+    mkdir -p "$dir"
+    (cd "$dir" && python3 -B "$tool/neutrino.py" --index "$i" \
+        --build "$BUILD" --spinas "$SP" --calchep "$CH" \
+        --madgraph "$MG" --ufo "$UFO" && touch passed)
+    case $((i % 18)) in
+        8|9|10|11|14|15)
+            dir=$out/transferml-1/$i
+            mkdir -p "$dir"
+            (cd "$dir" && python3 -B "$tool/neutrino_virtual.py" --index "$i" \
+                --madgraph "$MG" --ufo "$UFO" && touch passed)
+            ;;
+    esac
+done
+python3 -B "$tool/neutrino.py" --report "$out"
+~~~
+
+Give absolute installation and build paths to the commands above.
+Read `transfer.tsv`. A run that lacks either required table remains
+incomplete. The separate point probe runs after the native integration.
+It cannot change the survey. It sums only the physical helicity of
+the neutrino, retaining the boson average. It also checks that the
+unpolarized reference differs by the expected factor of two.
+
+## Elastic gluon and charged lepton
+
+The six beam choices use `G e`, `G E`, `G m`, `G M`, `G l`, `G L`.
+Each fresh export includes the symbolic spacelike square. A first
+automatic-precision native electron survey reported exceptional
+MadLoop calls. The following independent survey uses fixed quadruple
+precision. MadLoop does not compare orderings in this mode. Retain
+`madloop_status.tsv` alongside the direct 24-angle comparison.
+Use `--precision auto` to repeat the default rescue test separately.
+
+```bash
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/gluon-lepton
+for i in {0..5}; do
+    dir=$out/elastic-1/$i
+    mkdir -p "$dir"
+    (cd "$dir" && python3 -B "$tool/lepton.py" run "$i" \
+        --build "$BUILD" --spinas "$SP" --madgraph "$MG" --ufo "$UFO" \
+        --calchep "$CH" && touch passed)
+done
+python3 -B "$tool/lepton.py" audit "$out" --require-complete
+```
+
+## Two incoming neutrinos or antineutrinos
+
+The 18 elastic channels comprise six with identical incoming particles
+and twelve with two distinct generations. For distinct generations
+we include all four assignments of lepton number. Each host reads the
+original pair project, then requests the physical beam labels with
+`--physical-order`. The same-flavor particle and antiparticle reaction
+is already the original exchange-pair process.
+
+The independent reference generates the requested beam order directly
+in MadLoop. We retain the actual fermion masses in the loop, fix each
+of the 16 helicity combinations and check that only the expected one
+contributes. The native fixed-helicity result includes the identical
+daughter divisor when required. We check the Born term analytically
+and include independent on-shell counterterms, differentiating both
+transfer denominators in the identical case. The finite interference
+requires no real-emission subtraction. These references use angular
+quadrature, with separate generated SPINAS integrations by CalcHEP
+and MadEvent.
+
+```bash
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/neutrino-elastic
+for i in {0..17}; do
+    mkdir -p "$out/neuscat-1/$i" "$out/neumg-1/$i"
+    (cd "$out/neuscat-1/$i" && python3 -B "$tool/fournu.py" run "$i" \
+        --build "$BUILD" --spinas "$SP" --madgraph "$MG" --calchep "$CH" && touch passed)
+    (cd "$out/neumg-1/$i" && python3 -B "$tool/fournu.py" direct "$i" \
+        --madgraph "$MG" --ufo "$UFO" && touch passed)
+done
+python3 -B "$tool/fournu.py" audit "$out" --require-complete
+```
+
+## Inverse survey checks at higher statistics
+
+Retain an initial outlier and write any higher-statistics survey in a
+new folder. The following example uses an inverse process originally
+in `$out/inverse-1`, with a different seed in the reference survey.
+The audit preserves the original result in `inverse.tsv` and writes
+`follow.tsv` separately. A precision replay is not an independent
+sampling test if its seed is unchanged.
+
+```bash
+i=27
+python3 -B csource/sm_loop_hosts/native_mg.py "$out/inverse-1/$i/inputs.json" \
+    --madgraph "$MG" --ufo "$UFO" --seed "$((8981+i))" --precision quadruple \
+    --points 600 --iterations 5 --output "$out/follow-1/$i" && touch "$out/follow-1/$i/passed"
+python3 -B tests/SM-1-loop-inventory/finite-crossed/follow.py "$out"
+```
