@@ -101,9 +101,21 @@ def run(args, data, out, seed):
     with tempfile.TemporaryDirectory(prefix='virtual-', dir=out.parent) as tmp:
         virtual = Path(tmp)/'reference'
         provider = data['provider']
-        if provider in ('neutral_transfer','weak_transfer'):
-            group = 'weak-transfer' if provider == 'weak_transfer' else 'nu-transfer'
-            script = CHECKS.parent/'SM-1-loop-inventory/scattering'/group/'virtual.py'
+        legs = data['legs']
+        transfer = {'neutral_transfer':'nu-transfer', 'weak_transfer':'weak-transfer',
+                    'boson_transfer':'compton','quark_leptons':'quark-leptons'}
+        if provider=='gluon_quark' and ('_' in data['channel'] or 'boson_inverse' in data):
+            transfer[provider]='compton-g'
+        if provider=='boson_transfer' and any(b in ('W+','W-') for b in (legs[0],legs[2])):
+            transfer[provider]='compton-w'
+        if provider=='charged_boson' and (legs[2:]!=['W+','W-'] or legs[:2]!=sorted(legs[:2])):
+            transfer[provider]='w-transfer'
+        if (provider == 'quark_pair' and legs[:2] == legs[2:] and
+                (legs[0] == legs[1] or legs[0].lower() != legs[1].lower())):
+            # Identical-flavor q qbar scattering remains an annihilation project.
+            transfer[provider] = 'quark-transfer'
+        if provider in transfer:
+            script = CHECKS.parent/'SM-1-loop-inventory/scattering'/transfer[provider]/'virtual.py'
             options = [*mg, '--inputs', inputs]
         elif provider in ('boson_pair', 'charged_boson', 'gluon_quark'):
             kind = 'gluon' if provider == 'gluon_quark' else 'boson'
@@ -116,7 +128,7 @@ def run(args, data, out, seed):
             (Path(tmp)/'integration.json').write_text(inputs.read_text())
             options = ['--project', tmp, '--reference-only', '--madgraph', mg[1], '--native-ufo', mg[3]]
         subprocess.run([sys.executable, '-B', script, *options, *common, '--output', virtual], check=True)
-        if 'boson_inverse' in data:
+        if 'boson_inverse' in data and provider!='gluon_quark':
             annihilation_grid(data,virtual,out)
         invoke('sm-radiation-reference.py', *mg, '--inputs', inputs,
                '--virtual', virtual/'virtual.csv', '--samples', str(samples), '--seed', str(real_seed))

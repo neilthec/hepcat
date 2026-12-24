@@ -30,6 +30,20 @@ class TransferSampling(unittest.TestCase):
                 # at every sample, including near the forward edge.
                 self.assertAlmostEqual(j/(d-z)**2,1/(d*d-c*c),places=13)
 
+    def test_backward_fermion_pole(self):
+        data=dict(self.elastic(),provider='boson_transfer',legs=['A','b','Z','b'],
+                  masses=[0.,4.7,91.,4.7])
+        d,c=pole(data),data['abs_cos_max']
+        self.assertAlmostEqual(cosine(data,0.),-c,places=14)
+        self.assertAlmostEqual(cosine(data,1.), c,places=14)
+        for x in (.001,.15,.3,.5,.7,.85,.999):
+            z=cosine(data,x)
+            y,j=measure(data,z)
+            self.assertAlmostEqual(y,x,places=14)
+            self.assertAlmostEqual(j/(d+z)**2,1/(d*d-c*c),places=13)
+        with self.assertRaises(ValueError):
+            pole(dict(data,masses=[0.,4.7,91.,1.]))
+
     def test_unequal_w_transfer(self):
         data=dict(self.elastic(),provider='weak_transfer',legs=['ne','b','e','t'],
                   masses=[0.,4.7,.000511,173.],model={'mw':80.4})

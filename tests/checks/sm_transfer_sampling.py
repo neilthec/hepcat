@@ -19,7 +19,16 @@ def pole(data):
         if z<=data['abs_cos_max']:
             raise ValueError('The angular interval reaches an on-shell W')
         return z
-    if (data['provider']!='neutral_transfer' or data['legs'][:2]!=data['legs'][2:]
+    if data['provider']=='boson_transfer':
+        # u-m_f² = -2 ki kf (pole+cos theta). The charged fermion
+        # changes its energy when the boson changes species.
+        Ei=(q*q+a*a-b*b)/(2*q)
+        Ef=(q*q+d*d-c*c)/(2*q)
+        z=(2*Ei*Ef-a*a)/(2*math.sqrt(square(a,b)*square(c,d)))
+        if b!=d or z<=data['abs_cos_max']:
+            raise ValueError('Expected a spacelike Compton interval')
+        return z
+    if (data['provider'] not in ('neutral_transfer','quark_pair') or data['legs'][:2]!=data['legs'][2:]
             or (a,b)!=(c,d)):
         raise ValueError('Expected an elastic current in the physical order')
     mass=0. if a>0 else data['model']['mz']
@@ -36,6 +45,8 @@ def cosine(data,x):
         # Use a continuous map of the two half intervals.
         u=2*x-1
         return d*c*u/(d-c+c*abs(u))
+    if data['provider']=='boson_transfer':
+        return c*(2*d*x-(d+c))/(d+c-2*c*x)
     return c*(2*d*x-(d-c))/(d-c+2*c*x)
 
 
@@ -46,4 +57,6 @@ def measure(data,z):
         raise ValueError('Angle outside transfer cut')
     if data['legs'][0]==data['legs'][1]:
         return (1+z*(d-c)/(c*(d-abs(z))))/2,(d-abs(z))**2/(d*(d-c))
+    if data['provider']=='boson_transfer':
+        return (z+c)*(d+c)/(2*c*(d+z)),(d+z)**2/((d-c)*(d+c))
     return (z+c)*(d-c)/(2*c*(d-z)),(d-z)**2/((d-c)*(d+c))

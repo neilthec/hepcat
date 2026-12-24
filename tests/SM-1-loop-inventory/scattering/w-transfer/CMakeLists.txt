@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(hepcat_w_scattering LANGUAGES CXX Fortran)
+add_subdirectory("${HEPCAT_PROJECT}" exported)
+add_executable(w-sample point.cpp)
+target_link_libraries(w-sample PRIVATE pair-core)

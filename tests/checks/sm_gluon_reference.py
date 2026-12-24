@@ -1,4 +1,4 @@
-"""Independent fixed-energy beam subtraction for gV and gg to massive quarks.
+"""Independent fixed-energy beam subtraction for two quarks and incident gluons.
 
 Called by sm-radiation-reference.py. The virtual, Born and real functions
 come from independent MadLoop and MadGraph runs. No HEPCAT weights enter.
@@ -19,15 +19,18 @@ def integrated(data, row, E, p, ref):
     norm = float(row['born'])
     ir = ir2 = finite = 0.
     for i,j,w in ref.weights(data,row,'G'):
-        if i>=2:
+        # A quark may be a beam. Classify each dipole by its masses.
+        if m[i]>0 and m[j]>0:
             a,b = ref.massive_soft(data,[(i,j,w)],E,p)
             ir += a
             finite += b
-        elif j<2:
+        elif m[i]==0 and m[j]==0:
             ir2 += w
             ir -= 2*w*L
             finite += w*(2*L**2-pi**2/6)
         else:
+            if m[i]>0:
+                i,j=j,i
             ir2 += w/2
             d = (E[j]-p[i]@p[j]/E[i])/m[j]
             ir += w*(.5-log(d)-L)
@@ -93,11 +96,16 @@ def remainder(data, row, E, p, hard, born, rng, n, ref):
     w = (np.arange(n)+rng.random(n))/n
     rng.shuffle(w)
     x = w*data['maximum_radiated_fraction']
-    r = rng.integers(1,4,size=n)
+    quarks = [i for i,c in enumerate(data['legs']) if c.lower() in tuple('udcsbt')]
+    if len(quarks)!=2 or min(m[quarks])<=0:
+        raise ValueError('Expected two massive quark legs')
+    # Keep the original gV -> q qbar axis order and isotropic component.
+    flat = 0 if 1 in quarks else 1
+    r = np.array([flat,*quarks])[rng.integers(0,3,size=n)]
     u = rng.random(n)
     phi = rng.uniform(0.,2*pi,n)
     t = 2*u
-    for i in (2,3):
+    for i in quarks:
         y = asinh(norm[i]/m[i])
         t[r==i] = np.expm1(2*y*u[r==i])*(m[i]**2/(E[i]+norm[i]))/norm[i]
     a,b = axes[r],np.array([0.,1.,0.])
@@ -121,7 +129,7 @@ def remainder(data, row, E, p, hard, born, rng, n, ref):
         for i in beams:
             real -= 2*E[i]*delta/dn[i]
         result += real
-        denominator += (1+sum(norm[i]/(asinh(norm[i]/m[i])*dn[i]) for i in (2,3)))/3
+        denominator += (1+sum(norm[i]/(asinh(norm[i]/m[i])*dn[i]) for i in quarks))/3
         v = v[:,[1,0,2]]*[-1,1,1]
     return float(np.mean((result/denominator+len(beams)*delta*2*np.log(x*Q/scale))/w))
 

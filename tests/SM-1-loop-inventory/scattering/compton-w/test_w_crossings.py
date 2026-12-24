@@ -7,7 +7,10 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from order import TASKS,channels,fields_w,spins,initial
-from terms import variations
+from terms import variations,masses
+import runpy
+callback=runpy.run_path(str(Path(__file__).resolve().parent/'virtual.py'))
+v=callback['ml'].v
 
 
 class WTransfers(unittest.TestCase):
@@ -26,6 +29,26 @@ class WTransfers(unittest.TestCase):
                     for j in (1,3):
                         if legs[j][0].lower()=='n':
                             self.assertEqual(h[j],1 if legs[j][0]=='N' else -1)
+
+    def test_host_inputs(self):
+        card=v.physical.inputs()
+        params=dict(mw=card['MW'],mz=card['MZ'],mh=card['MH'],scale=card['MU_R'],
+                    alpha=1/card['aEWM1'],alpha_s=v.GS**2/(4*math.pi),
+                    fermions=[card[k] for k in 'MT MB MC MS MU MD Me MM MTA'.split()])
+        for i,task in enumerate(TASKS):
+            for legs in task:
+                data=dict(provider='boson_transfer',channel=legs[0]+'_'+legs[2],
+                          incoming_count=2,real_gluon=legs[1].lower() in 'udcstb',
+                          legs=list(legs),model=params,masses=list(map(float,masses(legs))),
+                          widths=0,pdf=False)
+                self.assertEqual(callback['project'](data),i)
+                callback['direct_sampler'].model(data,v)
+                with self.assertRaises(ValueError):
+                    callback['direct_sampler'].model(dict(data,widths=1),v)
+                for overrides in (dict(channel='A_A'),dict(real_gluon=not data['real_gluon']),
+                                  dict(legs=[*legs[:3],legs[3].swapcase()])):
+                    with self.assertRaises(ValueError):
+                        callback['project'](dict(data,**overrides))
 
     def test_reverse(self):
         for i in (0,2,4,6,8,10,16,20,32,50,58):

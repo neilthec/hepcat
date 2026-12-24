@@ -1,0 +1,25 @@
+c  Use the Born direction in the physical CM frame. The subsequent
+c  local subtraction uses two neutral fields followed by W-,W+ or
+c  the incoming labels W+,W-,W-,W+. Undo any generator slot exchange.
+      integer, parameter :: slot(4)=(/@SLOTS@/)
+      real*16 masses(4),eout,vector(0:3,4),pairmom(0:3)
+      masses(slot)=(/ma2,mb2,mw2,mw2/)
+      pa=real(p(:,1),16)+real(p(:,2),16)
+      s=pa(0)**2-sum(pa(1:3)**2)
+      ecm=sqrt(s)
+      ein=(s+masses(1)-masses(2))/(2*ecm)
+      eout=(s+masses(3)-masses(4))/(2*ecm)
+      k=sqrt(ein**2-masses(1))
+      pout=sqrt(eout**2-masses(3))
+      c=(ein*eout-real(p(0,1),16)*real(p(0,3),16)
+     &  +sum(real(p(1:3,1),16)*real(p(1:3,3),16)))/(k*pout)
+      if(abs(c).gt.1.000000001_16)error stop 'EW angle'
+      c=min(1._16,max(-1._16,c))
+      r=sqrt(1-c*c)
+      vector(:,1)=(/ein,0._16,0._16,k/)
+      vector(:,2)=(/ecm-ein,0._16,0._16,-k/)
+      vector(:,3)=(/-eout,-pout*r,0._16,-pout*c/)
+      vector(:,4)=(/eout-ecm,pout*r,0._16,pout*c/)
+      q=vector(:,slot)
+      pairmom=q(:,1)+q(:,2)
+      s=dot(pairmom,pairmom)

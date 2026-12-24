@@ -43,3 +43,11 @@ the two chiral currents, independently of the loop samples. The probe
 also records individual bare, rational and counterterm contributions.
 Both scales test the six-active-flavor strong-coupling subtraction.
 The integrated tests use [separate MadFKS runs](../quark-fks/).
+
+For a fresh integration grid, use [the public command](../../../../Documentation/Source/SM-loop-hosts.md#elastic-quark-transfer-and-compton-scattering).
+The [sampler](virtual.py) reconstructs the ordered Born projections at
+the requested energy and sampled angles. In this basis the
+direct pair is 1,3. The color weights for 1,2 and 1,4 interchange
+when one beam is replaced by its antiparticle. The unpolarized metric
+includes the initial divisor 36. Run `test_sampler.py` to check
+color conservation and the full sum of the complex soft poles.
