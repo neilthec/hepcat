@@ -25,6 +25,19 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(sum(r.factor == 4 for r in requests),24)
         self.assertTrue(all(r.sectors>=2 for r in requests))
 
+    def test_gluon_pairs(self):
+        requests = [report.Request('gluon', i) for i in range(60)]
+        with (HERE.parent/'radiation-rates.tsv').open() as f:
+            expected = {r['process'] for r in csv.DictReader(f, delimiter='\t')
+                        if r['group']=='gluonquark'}
+        self.assertEqual({(r.name,r.order) for r in requests},
+                         {(p,o) for p in expected for o in ('QED','QCD')})
+        self.assertEqual(sum(r.keep_born for r in requests),30)
+        for r in requests:
+            incoming = r.legs.count('G') if r.order=='QCD' else int(r.legs[0].startswith('W'))
+            self.assertEqual(r.sectors,2+incoming)
+            self.assertEqual(r.beam_map is not None,incoming>0)
+
     def test_all_quark_orders(self):
         requests = [report.Request('quarks',i) for i in range(27)]
         with (HERE.parent/'radiation-rates.tsv').open() as f:

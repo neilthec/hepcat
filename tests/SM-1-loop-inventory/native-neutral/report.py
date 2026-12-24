@@ -22,13 +22,13 @@ CHARGED = {*ALL, 'w+', 'w-'}
 
 class Request:
     """A native calculation, including the crossing and the perturbative order."""
-    def __init__(self, mode, index):
+    def __init__(self, mode, index, task=None):
         self.mode = mode
         self.stable_soft = massive.ew_isr.stable_soft
         self.index = index
         if mode == 'quarks':
             from four_quarks import channels, terms
-            self.group, self.a, self.b = list(channels())[index]
+            self.group, self.a, self.b = list(channels())[index] if task is None else task
             a,b,c,d = terms.state(self.a,self.b,self.group)
             self.legs = (a,b.upper(),c,d.upper())
             self.order, self.cut = 'QED QCD', 'veto'
@@ -46,8 +46,12 @@ class Request:
             self.legs = (a, b, c, c.upper())
             self.cut = 'veto'
             self.command = integrate.process(case, self.order)
+        elif mode == 'gluon':
+            import gluon_fks
+            self.legs, self.cut, self.order = gluon_fks.TASKS[index]
+            self.command = gluon_fks.command(self.legs, self.order)
         elif mode == 'massive':
-            self.legs, self.cut, self.order = massive.TASKS[index]
+            self.legs, self.cut, self.order = massive.TASKS[index] if task is None else task
             self.command = massive.command(self.legs, self.order)
         else:
             raise ValueError('Unknown beam set')
@@ -57,9 +61,14 @@ class Request:
         self.project_pair = massive.ew_isr.project_pair
         self.sectors = sum(self.radiates(x) for x in self.legs)
         self.beam_map = massive.ew_isr.patch if self.radiates(a) and self.order == 'QED' else None
+        if mode == 'gluon' and self.order == 'QCD':
+            self.beam_map = lambda folder, exponent: gluon_fks.gluon_beams.patch(
+                folder, massive_partner=gluon_fks.has_massive_partner(self.legs))
         self.factor = 4 if a in massive.NEUTRINOS else 1
 
     def radiates(self, x):
+        if x == 'G':
+            return self.order == 'QCD'
         return x.lower() in (MASS if self.order == 'QCD' else CHARGED)
 
     def verify_soft(self, text):
@@ -89,14 +98,25 @@ class Request:
             check(routine(self.group,self.a,self.b) in (folder/'SubProcesses/BinothLHA.f').read_text(),
                   'Different four-quark insertion')
             return
-        slots = massive.ordering(folder,self.legs) if self.mode=='massive' else (1,2,3,4)
-        if self.mode=='massive':
+        slots = massive.ordering(folder,self.legs) if self.mode in ('massive','gluon') else (1,2,3,4)
+        if self.mode in ('massive','gluon'):
             inverse = 'call os_ew_shift(p(:,(/1,2,4,3/)),' in (folder/'SubProcesses/BinothLHA.f').read_text()
             check(inverse == (slots[2]==4), 'Incorrect local counterterm order')
         for key, expected in [('I', [5]*self.sectors),
                               ('J', [i for i,k in enumerate(slots, 1) if self.radiates(self.legs[k-1])])]:
             text = audit.match('DATA FKS_'+key+r'_D\s*/([^/]+)/', fks)
             check(sorted(map(int, text.split(','))) == expected, 'Different FKS sectors '+key)
+        if self.mode == 'gluon':
+            from gluon_ct import routine
+            a,b,q,_ = self.legs
+            expected = routine(q,a+b,self.order)
+            check(expected in (folder/'SubProcesses/BinothLHA.f').read_text(), 'Wrong gluon variation')
+            if self.order == 'QCD':
+                log = (proc/'test_ME.log').read_text()
+                trials = re.findall(r'Sum of all orders:\s+Collinear test\s+(\d+) PASSED\.',log)
+                initial = (a,b).count('G')
+                check(trials == [str(j+1) for j in range(initial)] and 'FAILED.' not in log,
+                      'Incoming collinear limit failure')
         fermions = sum(x.lower() in ALL for x in self.legs)
         check((proc/'matrix_1.f').read_text().count('CALL EXT_FFV1_') == fermions,
               'Missing stable radiation pole')
@@ -111,7 +131,7 @@ class Request:
             check(math.isclose(get('mdl_'+name+' ='), mass, rel_tol=1e-13), 'Wrong '+name)
         check(math.isclose(get('aEWM1 ='), 4*math.pi/.31333**2, rel_tol=1e-13), 'Incorrect charge')
         check(get('Renormalization scale fixed @') == MU, 'Wrong scale')
-        if 'QCD' in self.order:
+        if 'QCD' in self.order or self.mode == 'gluon':
             alpha = get('alpha_s value used for the virtuals is (for the first PS point):')
             check(math.isclose(alpha, ALPHA_S, rel_tol=1e-8), 'Incorrect strong coupling')
         if self.order == 'QCD' and self.mode == 'neutral':
@@ -187,13 +207,14 @@ def table(path, rows):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('mode', choices=['neutral', 'massive', 'quarks'])
+    p.add_argument('mode', choices=['neutral', 'massive', 'quarks', 'gluon'])
     p.add_argument('work', type=Path, help='numeric run ID / task index / reference project')
     p.add_argument('--hosts', type=Path, nargs='+', required=True, help='directories of user runs by task index')
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--require-complete', action='store_true')
     args = p.parse_args()
-    count = 27 if args.mode == 'quarks' else len(integrate.TASKS if args.mode == 'neutral' else massive.TASKS)
+    sizes = dict(neutral=len(integrate.TASKS), massive=len(massive.TASKS), quarks=27, gluon=60)
+    count = sizes[args.mode]
     run(args, [Request(args.mode, i) for i in range(count)])
 
 

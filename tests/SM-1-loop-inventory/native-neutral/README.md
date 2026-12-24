@@ -45,6 +45,7 @@ f=tests/SM-1-loop-inventory/native-neutral
 python3 -B "$f/integrate.py" --list
 python3 -B "$f/massive.py" --list
 python3 -B "$f/four-fks.py" --list
+python3 -B "$f/gluon_fks.py" --list
 w="$PWD/tests/results/independent"
 python3 -B "$f/integrate.py" --mg "$MG" --ufo "$UFO" --index 13 --work "$w/neutral/1/13"
 ~~~
@@ -57,6 +58,9 @@ Each list is a plan. No validation is implied by an entry in it.
 | massive.py | 55 | 79 | Charged boson channels with the same veto |
 | massive.py | 45 | 45 | Inclusive annihilation to charged fermions, EW only |
 | four-fks.py | 27 | 27 | Four quarks with both radiative orders and their interference |
+| gluon_fks.py | 30 | 60 | One or two incident gluons into quarks, QCD and EW separately |
+| elastic_run.py | 1 | 1 | Gluon-only dijets, QCD |
+| [current-fks.py](../scattering/current.md) | 30 | 48 | Lepton exchange and charged currents |
 
 Use 500 GeV, zero widths, no PDFs, the fixed model Z scale and on-shell
 Yukawa masses. With a veto, the photon or gluon energy must be at most
@@ -76,10 +80,51 @@ keeps all powers of the strong coupling separate. It checks the Born
 weight against MadGraph before changing an interference.
 The first four-quark numerical check below makes three comparisons
 in each of the 27 families at different angles, scales and couplings.
+The finite variation is defined at the model Z mass. Pass the squared
+renormalization scale to the generated function and $\mu/M_Z$ to the
+standalone check. Using $\log(\mu^2)$ in place of $\log(\mu^2/M_Z^2)$
+shifts the finite part while leaving the Born term and poles unchanged.
+Check the generated virtual orders directly, including their finite parts.
 
 ~~~sh
 python3 -B "$f/four-check.py"
+python3 -B "$f/four-point.py" --qp "$w/quarks/1/9/ref9"
 python3 -B "$f/test_report.py"
+~~~
+
+## Fixed gluon beams
+
+The quarks are massive. The incoming gluons need mass factorization.
+These are partonic coefficients at $\mu_F=M_Z$ in the $\overline{\rm MS}$
+scheme with no parton distribution convolution. Keep the two incident
+species fixed. In the private MadFKS export, use its mapping without
+event projection in the initial-state sectors. This generates the
+radiation before the two-body recoil. The final-state sectors retain
+their original mapping.
+
+Let $M$ be the mass of the other beam and let $\xi=2E_5/\sqrt{s}$.
+The collinear reduced invariant satisfies
+$s(1-\xi)=M^2+z(s-M^2)$. Consequently both the local splitting term
+and its finite remnant use $z=1-E_5/E_g$, where
+$E_g=(s-M^2)/(2\sqrt{s})$. The reduced invariant must exceed both
+$M^2$ and the tagged threshold. The veto lies below this endpoint.
+Use this prescription only for the indicated observables. The
+[gluon map](gluon_beams.py) edits a private copy of the MG5_aMC
+3.8.1 templates. No HEPCAT subtraction term is supplied to MadFKS.
+
+For gluon elastic scattering use the default two jets above 150 GeV
+with radius 0.4. Do not apply the quark-pair veto to this case.
+The identical-gluon divisor is already present in the native process.
+Preserve the individual failed soft and collinear trial counts even
+when the test suite as a whole passes.
+
+~~~sh
+python3 -B "$f/gluon-check.py"
+python3 -B "$f/gluon-weak-check.py"
+python3 -B "$f/elastic-check.py"
+python3 -B "$f/gluon_fks.py" --index 12 --mg "$MG" --ufo "$UFO" --work "$w/gluon/1/12"
+python3 -B "$f/elastic_run.py" --mg "$MG" --ufo "$UFO" --work "$w/elastic/1"
+python3 -B "$f/elastic-report.py" "$w/elastic/1" --hosts "$dijet/integration" --output "$w/audit/elastic"
 ~~~
 
 ## Audit
@@ -94,7 +139,7 @@ be the project directory containing integration/rates.tsv. For example,
 python3 -B "$f/report.py" neutral "$w/neutral" --hosts "$d" --output "$w/audit/neutral"
 ~~~
 
-Select massive or quarks for the other two lists. Supply both user report
+Select massive, quarks or gluon for the other indexed lists. Supply both user report
 directories after --hosts when checking the massive list. Use a single
 unambiguous set of host results per process. A newer incomplete native
 run takes precedence over earlier runs. Keep pilots in a separate root.
@@ -108,6 +153,5 @@ the individual uncertainties and repeat low-statistics estimates.
 Use --require-complete to fail unless every planned comparison in that
 list was made without flags. No script extends a result to different
 incident particles, an untested order or a fixed helicity. The checks
-here do not cover initial massless QCD factorization, a jet measurement
-or an arbitrary crossing. See the [crossing census](../scattering/) and
+here cover only the stated beams, orders and measurements. See the [crossing census](../scattering/) and
 [finite two-body checks](../finite-scattering/) for the separate tests.
