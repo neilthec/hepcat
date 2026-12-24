@@ -3,7 +3,6 @@
 import argparse
 import csv
 import json
-import math
 from pathlib import Path
 
 from inverse import run_export
@@ -22,11 +21,10 @@ def scattering(pair):
     return ["G","G",*final], ["G",incoming,"G",outgoing]
 
 
-def replay_grid(folder,data):
+def replay_grid(folder,data,beam=False):
     """Audit a new physical grid at fixed reduction precision."""
     from audit import rows
-    from inverse import angles
-    from probe_inverse import null_event, verify_points, verify_reduction
+    from probe_inverse import beam_event, null_event, verify_kinematics, verify_points, verify_reduction
     replay = check_inputs(folder,data["legs"])
     ref = json.loads((folder/"native/inputs.json").read_text())
     for key in ("legs","masses","model","finite_order","widths"):
@@ -35,19 +33,14 @@ def replay_grid(folder,data):
     if ref["run_card"]["CTModeRun"]!=4:
         raise ValueError("Replay needs fixed quadruple reduction")
     verify_reduction((folder/"probe.log").read_text(),data["model"],4)
-    for row,(n,z,_) in zip(rows(folder/"kinematics.tsv"),angles(),strict=True):
-        if int(row["order"])!=n or not math.isclose(float(row["cosine"]),z,abs_tol=1e-14,rel_tol=0):
-            raise ValueError("Replayed angle changed")
-        stored = [float(row[f"p{i}_{k}"]) for i in range(1,5) for k in "Exyz"]
-        expected = null_event(data["masses"],float(row["cosine"]))
-        if stored!=list(expected):
-            raise ValueError("Replayed momenta changed")
+    verify_kinematics(rows(folder/"kinematics.tsv"),data["masses"],
+                      beam_event if beam else null_event)
     table = rows(folder/"points.tsv")
     verify_points(table)
     return table
 
 
-def match(root,i,replay=None):
+def match(root,i,replay=None,beam=False):
     original,legs = scattering(PAIRS[i])
     h = latest(root,"transfer",i)
     label = f"G {legs[1]} -> G {legs[3]}"
@@ -71,7 +64,7 @@ def match(root,i,replay=None):
         out["status"]="REPLAY_INCOMPLETE"
         return out
     from audit import rows
-    sample = replay_grid(replacement,data)
+    sample = replay_grid(replacement,data,beam)
     previous = rows(h/"host.tsv")
     out["max_host_change"] = max(abs(float(a["square"])/float(b["spinas"])-1)
                                  for a,b in zip(previous,sample,strict=True))
@@ -92,7 +85,10 @@ def main():
     probe = sub.add_parser("probe",help="Check the physical order without rerunning the survey")
     probe.add_argument("index",type=int,choices=range(len(PAIRS)))
     probe.add_argument("--precision",choices=("auto","quadruple"),default="quadruple")
-    probe.add_argument("--null-replay",action="store_true")
+    geometry = probe.add_mutually_exclusive_group()
+    geometry.add_argument("--null-replay",action="store_true")
+    geometry.add_argument("--beam-replay",action="store_true",
+                          help="Preserve both null shells and sums with either incident beam")
     for key in ("build","spinas","madgraph","ufo"):
         probe.add_argument("--"+key,type=Path,required=True)
     audit = sub.add_parser("audit")
@@ -100,6 +96,8 @@ def main():
     audit.add_argument("--require-complete",action="store_true")
     audit.add_argument("--replay-root",type=Path,help="Include checked point-JOB/INDEX grids")
     audit.add_argument("--output",type=Path)
+    audit.add_argument("--beam-replay",action="store_true",
+                       help="Audit a separate --beam-replay grid with --replay-root")
     args = p.parse_args()
     if args.operation in ("run","probe"):
         if any(Path.cwd().iterdir()):
@@ -111,12 +109,14 @@ def main():
         else:
             run_export(args,original,legs,"gluon_transfer",12601+args.index)
         return
-    results = [match(args.root,i,args.replay_root) for i in range(len(PAIRS))]
+    if args.beam_replay and not args.replay_root:
+        p.error("--beam-replay requires --replay-root when auditing")
+    results = [match(args.root,i,args.replay_root,args.beam_replay) for i in range(len(PAIRS))]
     fields = FIELDS
     target = args.root/"transfer.tsv"
     if args.replay_root:
         fields = [*FIELDS,"raw_status","raw_max_point_relative","max_host_change"]
-        target = args.root/"transfer-replay.tsv"
+        target = args.root/("transfer-beam.tsv" if args.beam_replay else "transfer-replay.tsv")
     with (args.output or target).open("w") as fp:
         writer = csv.DictWriter(fp,fieldnames=fields,delimiter="\t",lineterminator="\n")
         writer.writeheader()

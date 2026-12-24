@@ -135,6 +135,8 @@ void clients::quark_pair(const std::filesystem::path& output,
         <<"inline constexpr auto beam=\""<<beam<<"\", field=\""<<field<<"\";\n"
         <<"inline constexpr auto channel=hepcat::sm_loop::quark_channel::"<<mode<<";\n}\n";
     linked::file(output/"quark_pair.hpp")<<client;
+    if (channel==quark_channel::weak_transfer)
+        linked::file(output/"weak_transfer.hpp")<<"#pragma once\n#include \"quark_pair.hpp\"\n";
     linked::file(output/"run.cpp")<<example;
     linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)
     message(FATAL_ERROR "Set HEPCAT_BUILD to a HEPCAT build with HEPCAT_SM_PAIR=ON")

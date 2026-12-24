@@ -272,8 +272,18 @@ def survey_diagnostics(output):
                          'stable', 'rescued', 'exceptional', 'cuttools_quadruple'])
         for path in grids:
             result = path.read_text()
-            row = result.splitlines()[0].split()
-            if int(row[5]) < 3:
+            row = result.partition('\n')[0].split()
+            if len(row) < 6 or not row[5].isdigit() or int(row[5]) < 3:
+                # MadEvent can still quote a total when a single mapping
+                # has no accepted points. That is not evidence of a zero.
+                for log in sorted(path.parent.glob('run*_app.log')):
+                    with log.open(errors='replace') as fp:
+                        lost = any(line.strip().startswith('No points passed cuts!') for line in fp)
+                    if lost:
+                        raise RuntimeError(f'Incomplete native integration in {path.parent}. '
+                                           'MadEvent reported "No points passed cuts!" '
+                                           'Check the physical cuts and repeat with more --points '
+                                           f'at the same cuts. See {log}.')
                 raise RuntimeError(f'Incomplete native integration in {path}')
             # The unit digit identifies the reduction library. The hundreds
             # digit reports stability. These count helicity calls, not points.

@@ -93,6 +93,20 @@ class Matching(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             survey_diagnostics(self.ref)
 
+    def test_empty_native_mapping_is_not_a_zero(self):
+        folder = self.ref/'process/SubProcesses/P0/G3'
+        folder.mkdir(parents=True)
+        result = folder/'results.dat'
+        log = folder/'run1_app.log'
+        log.write_text(" No points passed cuts!\n Loosen cuts or increase max_events\n")
+        for text in ("", "0 0 0 0 0 0\n"):
+            result.write_text(text)
+            with self.assertRaisesRegex(RuntimeError,r'G3.*No points passed cuts!.*--points'):
+                survey_diagnostics(self.ref)
+        log.write_text("Unrelated interruption\n")
+        with self.assertRaisesRegex(RuntimeError,"Incomplete native integration in .*results.dat"):
+            survey_diagnostics(self.ref)
+
     def test_reference_seeds(self):
         args = SimpleNamespace(reference_seed=None, reference_real_seed=None)
         data = dict(provider='boson_pair')
