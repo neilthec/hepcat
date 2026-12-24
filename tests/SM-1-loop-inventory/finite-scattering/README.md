@@ -195,3 +195,46 @@ records the finite and pole values that MadEvent prints when a relative
 pole test is ill-conditioned, including for nearly zero projections.
 These printed diagnostics are capped by MadEvent. They do not replace
 the separate direct pole checks.
+
+For a neutrino beam, use the input emitted with the requested physical
+order. The native beam polarization and the corresponding compiled
+helicity table are checked before the physical spin sum is accepted.
+For example, for $h \nu_e \to h \nu_e$ run
+
+```bash
+python3 -B "$d/full_grid.py" "$hosts/inputs.json" --output "$out/retry" \
+    --madgraph "$MG" --ufo "$UFO" --config 1 --points 80 --iterations 4 \
+    --seed 2307 --retry-stock
+```
+
+With `--retry-stock`, the script first requests an ordinary MG5_aMC
+multichannel survey at the specified statistics. It runs a separate
+full-weight check only if the native log explicitly reports a map with
+no accepted points. A failed stability rescue remains a failure. In
+either case `direct.tsv` records the same 24 angular probes from the
+generated native matrix, including raw beam averages and physical
+helicity sums. For elastic scattering a single massive transfer map is
+also allowed. Since $t=-2|\mathbf p|^2(1-\cos\theta)$, this map spans
+the angular range without reaching its pole. We verify the two-body
+topology, equal incoming and outgoing masses in each slot, positive
+mapping mass and zero width. We reject configurations with repeated
+transfers.
+
+The following makes a companion report for a successful separate
+full-weight run. For a successful ordinary repeat omit `--full`. A
+boson-only run that uses a separately generated angular table can pass
+that table to `--grid` instead. Retain the original survey alongside
+these reports.
+
+```bash
+python3 -B "$d/supplemental.py" --host "$hosts" --grid "$out/retry/direct.tsv" \
+    --native "$out/retry" --full "$out/retry/full-grid" --output "$out/combined.tsv"
+```
+
+The report checks the input model, masses, cuts, seed independence,
+stability counts, point residuals, angular convergence and host pulls.
+It keeps the raw CalcHEP rate in its own units and uses the common
+conversion for the pulls. `SUPPLEMENT_AGREES` applies only to this
+repeat. For a loop-induced channel the comparison is to MadEvent
+integrating a MadLoop square. There is no Born interference or MadFKS
+subtraction at this order.

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import reference
 import full_grid
+import supplemental
 
 from audit import calchep_common_pb, check, check_jacobian, complete, latest, verify_grid, weight
 from sector import angles, channels, LIMIT, ZERO, ENERGY
@@ -45,6 +46,60 @@ Running Configuration Number: 1
                            (source,log+"No points passed cuts!")):
             with self.assertRaises(RuntimeError):
                 full_grid.verify_driver(matrix,run,1)
+
+    def test_simple_space_like_map(self):
+        config = """      DATA MAPCONFIG(1)/1/
+      DATA TSTRATEGY(1)/2/
+      DATA (IFOREST(I,-1,1),I=1,2)/1,3/
+      DATA TPRID(-1,1)/25/
+      DATA (IFOREST(I,-2,1),I=1,2)/-1,4/
+      DATA TPRID(-2,1)/12/
+"""
+        data = dict(masses=[125,0,125,0],model={'mh':125},energy_GeV=500,abs_cos_max=0.8)
+        props = """      PRMASS(-1,1) = ABS(MDL_MH)
+      PRWIDTH(-1,1) = ZERO
+      POW(-1,1) = 2
+"""
+        full_grid.verify_map(config,1,data,props)
+        for maptext,card,parameters in [
+                (config.replace('1,3','1,4'),data,props),
+                (config.replace('TSTRATEGY(1)/2','TSTRATEGY(1)/1'),data,props),
+                (config.replace('I,-2','I,-3'),data,props),
+                (config+' DATA (IFOREST(I,-3,1),I=1,1)/-2/',data,props),
+                (config,dict(data,model={'mh':0}),props),
+                (config,dict(data,energy_GeV=125),props),
+                (config,dict(data,masses=[125,0,0,0]),props),
+                (config,data,props.replace('ZERO','MDL_WH'))]:
+            with self.assertRaises(RuntimeError):
+                full_grid.verify_map(maptext,1,card,parameters)
+
+    def test_no_fallback_for_stability_failures(self):
+        with tempfile.TemporaryDirectory() as path:
+            args = type('Options',(),{'output':Path(path)})()
+            with patch.object(full_grid.native_mg,'survey') as survey, patch.object(full_grid,'direct_grid') as probe:
+                survey.side_effect = RuntimeError('MadLoop reported 1 exceptional call')
+                with self.assertRaises(RuntimeError):
+                    full_grid.try_stock(args,{})
+                probe.assert_not_called()
+                survey.side_effect = RuntimeError('No points passed cuts!')
+                self.assertFalse(full_grid.try_stock(args,{}))
+                self.assertTrue((args.output/'stock-failure.txt').exists())
+                probe.assert_called_once_with(args.output,{})
+
+    def test_supplemental_grid_rejects_bad_native_calls(self):
+        with tempfile.TemporaryDirectory() as path:
+            folder = Path(path)
+            table = folder/'madloop_status.tsv'
+            header = ('grid\tsamples\titerations\tmadloop_calls\tstability_unknown\tstable'
+                      '\trescued\texceptional\tcuttools_quadruple\n')
+            ok = 'G1\t90\t3\t125\t0\t123\t2\t0\t2\n'
+            table.write_text(header+ok)
+            self.assertEqual(supplemental.stability(folder)['rescued'],2)
+            for row in (ok+ok, ok.replace('125','124'), ok.replace('125','0'),
+                        ok.replace('2\t0\t2','2\t1\t2'), ''):
+                table.write_text(header+row)
+                with self.assertRaises(ValueError):
+                    supplemental.stability(folder)
 
     def test_coherent_projection(self):
         source = """      PARAMETER (NLOOPFLOWS=1)

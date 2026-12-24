@@ -71,6 +71,24 @@ def verify_sum(channel, data, log):
     if not int(n) or f'PARAMETER(NLOOPAMPS={n})' not in loopcode:
         raise RuntimeError('Incomplete native matrix')
     spins = {'A':2, 'G':2, 'Z':3, 'W+':3, 'W-':3, 'h':1}
+    spins.update({v:2 for v in ('ne','Ne','nm','Nm','nl','Nl')})
+    if native_mg.beam_polarizations(legs):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent/'finite-crossed'))
+        from inverse import physical_beams
+        table, = (sub/'MadLoop5_resources').glob('*HelConfigs.dat')
+        ids = physical_beams(legs, text, table.read_text(), data['run_card'],
+                             (sub.parent/'Source/run_card.inc').read_text())
+        if not ids:
+            raise ValueError('Missing physical neutrino beam')
+        for i, row in enumerate(table.read_text().strip().splitlines(), 1):
+            expected = ','.join(row.split())
+            if f'DATA(NHEL(I,{i}),I=1,4)/{expected}/' not in matrix:
+                raise RuntimeError('Beam helicities do not match the generated matrix')
+        for code in ('NHEL(JJ,I).EQ.INT(SIGN(1D0,POL(JJ)))',
+                     'T=T*ABS(POL(JJ))*NB_SPIN_STATE_IN(JJ)/2D0',
+                     'T=T*(2D0-ABS(POL(JJ)))*NB_SPIN_STATE_IN(JJ)/2D0'):
+            if code not in matrix:
+                raise RuntimeError('Unverified polarization weight at '+code)
     count = math.prod(spins[x] for x in legs)
     initial = math.prod(spins[x] for x in legs[:2])
     divisor = initial*8**legs[:2].count('G')*(1+(legs[2] == legs[3]))
@@ -113,13 +131,64 @@ def verify_driver(matrix, log, config):
         raise RuntimeError('Unverified full-weight integration, see retained run log')
 
 
-def verify_map(source, config):
-    """Require a single two-body s-channel map with both daughters attached."""
+def verify_map(source, config, data=None, props=None):
+    """Require a single two-body map spanning the accepted polar angles."""
     source = re.sub(r'\s+', '', source).upper()
-    if not (re.search(r'DATAMAPCONFIG\(\d+\)/'+str(config)+'/', source)
-            and re.search(r'DATA\(IFOREST\(I,-1,'+str(config)+r'\),I=1,2\)/(?:3,4|4,3)/', source)
+    if 'DATAMAPCONFIG('+str(config)+')/'+str(config)+'/' not in source:
+        raise RuntimeError('Requested native configuration was reindexed')
+    if (re.search(r'DATA\(IFOREST\(I,-1,'+str(config)+r'\),I=1,2\)/(?:3,4|4,3)/', source)
             and 'DATATPRID(-1,'+str(config)+')/0/' in source):
-        raise RuntimeError('Choose an s-channel map that spans the two-body angular range')
+        return
+    # For elastic scattering t = -2 p^2 (1 - cos(theta)). A single
+    # massive t-channel mapping is regular and one-to-one throughout
+    # the central angular interval. Exclude repeated momentum transfers,
+    # which can instead give empty surveys (the lost-grid failure).
+    if data and props and data['masses'][:2] == data['masses'][2:]:
+        topology = re.findall(r'DATA\(IFOREST\(I,-(\d+),'+str(config)+
+                              r'\),I=1,(\d+)\)/([^/]+)/',source)
+        coeffs = re.sub(r'\s+', '', props).upper()
+        key = f'(-1,{config})='
+        mass = re.search(r'PRMASS'+re.escape(key)+r'ABS\(MDL_(\w+)\)', coeffs)
+        if (topology == [('1','2','1,3'),('2','2','-1,4')]
+                and f'DATATSTRATEGY({config})/2/' in source
+                and re.search(r'DATATPRID\(-1,'+str(config)+r'\)/[1-9]\d*/', source)
+                and mass and data['model'].get(mass[1].lower(),0) > 0
+                and 'PRWIDTH'+key+'ZERO' in coeffs and 'POW'+key+'2' in coeffs
+                and data['energy_GeV'] > sum(data['masses'][:2])
+                and 0 < data['abs_cos_max'] < 1):
+            return
+    raise RuntimeError('Choose a verified two-body angular map')
+
+
+def direct_grid(folder, data):
+    """Measure physical helicities from the untouched, surveyed MadLoop project."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent/'finite-crossed'))
+    from inverse import angles, momenta, sample_madloop
+    grid = [momenta(data['masses'], z) for _, z, _ in angles()]
+    answers = list(sample_madloop(folder, data, grid))
+    if len(answers) != len(grid):
+        raise RuntimeError('Incomplete native point probe')
+    with (folder/'direct.tsv').open('w') as fp:
+        out = csv.writer(fp, delimiter='\t', lineterminator='\n')
+        out.writerow(('order','cosine','weight','square','single','double','status',
+                      'unpolarized','physical_configs'))
+        for k, x in zip(angles(), answers):
+            out.writerow((*k, *x))
+
+
+def try_stock(args, data):
+    """Only a lost mapping permits a separate full-amplitude retry."""
+    try:
+        native_mg.survey(args, data)
+    except RuntimeError as error:
+        if 'No points passed cuts!' not in str(error):
+            raise
+        (args.output/'stock-failure.txt').write_text(str(error)+'\n')
+        success = False
+    else:
+        success = True
+    direct_grid(args.output, data)
+    return success
 
 
 def main():
@@ -132,22 +201,29 @@ def main():
     parser.add_argument('--points', type=int, default=240)
     parser.add_argument('--iterations', type=int, default=4)
     parser.add_argument('--config', type=int, default=1)
+    parser.add_argument('--retry-stock', action='store_true',
+                        help='Try a standard survey first, then measure a direct MadLoop grid')
     parser.add_argument('--precision', choices=('auto','double','quadruple'), default='auto')
     args = parser.parse_args()
     data = json.loads(args.inputs.read_text())
     if (data['status'] != 'available' or data['weight'] != 'loop squared' or data['widths']
             or data['pdf'] or data['incoming_count'] != 2 or len(data['legs']) != 4
             or not 1 <= args.seed <= 30080 or args.points < 10 or args.iterations < 3
-            or set(data['legs'])-{'A','G','Z','W+','W-','h'} or args.config < 1):
-        parser.error('Need a finite fixed-beam four-boson process and valid survey settings')
+            or set(data['legs'])-{'A','G','Z','W+','W-','h','ne','nm','nl','Ne','Nm','Nl'}
+            or args.config < 1):
+        parser.error('Need a finite fixed-beam process and valid survey settings')
     native_mg.setup(args, data)
     native_mg.generate(args, data)
     native_mg.configure_scattering(args, data)
     process = args.output/'process'
     # The ordinary survey compiles the driver, cards and loop filters.
     # Its grids, including any with zero acceptance, are diagnostics only.
-    (process/'survey.in').write_text('survey matched --points=10 --iterations=3 --accuracy=0.001\nquit\n')
-    native_mg.run(['./bin/madevent','survey.in'], process, 'survey.log')
+    if args.retry_stock:
+        if try_stock(args, data):
+            return
+    else:
+        (process/'survey.in').write_text('survey matched --points=10 --iterations=3 --accuracy=0.001\nquit\n')
+        native_mg.run(['./bin/madevent','survey.in'], process, 'survey.log')
     native_mg.verify_model_inputs(process, data)
     log = (process/'survey.log').read_text()
     if (f'Using random number seed offset = {args.seed}\n' not in log
@@ -157,7 +233,7 @@ def main():
     channel, = [p for p in subs.glob('P*') if (p/'madevent').is_file()]
     if len(list(channel.glob('matrix[0-9]*.f'))) != 1:
         raise RuntimeError('Expected one loop-induced subprocess')
-    verify_map((channel/'configs.inc').read_text(), args.config)
+    verify_map((channel/'configs.inc').read_text(), args.config, data, (channel/'props.inc').read_text())
     work = channel/'full'
     work.mkdir()
     control = work/'input_app.txt'
@@ -186,7 +262,7 @@ def inspect(root, replay, projection=None):
     if (lines != [f"{data['points']} {iterations} {iterations}", '0.001', '2', '0', '0', str(config)]
             or config < 1):
         raise RuntimeError('The retained full-grid input is incomplete')
-    verify_map((channel/'configs.inc').read_text(), config)
+    verify_map((channel/'configs.inc').read_text(), config, data, (channel/'props.inc').read_text())
     runlog = (work/'run1_app.log').read_text()
     verify_driver((channel/'matrix1.f').read_text(), runlog, config)
     count, spins, divisor, loop = verify_sum(channel, data, runlog)
