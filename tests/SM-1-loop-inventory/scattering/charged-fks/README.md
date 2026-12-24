@@ -55,3 +55,11 @@ Tests require all 20 pole comparisons and all four electroweak or
 two QCD soft sectors, followed by a completed MINT survey. Keep the
 raw logs. Large negative fixed-order corrections can occur with a
 radiation veto and very light charged beams.
+
+The same-charge identical-lepton cases use `identical.py` with the same
+arguments in a separate output root. Its six entries are the particle
+and antiparticle reactions for e, mu and tau. Before squaring, subtract
+the contribution with exchanged fermions. MadFKS already includes the
+single final-state 1/2. It merges the two equivalent final emitters, so
+the audit requires three soft sectors while checking all four emission
+poles and the full mapping of the two final particles.

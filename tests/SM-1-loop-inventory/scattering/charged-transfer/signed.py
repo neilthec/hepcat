@@ -62,7 +62,7 @@ class Event:
         self.states=x,u,y,v
 
 
-def boxes(tensor,r,reverse):
+def boxes(tensor,r,reverse,project=None):
     """Two independent routes for each of the crossed open polynomials."""
     n,R,J=r.inc
     m,Q,T=r.ext
@@ -88,6 +88,7 @@ def boxes(tensor,r,reverse):
                 tensor([-r.P,ri],[r.t,a,a],[x,y,mi]),
                 tensor([-r.P],[r.t],[x,y]),
                 tensor([ri,-r.P,rf],[a,a,b,b,r.t,r.s if near else r.u],[x,mi,y,mf])]
+            piece=result if project is None else np.zeros_like(result)
             for (i,w),(j,z) in product(spins(X),spins(Y)):
                 U,V=((X,i),(Y,j)) if near else ((Y,j),(X,i))
                 si=-1 if r.reverse_i else 1
@@ -107,7 +108,9 @@ def boxes(tensor,r,reverse):
                 hi,qi=lower.shifted(lower.divide(head,tail,mi),start,flow)
                 hf,qf=lower.shifted(lower.divide(row,col,mf),sign*end,sign*flow)
                 for I,(A,B) in zip(moments,((qi,hf),(hi,qf),(qi,qf),(hi,hf))):
-                    result+=w*z*np.einsum("aki,vab,bjl->vijkl",A,I,B)
+                    piece+=w*z*np.einsum("aki,vab,bjl->vijkl",A,I,B)
+            if project is not None:
+                project(X,Y,near,ww.C*piece)
     return ww.C*result
 
 

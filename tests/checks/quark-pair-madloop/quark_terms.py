@@ -174,6 +174,10 @@ def projected(group,beam,field,energy,cosine,spin):
 @lru_cache(None)
 def interference(group,beam,field,energy,cosine,spin):
     trees = projected(group,beam,field,energy,cosine,spin)
+    return interference_terms(trees)
+
+
+def interference_terms(trees):
     born = [0]*3
     ct = [Terms() for _ in range(4)]
     rational = [0]*4
@@ -190,7 +194,12 @@ def interference(group,beam,field,energy,cosine,spin):
 
 
 def shifts_for(group,beam,field,energy,cosine,spin,scale,missing):
-    born,ct,rational = interference(group,beam,field,energy,cosine,spin)
+    terms = interference(group,beam,field,energy,cosine,spin)
+    return shift_terms(terms,scale,missing)
+
+
+def shift_terms(terms,scale,missing):
+    born,ct,rational = terms
     shifts = []
     for i,t in enumerate(ct):
         p = t.uv+t.ir
@@ -231,6 +240,10 @@ def soft_factors(group,beam,field,energy,cosine):
 def prediction(group,beam,field,energy,cosine,spin):
     singlet,octet = projected(group,beam,field,energy,cosine,spin)
     a,b,c,d = soft_factors(group,beam,field,energy,cosine)
+    return project_poles(singlet,octet,a,b,c,d)
+
+
+def project_poles(singlet,octet,a,b,c,d):
     rows = [0j]*4
     tree = [(float(singlet.ew),float(octet.ew)),
             (float(singlet.gg),float(octet.gg))]

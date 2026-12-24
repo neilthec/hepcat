@@ -72,14 +72,16 @@ COUNTS = dict(ut=(5,'611(+3)',121),ub=(7,'787(+3)',154),dt=(7,'787(+3)',155),
               tb=(7,'787(+3)',155),bt=(7,'787(+3)',155),udtb=(2,'248',34),dubt=(2,'248',34))
 
 
-def compile_probe(name):
-    born,loops,rational = COUNTS[name]
+def compile_probe(name,slot=None,process=None,symmetry=1):
+    born,loops,rational = COUNTS[slot or name]
     counts = f'{born} Born, {loops} loops, {rational} R2, 0 UV'
     if 'Contributing diagrams generated: '+counts not in Path(name+'.log').read_text():
         raise ValueError('Unexpected MadLoop content in '+name)
     folder, = Path(name,'SubProcesses').glob('P*_*')
     source = (folder/'loop_matrix.f').read_text()
-    if (not re.search(r'DATA IDEN/\s*36/',source)
+    if process and f'Process: {process} ' not in source:
+        raise ValueError('Unexpected physical ordering in '+name)
+    if (not re.search(rf'DATA IDEN/\s*{36*symmetry}/',source)
             or not re.search(r'NCOMB\s*=\s*16\b',source)):
         raise ValueError('Unexpected process or spin count in '+name)
     prefix = re.search(r'SUBROUTINE (ML5_\d+_)SLOOPMATRIX_THRES',source)[1]
@@ -94,24 +96,33 @@ def compile_probe(name):
         for cwd,target in ((Path(name,'Source'),'libmodel'),(folder,'check')):
             subprocess.run(['make','-j1',target],cwd=cwd,check=True,stdout=log,
                            stderr=subprocess.STDOUT)
-    compile_both(name,folder,prefix)
+    dual=None
+    if symmetry!=1:
+        # The extra imaginary projection is captured before averaging.
+        # Match the identical-pair divisor in the two MadLoop results.
+        dual=(HERE/'complex.f').read_text().replace('@PREFIX@',prefix)
+        for divisor in (36,9):
+            dual=dual.replace(f'/{divisor}.0E0_16',f'/{divisor*symmetry}.0E0_16')
+    compile_both(name,folder,prefix,dual)
     return folder
 
 
-def read(raw,group,beam,field,scale,split):
+def read(raw,group,beam,field,scale,split,mode=4,check=True):
     cfg = parameters(beam,field,scale)
     text = raw.read_text()
-    for k,v in [('MLReductionLib',1),('CTModeRun',4),('ImprovePSPoint',1),
+    for k,v in [('MLReductionLib',1),('CTModeRun',mode),('ImprovePSPoint',1),
                 ('HelicityFilterLevel',0),('UseLoopFilter','F'),('UseQPIntegrandForCutTools','T')]:
         if not re.search(r'(?m)^ +> '+k+r'\s*=\s*'+str(v)+r'\s*$',text):
             raise ValueError('Unexpected '+k+' in '+str(raw))
-    if 'is unstable' in text:
+    if any('is unstable' in line and (check or '##W03 WARNING Contribution' not in line)
+           for line in text.splitlines()):
         raise ValueError('Unstable reduction in '+str(raw))
     lines = text.splitlines()
     record, = [r for r in lines if r.startswith('INPUT')]
     actual = list(map(float,record.split()[1:]))
     model = physical.inputs()
-    masses = [model[MASS[x]] for x in state(beam,field,group)]
+    labels = (beam,field)*2 if group=="transfer" else state(beam,field,group)
+    masses = [model[MASS[x]] for x in labels]
     expected = [*masses,cfg['MZ'],cfg['MW'],cfg['MH'],cfg['MU_R']]
     if actual[:-1]!=expected or abs(actual[-1]-GS)>1.e-14:
         raise ValueError('Wrong masses or scale in '+str(raw))

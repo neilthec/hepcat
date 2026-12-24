@@ -18,6 +18,10 @@ def process(group, a, b):
 
 def counterterms(folder, group, a, b):
     count = 2 if group=='charged' else 4
+    insert_shift(folder, count, routine(group,a,b))
+
+
+def insert_shift(folder, count, variation):
     fks.ew._massive.setup_madloop(folder, count)
     fks.ew.configure_strong(folder)
     path = folder/'SubProcesses/BinothLHA.f'
@@ -54,12 +58,16 @@ def counterterms(folder, group, a, b):
      &                                +os_ct(2,os_power)
       enddo
 """+marker)
-    path.write_text(text+'\n'+routine(group,a,b))
+    path.write_text(text+'\n'+variation)
 
 
 def run(args, task=None):
-    mg = fks.native.mg
     group,a,b = TASKS[args.index] if task is None else task
+    integrate(args, process(group,a,b), lambda folder: counterterms(folder,group,a,b))
+
+
+def integrate(args, command, install):
+    mg = fks.native.mg
     ufo = args.ufo.resolve(strict=True)
     root = fks.native.prepare(args.mg.resolve(strict=True),args.work.resolve())
     dest = root/'models/loop_qcd_qed_sm'
@@ -68,8 +76,8 @@ def run(args, task=None):
     model = fks.ew.prepare_ew(root)
     fks.ew_isr.fixed_beams(root)
     folder = Path('ref'+str(args.index))
-    fks.native.export(folder,process(group,a,b),model)
-    counterterms(folder,group,a,b)
+    fks.native.export(folder,command,model)
+    install(folder)
     mg.integration_settings(folder,args.seed,args.points)
     fks.select_ew(folder,include_born=True)
     fks.card_settings(folder,args.grid)

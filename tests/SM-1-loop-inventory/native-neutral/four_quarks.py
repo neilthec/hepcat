@@ -103,6 +103,10 @@ def routine(group, beam, field):
                  else terms.charged((beam,field,beam,field), t, x,a,b,y))
         singlet.add(cross,-terms.THIRD,-4*terms.THIRD**2)
         octet.add(cross,-2,terms.THIRD)
+    return emit_shift(program,labels,singlet,octet)
+
+
+def emit_shift(program, labels, singlet, octet):
     born = [0]*3
     delta = [Terms() for _ in range(4)]
     extra = [0]*4

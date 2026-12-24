@@ -65,6 +65,13 @@ def boxes(tensor,event,t_channel,charged,reverse):
     def spins(name):
         return list(enumerate(ww.metric)) if name=="A" else lower.polarizations(name)
 
+    def endpoint(boson,state,momentum,orientation,*labels):
+        # Under crossing keep the spinor identity at positive energy.
+        # The longitudinal insertion still carries the directed momentum.
+        factor=-1 if momentum[0]<0 else 1
+        block=lower.endpoint(boson,state,factor*momentum,factor*orientation,*labels)
+        return factor*block if boson[1]=="q" else block
+
     def routings():
         if charged:
             for X,near in product(("Z","A","h"),(True,False)):
@@ -98,10 +105,10 @@ def boxes(tensor,event,t_channel,charged,reverse):
         piece = np.zeros_like(result[0,0])
         for (i,u),(j,v) in product(spins(X),spins(Y)):
             U,V = ((X,i),(Y,j)) if near else ((Y,j),(X,i))
-            tail = lower.endpoint((X,i),spin[0],p,-1,m,mi,m,*a[1:])
-            head = lower.endpoint((Y,j),spin[1],physical[1],sign,M,M,mi,*b[1:])
-            row = lower.endpoint(U,spin[2],physical[2],-sign,n,n,mf,*c[1:])
-            col = lower.endpoint(V,spin[3],l,1,N,mf,N,*d[1:])
+            tail = endpoint((X,i),spin[0],p,-1,m,mi,m,*a[1:])
+            head = endpoint((Y,j),spin[1],physical[1],sign,M,M,mi,*b[1:])
+            row = endpoint(U,spin[2],physical[2],-sign,n,n,mf,*c[1:])
+            col = endpoint(V,spin[3],l,1,N,mf,N,*d[1:])
             if j=="q":
                 head *= sign
             if U[1]=="q":
@@ -150,16 +157,20 @@ def spacelike(tensor,t):
     return evaluate
 
 
-def w_vertex(tensor,event,t_channel,second,scale,rotate):
+def w_vertex(tensor,event,t_channel,second,scale,rotate,frame=None):
     if t_channel:
-        pair,boost,z = breit(event,second)
+        pair,boost,z = (frame or breit)(event,second)
         t = event.t
         probe = spacelike(tensor,t)
         slots = (1,3) if second else (2,0)
     else:
         slots = (2,3) if second else (1,0)
         pair = [(event.spin[i],event.p[i]*(1 if i%2==0 else -1)) for i in slots]
-        boost,z,t,probe = np.eye(4),event.z if second else 1.,event.E**2,tensor
+        if frame is None:
+            boost,z = np.eye(4),event.z if second else 1.
+        else:
+            pair,boost,z=frame(event,second)
+        t,probe = event.E**2,tensor
     f,h = (event.labels[i] for i in slots)
     left,right = ch.species64(f),ch.species64(h)
     axes = lep.Axes(z,rotate)
@@ -191,9 +202,9 @@ def w_propagator(energy,t,t_channel,scale):
     return lep.propagator(energy,scale)
 
 
-def w_exchange(tensor,event,t_channel,box,scale,rotate):
-    X,Xe,Xg = w_vertex(tensor,event,t_channel,False,scale,rotate)
-    Y,Ye,Yg = w_vertex(tensor,event,t_channel,True,scale,rotate)
+def w_exchange(tensor,event,t_channel,box,scale,rotate,frame=None):
+    X,Xe,Xg = w_vertex(tensor,event,t_channel,False,scale,rotate,frame)
+    Y,Ye,Yg = w_vertex(tensor,event,t_channel,True,scale,rotate,frame)
     t = event.t if t_channel else event.E**2
     P = event.P if t_channel else np.array([event.E,0.,0.,0.])
 
@@ -216,12 +227,15 @@ def w_exchange(tensor,event,t_channel,box,scale,rotate):
     return B,V
 
 
-def neutral_t(tensor,event,box,scale,rotate):
+def neutral_t(tensor,event,box,scale,rotate,transfer=None):
     def vertex(anti):
-        pair,boost,z = breit(event,anti)
+        if transfer is None:
+            pair,boost,z = breit(event,anti)
+            field = event.beam
+        else:
+            field,pair,boost,z = transfer(event,anti)
         basis = ch.b.axes(z,rotate)
         tensor_t = spacelike(tensor,event.t)
-        field = event.beam
         ext = ch.species64(field)
         mate = ch.species64(ch.partners[field])
         size = sqrt(-event.t)

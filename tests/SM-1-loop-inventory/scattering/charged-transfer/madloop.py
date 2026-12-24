@@ -92,8 +92,8 @@ def scan(index,folder,b,f,scale,phase):
     raw=Path(f'{name}-{b}-{f}-{scale}-{int(phase)}.raw')
     if folder:
         generate_log(name,folder,cfg,4,phase,'shell',raw)
+    primary=read(raw,4,kind,cfg,b,f)
     text=raw.read_text()
-    mode=4
     if 'is unstable' in text:
         # Retry the other independent quadruple-precision reduction.
         # Keep both raw projections for diagnosis and replay.
@@ -101,12 +101,26 @@ def scan(index,folder,b,f,scale,phase):
         raw=raw.with_suffix('.mode5.raw')
         if folder:
             generate_log(name,folder,cfg,mode,phase,'shell',raw)
-        text=raw.read_text()
+        rescue=read(raw,mode,kind,cfg,b,f)
+        # MadLoop retains all terms under a W03 warning. Require both
+        # quadruple reductions, both complete helicity sums and a tighter
+        # agreement than the downstream independent signed check.
+        delta=max(abs(x-y)/rows[()][0] for point,rows in primary.items()
+                  for h,row in rows.items() for x,y in zip(row,rescue[point][h]))
+        print(raw,'W03 recheck modes 4 and 5, maximum scaled residual',delta,flush=True)
+        if delta>1.e-12:
+            raise ValueError('Inconsistent quadruple reductions in '+str(raw))
+    return primary
+
+
+def read(raw,mode,kind,cfg,b,f):
+    text=raw.read_text()
     for k,v in [('MLReductionLib',1),('CTModeRun',mode),('ImprovePSPoint',1),
                 ('HelicityFilterLevel',0),('UseLoopFilter','F'),('UseQPIntegrandForCutTools','T')]:
         if not re.search(r'(?m)^ +> '+k+r'\s*=\s*'+str(v)+r'\s*$',text):
             raise ValueError('Unexpected '+k+' in '+str(raw))
-    if 'is unstable' in text:
+    if any('is unstable' in line and '##W03 WARNING Contribution' not in line
+           for line in text.splitlines()):
         raise ValueError('Unstable reduction in '+str(raw))
     record,=[r for r in text.splitlines() if r.startswith('INPUT')]
     actual=list(map(float,record.split()[1:]))
