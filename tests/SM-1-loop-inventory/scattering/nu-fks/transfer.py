@@ -36,9 +36,10 @@ def denominator(folder, legs):
 
 
 class Request(report.Request):
-    def __init__(self,index):
+    def __init__(self,index,tasks=TASKS,variation=shift):
         self.mode, self.index, self.cut = 'transfer', index, 'veto'
-        self.legs, self.order = TASKS[index]
+        self.legs, self.order = tasks[index]
+        self.variation = variation
         self.command = fks.command(self.legs,self.order)
         a,b,c,d = self.legs
         self.name = f'{a} {b} -> {c} {d}'
@@ -68,7 +69,7 @@ class Request(report.Request):
         if (proc/'matrix_1.f').read_text().count('CALL EXT_FFV1_')!=2:
             raise ValueError('Missing massive radiation poles')
         src = (folder/'SubProcesses/BinothLHA.f').read_text()
-        if (shift(*self.legs[:2],self.order) not in src or
+        if (self.variation(*self.legs[:2],self.order) not in src or
             ('call os_ew_shift(p(:,(/1,2,4,3/)),' in src)!=(slots[2]==4)):
             raise ValueError('Different local variation or order')
 
@@ -80,8 +81,7 @@ def audit(req,work):
     (work/'result.json').write_text(json.dumps(row,indent=2)+'\n')
 
 
-def run(args):
-    req = Request(args.index)
+def run(args,req):
     folder = Path("ref"+str(req.index))
     ufo = args.ufo.resolve(strict=True)
     root = fks.native.prepare(args.mg.resolve(strict=True),args.work.resolve())
@@ -95,7 +95,7 @@ def run(args):
     denominator(folder,req.legs)
     fks.native.mg.integration_settings(folder,args.seed,args.points)
     fks.ew.configure_ew(folder,req.legs[1],req.legs[0],req.order,
-                        shift=lambda field,beam:shift(beam,field,req.order))
+                        shift=lambda field,beam:req.variation(beam,field,req.order))
     fks.align_counterterm(folder,req.legs)
     fks.select_ew(folder,include_born=req.keep_born)
     fks.card_settings(folder,args.grid)
@@ -110,8 +110,8 @@ def run(args):
     audit(req,Path.cwd())
 
 
-if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__)
+def execute(tasks,processes,variation,seed,description):
+    p=argparse.ArgumentParser(description=description)
     p.add_argument('--channels',action='store_true',help='List physical process indices')
     p.add_argument('--list',action='store_true',help='List correction-order indices')
     p.add_argument('--audit',action='store_true')
@@ -119,7 +119,7 @@ if __name__=='__main__':
     p.add_argument('--output',type=Path)
     p.add_argument('--hosts',type=Path,nargs='+')
     p.add_argument('--require-complete',action='store_true')
-    p.add_argument('--index',type=int,choices=range(len(TASKS)))
+    p.add_argument('--index',type=int,choices=range(len(tasks)))
     p.add_argument('--mg',type=Path)
     p.add_argument('--ufo',type=Path)
     p.add_argument('--work',type=Path)
@@ -129,22 +129,26 @@ if __name__=='__main__':
     p.add_argument('--exponent',type=int,choices=(12,13,14),default=13)
     args=p.parse_args()
     if args.channels:
-        for i,(a,b,c,d) in enumerate(channels()):
+        for i,(a,b,c,d) in enumerate(processes()):
             print(i,a,b,'->',c,d)
     elif args.list:
-        for i,(legs,order) in enumerate(TASKS):
+        for i,(legs,order) in enumerate(tasks):
             print(i,' '.join(legs),order,fks.command(legs,order),sep='\t')
     elif args.report:
         if not args.work or not args.hosts or not args.output:
             p.error('--report requires --work, --hosts and --output')
-        report.run(args,[Request(i) for i in range(len(TASKS))])
+        report.run(args,[Request(i,tasks,variation) for i in range(len(tasks))])
     elif args.audit and args.index is not None and args.work:
-        audit(Request(args.index),args.work.resolve())
+        audit(Request(args.index,tasks,variation),args.work.resolve())
     else:
         if args.index is None or not args.work or not args.ufo or not args.mg:
             p.error('Supply --index, --work, --mg, --ufo')
         if args.seed is None:
-            args.seed=667103+args.index
+            args.seed=seed+args.index
         if min(args.grid,args.points,args.seed)<=0:
             p.error('Provide positive settings')
-        run(args)
+        run(args,Request(args.index,tasks,variation))
+
+
+if __name__=='__main__':
+    execute(TASKS,channels,shift,667103,__doc__)

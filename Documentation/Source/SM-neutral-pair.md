@@ -363,5 +363,14 @@ color average.
 
 The [point checks](../../tests/SM-1-loop-inventory/scattering/nu-transfer/README.md)
 and [native integration](../../tests/SM-1-loop-inventory/scattering/nu-fks/README.md)
-use independent references. They cover distinct weak doublets. The
-reference grids are unnecessary for building or running either host.
+use independent references. The reference grids are unnecessary for
+building or running either host.
+
+For a charged lepton in the same doublet, for example
+`ne E Ne e`, the constructor also exchanges the outgoing spinors
+and includes the charged interaction with the relative fermion sign.
+For a neutrino and a positron this second term carries the invariant
+$s$. For a neutrino and an electron it carries $u$. The host squares
+the coherent sum. The `weak` field in this case includes all the
+attachments to the charged exchange, including those with photons.
+Use `loop` for the full electroweak correction in either case.

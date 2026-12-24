@@ -61,7 +61,7 @@ R difference(const values& x,const values& y,R scale) {
 }
 void controls(const model& sm) {
     const auto in=model_ew_inputs(sm);
-    for (std::string f:{"M","m","u","T"}) {
+    for (std::string f:{"M","m","u","T","l","L","e","E"}) {
         const neutral_transfer p(sm,"ne",f,in),cp(sm,"Ne",sm.antiparticle(f),in);
         auto higher=in;
         higher.scale*=2;
@@ -79,9 +79,9 @@ void controls(const model& sm) {
         }
     }
     bool refused=false;
-    try {neutral_transfer p(sm,"ne","e",in);}
+    try {neutral_transfer p(sm,"ne","nm",in);}
     catch(const std::invalid_argument&) {refused=true;}
-    require(refused,"Missing charged exchange was accepted");
+    require(refused,"Massless charged partner was accepted");
 }
 }
 

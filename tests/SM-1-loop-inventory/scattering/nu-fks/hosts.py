@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[4]
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--partners',action='store_true',help='Use the 12 reactions with charged exchange')
     reactions=list(channels())
     p.add_argument('--index',required=True,type=int,choices=range(len(reactions)))
     for key in ('project','records','build','madgraph','calchep','spinas'):
@@ -24,6 +25,11 @@ def main():
     p.add_argument('--radiation-samples',type=int,default=32)
     p.add_argument('--seed',type=int)
     a=p.parse_args()
+    if a.partners:
+        from partner_channels import channels as partners
+        reactions=list(partners())
+        if a.index>=len(reactions):
+            p.error('Partner index out of range')
     n,f,_,_=reactions[a.index]
     def reverse(x):
         return x[0].swapcase()+x[1:]

@@ -69,3 +69,34 @@ python3 -B tests/SM-1-loop-inventory/scattering/nu-fks/hosts.py \
   --index 0 --build "$b" --calchep "$CH" --madgraph "$MG" --spinas "$SP" \
   --project "$out/project-0" --records "$out/hosts"
 ~~~
+
+## The charged member of the same doublet
+
+Use `partner.py` in place of `transfer.py` and the `--partners` flag on
+`hosts.py`. Use separate directories for these twelve channels. Their
+electroweak order already includes the Born term. The indices run from
+0 to 11 for both host and reference calculations. For instance,
+
+~~~sh
+d="$PWD/tests/SM-1-loop-inventory/scattering/nu-fks"
+pout="$PWD/tests/results/nu-partner"
+python3 -B "$d/partner.py" --list
+python3 -B "$d/partner.py" --index 8 --work "$pout/native/1/8" \
+  --mg "$MG" --ufo "$UFO" --grid 2048 --points 32768
+python3 -B "$d/hosts.py" --partners --index 8 --build "$b" --spinas "$SP" \
+  --calchep "$CH" --madgraph "$MG" --project "$pout/project-8" \
+  --records "$pout/hosts"
+python3 -B "$d/partner.py" --report --work "$pout/native" \
+  --hosts "$pout/hosts" --output "$pout/report"
+~~~
+
+The additional W exchange has invariant `u` for two incoming fermions
+or two incoming antifermions and `s` otherwise. The independent local
+variation first adds the charged interactions to the two neutral chiral
+coefficients. The left coefficient receives `g² / [2(q² - MW²)]`, where
+`g` is the weak charged-current coupling. The right coefficient receives
+the same factor times `m² / (2 MW²)`. Vary the couplings, denominator,
+field factors and mass term before forming the interference. This keeps
+the W and Z interference, including charged-lepton mass effects.
+The fixed-energy cuts restrict the recoil mass to at least
+`sqrt(0.96) 500 GeV`, well above the W pole.

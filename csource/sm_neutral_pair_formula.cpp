@@ -1,4 +1,5 @@
 #include "sm_pair_ordered_spin.hpp"
+#include "sm_pair_partner_transfer.hpp"
 #include "sm_open_line.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_pair_vertex_projection.hpp"
@@ -49,8 +50,8 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
     const auto& f=sm.particle(field);
     if (sm.is_feynman() || sm.has_sewing_flags() ||
         nu.spin2!=1 || nu.color!=1 || nu.mass!="0" || f.spin2!=1 || f.mass=="0" ||
-        (f.color!=1 && f.color!=3) || has_exchange_pairing(sm,nu,f))
-        throw std::invalid_argument("Expected one massless neutral and one massive current without exchange");
+        (f.color!=1 && f.color!=3))
+        throw std::invalid_argument("Expected one massless neutral and one massive current");
     for (int j:h) if (j!=1 && j!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
@@ -71,6 +72,9 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
     const auto photon=(k.final_charge*k.final_charge*dressing/(16*pi*pi)).get(a);
     const auto strong=f.color==3?expr(a.mul({dressing.get(a),validation_detail::import_expression(a,
         sew_open_line(sm,f.name,"Z",fermion_sector::qcd).loop_factor)})):zero;
-    return {expr(b),expr(photon),expr(v),expr(a.add({v,photon})),strong};
+    neutral_transfer_expression result{expr(b),expr(photon),expr(v),expr(a.add({v,photon})),strong};
+    if (has_exchange_pairing(sm,nu,f))
+        return with_partner_transfer(sm,a,channel,lines,std::move(result));
+    return result;
 }
 } // namespace hepcat::sm_loop

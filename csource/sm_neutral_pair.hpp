@@ -15,8 +15,8 @@ neutral_pair_expression sew_neutral_pair(const model&,const std::string& beam,
                                          const std::string& field,std::array<int,4> helicity);
 
 // Physical order nu,f,nu,f. Both names specify physical particles or
-// antiparticles independently. No annihilation or charged
-// exchange may be present. The gluon contribution is zero for leptons.
+// antiparticles independently. Include charged exchange if the model
+// couples the two lines. The gluon contribution is zero for leptons.
 struct neutral_transfer_expression {
     amp_expression born,photonic,weak,loop,gluon;
 };

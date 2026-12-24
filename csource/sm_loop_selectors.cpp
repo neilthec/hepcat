@@ -286,7 +286,7 @@ struct family {
         if (a != b && a->color == b->color && b->mass != "0" &&
             (beams == labels{b->name, b->antiname} || beams == labels{b->antiname, b->name}))
             std::swap(a,b);
-        if (a->mass=="0" && b->mass!="0" && up(*a).name!=up(*b).name && beams.size()==2) {
+        if (a->mass=="0" && b->mass!="0" && beams.size()==2) {
             const bool first=sm.particle(beams.front()).name==a->name;
             const auto& n=beams[first?0:1];
             const auto& f=beams[first?1:0];
