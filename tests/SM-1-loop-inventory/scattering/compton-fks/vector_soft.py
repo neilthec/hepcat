@@ -26,15 +26,24 @@ def denominator(folder,name):
       DENOM=COUP/(SG*DS+CI*M{n}*W{n})"""+src[b:]
 
 
-def complementary_emission(line,waves):
-    """ALOHA can build a W pole from the other three vector momenta."""
+def complementary_emission(line,waves,gluon):
+    """ALOHA can build an external pole from the other three vector momenta."""
     vertex = re.fullmatch(r'      CALL (VVVV\d+P0_[1234])\(W\(1,(\d+)\),W\(1,(\d+)\),'
-                          r'W\(1,(\d+)\),-?\w+,MDL_MW,ZERO,W\(1,\d+\)\)\n',line)
-    if not vertex or len(waves)!=5 or not set(vertex.groups()[1:])<=waves.keys():
+                          r'W\(1,(\d+)\),-?\w+,(MDL_MW|ZERO),ZERO,W\(1,\d+\)\)\n',line)
+    if not vertex or len(waves)!=5 or not set(vertex.groups()[1:4])<=waves.keys():
         return
-    left = [v for key,v in waves.items() if key not in vertex.groups()[1:]]
+    left = [v for key,v in waves.items() if key not in vertex.groups()[1:4]]
     if len(left)!=2:
         raise ValueError('Repeated external wave at a quartic vertex')
+    if gluon:
+        if vertex[5]!='ZERO' or any(v[2]!='ZERO' for v in waves.values()):
+            return
+        q,k = sorted(left,key=lambda v:int(v[1]))
+        if k[3]=='+':
+            return vertex[1],k,q
+        return
+    if vertex[5]!='MDL_MW':
+        return
     if left[0][2]!='ZERO':
         left.reverse()
     k,q = left
@@ -70,8 +79,8 @@ def stable(folder,expected,gluon=False,*,all_gluon_pairs=False):
                 found.setdefault(call[1],[]).append((k[1],q[1]))
                 line = line.replace('CALL V','CALL EXT_V').rstrip()[:-1]
                 line += f',\n     $ P(0,{q[1]}),P(0,{k[1]}),{q[3]}1D0)\n'
-        if not gluon:
-            extra = complementary_emission(line,waves)
+        if not gluon or all_gluon_pairs:
+            extra = complementary_emission(line,waves,gluon)
             if extra:
                 name,k,q = extra
                 found.setdefault(name,[]).append((k[1],q[1]))
@@ -88,7 +97,7 @@ def stable(folder,expected,gluon=False,*,all_gluon_pairs=False):
     if not gluon and sorted(found.get('VVS1_3',()))!=sorted(pairs):
         raise ValueError('Missing scalar contribution for external W')
     if any(not set(group)<=set(pairs) for name,group in found.items() if name.startswith('VVVV')):
-        raise ValueError('Unmatched complementary W pole')
+        raise ValueError('Unmatched complementary vector pole')
     for name in sorted(found):
         lines.append('\n'+denominator(folder,name))
     path.write_text(''.join(lines))
@@ -98,8 +107,7 @@ def verify(folder,expected,gluon):
     proc, = (folder/'SubProcesses').glob('P0_*')
     source = (proc/'matrix_1.f').read_text()
     calls = re.findall(r'^      CALL EXT_(VVV1P0_[123]|VVS1_3|VVVV\d+P0_[1234])\(',source,re.M)
-    if ((gluon and any(name.startswith('VVVV') for name in calls))
-            or sum(x.startswith('VVV1P0_') for x in calls)!=expected
+    if (sum(x.startswith('VVV1P0_') for x in calls)!=expected
             or calls.count('VVS1_3')!=(0 if gluon else expected)
             or calls.count('VVV1P0_1')!=(expected if gluon else 0)):
         raise ValueError('Incorrect number of stable external vector poles')
@@ -112,7 +120,9 @@ class Unresolved(ValueError):
     """Native test completed but sector misses remain."""
 
 
-def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False):
+def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False,compare_real=False):
+    if compare_real and recoil:
+        raise ValueError('Real controls require an unchanged recoil map')
     data = (original/'test_ME_input.txt').read_text()
     if data.split()[:6]!=['2','-2','-2','100','100','0']:
         raise ValueError('Need 100-trial native tests')
@@ -144,6 +154,12 @@ def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False):
                 if (proc/unit).exists():
                     shutil.copyfile(proc/unit,output/(label+'.'+unit))
             return counts(logfile.read_text())
+        if compare_real:
+            import real_control
+            real_control.record(folder)
+            with (output/'baseline.build').open('w') as log:
+                subprocess.run(['make','-j1','test_soft_col_limits'],cwd=proc,check=True,
+                               stdout=log,stderr=subprocess.STDOUT,timeout=180)
         if run('baseline')!=(seed,prior):
             raise ValueError('Original failures did not replay')
         if expected:
@@ -157,7 +173,11 @@ def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False):
             subprocess.run(['make','-j1','test_soft_col_limits'],cwd=proc,check=True,
                            stdout=log,stderr=subprocess.STDOUT,timeout=180)
         new,after = run('stable')
-        print('Seed',seed,'baseline',prior,'resolved',after)
+        print('Seed',seed,'baseline',prior,'replay',after)
+        if compare_real:
+            labels = re.findall(r'Sum of all orders:\s+(Soft|Collinear) test\s+(\d+)',
+                                (proc/'test_ME.log').read_text())
+            print('Real matrix element times weight',real_control.compare(output,labels))
         if new!=seed or not prior or len(prior)!=len(after) or any(any(row) for row in after):
             raise Unresolved('Unresolved native soft comparison')
 
@@ -170,9 +190,11 @@ if __name__=='__main__':
     p.add_argument('--recoil',action='store_true')
     p.add_argument('--gluon',action='store_true')
     p.add_argument('--gluon-jets',action='store_true')
+    p.add_argument('--compare-real',action='store_true',
+                   help='Also compare the first real draw per trajectory with fixed kinematics')
     args = p.parse_args()
     if args.gluon_jets:
         args.gluon = True
     if args.pairs<0 or not args.pairs and (args.gluon or not args.recoil):
         p.error('Specify --pairs for a vector test, --recoil for the massive final-state map, or both')
-    replay(args.source.resolve(),args.output.resolve(),args.pairs,args.gluon,args.recoil,args.gluon_jets)
+    replay(args.source.resolve(),args.output.resolve(),args.pairs,args.gluon,args.recoil,args.gluon_jets,args.compare_real)

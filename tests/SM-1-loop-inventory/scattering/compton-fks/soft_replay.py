@@ -67,7 +67,9 @@ def cases(orders,root,include_split=False):
             fractions = [float(x) for x in row['soft_failure_fractions'].split(',')]
             if not include_split and not any(fractions):
                 continue
-            work = root/row['run']/row['index']
+            if 'index' not in row and 'collinear_trials' not in row:
+                raise ValueError('Missing native task index')
+            work = root/row['run']/row.get('index','')
             original, = [x for x in work.glob('ref*') if x.is_dir()]
             if include_split:
                 source, = (original/'SubProcesses').glob('P0_*/test_ME.log')

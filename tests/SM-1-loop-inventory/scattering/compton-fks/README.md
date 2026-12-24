@@ -126,6 +126,10 @@ also construct the same W pole from the three complementary legs
 at a quartic vertex. Momentum conservation gives the opposite
 momentum through that line. Its square is unchanged, so the same
 on-shell formula applies to the complementary denominator too.
+For gluon scattering with one extra gluon, there are six initial-final
+and three final-final pairs. The same identity holds for each color
+term at the four-gluon vertex. The initial-initial pair has fixed
+positive invariant mass and needs no change.
 
 
 Use `python3 -B vector_soft.py "$project" "$out/recoil" --recoil` on
@@ -172,6 +176,34 @@ For an archive made before vector denominators were stabilized, use
 original draws. Only a verified first replay marked `review` can
 receive a follow-up. Its path and both original replay counts stay in
 the table. Neither archive changes the observed integration result.
+
+For a separate check of the vector denominator at identical physical
+momenta, run the vector control with `--compare-real` on a fresh
+directory. For example,
+
+~~~sh
+python3 -B vector_soft.py "$project" "$out/pairs" --pairs 4 --compare-real
+python3 -B vector_soft.py "$gg" "$out/jets" --pairs 9 --gluon-jets --compare-real
+~~~
+
+These compare the two native real matrix elements times the same FKS
+weight at the first point of every soft and collinear sequence. The
+largest relative change, median change and the sum of absolute changes
+divided by the sum of absolute original weights are reported.
+The comparison requires all momenta, the Jacobian and both FKS variables
+to match exactly as stored. Both logs and `real-control.tsv` remain in
+the fresh directory. For this reason the optional change of recoil
+map cannot be combined with `--compare-real`.
+
+At 500 GeV, with native seed 32, the W pair elastic check covered
+400 draws. Its maximum and weighted changes were $1.83 \times 10^{-11}$
+and $2.30 \times 10^{-14}$. The gluon elastic check covered 600 draws,
+with corresponding changes $9.84 \times 10^{-11}$ and
+$1.83 \times 10^{-13}$. The original two W soft misses, two gluon
+soft misses and one gluon collinear miss disappeared on these same
+trajectories with the unmodified MadFKS convergence test. This is a
+real-emission stability check. It does not replace the original
+integrated rate.
 
 For two representative checks, the original and stabilized calculations
 were integrated separately with matched seeds. For the e U elastic QED

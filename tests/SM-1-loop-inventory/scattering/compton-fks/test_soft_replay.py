@@ -4,9 +4,29 @@ import unittest
 
 from soft_replay import audit, cases, vector_pairs, verify
 import vector_soft
+import real_control
 
 
 class SoftReplay(unittest.TestCase):
+    def test_real_draws_are_identical_and_complete(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            table = ''.join(f'HC_REAL Soft 1 {n} {n}'+23*' 1.0'+'\n' for n in range(1,101))
+            (root/'baseline.log').write_text(table)
+            stable = root/'stable.log'
+            # Report a large counterexample as measured, without
+            # changing the native test computation or censoring it.
+            stable.write_text(table.replace('Soft 1 1 1 ','Soft 1 1 2 '))
+            result = real_control.compare(root,[('Soft','1')])
+            self.assertEqual(result['trials'],100)
+            self.assertEqual(result['maximum'],.5)
+            self.assertEqual(result['median'],0)
+            for text in (table.replace('1.0','1.1',1), table.replace('1.0','NaN',1),
+                         table[table.index('\n'):], table+table.splitlines()[0]):
+                stable.write_text(text)
+                with self.assertRaises(ValueError):
+                    real_control.compare(root,[('Soft','1')])
+
     def test_identifies_misses_in_only_one_split_order(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -28,6 +48,7 @@ class SoftReplay(unittest.TestCase):
         self.assertEqual(vector_pairs('W+ W- -> W+ W-','QED'),(4,False))
         self.assertEqual(vector_pairs('W+ d -> A u','QED'),(2,False))
         self.assertEqual(vector_pairs('G G -> u U','QCD'),(2,True))
+        self.assertEqual(vector_pairs('G G -> G G','QCD'),(9,True))
         self.assertEqual(vector_pairs('G u -> G u','QCD'),(3,True))
         self.assertEqual(vector_pairs('u U -> G G','QCD'),(3,True))
         self.assertEqual(vector_pairs('u D -> u D','QED QCD'),(0,False))
@@ -60,6 +81,34 @@ class SoftReplay(unittest.TestCase):
             path.write_text(text.replace('W(1,2),W(1,3),W(1,4)','W(1,1),W(1,3),W(1,4)'))
             with self.assertRaises(ValueError):
                 vector_soft.stable(root,1)
+
+    def test_complementary_gluon_pairs(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            proc = root/'SubProcesses/P0_test'
+            src = root/'Source/DHELAS'
+            proc.mkdir(parents=True)
+            src.mkdir(parents=True)
+            text = ''
+            for i in range(1,6):
+                sign = '-' if i<3 else '+'
+                text += f'      CALL VXXXXX(P(0,{i}),ZERO,NHEL({i}),{sign}1*IC({i}),W(1,{i}))\n'
+            for name,combos in [('VVV1P0_1',[(1,5),(4,5)]),
+                                ('VVVV1P0_1',[(2,3,4),(1,2,3),(3,4,5)])]:
+                (src/(name+'.f')).write_text(
+                    f'      SUBROUTINE {name}(A,B)\n      IMPLICIT NONE\n'
+                    '      DENOM = COUP/(S-M1*(M1 -CI*W1))\n      END\n')
+                for combo in combos:
+                    legs = ','.join(f'W(1,{i})' for i in combo)
+                    text += f'      CALL {name}({legs},GC_1,ZERO,ZERO,W(1,6))\n'
+            path = proc/'matrix_1.f'
+            path.write_text(text)
+            vector_soft.stable(root,2,True,all_gluon_pairs=True)
+            vector_soft.verify(root,2,True)
+            saved = path.read_text()
+            self.assertEqual(saved.count('P(0,1),P(0,5),-1D0)'),2)
+            self.assertEqual(saved.count('P(0,4),P(0,5),+1D0)'),2)
+            self.assertIn('CALL VVVV1P0_1(W(1,3),W(1,4),W(1,5)',saved)
 
     def test_accept_only_same_seed_and_complete_replay(self):
         orig = """with seed 65
