@@ -15,14 +15,17 @@ def integrated(data, row, E, p, ref):
     gs = data['model']['alpha_s']/pi
     m = data['masses']
     jets = data.get('final_gluon',False)
-    cut = data['energy_GeV']*data['soft_slicing' if jets else 'maximum_radiated_fraction']
+    # The massive-pair integral is also used for photons. Give it
+    # the gluon boundary without changing the independent photon veto.
+    soft_data = dict(data, maximum_radiated_fraction=data['soft_slicing']) if jets else data
+    cut = data['energy_GeV']*soft_data['maximum_radiated_fraction']
     L = log(cut/scale)
     norm = float(row['born'])
     ir = ir2 = finite = 0.
     for i,j,w in ref.weights(data,row,'G'):
         # A quark may be a beam. Classify each dipole by its masses.
         if m[i]>0 and m[j]>0:
-            a,b = ref.massive_soft(data,[(i,j,w)],E,p)
+            a,b = ref.massive_soft(soft_data,[(i,j,w)],E,p)
             ir += a
             finite += b
         elif m[i]==0 and m[j]==0:

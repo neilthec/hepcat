@@ -94,6 +94,25 @@ class JetReference(unittest.TestCase):
             sample=jets.hard(data,None,16000,np.random.default_rng(817),unit)
         self.assertLess(abs(sample/expected-1),.05)
 
+    def test_gluon_slice_and_photon_veto_are_independent(self):
+        data=inputs(('G','u','G','u'))
+        E,p=real.born(data,-.78)
+        row=dict(born=1.,color12=-1.5,color13=-1.5,color14=0.,color23=0.,
+                 color24=1/6,color34=-1.5,qcd_double=-3*data['model']['alpha_s']/math.pi)
+        def qcd(d,w):
+            return np.array(jets.beam.integrated(d,dict(row,color24=w),E,p,real))
+        # Pure QCD cannot depend on the independent photon selection.
+        total=qcd(data,row['color24'])
+        np.testing.assert_array_equal(total,qcd(dict(data,maximum_radiated_fraction=.02),row['color24']))
+        self.assertEqual(data['maximum_radiated_fraction'],.04)
+        # Isolate the massive pair. The finite shift is fixed by its
+        # own simple pole when the gluon slice moves by a factor two.
+        pair=total-qcd(data,0.)
+        varied=dict(data,soft_slicing=2*data['soft_slicing'])
+        alt=qcd(varied,row['color24'])-qcd(varied,0.)
+        self.assertAlmostEqual(alt[0],pair[0])
+        self.assertAlmostEqual(alt[1]-pair[1],-2*pair[0]*math.log(2))
+
     def test_software_pipeline(self):
         # A unit Born weight and stub radiators check CSV assembly and
         # rejection of inconsistent poles. This is not an MG validation.
