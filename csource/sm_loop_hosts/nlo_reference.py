@@ -101,8 +101,9 @@ def run(args, data, out, seed):
     with tempfile.TemporaryDirectory(prefix='virtual-', dir=out.parent) as tmp:
         virtual = Path(tmp)/'reference'
         provider = data['provider']
-        if provider == 'neutral_transfer':
-            script = CHECKS.parent/'SM-1-loop-inventory/scattering/nu-transfer/virtual.py'
+        if provider in ('neutral_transfer','weak_transfer'):
+            group = 'weak-transfer' if provider == 'weak_transfer' else 'nu-transfer'
+            script = CHECKS.parent/'SM-1-loop-inventory/scattering'/group/'virtual.py'
             options = [*mg, '--inputs', inputs]
         elif provider in ('boson_pair', 'charged_boson', 'gluon_quark'):
             kind = 'gluon' if provider == 'gluon_quark' else 'boson'

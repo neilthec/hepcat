@@ -30,6 +30,22 @@ class TransferSampling(unittest.TestCase):
                 # at every sample, including near the forward edge.
                 self.assertAlmostEqual(j/(d-z)**2,1/(d*d-c*c),places=13)
 
+    def test_unequal_w_transfer(self):
+        data=dict(self.elastic(),provider='weak_transfer',legs=['ne','b','e','t'],
+                  masses=[0.,4.7,.000511,173.],model={'mw':80.4})
+        q,c=data['energy_GeV'],data['abs_cos_max']
+        a,b,f,g=data['masses']
+        Ei,Ef=(q*q+a*a-b*b)/(2*q),(q*q+f*f-g*g)/(2*q)
+        product=((Ei*Ei-a*a)*(Ef*Ef-f*f))**.5
+        k=data['model']['mw']**2-a*a-f*f+2*Ei*Ef
+        for x in (.001,.1,.5,.9,.999):
+            z=cosine(data,x)
+            y,j=measure(data,z)
+            self.assertAlmostEqual(y,x,places=13)
+            self.assertAlmostEqual(j*k*k/(k-2*product*z)**2,1/(1-(2*c*product/k)**2),places=12)
+        with self.assertRaises(ValueError):
+            pole(dict(data,energy_GeV=90.))
+
     def test_identical_symmetry(self):
         data=dict(self.elastic(.105),legs=['m']*4)
         d,c=pole(data),data['abs_cos_max']

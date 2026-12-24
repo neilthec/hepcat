@@ -109,6 +109,8 @@ def build_tree(data, boson):
     names=[NAMES[x] for x in data['legs']+([boson] if boson else [])]
     proc = ' '.join(names[:2])+' > '+' '.join(names[2:])
     orders = ' QED=3 QCD=3' if data['provider']=='quark_pair' else ''
+    if data['provider']=='weak_transfer':
+        orders=' QED=2 QCD=1' if boson=='G' else ' QED=3 QCD=0'
     d=Path('real'+boson)
     cfg=Path('MG/models/loop_qcd_qed_sm')
     values=parameters(data['model'])
@@ -203,7 +205,7 @@ def weights(data,row,boson):
         else:
             # Single color line with a final singlet, or the full four-quark metric.
             key='color'+str(i+1)+str(j+1)
-            if data['provider']=='quark_pair' and key not in row:
+            if data['provider'] in ('weak_transfer','quark_pair') and key not in row:
                 raise ValueError('Four quarks need the complete color metric')
             color=float(row.get(key, -4*value/3 if i==2 and j==3 else 0.))
             w=-model['alpha_s']*color/pi

@@ -385,6 +385,23 @@ matrix-element test uses the veto subtraction. The separate
 [MadFKS runs](../../tests/SM-1-loop-inventory/scattering/nu-fks/)
 also test the integration and subtraction independently.
 
+### Charged-current transfer
+
+For $\nu_e \mu^-\to e^- \nu_\mu$ use the same survey command after
+
+~~~sh
+d="$PWD/tests/results/charged-transfer"
+"$b/hepcat-loop" models ne m E Nm --require-crossing --list --spinas "$d"
+~~~
+
+The [weak transfer check](../../tests/SM-1-loop-inventory/scattering/weak-transfer/)
+generates the requested beam order independently. Each line changes
+member within its doublet. The angular sampling uses $1/(M_W^2-t)$
+with the actual four masses. In $\nu_e b\to e^-t$ the color singlet
+joins legs 2 and 4. With two quark lines the second singlet joins
+legs 1 and 3. The comparison retains the separate EW and QCD poles,
+the common Born weight and the physical incoming spin and color average.
+
 ### Checking transfers after radiation
 
 With zero widths a cut on the two-body angle does not by itself exclude

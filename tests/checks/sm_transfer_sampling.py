@@ -5,17 +5,25 @@ NAME='inverse-transfer'
 
 
 def pole(data):
-    if data['provider']!='neutral_transfer' or data['legs'][:2]!=data['legs'][2:]:
-        raise ValueError('Expected an elastic current in the physical order')
-    a,b=data['masses'][:2]
+    a,b,c,d=data['masses']
     q=data['energy_GeV']
-    if not (q>a+b and 0<data['abs_cos_max']<1):
+    if not (q>max(a+b,c+d) and 0<data['abs_cos_max']<1):
         raise ValueError('Expected an open channel and an interior angle cut')
-    # The two equal incoming and outgoing momentum magnitudes give
-    # t=-2 k²(1-z). The photon couples only for two charged currents.
-    k2=(q-a-b)*(q+a+b)*(q-b+a)*(q+b-a)/(4*q*q)
+    def square(a,b):
+        return (q-a-b)*(q+a+b)*(q-b+a)*(q+b-a)/(4*q*q)
+    if data['provider']=='weak_transfer':
+        # t = a²+c²-2Ei*Ef+2ki*kf*z, with unequal masses at both ends.
+        Ei=(q*q+a*a-b*b)/(2*q)
+        Ef=(q*q+c*c-d*d)/(2*q)
+        z=(data['model']['mw']**2-a*a-c*c+2*Ei*Ef)/(2*math.sqrt(square(a,b)*square(c,d)))
+        if z<=data['abs_cos_max']:
+            raise ValueError('The angular interval reaches an on-shell W')
+        return z
+    if (data['provider']!='neutral_transfer' or data['legs'][:2]!=data['legs'][2:]
+            or (a,b)!=(c,d)):
+        raise ValueError('Expected an elastic current in the physical order')
     mass=0. if a>0 else data['model']['mz']
-    return 1+mass*mass/(2*k2)
+    return 1+mass*mass/(2*square(a,b))
 
 
 def cosine(data,x):
