@@ -179,6 +179,12 @@ def match_card_alpha_s(process, data, settings):
         settings['alpha_s_at_91p188_GeV'] = reference
 
 
+def beam_polarizations(legs):
+    """Use only the physical helicity for each model-1 neutrino beam."""
+    signs = {'ne': -100, 'nm': -100, 'nl': -100, 'Ne': 100, 'Nm': 100, 'Nl': 100}
+    return {f'polbeam{i}': signs[leg] for i, leg in enumerate(legs[:2], 1) if leg in signs}
+
+
 def configure_scattering(args, data):
     # By default test both orderings and recover in quadruple precision.
     mode = {'auto': -1, 'double': 1, 'quadruple': 4}[args.precision]
@@ -195,6 +201,9 @@ def configure_scattering(args, data):
     e1 = (energy**2+(a-b)*(a+b))/(2*energy)
     settings = dict(lpp1=0, lpp2=0, ebeam1=e1, ebeam2=energy-e1, iseed=args.seed,
                     fixed_ren_scale=True, scale=data['model']['scale'], nhel=0, use_syst=False)
+    # MG5_aMC normally selects these polarizations automatically. Record
+    # them explicitly so a standalone comparison can match its beam sum.
+    settings.update(beam_polarizations(data['legs']))
     if 'fixed_fac_scale1' in text:
         settings.update(fixed_fac_scale1=True, fixed_fac_scale2=True)
     else:

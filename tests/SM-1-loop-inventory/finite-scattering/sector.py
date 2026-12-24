@@ -38,6 +38,14 @@ def channels():
     return rows
 
 
+def weight(legs):
+    # Inverting the process must not change its perturbative order.
+    others = sorted(x for x in legs if x.lower() not in NEUTRINOS)
+    interference = (not others or others in (["Z","Z"],["Z","h"]) or
+                    "".join(others) in {"ZZZZ","ZZhh","hhhh"})
+    return "Born + 2 Re(Born* virtual)" if interference else "loop squared"
+
+
 def angles():
     import numpy as np
     for order in ORDERS:

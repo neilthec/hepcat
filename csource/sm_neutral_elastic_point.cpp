@@ -29,8 +29,9 @@ neutral_interference neutral_elastic_point::average() const {
 neutral_elastic_point evaluate_neutral_elastic(const model& sm,const std::string& key,
                                               R e,R z,const ew_inputs& in) {
     const auto axes=neutral_elastic_axes(key);
-    if (!(e>2*in.mz && (key[2]=='Z' || e>2*in.mh) && std::isfinite(e) && std::abs(z)<1))
-        throw std::invalid_argument("Expected an open ZZ channel and an interior angle");
+    const auto mass=[&](int i){return key[i]=='Z'?in.mz:in.mh;};
+    if (!(e>mass(0)+mass(1) && e>mass(2)+mass(3) && std::isfinite(e) && std::abs(z)<1))
+        throw std::invalid_argument("Expected open neutral channels and an interior angle");
     const auto sub=electroweak(sm,in).on_shell();
     const std::map<std::string,ew_term> shifts{
         {"DeltaMZ2",sub.mz2},{"DeltaMh2",sub.mh2},{"DeltaTadpole",sub.tadpole},

@@ -100,20 +100,24 @@ def correction(name,energy,cosine,spin):
             b = -4*Z**2/V**2*dot(a[0],a[i])*dot(a[j],a[k])/den
             born += b
             variation += b*(2*(dz/Z-dv)+4*wz+dh/den)
-    elif name=='ZZhh':
+    elif sorted(name)==list('ZZhh'):
+        first,second = [i for i,t in enumerate(name) if t=='Z']
         wave = 2*(wz+wh)
-        e = dot(a[0],a[1])
+        e = dot(a[first],a[second])
         born = 2*Z/V**2*e
         variation = born*(dz/Z-2*dv+wave)
-        den = energy**2-H
+        pair = add(p[first],p[second])
+        den = dot(pair,pair)-H
         b = born*3*H/den
         born += b
         variation += b*(dz/Z-2*dv+wave+(dh+dt)/H+dh/den)
-        for i in (2,3):
-            r = add(p[0],p[i])
+        for i,t in enumerate(name):
+            if t!='h':
+                continue
+            r = add(p[first],p[i])
             den = dot(r,r)-Z
             vector = 4*Z**2/V**2*e/den
-            scalar = -4*Z/V**2*dot(a[0],r)*dot(a[1],r)/den
+            scalar = -4*Z/V**2*dot(a[first],r)*dot(a[second],r)/den
             born += vector+scalar
             variation += vector*(2*(dz/Z-dv)+wave+dz/den)
             variation += scalar*(2*dg+wave+(dz-dt)/den)

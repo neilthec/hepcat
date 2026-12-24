@@ -46,8 +46,8 @@ def reorder(data, requested):
                                 finite_order=mapping)
 
     # Changing a SINGLE beam into a daughter changes the physical region.
-    # The neutral loop-induced provider can sew in that region directly.
-    if data["provider"] == "neutral_boson" and sorted(legs) == sorted(target):
+    # The neutral boson providers can sew in that region directly.
+    if data["provider"] in {"neutral_boson", "neutral_elastic"} and sorted(legs) == sorted(target):
         mass = dict(zip(legs, masses))
         return dict(data, legs=target, masses=[mass[x] for x in target],
                     channel="".join(target), finite_order=dict(source=legs, method="reconstruct"))

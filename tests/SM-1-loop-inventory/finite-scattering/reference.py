@@ -13,7 +13,7 @@ from math import isfinite, sqrt, pi
 from pathlib import Path
 import sys
 
-from sector import channels, CHECKS, ENERGY, ZERO, NEUTRINOS, angles
+from sector import channels, CHECKS, ENERGY, ZERO, NEUTRINOS, angles, weight
 
 
 def driver(group, module):
@@ -106,7 +106,7 @@ def finite(args, legs, grid):
         folder = m.compile_probe(key)
         for point,rows in m.combine(key,folder,a,c,1,"shell").items():
             yield point, rows[()][0]+rows[()][3]
-    elif c in NEUTRINOS:
+    elif c in NEUTRINOS and weight(legs)!="loop squared":
         m = driver("neutrino-boson","neutrinos")
         v = m.virtual
         v.POINTS = grid

@@ -685,9 +685,12 @@ neutral_boson_formula sew_neutral_bosons(const model& sm,const std::string& key,
 
 
 std::array<std::string,4> neutral_elastic_axes(const std::string& key) {
-    if (key=="ZZZZ") return {"xyL","xyL","tyL","tyL"};
-    if (key=="ZZhh") return {"xyL","xyL","h","h"};
-    throw std::invalid_argument("Expected ZZZZ or ZZhh");
+    const auto n=std::count(key.begin(),key.end(),'Z');
+    if (key.size()!=4 || key.find_first_not_of("Zh")!=std::string::npos || (n!=2 && n!=4))
+        throw std::invalid_argument("Expected four Z or two Z and two h in physical order");
+    std::array<std::string,4> axes;
+    for (int i=0;i<4;++i) axes[i]=key[i]=='h'?"h":(i<2?"xyL":"tyL");
+    return axes;
 }
 
 neutral_elastic_formula sew_neutral_elastic(const model& sm,const std::string& key,
@@ -708,37 +711,44 @@ neutral_elastic_formula sew_neutral_elastic(const model& sm,const std::string& k
         return inner(k.legs[i].polarization,k.legs[j].polarization);
     };
     scalar born,insertion,local;
-    if (key[2]=='h') {
-        born=g*spin_dot(0,1)/d.v;
+    // Anchor each partition at a vector without changing the physical frame.
+    std::array<int,4> idx{};
+    int count=0;
+    for (char type:{'Z','h'}) for (int i=0;i<4;++i)
+        if (key[i]==type) idx[count++]=i;
+    const int first=idx[0],second=idx[1];
+    const bool mixed=key[idx[2]]=='h';
+    if (mixed) {
+        born=g*spin_dot(first,second)/d.v;
         local=born*(dz-2*dv);
     }
     // Each partition has two corrected three-point ends (included in
     // joined) and a single two-point insertion. Only vary the couplings
     // here. The internal mass variation accompanies the two-point part.
-    for (int j=1;j<4;++j) {
-        const int l=j==1?2:1,n=j==3?2:3;
-        const auto x=k.invariant(1u|(1u<<j));
+    for (int slot=1;slot<4;++slot) {
+        const int j=idx[slot],l=idx[slot==1?2:1],n=idx[slot==3?2:3];
+        const auto x=k.invariant((1u<<first)|(1u<<j));
         const auto f=exchange_detail::closed_fermions(a,sm,x.id);
         const auto w=exchange_detail::closed_bosons(a,sm,x.id);
         if (key[j]=='Z') {
             const bool scalar_end=key[l]=='h';
             const auto right=scalar_end?-d.scalar(3):g*spin_dot(l,n);
-            const auto t=-g*spin_dot(0,j)*right/(x-h);
+            const auto t=-g*spin_dot(first,j)*right/(x-h);
             born+=t;
             insertion+=-t*(scalar::get(f.higgs)+scalar::get(w.higgs))/(x-h);
             local+=t*((dz-dv)+(scalar_end?dc:dz-dv));
         } else {
             mat q{};
-            for (int r=0;r<4;++r) q[r]=k.legs[0].p[r]+k.legs[j].p[r];
-            const auto p=inner(q,k.legs[0].polarization)*inner(q,k.legs[l].polarization);
-            const exchange_detail::massive_link<scalar> link{x,z,g*g*spin_dot(0,l),g*g*p};
+            for (int r=0;r<4;++r) q[r]=k.legs[first].p[r]+k.legs[j].p[r];
+            const auto p=inner(q,k.legs[first].polarization)*inner(q,k.legs[l].polarization);
+            const exchange_detail::massive_link<scalar> link{x,z,g*g*spin_dot(first,l),g*g*p};
             born+=link.born();
             insertion+=link.insertion(scalar::get(f.zt)+scalar::get(w.zt),
                                       scalar::get(f.zh)+scalar::get(w.zh));
             local+=2*(dz-dv)*link.born();
         }
     }
-    local+=born*(shift("DeltaZZ")+(key[2]=='Z'?shift("DeltaZZ"):shift("DeltaZh")));
+    local+=born*(shift("DeltaZZ")+(mixed?shift("DeltaZh"):shift("DeltaZZ")));
     auto term=[&](scalar v) {
         std::vector<std::string> masses;
         for (auto& e:k.legs) masses.push_back(sm.particle(e.field).mass);

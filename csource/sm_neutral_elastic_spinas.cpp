@@ -7,7 +7,7 @@ namespace hepcat::sm_loop {
 void write_neutral_elastic_spinas(const model& sm,const std::filesystem::path& output) {
     const auto dir=output/"formulas";
     std::filesystem::create_directories(dir);
-    for (const std::string key:{"ZZZZ","ZZhh"}) {
+    for (const std::string key:{"ZZZZ","ZZhh","ZhZh"}) {
         const auto axes=neutral_elastic_axes(key);
         for (char a:axes[0]) for(char b:axes[1]) for(char c:axes[2]) for(char d:axes[3]) {
             const std::string spin{a,b,c,d};
@@ -62,7 +62,7 @@ struct process {
 #include <iostream>
 #include <iomanip>
 int main(int argc,char** argv) {
-    if (argc!=2 && argc!=5) throw std::invalid_argument("Supply models [ZZZZ|ZZhh energy_GeV cosine]");
+    if (argc!=2 && argc!=5) throw std::invalid_argument("Supply models [ZZZZ|ZZhh|ZhZh energy_GeV cosine]");
     const hepcat::model sm(argv[1],1,"SM",4);
     const std::string key=argc==2?"ZZhh":argv[2];
     const auto e=argc==2?300.L:std::stold(argv[3]),z=argc==2?.3L:std::stold(argv[4]);

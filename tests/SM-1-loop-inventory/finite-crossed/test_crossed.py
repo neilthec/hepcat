@@ -1,0 +1,116 @@
+"""Physical-order coverage is distinct from numerical agreement."""
+from itertools import permutations, product
+from pathlib import Path
+import tempfile
+import unittest
+
+from inverse import SOURCES, channels, ZERO, weight, physical_beams
+from native_mg import beam_polarizations
+from neutral import REGIONS
+from finite_order import CONJUGATE, reorder
+from match_inverse import match as inverse_result
+from match import match as neutral_result
+from match_zero import match as zero_result
+from sector import angles
+
+
+def label(legs):
+    return tuple(sorted(legs[:2])+sorted(legs[2:]))
+
+
+class Crossings(unittest.TestCase):
+    def test_finite_inventory(self):
+        original, inverse, neutral, available, possible = (set() for _ in range(5))
+        for i,s in enumerate(channels()):
+            if s in ZERO:
+                continue
+            legs = s.split()
+            original.add(label(legs))
+            data = dict(legs=legs, masses=[0.]*4, incoming_count=2, status="available",
+                        weight=weight(legs), provider="other")
+            if set(legs)<=set("AZh") and data["weight"]=="loop squared":
+                data["provider"] = "neutral_boson"
+            if sorted(legs)==list("ZZhh"):
+                data["provider"] = "neutral_elastic"
+            if i in SOURCES:
+                target = legs[2:]+legs[:2]
+                transformed = reorder(data,target)
+                self.assertEqual(transformed["finite_order"]["method"],"CPT")
+                inverse.add(label(target))
+            for x in permutations(legs[:2]+[CONJUGATE[t] for t in legs[2:]]):
+                target = x[:2]+tuple(CONJUGATE[t] for t in x[2:])
+                possible.add(label(target))
+                try:
+                    transformed = reorder(data,target)
+                except ValueError:
+                    continue
+                available.add(label(target))
+                if transformed.get("finite_order",{}).get("method")=="reconstruct":
+                    neutral.add("".join(label(target)))
+        self.assertEqual(len(original),49)
+        self.assertEqual(len(inverse),43)
+        self.assertEqual(sum(weight(v)=="loop squared" for v in SOURCES.values()),33)
+        self.assertEqual(neutral,set(REGIONS))
+        self.assertEqual(available,original|inverse|set(map(tuple,REGIONS)))
+        self.assertEqual((len(available),len(possible)),(101,188))
+
+    def test_beams(self):
+        source = "DATA IDEN/ 8/\nDATA HELAVGFACTOR/4/"
+        spins = list(product((-1,1),repeat=4))
+        table = "\n".join(" ".join(map(str,r)) for r in spins)
+        self.assertEqual(beam_polarizations(["A","A","ne","Ne"]),{})
+        for v in ("ne","nm","nl"):
+            for pair in ([v,v.capitalize()],[v.capitalize(),v]):
+                legs = pair+["A","A"]
+                card = beam_polarizations(legs)
+                signs = (-1,1) if pair[0]==v else (1,-1)
+                compiled = f"PB1 = {signs[0]}D+02\nPB2 = {signs[1]}D+02"
+                selected = [i for i,h in enumerate(spins,1) if h[:2]==signs]
+                self.assertEqual(physical_beams(legs,source,table,card,compiled),selected)
+                with self.assertRaises(ValueError):
+                    physical_beams(legs,source,table,card,"PB1 = 0\nPB2 = 0")
+                with self.assertRaises(ValueError):
+                    physical_beams(legs,source,table+"\n-1 1 1 -1",card,compiled)
+                with self.assertRaises(ValueError):
+                    physical_beams(legs,source.replace("8","4"),table,card,compiled)
+                with self.assertRaises(ValueError):
+                    physical_beams(legs,source,table,dict(card,polbeam1=0),compiled)
+                legs[3] = "h"
+                reduced = "\n".join(" ".join(map(str,(*r[:3],0))) for r in spins[::2])
+                self.assertEqual(len(physical_beams(legs,source.replace("8","4"),
+                                                    reduced,card,compiled)),2)
+
+    def test_null_grids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = 49
+            folders = [Path(tmp)/run/str(index) for run in ("zero-1","ml-1","inversezero-1")]
+            host,ml,inverse = folders
+            for f in folders:
+                f.mkdir(parents=True)
+                (f/"passed").touch()
+            suffix = "order\tcosine\tweight\tsquare\n"
+            grid = list(angles())
+            points = [f"{n}\t{z}\t{w}\t0\n" for n,z,w in grid]
+            (host/"finite.tsv").write_text(suffix+"".join(points))
+            (ml/"reference.tsv").write_text("process\t"+suffix+"".join(
+                "A A A h\t"+p for p in points))
+            table = ("index\tprocess\torder\tcosine\tweight\tunpolarized\tmax_spin\tactive_square\n"
+                     +"".join(f"49\tA h A A\t{n}\t{z}\t{w}\t0\t0\t0\n" for n,z,w in grid))
+            (inverse/"null.tsv").write_text(table)
+            self.assertEqual(zero_result(Path(tmp),index)["status"],"ZERO_CHECK")
+            (inverse/"null.tsv").write_text(table.replace("A h A A","A A A h"))
+            with self.assertRaises(ValueError):
+                zero_result(Path(tmp),index)
+            (inverse/"null.tsv").write_text(table.replace("\t0\t0\t0\n","\t0\t1e-9\t0\n",1))
+            with self.assertRaises(ValueError):
+                zero_result(Path(tmp),index)
+
+    def test_no_implicit_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for f,keys in ((inverse_result,SOURCES),(neutral_result,REGIONS),(zero_result,range(49,55))):
+                for k in keys:
+                    self.assertEqual(f(Path(tmp),k)["status"],"INCOMPLETE")
+
+
+if __name__=="__main__":
+    unittest.main()

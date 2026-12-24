@@ -77,6 +77,14 @@ beam 1 and daughter 1 in the center-of-mass frame. An independent
 native loop-induced survey requested with `--native-ufo` generates the
 requested physical process.
 
+For a model-1 neutrino beam the only physical incident helicity is
+left-handed. For an antineutrino it is right-handed. The native run card
+uses `polbeam1` or `polbeam2` at -100 or +100 respectively. These values
+are recorded in `native/inputs.json`. A standalone unpolarized MadLoop
+call can average over an extra, inactive helicity for each neutrino
+beam. Use the active helicities when comparing individual points.
+The native MadEvent survey already includes that beam selection.
+
 For a finite, unpolarized two-body rate one can swap a pair of beams
 or daughters. Each swap reverses the cosine. CPT also allows the inverse
 process with all charges conjugated. In that case the spin and color
@@ -90,7 +98,12 @@ A single exchange between an incoming and an outgoing particle generally
 changes the physical region of the loop integrals. For a loop-induced
 channel made entirely of photons, Z bosons and Higgs bosons,
 HEPCAT can sew directly in that region. For example, an export of
-`A A h h` accepts `--physical-order A h A h`. Other single exchanges
+`A A h h` accepts `--physical-order A h A h`. The same option works
+for `Z Z h h` with `--physical-order Z h Z h`. In the latter example
+HEPCAT evaluates the Born term, the loop and its counterterms with
+a Z boson on each side. It averages over the three initial Z spin
+states, with no identical-particle divisor. The channel opens at
+$m_Z+m_h$. Other single exchanges
 are rejected when no suitable provider is available.
 This option excludes decays and rates requiring real radiation or
 subtraction. The same restriction applies to an explicit request for

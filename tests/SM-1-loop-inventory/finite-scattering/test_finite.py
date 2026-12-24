@@ -6,6 +6,9 @@ import math
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import reference
 
 from audit import calchep_common_pb, check, check_jacobian, complete, latest, verify_grid, weight
 from sector import angles, channels, LIMIT, ZERO, ENERGY
@@ -23,6 +26,18 @@ class AuditChecks(unittest.TestCase):
         for p in channels()[:49]:
             legs = p.split()
             self.assertEqual(weight(legs),weight(legs[2:]+legs[:2]))
+
+    def test_induced_routing(self):
+        # Neutrino daughters alone do not imply a Born amplitude.
+        # Cover every family without starting any external generators.
+        with patch.object(reference,"driver",side_effect=AssertionError("wrong driver")), \
+             patch.object(reference,"induced",return_value=[]) as induced:
+            for label in channels():
+                legs = label.split()
+                if weight(legs)=="loop squared":
+                    self.assertEqual(list(reference.finite(None,legs,[])),[])
+                    induced.assert_called_with(None,legs,[])
+            self.assertEqual(induced.call_count,40)
 
     def test_grid(self):
         pts = [dict(order=n, cosine=z, weight=w, square=1.) for n,z,w in angles()]

@@ -63,6 +63,19 @@ class FiniteOrder(unittest.TestCase):
                 self.assertEqual(out["finite_order"]["method"], "reconstruct")
                 self.assertNotIn("cosine_sign", out["finite_order"])
 
+    def test_massive_elastic_region(self):
+        data = manifest("neutral_elastic", "Z Z h h", [91.,91.,125.,125.])
+        data.update(weight="Born + 2 Re(Born* virtual)", channel="ZZhh")
+        for first in ("Zh","hZ"):
+            for second in ("Zh","hZ"):
+                key=first+second
+                out=order.reorder(data, list(key))
+                self.assertEqual(out["masses"], [91. if i=="Z" else 125. for i in key])
+                self.assertEqual(out["weight"], data["weight"])
+                self.assertEqual(out["channel"], key)
+                self.assertEqual(out["finite_order"]["method"], "reconstruct")
+        self.assertEqual(data["channel"], "ZZhh")
+
     def test_cli_rejects_radiation_map_and_wrong_native_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

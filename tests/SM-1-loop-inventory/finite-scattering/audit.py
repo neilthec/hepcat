@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 import sys
 
-from sector import channels, ENERGY, HERE, LIMIT, ZERO, angles, NEUTRINOS
+from sector import channels, ENERGY, HERE, LIMIT, ZERO, angles, NEUTRINOS, weight
 sys.path.insert(0, str(HERE.parents[2]/"csource/sm_loop_hosts"))
 import compare
 
@@ -52,14 +52,6 @@ def verify_grid(table):
         require(int(r["order"])==n and abs(float(r["cosine"])-z)<1e-14 and
                 abs(float(r["weight"])-w)<1e-14 and math.isfinite(float(r["square"])),
                 "Incorrect angular grid or nonfinite square")
-
-
-def weight(legs):
-    # Inverting the process must not change its perturbative order.
-    others = sorted(x for x in legs if x.lower() not in NEUTRINOS)
-    interference = (not others or others in (["Z","Z"],["Z","h"]) or
-                    "".join(others) in {"ZZZZ","ZZhh","hhhh"})
-    return "Born + 2 Re(Born* virtual)" if interference else "loop squared"
 
 
 def check_inputs(folder, legs):
