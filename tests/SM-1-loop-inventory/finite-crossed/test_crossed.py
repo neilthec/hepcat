@@ -2,6 +2,7 @@
 from fractions import Fraction
 from itertools import permutations, product
 from pathlib import Path
+import json
 import tempfile
 import unittest
 
@@ -196,6 +197,32 @@ class Crossings(unittest.TestCase):
                                         energy**2/Fraction(10**28))
         with self.assertRaisesRegex(ValueError,"massless"):
             null_event([0,0,91.,125.],0.)
+
+    def test_neutral_points_cannot_substitute_for_surveys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            key = "AZAZ"
+            host = root/"angle-1"/key
+            ref = root/"reference-2"/key
+            table = "process\torder\tcosine\tweight\tsquare\n" + "".join(
+                f"{key}\t{n}\t{z}\t{w}\t1\n" for n,z,w in angles())
+            for folder,filename in ((host,"host.tsv"),(ref,"reference.tsv")):
+                folder.mkdir(parents=True)
+                (folder/filename).write_text(table)
+                (folder/"passed").touch()
+            (host/"inputs.json").write_text(json.dumps(dict(
+                legs=list(key),channel=key,finite_order=dict(method="reconstruct"),
+                energy_GeV=500.,abs_cos_max=.8,weight=weight(key),incoming_count=2,
+                widths=0,pdf=False,status="available")))
+            self.assertEqual(neutral_result(root,key,True)["status"],"POINTS_AGREE")
+            self.assertEqual(neutral_result(root,key)["status"],"INCOMPLETE")
+            for value in ("nan","inf","0","-1"):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    (ref/"reference.tsv").write_text(table.replace("\t1\n","\t"+value+"\n",1))
+                    neutral_result(root,key,True)
+            (ref/"reference.tsv").write_text(table.replace("AZAZ","AAZZ"))
+            with self.assertRaisesRegex(ValueError,"region"):
+                neutral_result(root,key,True)
 
     def test_no_implicit_pass(self):
         with tempfile.TemporaryDirectory() as tmp:

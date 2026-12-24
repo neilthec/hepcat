@@ -181,6 +181,29 @@ class Evidence(unittest.TestCase):
         cov.transfer_points(rows,[r])
         self.assertEqual(rows[cov.identity(name)]['point'],'compared')
 
+    def test_quark_transfer_needs_both_colors_and_three_signed_orders(self):
+        name='u S -> u S'
+        r=dict(process=name,status='compared',fixed_spin_count=64,average_count=4,
+               signed_count=384,max_scaled_error=1e-12)
+        for change in [dict(signed_count=64),dict(max_scaled_error=1e-9)]:
+            with self.assertRaises(ValueError):
+                cov.transfer_points(item(name,'other crossing'),[dict(r,**change)])
+        rows=item(name,'other crossing')
+        cov.transfer_points(rows,[r])
+        self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+
+    def test_neutral_transfer_needs_same_legs_and_complete_grid(self):
+        name='A Z -> A Z'
+        r=dict(process=name,index='AZAZ',host_job='angle',grid_job='reference',points=24,
+               status='POINTS_AGREE',max_point_relative='1e-10')
+        for change in [dict(index='AAZZ'),dict(points=23),dict(max_point_relative='nan')]:
+            with self.assertRaises(ValueError):
+                cov.neutral_probes(item(name,'other crossing'),[dict(r,**change)])
+        rows=item(name,'other crossing')
+        cov.neutral_probes(rows,[r])
+        rec=rows[cov.identity(name)]
+        self.assertEqual((rec['point'],rec['integrated']),('compared','pending'))
+
     def test_zero_has_no_rate(self):
         name='A A -> A h'
         probe=dict(process=name,status='ZERO_CHECK',max_square_diff='1e-37')

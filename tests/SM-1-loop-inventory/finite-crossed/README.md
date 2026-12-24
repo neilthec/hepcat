@@ -385,6 +385,25 @@ done
 python3 -B "$tool/fournu.py" audit "$out" --require-complete
 ```
 
+## Neutral point checks while the surveys run
+
+If a direct MadLoop grid already exists in `reference-1/AZAZ`, a fresh host
+callback can be tested without waiting for either integration. Use the
+same `out` directory that holds the independent grid.
+
+```bash
+tool=$PWD/tests/SM-1-loop-inventory/finite-crossed
+out=$PWD/tests/results/finite-order
+mkdir -p "$out/angle-1/AZAZ"
+(cd "$out/angle-1/AZAZ" && python3 -B "$tool/neutral.py" host AZAZ \
+    --points-only --build "$BUILD" --spinas "$SP" && touch passed)
+python3 -B "$tool/match.py" "$out" --points-only
+```
+
+The `crossed-points.tsv` report uses the completed host whenever available.
+The normal `crossed.tsv` integration report never counts a callback-only
+test as a Monte Carlo comparison.
+
 ## Inverse point checks while the surveys run
 
 For a loop-induced inverse reaction, the exported SPINAS event callback

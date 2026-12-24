@@ -74,12 +74,15 @@ def host(args):
                     project], check=True)
     folder = project/"integration"
     command = [sys.executable, "-B", "-u", project/"run_hosts.py", "--build", args.build,
-               "--models", ROOT/"models", "--spinas", args.spinas, "--calchep", args.calchep,
-               "--madgraph", args.madgraph, "--physical-order", *key,
+               "--models", ROOT/"models", "--spinas", args.spinas, "--physical-order", *key,
                "--roots", str(ENERGY), "--cut", str(LIMIT), "--points", "40", "--iterations", "3",
                "--seed", str(6841+REGIONS.index(key))]
-    if args.ufo and weight(key)=="loop squared":
-        command.extend(["--native-ufo", args.ufo])
+    if args.points_only:
+        command.append("--build-only")
+    else:
+        command.extend(["--calchep",args.calchep,"--madgraph",args.madgraph])
+        if args.ufo and weight(key)=="loop squared":
+            command.extend(["--native-ufo", args.ufo])
     run = subprocess.run(command)
     for name in ("inputs.json", "rates.tsv", "native/inputs.json", "native/rates.tsv",
                  "native/madloop_status.tsv", "native/comparison.tsv"):
@@ -102,19 +105,23 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode",choices=("host", "reference"))
     p.add_argument("process",choices=REGIONS)
-    p.add_argument("--madgraph", type=Path, required=True)
-    for key in ("build", "ufo", "spinas", "calchep"):
+    p.add_argument("--points-only",action="store_true",help="Probe the public callback without MC")
+    for key in ("build", "ufo", "spinas", "calchep", "madgraph"):
         p.add_argument("--"+key, type=Path)
     args = p.parse_args()
     if any(Path.cwd().iterdir()):
         p.error("Run from an empty, disposable work directory")
     if args.mode=="host":
-        if not (args.build and args.spinas and args.calchep):
-            p.error("Provide --build, --spinas and --calchep")
+        if not (args.build and args.spinas):
+            p.error("Provide --build and --spinas")
+        if not args.points_only and not (args.calchep and args.madgraph):
+            p.error("The surveys require --calchep and --madgraph")
+        if args.points_only and args.ufo:
+            p.error("Use a separate reference directory for the MadLoop grid")
         write("host",host(args))
     else:
-        if not args.ufo:
-            p.error("Provide --ufo")
+        if args.points_only or not (args.ufo and args.madgraph):
+            p.error("The reference requires --ufo and --madgraph without --points-only")
         write("reference",list(reference(args)))
 
 

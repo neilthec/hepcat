@@ -165,15 +165,16 @@ def transfer_points(items, rows):
         check(d['category']=='other crossing' and d['point']=='pending',
               'Repeated or primary fermion transfer')
         n,f,to,n2,f2=r['process'].split()
-        charged=n.lower() in tuple('eml')
-        check((charged or n.lower() in ('ne','nm','nl')) and n.lower()!=f.lower() and
+        colored=n.lower() in tuple('udscbt') and f.lower() in tuple('udscbt')
+        charged=colored or n.lower() in tuple('eml')
+        check((charged or n.lower() in ('ne','nm','nl')) and (n.lower()!=f.lower() or n==f) and
               f.lower() in tuple('emludscbt') and
               to=='->' and (n,f)==(n2,f2) and k[0]==k[1], 'Wrong transfer reaction')
         spins=64 if charged else 16
-        signed=spins if charged or n.islower() else 0
+        signed=6*spins if colored else spins if charged or n.islower() else 0
         check(r['status']=='compared' and int(r['fixed_spin_count'])==spins and
               int(r['average_count'])==4 and int(r['signed_count'])==signed and
-              0<=float(r['max_scaled_error'])<1e-8,'Missing fermion transfer evidence')
+              0<=float(r['max_scaled_error'])<(2e-10 if colored else 1e-8),'Missing fermion transfer evidence')
         d.update(point='compared',fixed_spin_count=spins,average_count=4,signed_count=signed,
                  max_scaled_error=r['max_scaled_error'],
                  point_notes='MadLoop and signed amplitudes' if signed else 'Direct MadLoop')
@@ -207,6 +208,9 @@ def add_finite(items, rows, extra=False):
         d['finite_report'] = 'crossed' if extra else 'primary'
         mark = r['status']
         d['notes'] = mark
+        if r.get('raw_status'):
+            d.update(raw_status=r['raw_status'],raw_max_point_relative=r.get('raw_max_point_relative',''),
+                     replay_host_difference=r.get('max_host_change',''))
         if mark=='ZERO_CHECK':
             check(d['family'] in NULLS, 'Unexpected zero')
             if extra:
@@ -240,6 +244,26 @@ def add_finite(items, rows, extra=False):
             d['integrated']='compared'
         elif 'REVIEW' in mark:
             d['integrated']='review'
+
+
+def neutral_probes(items,rows):
+    for r in rows:
+        d=items[identity(r['process'])]
+        check(d['category']=='other crossing' and 'neutral_job' not in d and
+              ''.join(r['process'].replace(' -> ',' ').split())==r['index'] and
+              set(r['index'])<=set('AZh'), 'Unexpected neutral grid')
+        d['neutral_job']=r['host_job']
+        if r['status']=='INCOMPLETE':
+            continue
+        error=float(r['max_point_relative'])
+        check(0<=error<math.inf and int(r['points'])==24 and r['host_job'] and r['grid_job']
+              and r['status']==('POINT_REVIEW' if error>1e-7 else 'POINTS_AGREE'),
+              'Unverified neutral crossing grid')
+        d.update(neutral_probe_error=error,neutral_probe_grid=r['grid_job'])
+        if error>1e-7:
+            d['point']='review'
+        elif d['point']=='pending':
+            d['point']='compared'
 
 
 def induced_probes(items, rows):
@@ -366,6 +390,7 @@ def main():
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
     p.add_argument('--induced-probes',type=Path)
+    p.add_argument('--neutral-probes',type=Path)
     p.add_argument('--transfer-points',type=Path,action='append',default=[])
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
@@ -407,6 +432,8 @@ def main():
         annihilation_points(items,table(a.annihilation_points))
     for path in a.transfer_points:
         transfer_points(items,table(path))
+    if a.neutral_probes:
+        neutral_probes(items,table(a.neutral_probes))
     if a.induced_probes:
         induced_probes(items,table(a.induced_probes))
     for path in a.madfks:
