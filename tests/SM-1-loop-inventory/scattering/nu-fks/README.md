@@ -20,6 +20,15 @@ at the massive loop model, and `hosts` at the root containing one
 directory per HEPCAT integration with `inputs.json` and `rates.tsv`.
 Use a fresh numeric run identifier under the native directory.
 The physical channel indices differ from the native correction indices.
+
+Run `python3 -B tests/SM-1-loop-inventory/scattering/nu-fks/check_exports.py --build "$b"`
+to check the 918 distinct requests handled by the shared scattering launcher.
+It calls `hosts.py --export-only` to regenerate each project and verify
+the requested beams, outgoing labels and correction orders before starting
+expensive runs. It uses the same export command as a rate calculation.
+It creates no cross section or validation record. For one reaction, use
+`hosts.py --index 0 --build "$b" --project "$out" --export-only` with
+a fresh directory to keep the project and inspect `run_hosts.py`.
 Use the latter for the two muon examples below.
 
 ~~~sh

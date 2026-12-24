@@ -29,13 +29,17 @@ def main():
     group.add_argument('--partners',action='store_true',help='Use the 12 reactions with charged exchange')
     reactions=list(channels())
     p.add_argument('--index',required=True,type=int)
-    for key in ('project','records','build','madgraph','calchep','spinas'):
-        p.add_argument('--'+key,type=Path,required=True)
+    p.add_argument('--export-only',action='store_true',
+                   help='Inspect the public project without integrating or recording a rate')
+    for key in ('project','build','records','madgraph','calchep','spinas'):
+        p.add_argument('--'+key,type=Path,required=key in ('project','build'))
     p.add_argument('--points',type=int,default=128)
     p.add_argument('--iterations',type=int,default=4)
     p.add_argument('--radiation-samples',type=int,default=32)
     p.add_argument('--seed',type=int)
     a=p.parse_args()
+    if not a.export_only and not all((a.records,a.madgraph,a.calchep,a.spinas)):
+        p.error('Integration requires --records, --madgraph, --calchep and --spinas')
     if a.quarks or a.paired:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'quark-fks'))
         if a.paired:
@@ -132,6 +136,16 @@ def main():
     if (data['provider']!=provider or (not inverse and data['legs']!=list(reactions[a.index]))
             or kinds!=expected or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):
         raise ValueError('Wrong transfer, charge assignment or corrections')
+    if a.export_only:
+        if not (a.project/'run_hosts.py').is_file():
+            raise ValueError('Missing public host launcher')
+        if inverse:
+            sys.path.insert(0,str(ROOT/'csource/sm_loop_hosts'))
+            from boson_inverse import reorder
+            if reorder(data,[n,f,u,v])['legs'] != [n,f,u,v]:
+                raise ValueError('Wrong physical order for annihilation')
+        print('EXPORT_ONLY',a.index,n,f,'->',u,v)
+        return
     seed=a.seed if a.seed is not None else 19131+a.index
     subprocess.run([sys.executable,'-B',a.project/'run_hosts.py',*crossing,
                     '--build',a.build,'--models',models,'--spinas',a.spinas,
