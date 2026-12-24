@@ -37,6 +37,7 @@ class Annihilation(unittest.TestCase):
               for c in (-.6,-.2,.2,.6)]
         values=fresh()
         cov.direct_annihilation(values,rows)
+        self.assertEqual(values[cov.identity(req.name)]['point'],'compared')
         self.assertEqual(values[cov.identity(req.name)]['direct_annihilation_points'],4)
         for change in (dict(QED_code=211),dict(cosine=.6),dict(spinas_born=9.),
                        dict(process='A A -> e E'),dict(QCD_code=329)):

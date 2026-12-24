@@ -215,7 +215,8 @@ class Evidence(unittest.TestCase):
         items=item(name,'other crossing')
         cov.annihilation_points(items,[sample])
         rec=items[cov.identity(name)]
-        self.assertEqual((rec['point'],rec['integrated']),('compared','pending'))
+        self.assertEqual((rec['point'],rec['integrated']),('pending','pending'))
+        self.assertEqual(rec['point_notes'],cov.AWAITING_DIRECT)
 
     def test_recompute_native_confirmation(self):
         name='nl Nl -> A A'

@@ -104,10 +104,12 @@ python3 -B "$d/coverage_report.py" tests/results/scattering.tsv \
   --madfks "$inverse/comparison.tsv" --output tests/results/coverage.tsv
 ~~~
 
-For [annihilation to bosons](annihilation.md) the two-body comparison
-uses the CPT transform of the reverse MadLoop grid. The radiative points
-use the requested beams directly. The integrated comparison requires
-a separate native MadFKS calculation for the requested reaction.
+For [annihilation to bosons](annihilation.md) supply the reverse MadLoop
+grid transformed by CPT and the real radiation tests with the requested
+beams in `--annihilation-points`. Also pass `--annihilation-direct` once
+per reaction with its direct MadLoop grid. The point comparison stays
+pending until both checks are available. The integrated comparison
+requires a separate native MadFKS calculation with the requested beams.
 
 Supply only the inputs you have. Use the [inclusive](inclusive.md),
 [inverse](inverse.md), [current](current.md), [radiation](../README.md),

@@ -127,6 +127,9 @@ def inverse_points(items, rows):
         d.update(point='compared', fixed_spin_count=count, average_count=4, max_scaled_error=r['max_scaled_error'])
 
 
+AWAITING_DIRECT = 'Reverse CPT and real radiation passed. Awaiting direct MadLoop.'
+
+
 def annihilation_points(items, rows):
     # A CPT transformation relates the two-body terms to their reverse
     # grids. Radiation must have been evaluated with the actual beams.
@@ -154,8 +157,7 @@ def annihilation_points(items, rows):
         for field in ('max_virtual_over_born','max_real_relative','max_pole_over_born'):
             check(0<=float(r[field])<1e-7,'Failed annihilation comparison')
             d[field] = r[field]
-        d.update(point='compared',virtual_checks=angles,real_checks=real,
-                 point_notes='CPT of reverse MadLoop grid and direct MadGraph radiation')
+        d.update(virtual_checks=angles,real_checks=real,point_notes=AWAITING_DIRECT)
 
 
 def direct_annihilation(items, rows):
@@ -166,8 +168,8 @@ def direct_annihilation(items, rows):
     i = int(rows[0]['index'])
     legs = catalog()[i][2]
     d = items[key(legs)]
-    check(d.get('point_notes')=='CPT of reverse MadLoop grid and direct MadGraph radiation' and
-          d.get('point')=='compared' and len(rows)==d['virtual_checks'],require_rows)
+    check(d.get('point_notes')==AWAITING_DIRECT and
+          d.get('point')=='pending' and len(rows)==d['virtual_checks'],require_rows)
     seen=set()
     worst=0.
     for r in rows:
@@ -187,7 +189,7 @@ def direct_annihilation(items, rows):
                                                         rel_tol=1e-10,abs_tol=1e-18),
                   'Wrong direct residual')
             worst=max(worst,error)
-    d.update(direct_annihilation_points=len(seen),direct_annihilation_max=worst,
+    d.update(point='compared',direct_annihilation_points=len(seen),direct_annihilation_max=worst,
              point_notes='Direct MadLoop, reverse CPT, and real radiation')
     if worst>=1e-7:
         d.update(point='review',point_notes='Direct MadLoop needs review')
@@ -734,11 +736,6 @@ def main():
         annihilation_points(items,table(a.annihilation_points))
     for path in a.annihilation_direct:
         direct_annihilation(items,table(path))
-    if a.annihilation_direct or a.require_complete=='crossings':
-        for d in items.values():
-            if d.get('point_notes')=='CPT of reverse MadLoop grid and direct MadGraph radiation':
-                d['point']='pending'
-                d['point_notes']+='; awaiting direct virtual comparison'
     for path in a.quark_lepton_points:
         quark_lepton_points(items,table(path))
     for path in a.gluon_points:
