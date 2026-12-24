@@ -16,6 +16,7 @@ d=tests/SM-1-loop-inventory/scattering
 cmake --build "$b" --target hepcat-loop hepcat-sm-loop-inventory
 python3 -B "$d/test_inventory.py"
 python3 -B "$d/inventory.py" --build "$b" --check-guard > tests/results/scattering.tsv
+python3 -B "$d/host_routes.py" tests/results/scattering.tsv --build "$b" > tests/results/host-routes.tsv
 ~~~
 
 The [audit](inventory.py) asks the C++ inventory for the physical
@@ -34,10 +35,20 @@ use the momentum order in the export for both programs.
 
 These counts use the unflagged export. The `--check-guard` scan also
 records the `initial_pair` status after requesting `--require-crossing`.
-This adds 48 [inverse annihilation and charged current](inverse.md) reactions,
-bringing the direct exports to 339, with 1,194 still giving a different
-crossing. Runtime `--physical-order` choices for already generated
-infrared-finite hosts are separate from these direct exports.
+This selects the requested beams directly for 1,262 reactions (1,228
+with a tree and 34 without). For the remaining 271 nonzero reactions
+[host_routes.py](host_routes.py) regenerates the project and checks
+the physical ordering with the public host's reordering functions.
+
+To run a row, give `hepcat-loop` the four `all_incoming` labels, the
+`export_option` if present, and `--spinas` with a fresh output directory.
+Pass the `host_option` column, if populated, to that project's
+`run_hosts.py` along with the usual installation paths. For instance,
+`A Ne Z ne` uses `--physical-order A Ne Z Ne` on the generated host.
+The last two physical labels specify outgoing particles. In particular
+the outgoing antineutrino becomes a neutrino in the all-incoming request.
+Verify the reaction in the run log and `integration/inputs.json`.
+The [inverse fermion checks](inverse.md) give additional examples.
 
 The 20 unavailable reactions are the crossings of `A A A h`, `A h h h`,
 `A G G h` and the three neutrino pairs with two gluons. The exporter

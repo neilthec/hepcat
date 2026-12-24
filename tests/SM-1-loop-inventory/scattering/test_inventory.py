@@ -1,6 +1,8 @@
 """Regression checks for crossing identity and the distinction between points and hosts."""
 import unittest
 
+from host_routes import resolve, order
+
 from inventory import crossed, describe, key, scattering_requests
 
 
@@ -18,6 +20,29 @@ class Crossings(unittest.TestCase):
         self.assertEqual(crossed(ordered), ('W+', 'G', 'b', 'T'))
         self.assertEqual(crossed(crossed(ordered)), ordered)
         self.assertEqual(crossed(('e', 'E', 'W-', 'W+')), ('e', 'E', 'W+', 'W-'))
+
+    def test_public_routes(self):
+        request = dict(all_incoming='e E A A', process='e E -> A A',
+                       initial_pair='available', host_status='different-crossing')
+        route = resolve(request, None, None, None)
+        self.assertEqual(route['export_option'], '--require-crossing')
+        self.assertEqual(route['host_option'], '')
+        with self.assertRaisesRegex(ValueError, 'Physical label'):
+            resolve(dict(request, process='A A -> e E'), None, None, None)
+        control = dict(request, initial_pair='unavailable', host_status='unavailable', reason='')
+        with self.assertRaisesRegex(ValueError, 'Missing reason'):
+            resolve(control, None, None, None)
+
+    def test_physical_host_reordering(self):
+        data = dict(legs=['A', 'A', 'e', 'E'], provider='boson_pair', incoming_count=2,
+                    masses=[0, 0, .00051, .00051], status='available',
+                    radiation='massive subtraction', outgoing_charge_thirds=[0, 0, -3, 3])
+        self.assertEqual(order(data, ['e','E','A','A'])['legs'], ['e','E','A','A'])
+        with self.assertRaises(ValueError):
+            order(data, ['A','E','A','E'])
+        finite = dict(legs=['G','G','Z','h'], provider='gluon_fusion', incoming_count=2,
+                      status='available', weight='loop squared', masses=[0, 0, 91, 125])
+        self.assertEqual(order(finite, ['Z','h','G','G'])['masses'], [91,125,0,0])
 
     def test_beam_order_and_inverse(self):
         result = list(scattering_requests(self.families, self.rows))
