@@ -1,0 +1,123 @@
+# Finite two-body scattering at one loop
+
+This check uses the physical crossing printed by each model-1 export.
+It covers the following **targets**. A row passes only after the numerical
+comparisons in [the audit](audit.py) succeed.
+
+| Observable | Number of targets | Independent comparison |
+|---|---:|---|
+| Loop square with no Born contribution | 34 | MadLoop at 24 angles, angular quadrature and a separate native MadEvent survey |
+| Born plus finite virtual interference | 15 | MadLoop at 24 angles and angular quadrature |
+| Vanishing physical projection | 6 | Generated SPINAS client and MadLoop at the same energy |
+
+The six nulls are three charge-reversal cancellations and three gluon
+pairs producing massless neutrino pairs. They have no integration survey.
+The gluon to neutrino result depends on the incident invariant only.
+Other crossings, real radiation, slicing and subtraction tests are separate.
+These 55 targets have no unresolved radiation to integrate at the order
+tested. A loop-induced square is the leading rate, and its next order
+would require two-loop information. No number in this test is a native
+MadFKS radiation integral.
+
+## Measurement and comparison
+
+Both HEPCAT integrations use the generated `run_hosts.py` without any
+edits or injected event weights. The hosts are CalcHEP and MadEvent.
+Both call the same SPINAS amplitude. After integration we call the compiled
+weight at the Gauss-Legendre nodes to compare it before phase-space
+integration, including its identical-daughter divisor. Each physical
+incoming spin and color is averaged in the scattering weight.
+
+Use model 1 with diagonal mixing, all charged masses, on-shell couplings,
+zero widths, no parton densities, 500 GeV center-of-mass energy and
+$|\cos\theta|<0.8$. The scale is $M_Z$. Each host requests 64 proposals
+per iteration for four iterations, with seed $16801+i$ for index $i$.
+MadEvent can change the actual proposal count. The separate native
+MadEvent launch requests 40 proposals for three iterations per survey
+channel, with seed $23711+i$. These are validation runs. Quote the
+reported errors and actual call counts alongside rates.
+
+[The MadLoop grid](reference.py) regenerates MG5_aMC 3.8.1 exports in
+fresh directories, using the validation drivers under `tests/checks`.
+The driver reads the model inputs independently of the weights. It uses
+the same matching prescriptions as the [fixed-point checks](../four-point.tsv),
+including the external shell and logarithm precision corrections and the
+independent massive on-shell counterterms where required. The native
+MadEvent survey calls [the standard native driver](../../../csource/sm_loop_hosts/native_mg.py)
+with its automatic stability rescue. It receives the process and
+parameters from the export. Neither reference calls the SPINAS library.
+
+For the grid, let $W$ be the spin and color average, including $1/2$
+for identical daughters. At each angle it is either the loop square or
+the sum of the Born square and twice the real part of the interference.
+For quadrature weights $w_j$ on the accepted interval and momenta in GeV,
+
+$$
+\sigma = \frac{389379338\,\mathrm{pb}\,\mathrm{GeV}^2}{32\pi s}
+    \frac{|\mathbf p_3|}{|\mathbf p_1|}\sum_j w_j W(z_j).
+$$
+
+The 8-node integral checks the 16-node result. The difference is a
+convergence diagnostic without a statistical interpretation. The audit
+flags differences larger than the smaller sampling error of the two
+HEPCAT integrations. It checks the flux factor independently and reports
+each difference from the 16-node integral in units of that survey's
+sampling error. Between two independent surveys it uses their errors in
+quadrature. Four sampling errors trigger review. Pointwise differences
+above $10^{-7}$ relative also trigger review. Only the six nulls have
+an absolute check of $2\times10^{-30}$ on the averaged square.
+
+## Reproduction
+
+Follow the [binary128 build](../../../Documentation/Source/SM-one-loop-catalog.md#build-and-inspect)
+and [host prerequisites](../../../Documentation/Source/SM-loop-hosts.md).
+Set the absolute paths `BUILD`, `SP`, `CH`, `MG` and `UFO` to the build
+containing `hepcat-loop`, SPINAS, compiled CalcHEP 3.9.2, MG5_aMC 3.8.1
+and the extracted massive `loop_qcd_qed_sm` UFO. Export all five variables.
+Use Python 3.10 with NumPy, mpmath and SymPy, GNU Fortran with real kind
+16, and a C++17 compiler. From the repository root, run
+
+```bash
+d=tests/SM-1-loop-inventory/finite-scattering
+out=$PWD/tests/results/finite-scattering
+python3 -B "$d/sector.py"
+python3 -B "$d/test_finite.py"
+i=4
+bash "$d/run.sh" host "$i" "$out" 1
+bash "$d/run.sh" ml "$i" "$out" 1
+bash "$d/run.sh" me "$i" "$out" 1
+python3 -B "$d/audit.py" "$out" --out "$out/report"
+```
+
+Index 4 is photon fusion to a Higgs pair. The two host commands it
+launches are equivalent to the following in a fresh export directory.
+
+```bash
+"$BUILD/hepcat-loop" models A A h h --spinas "$out/example"
+python3 -B "$out/example/run_hosts.py" --build "$BUILD" --models "$PWD/models" \
+    --spinas "$SP" --calchep "$CH" --madgraph "$MG" --points 64 \
+    --iterations 4 --seed 16805 --cut 0.8 --roots 500
+```
+
+To distribute the full check, use these independent array ranges.
+
+| First argument to `run.sh` | Indices |
+|---|---|
+| `host` | 0 to 48 |
+| `ml` | 0 to 54 |
+| `me` | 0 to 7, 9, 11, 13 to 33, 40 to 42 |
+| `zero` | 49 to 54 |
+
+Use a fresh integer run number for each retry of a given index and
+task. The highest run number takes precedence even if unfinished.
+Pass `--require-complete` to the final audit to require all 49 integrated
+comparisons and all six null checks. The two output files are
+`integrals.tsv` and `points.tsv`. Missing compact records leave a
+missing status. A successful program exit by a single integration
+or a structural test does not establish amplitude agreement.
+
+For any larger discrepancy use a separate survey, for example
+`bash "$d/run.sh" confirm 4 "$out" 1`. This requests 200 proposals
+over four iterations with seed $6711+i$ using the same native driver.
+The audit keeps the original estimate and any review flags in place.
+It lists the new estimate and pulls in separate columns.
