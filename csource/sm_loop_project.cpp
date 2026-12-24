@@ -191,6 +191,7 @@ const std::map<std::string, shared_client> shared_clients = {
     {"neutralboson", {"neutral-boson",clients::neutral_boson}},
     {"neutralelastic",{"neutral-elastic",clients::neutral_elastic}},
     {"neutralpair",  {"neutral-pair",clients::neutral_pair}},
+    {"neutraltransfer", {"neutral-transfer",clients::neutral_transfer}},
     {"semileptonic", {"semileptonic-current",clients::semileptonic_current}}
 };
 

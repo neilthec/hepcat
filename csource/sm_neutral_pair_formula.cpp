@@ -1,4 +1,5 @@
-#include "sm_pair_ordered.hpp"
+#include "sm_pair_ordered_spin.hpp"
+#include "sm_open_line.hpp"
 #include "sm_neutral_pair.hpp"
 #include "sm_pair_vertex_projection.hpp"
 #include "sm_pair_weak_inputs.hpp"
@@ -39,5 +40,37 @@ neutral_pair_expression pair_detail::pairing::neutral() const {
                  photon_detail::attach_moments(a,sew_pair_vertex(),p.second_moments,k.m,s);
     const auto total=a.add({validation_detail::import_expression(a,w.loop),g.get(a)});
     return {std::move(w.born),expr(g.get(a)),std::move(w.loop),expr(total)};
+}
+neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::string& beam,
+        const std::string& field,std::array<int,4> h) {
+    using namespace pair_detail;
+    using S=photon_detail::scalar;
+    const auto& nu=sm.particle(beam);
+    const auto& f=sm.particle(field);
+    if (sm.is_feynman() || sm.has_sewing_flags() ||
+        nu.spin2!=1 || nu.color!=1 || nu.mass!="0" || f.spin2!=1 || f.mass=="0" ||
+        (f.color!=1 && f.color!=3) || has_exchange_pairing(sm,nu,f))
+        throw std::invalid_argument("Expected one massless neutral and one massive current without exchange");
+    for (int j:h) if (j!=1 && j!=-1)
+        throw std::invalid_argument("Expected twice-helicities +1 or -1");
+    Algebra a(&sm.algebra());
+    auto expr=[&](Id id){return amp_expression(a,id,{"0",f.mass,"0",f.mass});};
+    const auto zero=expr(a.integer(0));
+    if (h[0]!=(beam==nu.name?-1:1) || h[2]!=h[0]) return {zero,zero,zero,zero,zero};
+    const pairing channel{sm,nu.name,f.name,h,true,true,field==f.name};
+    const ordered_spin lines(channel,a);
+    const auto& k=lines.k;
+    const auto p=lines.spin.vertices();
+    const auto weak=channel.weak();
+    const auto v=validation_detail::import_expression(a,weak.loop);
+    const auto b=p.tree.get(a);
+    if (b!=validation_detail::import_expression(a,weak.born))
+        throw std::logic_error("Weak and photonic transfer projections disagree");
+    const S pi(a,a.atom("Pi"));
+    const auto dressing=photon_detail::attach_moments(a,sew_pair_vertex(),p.second_moments,k.m,k.s);
+    const auto photon=(k.final_charge*k.final_charge*dressing/(16*pi*pi)).get(a);
+    const auto strong=f.color==3?expr(a.mul({dressing.get(a),validation_detail::import_expression(a,
+        sew_open_line(sm,f.name,"Z",fermion_sector::qcd).loop_factor)})):zero;
+    return {expr(b),expr(photon),expr(v),expr(a.add({v,photon})),strong};
 }
 } // namespace hepcat::sm_loop

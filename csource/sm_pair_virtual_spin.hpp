@@ -164,7 +164,11 @@ template<class T> struct virtual_spin {
         return e==exchange::photon?T(0):e==exchange::weak?k.mz2:k.mh2;
     }
     T transfer(bool crossed) const {
-        if (spacelike_pair) return (crossed!=reverse_second)?incident_s:-2*ki*kf*(1+z);
+        if (spacelike_pair) {
+            if (crossed!=reverse_second) return incident_s;
+            const T dm=k.m*k.m-k.beam_mass*k.beam_mass;
+            return dm*dm/incident_s-2*ki*kf*(1+z);
+        }
         if constexpr (std::is_floating_point_v<T>) {
             // Rationalize the small transfer at a forward or backward end.
             const T a=k.beam_mass*k.beam_mass,b=k.m*k.m,B=2*ki*kf;

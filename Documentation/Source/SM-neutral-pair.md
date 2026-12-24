@@ -321,3 +321,47 @@ line when present.
 
 [Independent checks](../../tests/SM-1-loop-inventory/scattering/neutrino-final.md)
 use charged beams directly in the signed reference, MadLoop and MadFKS.
+
+## Elastic scattering of a neutrino on a charged fermion
+
+Choose the beams in the first two slots. Cross the final particles to
+the all-incoming convention. For example, to scatter a muon on an
+electron neutrino, use the ordinary particle-list constructor.
+
+~~~sh
+b=tests/results/sm-ir
+out=tests/results/ne-muon
+"$b/hepcat-loop" models ne m Ne M --require-crossing --list --spinas "$out"
+python3 "$out/run_spinas.py" --models models --build "$b" --spinas "$SP"
+python3 "$out/run_hosts.py" --models models --build "$b" --spinas "$SP" \
+  --calchep "$CH" --madgraph "$MG" --roots 500 --cut .8 --radiation-fraction .04
+~~~
+
+The exported order is neutrino first. The polar angle is that of
+the scattered neutrino. With partner mass $m$ the momentum magnitude
+is $(s-m^2)/(2\sqrt{s})$. The two-body transfer is spacelike,
+$t=-(s-m^2)^2(1-\cos\theta)/(2s)$. The other two-body invariant is
+$u=2m^2-s-t$. HEPCAT contracts the physical spinors in this frame
+before attaching the loop integrals. Specifying antiparticle names
+reverses the corresponding current. Keep the quark masses from model 1.
+
+For one spin assignment use
+
+~~~cpp
+auto x = hepcat::sm_loop::sew_neutral_transfer(sm, "ne", "m", {-1,-1,-1,-1});
+auto tex = x.loop.latex_compact();
+auto wl = x.loop.mathematica();
+~~~
+
+The four doubled helicities follow the physical order. The field
+`loop` contains the complete electroweak correction. For a quark the
+separate `gluon` field gives the QCD correction. The host sums the
+two interferences and includes the real emission with the same energy
+cut. There is one allowed neutrino helicity and an average over the
+two incident charged spins. A final color sum cancels the incident
+color average.
+
+The [point checks](../../tests/SM-1-loop-inventory/scattering/nu-transfer/README.md)
+and [native integration](../../tests/SM-1-loop-inventory/scattering/nu-fks/README.md)
+use independent references. They cover distinct weak doublets. The
+reference grids are unnecessary for building or running either host.

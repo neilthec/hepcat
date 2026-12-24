@@ -1,6 +1,7 @@
 #pragma once
 #include "sm_pair_nlo.hpp"
 #include <filesystem>
+#include <memory>
 
 namespace hepcat::sm_loop {
 
@@ -12,6 +13,36 @@ namespace hepcat::sm_loop {
 using neutral_pair_expression=pair_nlo_expression;
 neutral_pair_expression sew_neutral_pair(const model&,const std::string& beam,
                                          const std::string& field,std::array<int,4> helicity);
+
+// Physical order nu,f,nu,f. Both names specify physical particles or
+// antiparticles independently. No annihilation or charged
+// exchange may be present. The gluon contribution is zero for leptons.
+struct neutral_transfer_expression {
+    amp_expression born,photonic,weak,loop,gluon;
+};
+neutral_transfer_expression sew_neutral_transfer(const model&,const std::string& beam,
+    const std::string& field,std::array<int,4> helicity);
+
+struct neutral_transfer_result {
+    struct spin {
+        long double born{};
+        ct_value ew{},strong{};
+    };
+    // Four physical helicities in (--,-+,+-,++) order for the massive
+    // particle, incident spin first. The neutrino has a single helicity.
+    std::array<spin,4> amplitudes{};
+    long double born{};
+    ct_value ew{},strong{}; // spin and color averaged interferences
+};
+
+class neutral_transfer {
+    struct data;
+    std::shared_ptr<const data> p;
+public:
+    neutral_transfer(const model&,const std::string& beam,const std::string& field,
+                     ew_inputs);
+    neutral_transfer_result evaluate(long double s,long double cosine) const;
+};
 
 struct neutral_pair_result {
     struct spin {

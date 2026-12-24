@@ -103,6 +103,14 @@ if(NOT neutrinos MATCHES "LoopPairD" OR NOT current MATCHES "\"e\", *\"E\", *\"n
 endif()
 
 # One particle from each pair is a different physical channel.
+check_run(scattering "${CLI}" "${MODELS}" Ne U ne u --require-crossing
+    --list --spinas "${out}/scattering")
+file(READ "${out}/scattering/integration.json" transfer)
+if(NOT transfer MATCHES "neutral_transfer" OR NOT transfer MATCHES "Ne.*U.*Ne.*U" OR
+   NOT transfer MATCHES "real_gluon[^a-z]*true")
+    message(FATAL_ERROR "Missing neutrino scattering or gluon radiation")
+endif()
+
 execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"
     RESULT_VARIABLE status)
 if(status EQUAL 0 OR EXISTS "${out}/wrong")

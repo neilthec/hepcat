@@ -286,6 +286,17 @@ struct family {
         if (a != b && a->color == b->color && b->mass != "0" &&
             (beams == labels{b->name, b->antiname} || beams == labels{b->antiname, b->name}))
             std::swap(a,b);
+        if (a->mass=="0" && b->mass!="0" && up(*a).name!=up(*b).name && beams.size()==2) {
+            const bool first=sm.particle(beams.front()).name==a->name;
+            const auto& n=beams[first?0:1];
+            const auto& f=beams[first?1:0];
+            if (sm.particle(n).name==a->name && sm.particle(f).name==b->name) {
+                const auto sign=n==a->name?"-":"+";
+                const auto base="neutraltransfer."+n+"."+f+"."+sign+"-"+sign+"-.";
+                return {{n,f,sm.antiparticle(n),sm.antiparticle(f)},{base+"ew"},
+                        b->color==3?labels{base+"qcd"}:labels{}};
+            }
+        }
         const labels order{a->name, a->antiname, b->antiname, b->name};
         const auto pair = a->name + "." + b->name + ".-+-+";
         if (a->color == 3) {

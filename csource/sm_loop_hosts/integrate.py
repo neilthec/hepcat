@@ -28,7 +28,7 @@ def build(args, project, data):
     if target not in {'four_gluon', 'boson_pair', 'charged_boson', 'leptonic_current', 'semileptonic_current',
                       'elastic_pair', 'quark_pair', 'gluon_quark', 'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
                       'gluon_fusion', 'neutral_boson', 'neutrino_boson', 'gluon_current',
-                      'neutral', 'charged', 'pair_closed', 'neutral_pair', 'exchange_pair'}:
+                      'neutral', 'charged', 'pair_closed', 'neutral_pair', 'neutral_transfer', 'exchange_pair'}:
         raise ValueError('No host for this SPINAS project')
     core = target if target in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral', 'charged'} else 'pair'
     dst = args.output/'provider'

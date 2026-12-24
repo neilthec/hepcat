@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Run the exported neutral-transfer SPINAS client, CalcHEP and MadEvent."""
+import argparse
+import csv
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from transfer_channels import channels
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    reactions=list(channels())
+    p.add_argument('--index',required=True,type=int,choices=range(len(reactions)))
+    for key in ('project','records','build','madgraph','calchep','spinas'):
+        p.add_argument('--'+key,type=Path,required=True)
+    p.add_argument('--points',type=int,default=128)
+    p.add_argument('--iterations',type=int,default=4)
+    p.add_argument('--radiation-samples',type=int,default=32)
+    p.add_argument('--seed',type=int)
+    a=p.parse_args()
+    n,f,_,_=reactions[a.index]
+    def reverse(x):
+        return x[0].swapcase()+x[1:]
+    incoming=[n,f,reverse(n),reverse(f)]
+    models=ROOT/'models'
+    subprocess.run([a.build/'hepcat-loop',models,*incoming,'--require-crossing',
+                    '--list','--spinas',a.project],check=True)
+    data=json.loads((a.project/'integration.json').read_text())
+    with (a.project/'process.tsv').open() as stream:
+        rows=list(csv.DictReader(stream,delimiter='\t'))
+    expected={'ew','qcd'} if data['real_gluon'] else {'ew'}
+    if (data['provider']!='neutral_transfer' or data['legs']!=list(reactions[a.index])
+            or {r['selector'].split('.')[-1] for r in rows}!=expected
+            or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):
+        raise ValueError('Wrong transfer, charge assignment or corrections')
+    seed=a.seed if a.seed is not None else 19131+a.index
+    subprocess.run([sys.executable,'-B',a.project/'run_hosts.py',
+                    '--build',a.build,'--models',models,'--spinas',a.spinas,
+                    '--calchep',a.calchep,'--madgraph',a.madgraph,
+                    '--points',str(a.points),'--iterations',str(a.iterations),
+                    '--seed',str(seed),'--radiation-samples',str(a.radiation_samples)],check=True)
+    dest=a.records/str(a.index)
+    dest.mkdir(parents=True,exist_ok=False)
+    for name in ('inputs.json','rates.tsv','components.tsv'):
+        shutil.copy2(a.project/'integration'/name,dest/name)
+    shutil.copy2(a.project/'process.tsv',dest)
+
+
+if __name__=='__main__':
+    main()

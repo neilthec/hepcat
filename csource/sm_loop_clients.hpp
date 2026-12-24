@@ -20,6 +20,7 @@ void four_gluon(const model&, const std::filesystem::path&);
 void gluon_lepton(const model&, const std::filesystem::path&);
 void pair_gluon(const model&, const std::filesystem::path&);
 void neutral_pair(const model&, const std::filesystem::path&);
+void neutral_transfer(const model&,const std::filesystem::path&);
 void exchange_pair(const model&, const std::filesystem::path&);
 void quark_pair(const std::filesystem::path& output,
                 const std::string& beam,const std::string& field,quark_channel channel);

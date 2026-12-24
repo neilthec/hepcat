@@ -158,6 +158,24 @@ def annihilation_points(items, rows):
                  point_notes='CPT of reverse MadLoop grid and direct MadGraph radiation')
 
 
+def transfer_points(items, rows):
+    for r in rows:
+        k=identity(r['process'])
+        d=items[k]
+        check(d['category']=='other crossing' and d['point']=='pending',
+              'Repeated or primary neutrino transfer')
+        n,f,to,n2,f2=r['process'].split()
+        check(n.lower() in ('ne','nm','nl') and f.lower() in tuple('emludscbt') and
+              to=='->' and (n,f)==(n2,f2) and k[0]==k[1], 'Wrong transfer reaction')
+        signed=16 if n.islower() else 0
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==16 and
+              int(r['average_count'])==4 and int(r['signed_count'])==signed and
+              0<=float(r['max_scaled_error'])<1e-8,'Missing neutrino transfer evidence')
+        d.update(point='compared',fixed_spin_count=16,average_count=4,signed_count=signed,
+                 max_scaled_error=r['max_scaled_error'],
+                 point_notes='MadLoop and signed amplitudes' if signed else 'Direct MadLoop')
+
+
 def rates(d, r, left, right):
     for source,label in ((left,'CH'), (right,'ME')):
         val = r.get(source+'_pb')
@@ -318,6 +336,7 @@ def main():
     p.add_argument('--finite',type=Path)
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
+    p.add_argument('--transfer-points',type=Path,action='append',default=[])
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
     p.add_argument('--madfks-repeat',type=Path,action='append',default=[])
@@ -356,6 +375,8 @@ def main():
         inverse_points(items,table(path))
     if a.annihilation_points:
         annihilation_points(items,table(a.annihilation_points))
+    for path in a.transfer_points:
+        transfer_points(items,table(path))
     for path in a.madfks:
         add_fks(items,table(path))
     for path in a.madfks_repeat:

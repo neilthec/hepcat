@@ -144,6 +144,20 @@ class Evidence(unittest.TestCase):
         self.assertEqual((rec['native_pb'],rec['confirm_pb']),('.5','1'))
         self.assertEqual(rec['integrated'],'compared')
 
+    def test_require_both_transfer_beams_and_spins(self):
+        name='ne m -> ne m'
+        row=dict(process=name,status='compared',fixed_spin_count=16,average_count=4,
+                 signed_count=16,max_scaled_error=2e-15)
+        for change in [dict(average_count=3),dict(signed_count=0),dict(fixed_spin_count=15),
+                       dict(process='ne M -> ne m'),dict(max_scaled_error=1e-6)]:
+            with self.assertRaises(ValueError):
+                cov.transfer_points(item(change.get("process",name),'other crossing'),[dict(row,**change)])
+        rows=item(name,'other crossing')
+        cov.transfer_points(rows,[row])
+        self.assertEqual(rows[cov.identity(name)]['integrated'],'pending')
+        with self.assertRaises(ValueError):
+            cov.transfer_points(rows,[row])
+
     def test_zero_has_no_rate(self):
         name='A A -> A h'
         probe=dict(process=name,status='ZERO_CHECK',max_square_diff='1e-37')

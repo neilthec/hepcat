@@ -144,6 +144,83 @@ void write_neutral_pair_spinas(const model& sm,const std::filesystem::path& outp
     clients::neutral_pair(sm,output);
 }
 
+void clients::neutral_transfer(const model&,const std::filesystem::path& output) {
+    linked::file(output/"neutral_transfer.hpp")<<R"cpp(#pragma once
+#include "model.hpp"
+#include "sm_neutral_pair.hpp"
+#include "sm_symbolic_inputs.hpp"
+#include <spinas.h>
+#include <optional>
+#include <stdexcept>
+
+namespace neutral_transfer_project {
+class process final : public spinas::process {
+    hepcat::sm_loop::neutral_transfer kernel_;
+    std::optional<hepcat::sm_loop::neutral_transfer_result> point_;
+    ldouble mass_;
+    int helicity_;
+public:
+    process(const hepcat::model& sm,const std::string& beam,const std::string& field,
+            hepcat::sm_loop::ew_inputs in)
+        :kernel_(sm,beam,field,in),
+         mass_(hepcat::sm_loop::symbolic::bindings(sm,in).at(sm.particle(field).mass)),
+         helicity_(sm.particle(beam).name==beam?-1:1) {}
+    process(const hepcat::model& sm,const std::string& beam,const std::string& field)
+        :process(sm,beam,field,hepcat::sm_loop::model_ew_inputs(sm)) {}
+    void set_kinematics(ldouble s,ldouble z) {
+        point_.reset();
+        point_=kernel_.evaluate(s,z);
+    }
+    void set_momenta(const ldouble a[],const ldouble b[],const ldouble q[],const ldouble r[]) override {
+        point_.reset();
+        for (auto v:{a,b,q,r}) if (!(v[0]>0)) throw std::invalid_argument("Nonpositive energy");
+        for (unsigned i=0;i<4;++i)
+            if (!(std::abs(a[i]+b[i]-q[i]-r[i])<=1.e-10L*(a[0]+b[0])))
+                throw std::invalid_argument("Momentum mismatch");
+        const spinas::particle p1(a,0),p2(b,mass_),p3(q,0),p4(r,mass_);
+        const auto k=2*p1.dot(p2),s=k+mass_*mass_;
+        if (!(k>0)) throw std::invalid_argument("Scattering at threshold");
+        set_kinematics(s,1-4*s*p1.dot(p3)/(k*k));
+    }
+    const auto& result() const {
+        if (!point_) throw std::logic_error("Set the kinematics first");
+        return *point_;
+    }
+    hepcat::sm_loop::neutral_transfer_result::spin amp(std::array<int,4> h) const {
+        for (int x:h) if (x!=1 && x!=-1) throw std::invalid_argument("Invalid helicity");
+        if (h[0]!=helicity_ || h[2]!=helicity_) return {};
+        return result().amplitudes[2*(h[1]>0)+(h[3]>0)];
+    }
+    ldouble amp2() const {return result().born;}
+};
+}
+)cpp";
+    linked::file(output/"run.cpp")<<R"cpp(#include "neutral_transfer.hpp"
+#include <iomanip>
+#include <iostream>
+
+int main(int argc,char** argv) try {
+    if (argc!=6) throw std::invalid_argument("Usage: pair-run models neutrino partner energy_GeV cosine");
+    const hepcat::model sm(argv[1],1,"SM",4);
+    const ldouble e=std::stold(argv[4]);
+    if (!(e>0)) throw std::invalid_argument("Expected positive energy");
+    neutral_transfer_project::process p(sm,argv[2],argv[3]);
+    p.set_kinematics(e*e,std::stold(argv[5]));
+    const auto& v=p.result();
+    std::cout<<std::setprecision(16)<<argv[2]<<" "<<argv[3]<<" -> "<<argv[2]<<" "<<argv[3]<<"\n"
+             <<"Born square              "<<p.amp2()<<"\n"
+             <<"Electroweak interference "<<v.ew.finite<<"    single IR pole "<<v.ew.ir<<"\n"
+             <<"Strong interference      "<<v.strong.finite<<"    single IR pole "<<v.strong.ir<<"\n"
+             <<"Use run_hosts.py to include radiation and integrate the cross section.\n";
+} catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
+)cpp";
+    linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)
+    message(FATAL_ERROR "Set HEPCAT_BUILD to the matching one-loop build")
+endif()
+set(pair_loop_definition PAIR_NEUTRAL)
+)cmake"<<pair_build::link_nlo;
+}
+
 void clients::neutral_pair(const model& sm,const std::filesystem::path& output) {
     scattering(sm,output,false);
     project(output,false);

@@ -139,19 +139,24 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
         const auto x=sew_elastic_pair(table,beam,h);
         return {kind=="born"?x.born:kind=="direct"?x.direct:kind=="exchange"?x.exchange:x.loop,true};
     }
-    if (field=="semileptonic" || field=="leptonic" || field=="gluonpair" || field=="neutralpair" || field=="exchangepair") {
+    if (field=="neutraltransfer" || field=="semileptonic" || field=="leptonic" || field=="gluonpair" || field=="neutralpair" || field=="exchangepair") {
         std::istringstream source(part);
         std::string beam,q,spins,kind;
         if (!std::getline(source,beam,'.') || !std::getline(source,q,'.') ||
             !std::getline(source,spins,'.') || !std::getline(source,kind) ||
             spins.size()!=4 || spins.find_first_not_of("+-")!=spins.npos ||
             (kind!="loop" && kind!="born" &&
-             !(field=="semileptonic" && (kind=="ew" || kind=="qcd")) &&
+             !((field=="semileptonic" || field=="neutraltransfer") && (kind=="ew" || kind=="qcd")) &&
              !(field=="neutralpair" && (kind=="weak" || kind=="photonic")) &&
              !(field=="exchangepair" && (kind=="direct" || kind=="exchange"))))
             throw std::invalid_argument("Use semileptonic.e.t.-+-+.ew, leptonic.e.m.-+-+.loop, gluonpair.e.b.-+-+.loop, neutralpair.ne.t.-+-+.loop or exchangepair.ne.ne.-+-+.loop");
         std::array<int,4> helicity;
         for (int j=0;j<4;++j) helicity[j]=spins[j]=='+'?1:-1;
+        if (field=="neutraltransfer") {
+            const auto x=sew_neutral_transfer(table,beam,q,helicity);
+            if (kind=="loop") throw std::invalid_argument("Choose born, ew or qcd for neutraltransfer");
+            return {kind=="born"?x.born:kind=="qcd"?x.gluon:x.loop,true};
+        }
         if (field=="semileptonic") {
             const auto x=sew_semileptonic_current(table,beam,q,helicity);
             return {kind=="born"?x.born:kind=="ew"?x.ew:kind=="qcd"?x.qcd:x.loop,true};

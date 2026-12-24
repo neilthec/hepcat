@@ -1,0 +1,136 @@
+// With no reference directory, exercise physical CP, IR and scale relations.
+// Pass a directory with reference.csv, helicity.csv and averaged.csv for
+// the full independent two-energy and two-scale comparison.
+#include "sm_neutral_pair.hpp"
+#include "model.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <tuple>
+
+using namespace hepcat;
+using namespace hepcat::sm_loop;
+namespace {
+using R=long double;
+using values=std::array<R,5>;
+using key=std::tuple<std::string,std::string,R,R,R,int,int,int,int>;
+using grid=std::map<key,values>;
+void require(bool ok,const std::string& message) {
+    if (!ok) throw std::runtime_error(message);
+}
+grid read(const std::string& path,bool average) {
+    std::ifstream f(path);
+    std::string line;
+    std::getline(f,line);
+    require(line=="beam,field,energy,cosine,mu,"+std::string(average?"":"h1,h2,h3,h4,")+
+            "born,ir_re,ir_im,re,im","Wrong or missing grid "+path);
+    grid g;
+    while(std::getline(f,line)) {
+        std::replace(line.begin(),line.end(),',',' ');
+        std::istringstream row(line);
+        std::string n,q;
+        R e,z,mu;
+        int a=0,b=0,c=0,d=0;
+        require(bool(row>>n>>q>>e>>z>>mu) && std::isfinite(e+z+mu),"Invalid coordinates");
+        if (!average) require(bool(row>>a>>b>>c>>d),"Invalid spin labels");
+        values x{};
+        for (auto& r:x) require(bool(row>>r) && std::isfinite(r),"Invalid reference");
+        row>>std::ws;
+        require(row.eof() && g.emplace(key{n,q,e,z,mu,a,b,c,d},x).second,"Repeated or invalid row");
+    }
+    return g;
+}
+values pack(R b,const ct_value& v) {
+    return {b,v.ir.real(),v.ir.imag(),v.finite.real(),v.finite.imag()};
+}
+R difference(const values& x,const values& y,R scale) {
+    require(scale>0 && std::isfinite(scale),"Nonpositive normalization");
+    R worst=0;
+    for (int i=0;i<5;++i) {
+        require(std::isfinite(x[i]) && std::isfinite(y[i]),"Nonfinite value");
+        worst=std::max(worst,std::abs(x[i]-y[i])/scale);
+    }
+    return worst;
+}
+void controls(const model& sm) {
+    const auto in=model_ew_inputs(sm);
+    for (std::string f:{"M","m","u","T"}) {
+        const neutral_transfer p(sm,"ne",f,in),cp(sm,"Ne",sm.antiparticle(f),in);
+        auto higher=in;
+        higher.scale*=2;
+        const neutral_transfer q(sm,"ne",f,higher);
+        for (R z:{-.7L,.4L}) {
+            auto a=p.evaluate(250000,z),b=cp.evaluate(250000,z),c=q.evaluate(250000,z);
+            for (auto part:{&neutral_transfer_result::ew,&neutral_transfer_result::strong}) {
+                require(difference(pack(a.born,a.*part),pack(b.born,b.*part),a.born)<1e-8L,
+                        "CP disagreement "+f);
+                auto shifted=a.*part;
+                shifted.finite+=std::log(4.L)*shifted.ir;
+                require(difference(pack(a.born,shifted),pack(c.born,c.*part),a.born)<1e-8L,
+                        "Scale disagreement "+f);
+            }
+        }
+    }
+    bool refused=false;
+    try {neutral_transfer p(sm,"ne","e",in);}
+    catch(const std::invalid_argument&) {refused=true;}
+    require(refused,"Missing charged exchange was accepted");
+}
+}
+
+int main(int argc,char** argv) try {
+    require(argc==2 || argc==3,"Usage: test_sm_neutral_transfer models [grids]");
+    const model sm(argv[1],1,"SM",4);
+    if (argc==2) {
+        controls(sm);
+        std::cout<<"Neutral transfer controls passed\n";
+        return 0;
+    }
+    const std::string root=std::string(argv[2])+"/";
+    auto fixed=read(root+"helicity.csv",false);
+    auto signed_grid=read(root+"reference.csv",false);
+    const auto rates=read(root+"averaged.csv",true);
+    std::map<std::pair<std::string,std::string>,std::pair<std::set<int>,R>> cases;
+    for (const auto& [k,avg]:rates) {
+        auto [n,f,e,z,mu,a,b,c,d]=k;
+        auto& [samples,worst]=cases[{n,f}];
+        auto in=model_ew_inputs(sm);
+        const int h=sm.particle(n).name==n?-1:1;
+        const int choice=mu>1.5L*in.mz;
+        require(std::abs(mu-(1+choice)*in.mz)<1e-9L &&
+                ((e==500 && z==.4L) || (e==800 && z==-.27L)) &&
+                samples.insert(choice+2*(e==800)).second,"Unexpected sample");
+        in.scale=mu;
+        const auto x=neutral_transfer(sm,n,f,in).evaluate(e*e,z);
+        worst=std::max(worst,difference(pack(x.born,x.ew+x.strong),avg,avg[0]));
+        for (int i:{-1,1}) for (int j:{-1,1}) {
+            const auto& spin=x.amplitudes[2*(i>0)+(j>0)];
+            const auto v=spin.ew+spin.strong;
+            const key line{n,f,e,z,mu,h,i,h,j};
+            const auto sq=pack(spin.born*spin.born,(2*spin.born)*v);
+            worst=std::max(worst,difference(sq,fixed.at(line),avg[0]));
+            fixed.erase(line);
+            if (h<0) {
+                worst=std::max(worst,difference(pack(spin.born,v),signed_grid.at(line),std::sqrt(avg[0])));
+                signed_grid.erase(line);
+            }
+        }
+        require(worst<1e-8L,"Failed grid "+n+" "+f+" at "+std::to_string(double(e))+
+                " GeV, discrepancy "+std::to_string(double(worst)));
+    }
+    require(!cases.empty() && fixed.empty() && signed_grid.empty(),"Incomplete spin comparison");
+    std::cout<<"process\tstatus\tmax_scaled_error\tfixed_spin_count\taverage_count\tsigned_count\n";
+    for (const auto& [legs,outcome]:cases) {
+        const auto& [n,f]=legs;
+        require(outcome.first.size()==4,"Missing angle or scale");
+        std::cout<<n<<" "<<f<<" -> "<<n<<" "<<f<<"\tcompared\t"<<std::setprecision(16)
+                 <<outcome.second<<"\t16\t4\t"<<(sm.particle(n).name==n?16:0)<<"\n";
+    }
+} catch(const std::exception& e) {std::cerr<<e.what()<<"\n";return 1;}

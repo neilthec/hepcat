@@ -1,6 +1,8 @@
 #pragma once
 #include "host_virtual.hpp"
-#ifdef HC_QUARK_PAIR
+#ifdef HC_NEUTRAL_TRANSFER
+#include "neutral_transfer.hpp"
+#elif defined(HC_QUARK_PAIR)
 #include "quark_pair.hpp"
 #include "selection.hpp"
 #elif defined(HC_SEMILEPTONIC_CURRENT)
@@ -44,7 +46,9 @@ inline std::array<long double,6> quark_color_products(const quark_pair_result& e
 // The tree and virtual coefficients already include the spin and color
 // averages, the relative signs between pairings and any s/t interference.
 inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,long double z) {
-#if defined(HC_QUARK_PAIR)
+#if defined(HC_NEUTRAL_TRANSFER)
+    static neutral_transfer_project::process p(sm,hc_key,hc_last);
+#elif defined(HC_QUARK_PAIR)
     static quark_pair_project::process p(sm,quark_pair_project::beam,
         quark_pair_project::field,quark_pair_project::channel);
 #elif defined(HC_SEMILEPTONIC_CURRENT)
@@ -71,6 +75,11 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
     const auto& ew=terms[0];
     const auto strong=terms[1]+terms[2]+terms[3];
     v.color=quark_color_products(result);
+#elif defined(HC_NEUTRAL_TRANSFER)
+    const auto& ew=result.ew;
+    const auto& strong=result.strong;
+    // The colored line spans legs 2 and 4. Pair order 12,13,14,23,24,34.
+    if (sm.particle(hc_last).color==3) v.color[4]=-4.L/3*v.born;
 #elif defined(HC_SEMILEPTONIC_CURRENT)
     const auto& ew=result.ew;
     const auto& strong=result.qcd;
@@ -81,7 +90,7 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
 #endif
     v.ew_finite=ew.finite.real();
     v.ew_single=ew.ir.real();
-#if defined(HC_QUARK_PAIR) || defined(HC_SEMILEPTONIC_CURRENT)
+#if defined(HC_QUARK_PAIR) || defined(HC_SEMILEPTONIC_CURRENT) || defined(HC_NEUTRAL_TRANSFER)
     v.qcd_finite=strong.finite.real();
     v.qcd_single=strong.ir.real();
 #endif
