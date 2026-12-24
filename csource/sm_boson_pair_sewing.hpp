@@ -114,7 +114,7 @@ struct input {
             if (!(m==0)) current=current-(dot(current,K)/m)*K;
             return -triplet(X,Y,field,current)/(s-m);
         };
-        if (mode.column!=mode.row) return attach(mode.first);
+        if (mode.column!=mode.row) return attach(charged(mode.first)?mode.first:mode.second);
         return attach("Z")+attach("h")+attach("A.+");
     }
 };

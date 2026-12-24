@@ -90,7 +90,11 @@ inline host_virtual boson_virtual(const model& sm, long double roots, long doubl
         r.qcd_finite = qcd.finite.real();
         // On the final singlet (T3 + T4) B = 0, including W- beams
         // for which leg 3 is the antiquark.
+#ifdef HC_BOSON_TRANSFER
+        r.color[4] = -4.L/3 * r.born;
+#else
         r.color[5] = -4.L/3 * r.born;
+#endif
     }
 #endif
 #else

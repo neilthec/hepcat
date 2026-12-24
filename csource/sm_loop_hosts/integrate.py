@@ -24,7 +24,7 @@ def numbers(values):
 
 def build(args, project, data):
     """Link the emitted SPINAS project itself."""
-    target = 'quark_pair' if data['provider']=='weak_transfer' else data['provider']
+    target = {'weak_transfer':'quark_pair','boson_transfer':'boson_pair'}.get(data['provider'],data['provider'])
     if target not in {'four_gluon', 'boson_pair', 'charged_boson', 'leptonic_current', 'semileptonic_current',
                       'elastic_pair', 'quark_pair', 'gluon_quark', 'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
                       'gluon_fusion', 'neutral_boson', 'neutrino_boson', 'gluon_current',
@@ -35,6 +35,8 @@ def build(args, project, data):
     dst.mkdir()
     mapping = data.get('finite_order', data.get('boson_inverse', {}))
     source = mapping.get('source', data['legs'])
+    if data['provider']=='boson_transfer':
+        source = [source[0],source[2],source[1],source[3]]
     params = data['model']
     inputs = [params[k] for k in ('mz', 'mw', 'mh', 'alpha', 'alpha_s', 'scale')]
     (dst/'inputs.hpp').write_text(f"""
@@ -56,6 +58,9 @@ constexpr bool hc_born={int(data['weight'].startswith('Born'))};
     if data.get("inclusive_qcd"):
         with (dst/'inputs.hpp').open('a') as f:
             f.write("#define HC_INCLUSIVE_QCD\n")
+    if data['provider']=='boson_transfer':
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write('#define HC_BOSON_TRANSFER\n')
     if "nu_pair_sign" in mapping:
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"#define HC_NU_PAIR_TRANSFER {mapping['nu_pair_sign']}\n")
@@ -455,7 +460,7 @@ def main(project):
                 if leg=='G' and w>=1-(args.masses[1-i]/args.roots)**2:
                     p.error('Radiation veto must lie below the incident gluon energy')
             try:
-                if "boson_inverse" in data:
+                if "boson_inverse" in data or data["provider"]=="boson_transfer":
                     from boson_inverse import check_photon_cut
                     check_photon_cut(data,args.roots,w)
                 check_transfers(args.roots, args.cut, w, args.masses)

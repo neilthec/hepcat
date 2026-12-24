@@ -190,6 +190,51 @@ def transfer_points(items, rows):
                  point_notes='MadLoop and signed amplitudes' if signed else 'Direct MadLoop')
 
 
+def w_points(items,rows):
+    """Charged-boson virtual grids are independent of the real-emission survey."""
+    states={'A':2,'Z':3,'h':1,'W+':3,'W-':3}
+    for r in rows:
+        legs=r['process'].replace(' -> ',' ').split()
+        k=identity(r['process'])
+        d=items[k]
+        incoming=crossed(legs)
+        check(d['category']=='other crossing' and d['point']=='pending' and
+              all(f in states for f in legs) and 'W+' in incoming and
+              incoming.count('W+')==incoming.count('W-') and
+              set(legs[2:])!={'W+','W-'},
+              'Repeated or invalid charged-boson virtual grid')
+        spins=16*math.prod(states[f] for f in legs)
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==spins and
+              int(r['average_count'])==16 and 0<=float(r['max_scaled_error'])<2.e-8,
+              'Missing W-boson helicity evidence')
+        d.update(point='compared',fixed_spin_count=spins,average_count=16,virtual_checks=16,
+                 max_scaled_error=r['max_scaled_error'],
+                 point_notes='Direct MadLoop complex W interference, virtual only')
+
+
+def compton_points(items,rows):
+    count={'A':2,'Z':3,'h':1,'W+':3,'W-':3}
+    def spins(field):
+        return 1 if field.lower() in ('ne','nm','nl') else 2
+    for r in rows:
+        a,f,to,b,g=r['process'].split()
+        d=items[identity(r['process'])]
+        charged=a.startswith('W') or b.startswith('W')
+        fermions=tuple('emludscbt')+('ne','nm','nl')
+        check(a in count and b in count and f.lower() in fermions and g.lower() in fermions
+              and (charged or (f==g and spins(f)==2))
+              and to=='->' and d['category']=='other crossing' and d['point']=='pending',
+              'Repeated or invalid Compton grid')
+        # Four energy/scale settings. Only active neutrino helicities contribute.
+        required=4*count[a]*count[b]*spins(f)*spins(g)
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==required and
+              int(r['average_count'])==4 and 0<=float(r['max_scaled_error'])<1e-8,
+              'Missing Compton helicity evidence')
+        d.update(point='compared',fixed_spin_count=required,average_count=4,
+                 max_scaled_error=r['max_scaled_error'],
+                 point_notes='Direct MadLoop complex interference in the physical order')
+
+
 def rates(d, r, left, right):
     for source,label in ((left,'CH'), (right,'ME')):
         val = r.get(source+'_pb')
@@ -443,6 +488,8 @@ def main():
     for kind in ('null','beam','precision'):
         p.add_argument('--induced-'+kind+'-replay',type=Path)
     p.add_argument('--neutral-probes',type=Path)
+    p.add_argument('--compton-points',type=Path,action='append',default=[])
+    p.add_argument('--w-points',type=Path)
     p.add_argument('--transfer-points',type=Path,action='append',default=[])
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
@@ -482,8 +529,12 @@ def main():
         inverse_points(items,table(path))
     if a.annihilation_points:
         annihilation_points(items,table(a.annihilation_points))
+    for path in a.compton_points:
+        compton_points(items,table(path))
     for path in a.transfer_points:
         transfer_points(items,table(path))
+    if a.w_points:
+        w_points(items,table(a.w_points))
     if a.neutral_probes:
         neutral_probes(items,table(a.neutral_probes))
     if a.induced_probes:

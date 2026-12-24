@@ -68,7 +68,14 @@ int main(int argc, char** argv) try {
     reject([&] { construct_one_loop({"e","E"}, sm, requested); });
     require(construct_one_loop({"m","e","M","E"}, sm, requested).projections().front().incoming ==
             labels{"e","m","E","M"}, "Elastic scattering must keep both incident particles");
-    reject([&] { construct_one_loop({"A","e","A","E"}, sm, requested); });
+    const auto compton=construct_one_loop({"A","e","A","E"},sm,requested);
+    require(compton.projections().front().incoming==labels{"A","e","A","E"} &&
+            compton.projections().front().with_spin("x-t-")=="bosontransfer.A_A.e.x-t-.ew",
+            "Compton polarization or beam label");
+    require(construct_one_loop({"u","Z","U","A"},sm,requested).projections().at(0).incoming==
+            labels{"Z","u","A","U"},"Neutral boson transfer changed incident species");
+    require(construct_one_loop({"A","e","W+","Ne"},sm,requested).projections().at(0).incoming==
+            labels{"A","e","W+","Ne"},"Outgoing W changed charge");
     reject([&] { construct_one_loop({"h","A","A","A"}, sm, requested); });
     const auto weak=construct_one_loop({"b","ne","T","E"},sm,requested);
     require(weak.projections().at(0).incoming==labels{"ne","b","E","T"} &&

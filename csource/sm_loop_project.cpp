@@ -220,7 +220,7 @@ project route(const model& sm, const labels& legs, const labels& selectors) {
             write_cubic_zero_spinas(sm,{cubic_legs{x,y,z}},dir);
         }, {x,y,z}};
     }
-    if (kind == "bosonpair") {
+    if (kind == "bosonpair" || kind == "bosontransfer") {
         project p("boson-pair", [x,y](const auto& dir) {
             clients::boson_pair(dir,x,y,false);
         }, {x,y});

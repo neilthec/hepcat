@@ -29,6 +29,23 @@ class Evidence(unittest.TestCase):
         cov.add_fks(items,[dict(row,corrections="QCD+QED")])
         self.assertEqual(items[cov.identity(name)]["integrated"],"compared")
 
+    def test_w_points_require_physical_helicities_on_both_sides(self):
+        for name,spins in [('A W+ -> W+ Z',54),('W- W- -> W- W-',81),('W+ W- -> h h',9)]:
+            r=dict(process=name,fixed_spin_count=str(16*spins),average_count='16',
+                   status='compared',max_scaled_error='1e-9')
+            rows=item(name,'other crossing')
+            cov.w_points(rows,[r])
+            d=rows[cov.identity(name)]
+            self.assertEqual((d['point'],d['integrated']),('compared','pending'))
+            with self.assertRaises(ValueError):
+                cov.w_points(rows,[r])
+            for change in (dict(average_count='2'),dict(fixed_spin_count='4'),
+                           dict(max_scaled_error='nan'),dict(max_scaled_error='2e-8'),
+                           dict(process='A W+ -> W- Z'),dict(process='A Z -> W+ W-'),
+                           dict(process='A Z -> h h'),dict(status='pending')):
+                with self.subTest(name=name,change=change),self.assertRaises(ValueError):
+                    cov.w_points(item(change.get('process',name),'other crossing'),[dict(r,**change)])
+
     def test_inventory(self):
         counts = cov.Counter(group for name,group in cov.index().values())
         self.assertEqual(counts, dict(inclusive=45,radiation=197,zero=6,finite=49))
@@ -234,6 +251,22 @@ class Evidence(unittest.TestCase):
         rows=item(name,'other crossing')
         cov.transfer_points(rows,[r])
         self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+
+    def test_compton_requires_longitudinal_states_and_each_beam(self):
+        for name,spins in [('A e -> Z e',96),('h U -> h U',16),('Z t -> Z t',144),
+                           ('W+ e -> A ne',48), ('A ne -> W+ e',48),
+                           ('W- Ne -> W- Ne',36),('h d -> W- u',48)]:
+            r=dict(process=name,status='compared',fixed_spin_count=spins,average_count=4,
+                   max_scaled_error=1e-14)
+            for change in [dict(fixed_spin_count=spins-1),dict(average_count=0),
+                           dict(max_scaled_error='nan')]:
+                with self.assertRaises(ValueError):
+                    cov.compton_points(item(name,'other crossing'),[dict(r,**change)])
+            rows=item(name,'other crossing')
+            cov.compton_points(rows,[r])
+            self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+            with self.assertRaises(ValueError):
+                cov.compton_points(rows,[r])
 
     def test_weak_transfer_counts_the_physical_helicities_and_daughters(self):
         for name,spins,signed in [('ne m -> e nm',16,16),('ne b -> e t',32,32),

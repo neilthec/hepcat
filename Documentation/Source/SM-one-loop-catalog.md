@@ -106,6 +106,26 @@ integrators use the physical initial flux and the new outgoing masses.
 With this veto we integrate a signed fixed-order prediction. A veto
 far below the beam energy can give a large negative correction.
 
+For Compton scattering put the initial boson first, followed by the
+incoming fermion, the crossed final boson and the crossed final fermion.
+For example, to integrate $\gamma e^-\to\gamma e^-$ at 500 GeV,
+
+~~~sh
+out=tests/results/photon-electron
+"$b/hepcat-loop" models A e A E --require-crossing --list --spinas "$out"
+python3 "$out/run_hosts.py" --build "$b" --models models --spinas "$SP" \
+    --calchep "$CH" --madgraph "$MG" --roots 500 --cut .8 --radiation-fraction .04
+~~~
+
+The physical order in `integration.json` is `A e A e`. The scattering
+angle refers to the two bosons. The symbolic calculation forms both
+external spinors in the physical center-of-mass frame. The momentum
+through the neutral current is the difference of the two boson momenta.
+The generated SPINAS client's `amp` takes its four spin arguments in
+physical order. Compare the signed total and its sampling error with
+the [independent MadFKS run](../../tests/SM-1-loop-inventory/scattering/compton-fks/README.md)
+at the same energy, cuts and masses.
+
 For the earlier inverse muon annihilation example the C++ equivalent is
 `construct_one_loop({"m","M","E","e"}, sm, loop_order::initial_pair)`
 in namespace `hepcat`. This option requires a matching four-point host.

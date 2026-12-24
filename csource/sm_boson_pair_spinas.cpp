@@ -27,6 +27,8 @@ class common : public spinas::process {
     std::optional<Result> point_;
 protected:
     ldouble scale_,m1_,m2_,m3_,m4_,colors_;
+    bool transfer_=false;
+    unsigned beam_states_=0;
 public:
     common(const hepcat::model& sm,const std::string& pair,const std::string& field,ew_inputs in)
         :kernel_(sm,pair,field,in),scale_(in.scale),colors_(sm.particle(field).color) {
@@ -39,9 +41,12 @@ public:
                 algebra,algebra.parse(sm.particle(label).mass),params).real();
         };
         m1_=mass(mode.first);
-        m2_=mass(mode.second);
-        m3_=mass(mode.final3());
-        m4_=mass(mode.final4());
+        transfer_=mode.transfer;
+        m2_=mass(transfer_?mode.incident():mode.second);
+        m3_=mass(transfer_?mode.second:mode.final3());
+        m4_=mass(transfer_?mode.scattered():mode.final4());
+        if (transfer_)
+            beam_states_=boson_pair_detail::polarizations(mode.first).size()*(m2_==0?1:2);
     }
     common(const hepcat::model& sm,const std::string& pair,const std::string& field)
         :common(sm,pair,field,model_ew_inputs(sm)) {}
@@ -82,6 +87,7 @@ public:
         return *point_;
     }
     auto amp(int h1,int h2,int h3,int h4) const {
+        if (transfer_) return result().helicity(h1,h3,h2,h4);
         return result().helicity(h1,h2,h3,h4);
     }
 };
@@ -91,6 +97,7 @@ public:
     ldouble amp2() const {
         ldouble r=0;
         for (const auto& w:result().linear) r+=std::norm(w.second.ew.tree);
+        if (transfer_) return r/beam_states_;
         return 4*colors_*r/result().linear.size();
     }
     ct_value interference(bool strong=false) const {
@@ -101,6 +108,7 @@ public:
             x.tree=0;
             r=r+(2.L*std::conj(b))*x;
         }
+        if (transfer_) return (1.L/beam_states_)*r;
         return (4*colors_/result().linear.size())*r;
     }
 };
@@ -175,6 +183,8 @@ void clients::boson_pair(const std::filesystem::path& output,
         <<"using process="<<(octet?"gluon_quark_project":"boson_pair_project")<<"::process;\n"
         <<"inline constexpr auto incident=\""<<pair<<"\", field=\""<<field<<"\";\n}\n";
     linked::file(output/"boson_pair.hpp")<<client;
+    if (!octet && pair.find('_')!=pair.npos)
+        linked::file(output/"boson_transfer.hpp")<<"#pragma once\n#include \"boson_pair.hpp\"\n";
     if (octet) linked::file(output/"gluon_quark.hpp")<<"#pragma once\n#include \"boson_pair.hpp\"\n";
     linked::file(output/"run.cpp")<<example;
     linked::file(output/"CMakeLists.txt")<<pair_build::build<<R"cmake(if(NOT HEPCAT_BUILD)

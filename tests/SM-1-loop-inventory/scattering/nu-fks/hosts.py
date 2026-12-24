@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the exported neutral-transfer SPINAS client, CalcHEP and MadEvent."""
+"""Run the public export and both integration hosts for a physical crossing."""
 import argparse
 import csv
 import json
@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[4]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group()
+    group.add_argument('--compton-w',action='store_true',help='Physical charged-vector scattering on a fermion')
+    group.add_argument('--compton',action='store_true',help='Neutral boson scattering on charged matter')
     group.add_argument('--weak',action='store_true',help='Charge transfer between distinct doublets')
     group.add_argument('--paired',action='store_true',help='Use two quarks of the same doublet')
     group.add_argument('--quarks',action='store_true',help='Use distinct quark beams from different doublets')
@@ -59,10 +61,21 @@ def main():
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'weak-fks'))
         from weak_channels import channels as weak
         reactions=list(weak())
+    if a.compton or a.compton_w:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'compton-fks'))
+        if a.compton_w:
+            from w_channels import channels as compton
+        else:
+            from compton_channels import channels as compton
+        reactions=list(compton())
     if not 0<=a.index<len(reactions):
         p.error('Transfer index out of range')
     n,f,u,v=reactions[a.index]
     def reverse(x):
+        if x in ('A','Z','h','G'):
+            return x
+        if x in ('W+','W-'):
+            return 'W+' if x=='W-' else 'W-'
         return x[0].swapcase()+x[1:]
     incoming=[n,f,reverse(u),reverse(v)]
     models=ROOT/'models'
@@ -84,6 +97,9 @@ def main():
             expected.add('mixed.1')
         if n.lower() in 'udscbt':
             expected.add('mixed.8')
+    if a.compton or a.compton_w:
+        provider='boson_transfer'
+        expected={'ew','qcd'} if f.lower() in tuple('udscbt') else {'ew'}
     if (data['provider']!=provider or data['legs']!=list(reactions[a.index])
             or {r['selector'].split('.',4)[-1] for r in rows}!=expected
             or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):

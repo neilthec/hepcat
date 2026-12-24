@@ -1,4 +1,5 @@
 #include "sm_boson_pair_sewing.hpp"
+#include "sm_boson_transfer.hpp"
 
 namespace hepcat::sm_loop {
 static boson_pair_expression assemble(const model& sm,const std::string& pair,
@@ -10,6 +11,10 @@ static boson_pair_expression assemble(const model& sm,const std::string& pair,
         throw std::invalid_argument("Expected both physical fermion spin signs");
     Algebra a(&sm.algebra());
     input k{a,sm,mode,symbolic::inputs(sm,a)};
+    if (mode.transfer) {
+        if (yukawa) throw std::invalid_argument("Expected on-shell transfer inputs");
+        return transfer_projection(k,first,second,h3,h4,dynamic);
+    }
     k.set_spin(dynamic?k.read("LoopInputFermion"):S(h3>0),
                dynamic?k.read("LoopInputAntifermion"):S(h4>0));
     const auto m=k.mass(mode.first),n=k.mass(mode.second);

@@ -71,6 +71,18 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
     const auto end=what.find('.');
     const auto field=what.substr(0,end);
     const auto part=end==std::string::npos?"":what.substr(end+1);
+    if (field=="bosontransfer") {
+        std::istringstream source(part);
+        std::string pair,f,h,kind;
+        if (!std::getline(source,pair,'.') || !std::getline(source,f,'.') ||
+            !std::getline(source,h,'.') || !std::getline(source,kind) ||
+            pair.find('_')==pair.npos || h.size()!=4 ||
+            (h[1]!='+' && h[1]!='-') || (h[3]!='+' && h[3]!='-') ||
+            (kind!="ew" && kind!="tree" && kind!="qcd"))
+            throw std::invalid_argument("Use bosontransfer.A_A.e.x-t-.ew");
+        const auto x=sew_boson_pair(table,pair,f,h[0],h[2],h[1]=='+'?1:-1,h[3]=='+'?1:-1);
+        return {kind=="tree"?x.tree:kind=="ew"?x.ew:x.qcd,true};
+    }
     if (field=="bosonpair" || field=="gluonquark") {
         std::istringstream source(part);
         std::string pair,f,pol,spins,kind;

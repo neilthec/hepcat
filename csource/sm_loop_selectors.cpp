@@ -236,6 +236,27 @@ struct family {
     projection boson_pair() const {
         const auto& f = *fermions.front();
         const auto& g = *antifermions.front();
+        // Select a complete boson-fermion crossing before doing any
+        // spin projections. The boson defines the scattering angle.
+        if (beams.size()==2 && std::find(bosons.begin(),bosons.end(),"G")==bosons.end() &&
+            (f.mass!="0" || g.mass!="0" || charged(bosons[0]))) {
+            const auto it=std::find_if(beams.begin(),beams.end(),[&](const auto& s) {
+                return std::find(bosons.begin(),bosons.end(),s)!=bosons.end();
+            });
+            if (it!=beams.end()) {
+                const auto& fermion=beams[it==beams.begin()?1:0];
+                if (fermion==f.name || fermion==g.antiname) {
+                    const auto& next=bosons[bosons[0]==*it?1:0];
+                    const auto& end=fermion==f.name?g.antiname:f.name;
+                    const auto pair=*it+"_"+(charged(next)?sm.antiparticle(next):next);
+                    const labels order{*it,fermion,next,end};
+                    const string spin=string(*it=="h"?"h":"x")+(fermion==f.name?"-":"+")+
+                                      (next=="h"?"h":"t")+(end==g.antiname?"-":"+");
+                    const auto base="bosontransfer."+pair+"."+fermion+"."+spin+".";
+                    return {order,{base+"ew"},f.color==3?labels{base+"qcd"}:labels{}};
+                }
+            }
+        }
         labels pair = bosons;
         const auto rank = [](const string& b) { return charged(b) ? 0 : b == "G" ? 1 : 2; };
         if (rank(pair[1]) < rank(pair[0])) std::swap(pair[0], pair[1]);

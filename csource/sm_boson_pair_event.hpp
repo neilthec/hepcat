@@ -17,6 +17,9 @@ inline long double mass(const model& sm,const ew_inputs& in,const std::string& f
 }
 
 inline R threshold(const model& m,const ew_inputs& in,const process& mode) {
+    if (mode.transfer)
+        return std::max(mass(m,in,mode.first)+mass(m,in,mode.incident()),
+                        mass(m,in,mode.second)+mass(m,in,mode.scattered()));
     return std::max(mass(m,in,mode.first)+mass(m,in,mode.second),
                     mass(m,in,mode.row)+mass(m,in,mode.column));
 }
