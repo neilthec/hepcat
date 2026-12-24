@@ -26,7 +26,7 @@ def denominator(folder,name):
       DENOM=COUP/(SG*DS+CI*M{n}*W{n})"""+src[b:]
 
 
-def stable(folder,expected,gluon=False):
+def stable(folder,expected,gluon=False,*,all_gluon_pairs=False):
     proc, = (folder/'SubProcesses').glob('P0_*')
     path = proc/'matrix_1.f'
     if path.is_symlink() or not path.resolve().is_relative_to(folder.resolve()):
@@ -39,11 +39,15 @@ def stable(folder,expected,gluon=False):
         if call and call[2] in waves and call[3] in waves:
             k,q = waves[call[2]],waves[call[3]]
             if gluon:
-                # Initial gluon pairs with the radiated gluon. The
-                # electroweak tag, even a photon, is never an emitter.
+                # In jet channels any pair of final gluons or an
+                # initial and final gluon can meet at a three-gluon
+                # vertex. A photon is never a leg of that vertex.
                 q,k = k,q
-                ok = (call[1]=='VVV1P0_1' and q[1]=='1' and k[1]=='5' and
-                      k[2]==q[2]==call[4]=='ZERO' and q[3]=='-' and k[3]=='+')
+                if all_gluon_pairs and k[3]=='-':
+                    q,k = k,q
+                ok = (call[1]=='VVV1P0_1' and k[2]==q[2]==call[4]=='ZERO'
+                      and k[3]=='+' and (all_gluon_pairs or
+                      (q[1]=='1' and k[1]=='5' and q[3]=='-')))
             else:
                 ok = k[2]=='ZERO' and k[3]=='+' and q[2]==call[4]=='MDL_MW'
             if ok:
@@ -56,7 +60,7 @@ def stable(folder,expected,gluon=False):
             waves[wave[4]]=wave
         lines.append(line)
     pairs = [p for name,ps in found.items() if name.startswith('VVV') for p in ps]
-    if len(pairs)!=expected or len(set(pairs))!=expected:
+    if len(pairs)!=expected or len({tuple(sorted(p)) for p in pairs})!=expected:
         raise ValueError(f'Unexpected external vector calls {found} for {expected} poles')
     if not gluon and sorted(found.get('VVS1_3',()))!=sorted(pairs):
         raise ValueError('Missing scalar contribution for external W')
@@ -78,7 +82,7 @@ def verify(folder,expected,gluon):
             raise ValueError('Unexpected stable vector pole implementation')
 
 
-def replay(original,output,expected,gluon,recoil):
+def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False):
     data = (original/'test_ME_input.txt').read_text()
     if data.split()[:6]!=['2','-2','-2','100','100','0']:
         raise ValueError('Need 100-trial native tests')
@@ -113,7 +117,7 @@ def replay(original,output,expected,gluon,recoil):
         if run('baseline')!=(seed,prior):
             raise ValueError('Original failures did not replay')
         if expected:
-            stable(folder,expected,gluon)
+            stable(folder,expected,gluon,all_gluon_pairs=all_gluon_pairs)
         if recoil:
             import sys
             sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'native-yukawa'))
@@ -135,7 +139,10 @@ if __name__=='__main__':
     p.add_argument('--pairs',type=int,default=0)
     p.add_argument('--recoil',action='store_true')
     p.add_argument('--gluon',action='store_true')
+    p.add_argument('--gluon-jets',action='store_true')
     args = p.parse_args()
+    if args.gluon_jets:
+        args.gluon = True
     if args.pairs<0 or not args.pairs and (args.gluon or not args.recoil):
         p.error('Specify --pairs for a vector test, --recoil for the massive final-state map, or both')
-    replay(args.source.resolve(),args.output.resolve(),args.pairs,args.gluon,args.recoil)
+    replay(args.source.resolve(),args.output.resolve(),args.pairs,args.gluon,args.recoil,args.gluon_jets)

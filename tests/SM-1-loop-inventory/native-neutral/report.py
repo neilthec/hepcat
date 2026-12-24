@@ -197,7 +197,7 @@ def compare(req, path, value, err):
     check(len(rates) == 2 and {r['host'] for r in rates} == set(HOSTS), 'Need both exports')
     if req.cut=="inclusive":
         massive.inclusive.check_components(path,data,rates)
-    out = {}
+    out = req.verify_host(data) if hasattr(req,'verify_host') else {}
     for r in rates:
         k = r['host']
         x, dx = float(r['value_pb']), float(r['error_pb'])
@@ -269,11 +269,13 @@ def run(args, requests):
                     summary.update(compare(reqs[0], hosts[name], value, err))
                     summary['status'] = ('review' if any(abs(summary[h+'_pull']) > 3 for h in HOSTS)
                                          else 'compared')
-                except (ValueError, OSError, KeyError) as exc:
+                except (ValueError, OSError, KeyError, TypeError) as exc:
                     issues.append(str(exc))
-                    summary['status'] = 'invalid'
+                    summary['status'] = 'unverified' if hasattr(reqs[0],'verify_host') else 'invalid'
             else:
                 issues.append('missing host')
+                if hasattr(reqs[0],'verify_host'):
+                    summary['status'] = 'unverified'
         summary['notes'] = ' | '.join(issues)
         rows.append(summary)
     args.output.mkdir(exist_ok=True, parents=True)
