@@ -340,6 +340,63 @@ def add_finite(items, rows, extra=False):
             d['integrated']='review'
 
 
+def add_supplement(items, rows):
+    """Keep the unavailable original survey and the independent retry distinct."""
+    check(len(rows) == 1, 'Expected one audited finite survey')
+    r = rows[0]
+    d = items[identity(r['process'])]
+    check(d.get('finite_report') in ('primary', 'crossed') and
+          d['family'] not in NULLS and weight(d['family'].split()) == 'loop squared' and
+          d['integrated'] == 'pending' and d['point'] in ('pending', 'compared') and
+          d['notes'] in ('NATIVE_MISSING', 'INCOMPLETE', 'HOST_MISSING,NATIVE_MISSING') and
+          'supplement_method' not in d, 'Not a missing loop-induced survey')
+    check(r['method'] in ('MG5_aMC_full_weight', 'MG5_aMC_stock') and
+          0 < int(r['seed']) <= 30080 and int(r['host_seed']) != int(r['seed']),
+          'Unexpected reference method or seed')
+    if r['method'] == 'MG5_aMC_full_weight':
+        check(all(int(r[k]) > 0 for k in ('config','amplitudes','flows','spins','divisor')) and
+              int(r['samples']) == int(r['native_calls']), 'Missing full-weight data')
+    d.update(supplement_method=r['method'], supplement_status=r['status'],
+             supplement_native=r['native_dir'], supplement_seed=r['seed'],
+             supplement_pole_warnings=r.get('pole_warnings_printed',''))
+    if r['status'] != 'SUPPLEMENT_AGREES':
+        d['integrated'] = 'review'
+        if 'POINT_REVIEW' in r['status']:
+            d['point'] = 'review'
+        return
+    check(0 <= float(r['max_point_relative']) <= 1e-7 and
+          int(r['exceptional']) == 0 and int(r['iterations']) >= 3 and
+          int(r['madloop_calls']) > 0 and
+          int(r['madloop_calls']) == sum(int(r[k]) for k in ('stable','rescued','stability_unknown')),
+          'Invalid stability or point check')
+    fine = float(r['madloop_16_pb'])
+    check(isfinite(fine) and fine > 0, 'Invalid angular reference')
+    native, uncertainty = float(r['native_pb']), float(r['native_error_pb'])
+    for name, prefix in (('native','native'), ('ch','CH'), ('me','ME')):
+        value, error = float(r[name+'_pb']), float(r[name+'_error_pb'])
+        check(isfinite(value) and value > 0 and 0 < error < math.inf and
+              int(r[name+'_calls']) > 0 and abs(fine - float(r['madloop_8_pb'])) <= error,
+              'Invalid finite survey or unconverged grid')
+        for suffix, v in (('_pb', value), ('_error_pb', error)):
+            check(prefix+suffix not in d or math.isclose(float(d[prefix+suffix]), v, rel_tol=1e-12),
+                  'Repeat changed the original host')
+        scale = 389379338./389379660. if name == 'ch' else 1.
+        tests = [('_pull', (scale*value-fine)/(scale*error))]
+        if name != 'native':
+            tests.append(('_native_pull', (scale*value-native)/math.hypot(scale*error, uncertainty)))
+        for suffix, pull in tests:
+            check(abs(pull) <= 4 and math.isclose(pull, float(r[name+suffix]),
+                                                    rel_tol=1e-9, abs_tol=1e-10),
+                  'Finite survey pull changed or exceeds tolerance')
+        if name != 'native':
+            d[prefix+'_pull'] = r[name+'_native_pull']
+    rates(d,r,'ch','me')
+    d.update(point='compared', integrated='compared', reference='MG5 loop squared',
+             native_calls=int(r['native_calls']), supplement_max_point=r['max_point_relative'],
+             original_status=d['notes'], notes=r['status'])
+    d.setdefault('max_point_relative',r['max_point_relative'])
+
+
 def neutral_probes(items,rows):
     for r in rows:
         d=items[identity(r['process'])]
@@ -531,6 +588,8 @@ def main():
     p.add_argument('--radiation',type=Path)
     p.add_argument('--inclusive-points',type=Path,nargs=4,metavar=('EW','NU','QCD','NU_QCD'))
     p.add_argument('--finite',type=Path)
+    p.add_argument('--finite-supplement',type=Path,action='append',default=[],
+                   help='One independently audited finite-scattering/supplemental.py result')
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
     p.add_argument('--induced-probes',type=Path)
@@ -606,6 +665,8 @@ def main():
         repeat_interference(items,table(path))
     for path in a.native_repeat:
         review_repeat(items,table(path),native=True)
+    for path in a.finite_supplement:
+        add_supplement(items,table(path))
     summary = Counter()
     with a.output.open('w') as stream:
         w=csv.DictWriter(stream,fieldnames=dict.fromkeys(k for d in items.values() for k in d),

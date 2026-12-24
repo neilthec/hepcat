@@ -20,6 +20,39 @@ class Evidence(unittest.TestCase):
                          n_calchep_pull='2',MadEvent_pb='7',MadEvent_error_pb='0.2',
                          MadEvent_pull='0',MadEvent_calls='31')
 
+    def test_finite_supplement_requires_matched_stable_survey(self):
+        name = 'h ne -> h ne'
+        def original():
+            items = item(name, 'other crossing')
+            cov.add_finite(items, [dict(process=name, status='INCOMPLETE')], extra=True)
+            return items
+        scale = 389379338./389379660.
+        report = dict(process=name, method='MG5_aMC_full_weight', status='SUPPLEMENT_AGREES',
+                      seed=7000, host_seed=41, config=1, amplitudes=13, flows=1, spins=4,
+                      divisor=2, iterations=4, samples=160, madloop_calls=171, stable=169,
+                      exceptional=0, rescued=2, stability_unknown=0, max_point_relative=2e-9,
+                      madloop_8_pb=1.999, madloop_16_pb=2., native_dir='rerun',
+                      ch_pb=2./scale, ch_error_pb=.03/scale, ch_calls=144,
+                      me_pb=2., me_error_pb=.03, me_calls=256, ch_pull=0., me_pull=0.,
+                      native_pb=2.04, native_error_pb=.04, native_calls=160, native_pull=1.,
+                      ch_native_pull=-.8, me_native_pull=-.8)
+        items = original()
+        cov.add_supplement(items, [report])
+        d = items[cov.identity(name)]
+        self.assertEqual((d['point'], d['integrated']), ('compared', 'compared'))
+        self.assertEqual(d['original_status'], 'INCOMPLETE')
+        self.assertEqual(d['supplement_method'], 'MG5_aMC_full_weight')
+        with self.assertRaises(ValueError):
+            cov.add_supplement(items, [report])
+        for change in (dict(seed=41), dict(samples=123), dict(me_native_pull=0),
+                       dict(ch_error_pb=0.), dict(exceptional=1), dict(max_point_relative=1e-5),
+                       dict(flows=0), dict(madloop_8_pb=2.4)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                cov.add_supplement(original(), [dict(report, **change)])
+        items = original()
+        cov.add_supplement(items, [dict(report, status='RATE_REVIEW')])
+        self.assertEqual(items[cov.identity(name)]['integrated'], 'review')
+
     def test_inclusive_quarks_need_both_orders(self):
         name="ne Ne -> b B"
         items=item(name,"inclusive")

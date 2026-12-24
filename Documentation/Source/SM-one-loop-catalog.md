@@ -24,6 +24,14 @@ we count an unordered particle family once, including when two different
 crossings of it have been checked. Tree support is a separate question
 from whether a particular tree helicity vanishes.
 
+To find the export and run options for a particular choice of beams,
+generate [the reaction table](../../tests/SM-1-loop-inventory/scattering/README.md).
+It covers 1,553 physical reactions. There are 1,262 direct exports with
+`--require-crossing` and 271 additional orderings selected with
+`--physical-order` on the exported `run_hosts.py`. The remaining 20
+are zero controls. The table identifies how to run the calculation.
+Numerical comparisons are recorded in a separate report.
+
 ## Build and inspect
 
 Use a [binary128 COLLIER build](SM-pair-integrals.md) and the matching
