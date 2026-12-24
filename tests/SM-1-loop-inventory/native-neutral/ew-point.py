@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Compare native EW exports to independent standalone MadLoop at three angles.
+
+Pass one or more completed EW export directories. Run --qp for the
+high-precision comparison. Preserve the generated integration directories.
+"""
+import argparse
+import csv
+from pathlib import Path
+import runpy
+import shutil
+import tempfile
+
+from ew import BEAMS, HERE, QUARKS, reference_gs
+
+
+POINTS = runpy.run_path(str(HERE.parent/'native-yukawa/ew-point.py'))
+FIELDS = {'emep': 'e', 'mummup': 'm', 'tamtap': 'l',
+          **{q+q+'x': q for q in QUARKS}}
+
+
+def lookup():
+    """Map the native process order to the standalone reference indices."""
+    neutral = 'neutral-charged-madloop'
+    charged = 'charged-current-boson-madloop'
+    bosons = 'charged-boson-madloop'
+    finals = {**FIELDS, 'vevex': 'ne', 'vmvmx': 'nm', 'vtvtx': 'nl'}
+    for beam in BEAMS:
+        for final, field in FIELDS.items():
+            yield (beam.lower(), final), (neutral, beam, field)
+        yield (beam.lower(), 'wpwm'), (bosons, beam+'W+W-', 'W+')
+    for final, field in finals.items():
+        yield ('wpwm', final), (charged, 'W+W-', field)
+    yield ('wpwm', 'wpwm'), (bosons, 'W+W-W+W-', 'W+')
+    for other in 'AZh':
+        for field, a, b in [('ne', 've', 'e'), ('nm', 'vm', 'mu'), ('nl', 'vt', 'ta'),
+                            ('u', 'u', 'd'), ('c', 'c', 's'), ('t', 't', 'b')]:
+            plus, minus = ('p', 'm') if field.startswith('n') else ('x', '')
+            yield ('wp'+other.lower(), a+b+plus), (charged, 'W+'+other, field)
+            yield ('wm'+other.lower(), a+'x'+b+minus), (charged, 'W-'+other, field.capitalize())
+
+
+def replay(folder, qp, order):
+    sub, = (folder/'SubProcesses').glob('P0_*')
+    if 'call os_ew_shift(' not in (sub/'BinothLHA.f').read_text():
+        raise ValueError('Expected an EW export with the independent local shift')
+    _, initial, final = sub.name.split('_')
+    directory, beam, field = dict(lookup())[initial, final]
+    filename = 'ew-averaged.csv' if order == 'QED' else 'qcd-averaged.csv'
+    if field == 'W+':
+        if order != 'QED':
+            raise ValueError('Expected an electroweak correction to the W pair')
+        filename = 'averaged.csv'
+    with (HERE.parents[1]/'checks'/directory/filename).open() as stream:
+        rows = [{**r, 'field': field} for r in csv.DictReader(stream)
+                if (r['process'], r.get('field', 'W+')) == (beam, field)]
+    if len(rows) != 3:
+        raise ValueError('Expected three independent angles')
+    POINTS['build'](sub, qp, gs=reference_gs() if order == 'QCD' else None)
+    print('beam field E cos(theta) MadLoop_status |dBorn|/B |dpole|/B |dfinite|/B')
+    for row in rows:
+        POINTS['compare'](sub, row, qp)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('export', type=Path, nargs='+')
+    parser.add_argument('--qp', action='store_true', help='Force the native QP rescue test')
+    parser.add_argument('--order', choices=('QED', 'QCD'), default='QED')
+    args = parser.parse_args()
+    for original in args.export:
+        original = original.resolve()
+        with tempfile.TemporaryDirectory(dir=original.parent, prefix='ew-probe-') as work:
+            folder = Path(work)
+            for name in ('SubProcesses', 'Source', 'Cards', 'lib'):
+                shutil.copytree(original/name, folder/name, symlinks=True)
+            try:
+                replay(folder, args.qp, args.order)
+            except Exception:
+                archive = Path(tempfile.mkdtemp(dir=original.parent, prefix='ew-probe-failed-'))
+                for log in folder.glob('SubProcesses/P0_*/ew-point-*.log'):
+                    shutil.copyfile(log, archive/log.name)
+                print('Native replay failed. Logs retained in', archive, flush=True)
+                raise
+
+
+if __name__ == '__main__':
+    main()

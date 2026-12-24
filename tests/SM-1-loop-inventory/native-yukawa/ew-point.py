@@ -20,7 +20,7 @@ import tempfile
 REFERENCE = Path(__file__).resolve().parents[2]/'checks/neutral-charged-madloop/ew-averaged.csv'
 
 
-def build(sub,qp):
+def build(sub,qp,gs=None):
     if qp:
         virt, = sub.glob('V0_*')
         path = virt/'loop_matrix.f'
@@ -39,12 +39,14 @@ def build(sub,qp):
     source = (sub/'check_poles.f').read_text()
     start = source.index('                  call rambo(0, nexternal-nincoming-1, energy')
     end = source.index('                  p_born(0,1) = (energy**2+pmass(1)**2', start)
-    source = source[:start] + """                  prambo(0,1:2) = energy/2d0
+    source = source[:start] + """                  prambo(0,1) = energy/2d0
+     $               +(pmass(3)**2-pmass(4)**2)/(2d0*energy)
+                  prambo(0,2) = energy-prambo(0,1)
                   prambo(1,1) = dsqrt(1d0-ccos**2)
-     $               *dsqrt(energy**2/4d0-pmass(3)**2)
+     $               *dsqrt(prambo(0,1)**2-pmass(3)**2)
                   prambo(2,1) = 0d0
                   prambo(3,1) = ccos
-     $               *dsqrt(energy**2/4d0-pmass(3)**2)
+     $               *dsqrt(prambo(0,1)**2-pmass(3)**2)
                   prambo(1:3,2) = -prambo(1:3,1)
 """ + source[end:]
     for old, new in [
@@ -57,6 +59,13 @@ def build(sub,qp):
         if source.count(old) != 1:
             raise ValueError('Unexpected native pole driver at '+old)
         source = source.replace(old, new)
+    if gs is not None:
+        # check_poles does not run the card coupling to the reference
+        # scale. Set the fixed benchmark coupling before updating it.
+        key='          CALL UPDATE_AS_PARAM()'
+        if source.count(key)!=1 or not math.isfinite(gs) or gs<=0:
+            raise ValueError('Cannot set the fixed-point strong coupling')
+        source=source.replace(key,f'          g={gs:.16e}\n'.replace('e','d')+key)
     (sub/'ew-point.f').write_text(source)
     (sub/'ew-point.mk').write_text("""include makefile
 EWPOINT = $(subst check_poles.o,ew-point.o,$(POLES))

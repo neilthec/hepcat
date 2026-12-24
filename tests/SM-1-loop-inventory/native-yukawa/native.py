@@ -89,19 +89,20 @@ def external_pole(i):
 """
 
 
-def stable_radiation(folder):
-    """Only final external massive fermion + final massless radiation.
+def stable_radiation(folder, *, emitters=2, incoming=False, matrix=1):
+    """Only external massive fermions with outgoing massless radiation.
 
     Keep all generated helicity numerators. Evaluate the external pole
     using the shell identities before subtracting any large squares.
     """
     sub,=(folder/'SubProcesses').glob('P0_*')
-    path=sub/'matrix_1.f'
+    path=sub/f'matrix_{matrix}.f'
     text=path.read_text()
     mg.check(not path.is_symlink(),'Expected a private real matrix')
     # Record external wave functions. A recycled slot ceases to be external.
     ext={}
     targets=set()
+    legs=set()
     lines=[]
     for line in text.splitlines(keepends=True):
         wave=re.fullmatch(r'      CALL ([IOV])XXXXX\(P\(0,(\d+)\),(\w+),NHEL\(\d+\),([+-])1\*IC\(\d+\),W\(1,(\d+)\)\)\n',line)
@@ -109,29 +110,40 @@ def stable_radiation(folder):
         dest=re.search(r',W\(1,(\d+)\)\)\s*$',line)
         if call and call[3] in ext and call[4] in ext:
             f,k=ext[call[3]],ext[call[4]]
-            if (f[1]+f[4] in ('O+','I-') and k[1]+k[4]=='V+' and k[3]=='ZERO'
+            out = f[1]+f[4] in ('O+','I-')
+            initial = incoming and f[1]+f[4] in ('I+','O-')
+            if ((out or initial) and k[1]+k[4]=='V+' and k[3]=='ZERO'
                 and f[3]==call[5] and f[3]!='ZERO'):
                 targets.add(call[2])
+                legs.add(f[2])
                 line=line.replace('CALL FFV1_', 'CALL EXT_FFV1_').rstrip()[:-1]
-                line+=f',\n     $ P(0,{f[2]}),P(0,{k[2]}))\n'
+                sign = (',1D0' if out else ',-1D0') if incoming else ''
+                line+=f',\n     $ P(0,{f[2]}),P(0,{k[2]}){sign})\n'
         if dest:
             ext.pop(dest[1],None)
         if wave:
             ext[wave[5]]=wave
         lines.append(line)
-    mg.check(targets=={'1','2'} and sum('CALL EXT_FFV1_' in l for l in lines)==2,
-             'Unexpected final-state emitter structure')
+    mg.check(len(legs)==emitters and sum('CALL EXT_FFV1_' in l for l in lines)==emitters,
+             f'Expected {emitters} external fermion emitters, found {sorted(legs)}')
     for i in sorted(targets):
         src=(folder/f'Source/DHELAS/FFV1_{i}.f').read_text()
         begin=src.index(f'      SUBROUTINE FFV1_{i}(')
         src=src[begin:].replace('SUBROUTINE FFV1_','SUBROUTINE EXT_FFV1_',1)
         src=src.replace(')\n      IMPLICIT NONE',',PQ,PK)\n      IMPLICIT NONE\n      REAL*8 PQ(0:3),PK(0:3),RATIO,DS',1)
+        if incoming:
+            src=src.replace('PQ,PK)', 'PQ,PK,DSIGN)').replace('RATIO,DS', 'RATIO,DS,DSIGN')
         start=src.index('      DENOM = COUP/')
         end=src.index(f'      F{i}(5)',start)
         mg.check('REAL*8 PQ' in src and f'M{i} -CI' in src[start:end],'Unexpected ALOHA denominator')
-        lines.append('\n'+src[:start]+f"""{external_pole(i)}      DENOM=COUP/(DS+CI*M{i}*W{i})
+        ds='DSIGN*DS' if incoming else 'DS'
+        lines.append('\n'+src[:start]+f"""{external_pole(i)}      DENOM=COUP/({ds}+CI*M{i}*W{i})
 """+src[end:])
-    path.write_text(''.join(lines))
+    text = ''.join(lines)
+    if matrix != 1:
+        # Keep the external pole helper local to its radiation channel.
+        text = text.replace('EXT_FFV1_', f'EXT{matrix}_FFV1_')
+    path.write_text(text)
 
 
 def ms_model(root,mu):

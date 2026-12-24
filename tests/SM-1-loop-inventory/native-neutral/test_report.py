@@ -1,0 +1,96 @@
+"""Structural checks. These never certify a numerical integration."""
+import csv
+import json
+import tempfile
+from pathlib import Path
+import unittest
+
+import report
+
+HERE = Path(__file__).resolve().parent
+
+
+class NativeTests(unittest.TestCase):
+    def test_reactions(self):
+        requests = [report.Request(mode,i) for mode,n in [('neutral',90),('massive',124)]
+                    for i in range(n)]
+        keys = [(r.name,r.order) for r in requests]
+        self.assertEqual(len(set(keys)),214)
+        self.assertEqual(len({r.name for r in requests}),154)
+        with (HERE.parent/'radiation-rates.tsv').open() as f:
+            expected = {r['process'] for r in csv.DictReader(f, delimiter='\t')
+                        if r['group'] in ('bosonpair','chargedboson')}
+        self.assertEqual({r.name for r in requests if r.cut == 'veto'}, expected)
+        self.assertEqual(sum(r.keep_born for r in requests),154)
+        self.assertEqual(sum(r.factor == 4 for r in requests),24)
+        self.assertTrue(all(r.sectors>=2 for r in requests))
+
+    def test_all_quark_orders(self):
+        requests = [report.Request('quarks',i) for i in range(27)]
+        with (HERE.parent/'radiation-rates.tsv').open() as f:
+            expected = {r['process'] for r in csv.DictReader(f, delimiter='\t')
+                        if r['group'] in ('quarkpair','quarkcurrent')}
+        self.assertEqual({r.name for r in requests},expected)
+        self.assertTrue(all(r.order=='QED QCD' and r.sectors==8 for r in requests))
+        self.assertEqual(sum(r.group=='charged' for r in requests),6)
+
+    def test_native_daughter_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            sub = folder/'SubProcesses'
+            proc = sub/'P0_wma_dux'
+            virt = proc/'V0_wma_dux'
+            virt.mkdir(parents=True)
+            for f in [proc/'born.f',proc/'matrix_1.f',virt/'loop_matrix.f']:
+                f.write_text('C     Process: w- a > d u~ QCD<=1 QED<=2')
+            path = sub/'BinothLHA.f'
+            path.write_text('      call os_ew_shift(p,qes2,os_tree,os_ct)')
+            report.massive.align_counterterm(folder, ('W-','A','U','d'))
+            self.assertIn('p(:,(/1,2,4,3/))',path.read_text())
+            (proc/'born.f').write_text('C     Process: w- a > u~ d QCD<=1 QED<=2')
+            with self.assertRaises(ValueError):
+                report.massive.ordering(folder, ('W-','A','U','d'))
+
+    def test_reject_unlinked_cut(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder/'SubProcesses').mkdir()
+            path = folder/'SubProcesses/dummy_fct.f'
+            source = (HERE/'veto.f').read_text()
+            path.write_text(source.replace('0.02d0','0.12d0'))
+            with self.assertRaises(ValueError):
+                report.integrate.check_measurement(folder,source)
+            path.write_text(source.upper())
+            report.integrate.check_measurement(folder,source)
+
+    def test_signed_total(self):
+        req = [report.Request('neutral',i) for i in (0,1)]
+        data = [dict(process=r.name,order=r.order,born=r.keep_born,seed=100+i,
+                     signed_pb=[1.,-3.][i],error_pb=[.3,.4][i]) for i,r in enumerate(req)]
+        self.assertEqual(report.combine(req,data),(-2.,.5))
+        for key,value in [('process','other'),('order','QCD'),('born',True),('seed',100)]:
+            with self.assertRaises(ValueError):
+                report.combine(req,[data[0],dict(data[1],**{key:value})])
+        with self.assertRaises(ValueError):
+            report.combine(req,data[:1])
+
+    def test_cuttools_both_paths(self):
+        threshold = report.integrate.ew._massive.resolve_threshold
+        src = ''.join('   if (nprop.ge.1) call '+name+'\n' for name in ['getaloop','get_mp_aloop'])
+        self.assertEqual(threshold(src).count('call olo_onshell(1d-9)'),2)
+        with self.assertRaises(ValueError):
+            threshold(src.splitlines(keepends=True)[0])
+
+    def test_missing_host_not_a_zero(self):
+        req = report.Request('neutral',12)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                report.compare(req,folder,1.,.1)
+            (folder/'inputs.json').write_text(json.dumps({'status':'unavailable'}))
+            with self.assertRaises(ValueError):
+                report.compare(req,folder,1.,.1)
+
+
+if __name__=='__main__':
+    unittest.main()

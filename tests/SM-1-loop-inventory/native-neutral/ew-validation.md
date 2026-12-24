@@ -1,0 +1,160 @@
+# Independent massive counterterms in native MadFKS
+
+The electroweak beam implementation uses MadGraph's tree, real and virtual
+matrix elements, including the UFO rational terms. The test model replaces
+its massless-light-fermion UV prescription with local on-shell terms.
+The generator writes these terms into the private export before MadFKS
+compares the single poles. It checks the spin-summed Born square against
+MadGraph each time. HEPCAT amplitudes and cross sections never enter this
+reference. A calculation using this model checks the agreed renormalization
+scheme. Stock MG5_aMC has different assumptions.
+
+The independent variations are explained in the fixed-point tests for
+[neutral bosons producing a charged pair](../../checks/neutral-charged-madloop/),
+[charged bosons producing a fermion pair](../../checks/charged-current-boson-madloop/)
+and [charged vector pairs](../../checks/charged-boson-madloop/).
+For a two-body Born process the scattering plane can be chosen so the
+tree and its local variation have real spinor components, apart from the
+absorptive shifts. The latter drop out of the real interference. We sum
+final colors and spins and average initial polarizations. Both chiral
+field residues and the internal fermion mass variation are included.
+The neutral mixing terms and the vector and scalar parts of a charged
+exchange must be varied separately. An external W also contributes its
+own electromagnetic pole. The electromagnetic calculation uses real
+pole masses and the Thomson charge. The QCD option here keeps all
+Yukawa masses on shell and matches the native strong coupling at the
+model Z mass. The QCD local term is proportional to the square of the
+strong coupling. Its coefficient is rescaled using the actual native
+coupling in each call. This matters because the pole driver and MINT
+can choose different scales.
+
+## Checks independent of a MadFKS run
+
+From the checkout root, with Python, mpmath, NumPy, SymPy and gfortran
+supporting real kind 16, run
+
+~~~sh
+d=tests/SM-1-loop-inventory/native-neutral
+python3 -B "$d/ew-check.py"
+~~~
+
+The script compiles the local interference and compares the Born,
+finite and single-pole coefficients to the independent spin-by-spin
+Python variations at four energies, angles and scales. The two displaced
+scales check the scale logarithm multiplying the pole. The comparison
+normalizes each difference by the corresponding Born square. For a
+single sector use `--beams neutral`, `--beams charged` or `--beams pair`.
+For a single order use `--order QED` or `--order QCD`.
+
+| Initial and final states | EW points | QCD points |
+|---|---:|---:|
+| Two neutral bosons into a massive fermion pair, both beam orders | 324 | 216 |
+| One or two incident W bosons into a fermion pair | 192 | 96 |
+| Two bosons into a W pair | 28 | 0 |
+
+The counts include repeated tests with the two *beams* interchanged
+for distinct neutral bosons. They do not count a scattering reaction
+with different incident particles. These are checks of the local
+insertion only. They do not certify a MadLoop evaluation, a real
+emission, the FKS counterevents or a cross section.
+
+## Native export settings
+
+In a private MG5_aMC 3.8.1 copy use `ew.prepare_ew(root)` to create
+the massive restriction. Generate a single correction order with
+`QED=2 QCD=0 [QED]` or `QED=2 QCD=0 [QCD]`. Use the physical particle
+labels, including both members of the actual doublet. After native
+integration card setup call
+`ew.configure_ew(folder, field, beam, order)` from the work directory.
+The arguments identify the first outgoing particle and the two incident
+particles in the following order.
+
+* For `AA`, `AZ`, `Ah`, `ZZ`, `Zh`, `hh` use the charged fermion label
+  first, or `W+` for a W pair.
+* For `W+W-` use the fermion label first, including `ne`, `nm` or `nl`
+  for a neutrino, or `W+` for a W pair.
+* For `W+A`, `W+Z`, `W+h` put the neutrino or up-type quark first.
+  For the opposite charge put the corresponding antiparticle first.
+  For instance `W-Z` with `T` means
+  $W^- Z\to\bar t b$. The fixed-angle replay uses unequal daughter
+  energies where needed.
+
+## Fixed-energy radiation from a massive beam
+
+`massive.py` restricts initial splittings in its private generator copy
+to preserve both incoming species. No parton distribution or photon
+density is used. In a charged beam calculation a photon may still be
+radiated from either charged massive leg. MG5_aMC 3.8.1 usually maps an
+initial-state emission by varying the incident momentum fractions. Its
+fixed-energy driver stops for such a sector. We replace that map only
+for two-body scattering with fixed massive emitters and a single
+additional photon. The native Born, real, virtual, FKS partitions,
+soft currents, integrated counterterms and MINT remain in use with the
+massive on-shell prescription and numerical checks above.
+
+For a photon of energy fraction $\xi=2E_\gamma/\sqrt{s}$ the daughter
+pair has invariant mass squared $s'=s(1-\xi)$. We keep the Born direction
+of the first daughter in the rest frame of the pair and boost the two
+daughters against the photon. Write
+$\beta(s)=\sqrt{(1-(m_3+m_4)^2/s)(1-(m_3-m_4)^2/s)}$.
+The three-body phase volume is
+$$
+ d\Phi_3 = d\Phi_2(s)\,\frac{s}{(4\pi)^3}
+ \frac{\beta(s')}{\beta(s)}\,\xi\,d\xi\,d\cos\theta\,d\phi .
+$$
+The soft counterevent is exactly the original Born point. The generator
+supplies the ratio of phase volumes without the factor of $\xi$, which
+MadFKS already includes. The polar axis is the radiating beam.
+A logarithmic change of variables resolves its small mass scale.
+The real matrix element is evaluated with all emitting legs coherently,
+irrespective of which FKS sector supplied the phase-space map.
+
+Run `python3 -B "$d/ew-isr-check.py"` for the independent phase-volume
+test. It checks fixed beams, momentum conservation, all mass shells and
+the soft limit on 40,320 pairs of real and counterevents, with both
+beam directions and equal, unequal and vanishing final masses. The
+largest relative difference in the phase volume against a direct
+integration in the pair invariant mass squared was $5.9\times10^{-10}$.
+This check uses identical technical cuts on both integrations.
+It tests the phase-space map alone. A matched cross section also needs
+the native pole checks, soft tests and separate host calculations.
+
+## External shells in the pole check
+
+The native check draws the Born directions with RAMBO. For two daughters
+there is no independent energy variable. At a fixed direction we set
+$E_3=(s+m_3^2-m_4^2)/(2\sqrt{s})$, $E_4=\sqrt{s}-E_3$, and use equal and
+opposite spatial momenta with magnitude $\sqrt{E_3^2-m_3^2}$. This keeps
+the sampled direction and uses the same seed. The projections concern
+the pole-test driver only. MadLoop can pass its internal stability
+tests even if the input kinematics have crossed the threshold between
+an on-shell and off-shell integral. Increasing the loop precision
+alone cannot fix an off-shell argument supplied at the outset.
+
+The [saved failures](ew-pole-replay.tsv) show the original and projected
+values of the two daughter momenta in GeV, the return codes, estimated
+accuracies and the two independent single poles. We observed a failure
+at the second of 20 directions (seed 32, 500 GeV, scale 250 GeV) for 21
+distinct channels. For each channel we repeated the same 20 directions
+in a private copy. All 420 comparisons then passed at the original
+$10^{-5}$ tolerance. On the 21 problematic directions the largest
+relative discrepancy in the single pole was $1.19\times10^{-13}$.
+Run `python3 -B "$d/ew-pole-replay.py" /path/to/export` on an original
+failed export to compare the unprojected and projected checks. The
+driver never changes either the physics model or the angular data.
+
+## Standalone replay
+
+To check a completed matching export at the three independent fixed
+points, replace the path below by the actual export path.
+
+~~~sh
+python3 -B "$d/ew-point.py" --qp --order QED /path/to/export
+~~~
+
+The replay builds in a temporary directory and compares the native
+spin-averaged Born, single pole and finite interference to the
+standalone MadLoop records for the same crossing. For explicit QCD
+use `--order QCD` only on the corresponding massive EWR2 export.
+The routine uses the original standalone observations only for the
+comparison. The pole driver and the matrix elements are run anew.

@@ -74,6 +74,21 @@ def routine(q,beam):
     return (HERE/'ew-ct.f').read_text().replace('@INPUTS@','\n'.join(decl))
 
 
+def resolve_threshold(source):
+    """Keep every model-1 mass distinct from zero in the scalar integrals.
+
+    CutTools initializes OneLOop with a 1e-6 threshold. At that setting
+    m_e^2 = 2.5e-7 is treated as zero even when the UFO uses a massive
+    electron. Set the threshold after initialization on both call paths.
+    """
+    for first in ('getaloop', 'get_mp_aloop'):
+        key = '   if (nprop.ge.1) call '+first+'\n'
+        if source.count(key) != 1:
+            raise ValueError('Unexpected scalar integral entry '+first)
+        source = source.replace(key, '   call olo_onshell(1d-9)\n'+key)
+    return source
+
+
 def shell(folder,sub):
     # As in charged-decay-madloop, restore on-shell arguments in CutTools
     # before the scalar integrals are evaluated. Link the private object
@@ -93,7 +108,7 @@ def shell(folder,sub):
     code,n=re.subn(r'call contr\(.*?,(k\d+)\)',restore,source[start:])
     if n!=10:
         raise ValueError('Unexpected CutTools shell layout')
-    (sub/'ewshell.f90').write_text(source[:start]+code)
+    (sub/'ewshell.f90').write_text(resolve_threshold(source[:start]+code))
     make=folder/'SubProcesses/makefile_fks_dir'
     t=make.read_text()
     for name in ['MINTFO','POLES']:
@@ -105,7 +120,7 @@ def shell(folder,sub):
     make.write_text(t)
 
 
-def configure_ew(folder,q,beam):
+def setup_madloop(folder, orders=1):
     precision_card(folder)
     _,physical=independent_inputs()
     cfg=physical.inputs()
@@ -125,11 +140,15 @@ def configure_ew(folder,q,beam):
     ml.write_text(text)
     sub,=(folder/'SubProcesses').glob('P0_*')
     virt,=sub.glob('V0_*')
-    if ('NSQUAREDSO=1)' not in (virt/'nsquaredSO.inc').read_text() or
+    if (f'NSQUAREDSO={orders})' not in (virt/'nsquaredSO.inc').read_text() or
         'PARAMETER(NF=0D0)' not in (sub/'coupl.inc').read_text() or
         'PARAMETER(NL=0D0)' not in (sub/'coupl.inc').read_text()):
-        raise ValueError('Require one EW order and no massless charged species')
+        raise ValueError(f'Require {orders} orders and no massless charged species')
     shell(folder,sub)
+
+
+def configure_ew(folder,q,beam,shift=routine):
+    setup_madloop(folder)
     path=folder/'SubProcesses/BinothLHA.f'
     text=path.read_text()
     old='      double precision p(0:3,nexternal-1)\n'
@@ -153,4 +172,4 @@ c     MadFKS compares its own IR poles to the renormalized MadLoop ones.
       amp_split_poles_ML(iamp,1)=amp_split_poles_ML(iamp,1)
      &                           +os_ct(2)
 """+marker)
-    path.write_text(text+'\n'+routine(q,beam))
+    path.write_text(text+'\n'+shift(q,beam))
