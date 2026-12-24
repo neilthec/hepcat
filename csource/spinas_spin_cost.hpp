@@ -8,6 +8,29 @@
 
 namespace hepcat::spinas_detail {
 
+// Estimate the extra cost of compiling arithmetic instead of a graph reader.
+// Count instructions after sharing, including all helicities supplied by
+// permutation. Native source also repeats work across color coefficients.
+// Cap that factor because large color spaces can use tables of their own.
+inline bool prefer_graph(double instructions, std::size_t color_basis, bool higher_spin,
+                         std::uint64_t calls) {
+    const double work = instructions * std::min<std::size_t>(color_basis, 8);
+    const double source_bytes = work * (higher_spin ? 150. : 110.);
+    // Keep small kernels native. Bound the size of the source even when
+    // the caller expects enough evaluations to amortize a long build.
+    if (source_bytes <= 1.e6) return false;
+    if (source_bytes >= 32.e6) return true;
+
+    // Matched single-core builds took 16 to 27 microseconds per byte
+    // of native source and about 2.5 s for the reader. Use the cheaper
+    // native slope. Charge the graph for its observed extra time per
+    // instruction and sum even where it might save arithmetic. Times
+    // below are in ns. See Documentation/Source/SPINAS-graph.md.
+    const double saved_build = 16000. * source_bytes - 2.5e9;
+    const double extra_per_sum = work * (higher_spin ? 17. : 8.);
+    return saved_build > double(calls) * extra_per_sum;
+}
+
 // Count the work unique to each implementation of an external spin sum.
 // The amplitude, polarized entry points, point caches and final color metric
 // are present in every choice, so their cost cancels. The weights below are

@@ -2880,31 +2880,50 @@ spinas_project write_spinas_process(const fs::path& directory, const model& vert
         !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
         throw std::invalid_argument("expected a C++ process identifier");
     plan p(vertices, options, family.front().particles);
-    // Keep the established native optimizer on small or readable exports.
-    // Above the source budget prefer a compact data file to unrolling every
-    // occurrence of shared nodes in a large generated translation unit.
-    bool graph=options.numerical_method==NumericalMethod::Graph;
-    if (options.numerical_method==NumericalMethod::Automatic && p.optimized) {
-        std::size_t remaining=options.graph_leaf_threshold;
-        for (const auto& row:family) {
-            const auto count=row.expression.leaf_count();
-            if (count>=remaining) { graph=true; break; }
-            remaining-=count;
-        }
-    }
-    if (graph && !p.optimized)
+    const bool forced = options.numerical_method == NumericalMethod::Graph;
+    if (forced && !p.optimized)
         throw std::invalid_argument("Readable source requires the compiled SPINAS backend");
+    // Skip graph preparation for small families. For this screen alone,
+    // bound every missing helicity by the largest supplied representative.
+    // The actual decision below counts the generated rows individually.
+    bool over_limit = false, estimate = false;
+    if (options.numerical_method == NumericalMethod::Automatic && p.optimized) {
+        std::size_t remaining = options.graph_leaf_threshold, largest = 0;
+        for (const auto& row : family) {
+            const auto count = row.expression.leaf_count();
+            if (count >= remaining) {
+                over_limit = true;
+                break;
+            }
+            remaining -= count;
+            largest = std::max(largest, count);
+        }
+        double rows = 1;
+        for (const auto& leg : p.legs) rows *= leg.helicities.size();
+        const double supplied = options.graph_leaf_threshold - remaining;
+        estimate = supplied + std::max(0., rows - family.size()) * largest >= 250000.;
+    }
     graph_detail::graph_data program;
-    if (graph) {
+    if (forced || over_limit || estimate) {
         try {
-            program=prepare_numerical_graph(vertices,family,options,p.project);
-            p.defaults.clear();
-            for (auto z:program.defaults) p.defaults.emplace_back(z.re,z.im);
+            // A rejected trial must leave the native parameter and spin plans
+            // untouched. Reuse the candidate itself if the graph wins.
+            spinas_project candidate;
+            auto trial = prepare_numerical_graph(vertices, family, options, candidate);
+            double instructions = 0;
+            for (const auto& row : trial.rows) instructions += row.tape.operation_count();
+            if (forced || over_limit || spinas_detail::prefer_graph(
+                    instructions, trial.basis, p.has_higher_spin, p.expected_sums)) {
+                program = std::move(trial);
+                p.project = std::move(candidate);
+                p.defaults.clear();
+                for (auto z : program.defaults) p.defaults.emplace_back(z.re, z.im);
+            }
         } catch (const graph_detail::unsupported&) {
-            if (options.numerical_method==NumericalMethod::Graph) throw;
-            graph=false;
+            if (forced) throw;
         }
     }
+    const bool graph = p.project.numerical_method == NumericalMethod::Graph;
     if (!graph) compile_family(p, family);
     p.project.directory = fs::absolute(directory);
     const fs::path templates = options.runtime_directory.empty()

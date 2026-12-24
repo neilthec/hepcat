@@ -338,8 +338,13 @@ can also write the arithmetic operations to `process.hcg` and compile a
 small reader. Keep the data file with the exported process.
 
 `options.numerical_method` defaults to `hepcat::NumericalMethod::Automatic`.
-For optimized exports it considers a graph at 10 million expanded leaves
-across the supplied expressions. Small processes keep the compiled path.
+For optimized exports HEPCAT estimates the cost of building the process
+and evaluating `options.expected_spin_sums` sums (100,000 by default).
+Small processes keep the compiled path. For larger families the decision
+uses the shared operations across all emitted helicities, the color basis
+and the massive spins. Increasing the expected number of sums can favor
+compiling the arithmetic once. Large source estimates and the
+`graph_leaf_threshold` limit favor the compact reader.
 Use `NumericalMethod::Compiled` or `NumericalMethod::Graph` to specify a
 method. The returned `project.numerical_method` records which one ran.
 

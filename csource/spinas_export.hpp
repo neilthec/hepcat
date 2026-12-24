@@ -36,7 +36,8 @@ struct spinas_export_options {
     // Use the external mass shells in soft two-particle channels.
     bool stable_radiation = false;
     NumericalMethod numerical_method = NumericalMethod::Automatic;
-    // Automatic switches large optimized exports to data plus a small adapter.
+    // At this many supplied leaves, prefer a graph regardless of the cost
+    // estimate. Automatic can also choose it earlier for costly families.
     std::size_t graph_leaf_threshold = 10000000;
 };
 

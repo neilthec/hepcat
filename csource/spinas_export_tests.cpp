@@ -1,5 +1,6 @@
 // Optional output path retains the representative eeAA project for external integrations.
 #include "spinas_export.hpp"
+#include "sewing_model.hpp"
 #include "spinas_open_current.hpp"
 #include "spinas_spin_cost.hpp"
 #include "spinas_spin_tensor.hpp"
@@ -14,6 +15,42 @@
 using namespace hepcat;
 namespace fs = std::filesystem;
 namespace {
+void check_automatic_export(const fs::path& directory, const model& sm, spinas_export_options options) {
+    // The source cost of independent color coefficients can change the
+    // decision even at fixed graph size. Long runs amortize compilation.
+    using spinas_detail::prefer_graph;
+    if (prefer_graph(7000, 1, false, 1) || !prefer_graph(7000, 6, false, 100000) ||
+        prefer_graph(7000, 6, false, 1000000) || !prefer_graph(421166, 24, true, 1000000))
+        throw std::runtime_error("Graph planning lost size, color or amortization dependence");
+
+    // A physical six-vector family below the old leaf threshold. Verify
+    // that discarding a trial leaves exactly the native metadata and code.
+    const auto input = make_sewing_model(sm);
+    const std::vector<std::string> legs{"W+", "W-", "Z", "Z", "W+", "W-"};
+    std::size_t trees = 0;
+    const std::vector<spinas_component> family{
+        {legs, generation::sew_matched_trees(input.blocks, legs, trees)}};
+    if (!trees || family.front().expression.leaf_count() >= options.graph_leaf_threshold)
+        throw std::runtime_error("Unexpected six-vector planning fixture");
+    options.name = "vector_example";
+    const auto chosen = write_spinas_process(directory / "automatic", sm, family, options);
+    options.expected_spin_sums = 1000000;
+    const auto repeated = write_spinas_process(directory / "repeated", sm, family, options);
+    options.numerical_method = NumericalMethod::Compiled;
+    const auto compiled = write_spinas_process(directory / "compiled", sm, family, options);
+    std::ifstream a(repeated.directory / "process.cpp"), b(compiled.directory / "process.cpp");
+    using iter = std::istreambuf_iterator<char>;
+    if (chosen.numerical_method != NumericalMethod::Graph ||
+        repeated.numerical_method != NumericalMethod::Compiled ||
+        !fs::is_regular_file(chosen.directory / "process.hcg") ||
+        fs::exists(repeated.directory / "process.hcg") ||
+        repeated.parameter_names != compiled.parameter_names ||
+        repeated.spin_plans.size() != repeated.helicities.size() ||
+        chosen.helicities != repeated.helicities || chosen.normalization != repeated.normalization ||
+        !a || !b || !std::equal(iter(a), iter(), iter(b), iter()))
+        throw std::runtime_error("Automatic export lost the selected process or contaminated its fallback");
+}
+
 void check_color_tensors() {
     using namespace validation_detail;
     Algebra a;
@@ -269,11 +306,13 @@ void check_tensor_spin_sum(const fs::path& directory, const model& sm, spinas_ex
         "Spinor[\"Helicity\",\"Square\",5]],-1]]";
     options.code_style = spinas_code_style::optimized;
     options.fixed_helicities = {{4, 2}, {5, 2}};
+    // Retain the native cancellation retry even above the leaf limit.
+    options.graph_leaf_threshold = 1;
     const auto path = directory / "conditioned";
     const auto project = write_spinas_process(path, sm, {{with_photons, amp_expression(guarded, masses)}}, options);
     std::ifstream generated(path / "process.cpp");
     const std::string code{std::istreambuf_iterator<char>(generated), {}};
-    if (!project.has_fixed_helicity_spin_sum ||
+    if (project.numerical_method != NumericalMethod::Compiled || !project.has_fixed_helicity_spin_sum ||
         code.find("hepcat_spinas::sum_projections") == std::string::npos ||
         code.find("return proc.spin_projections_0()") == std::string::npos ||
         code.find("total += amp_squared(spins);") != std::string::npos)
@@ -573,6 +612,7 @@ int main(int argc, char** argv) {
             readable_code.find("pDen_p1_minus_p3") == std::string::npos ||
             std::regex_search(readable_code, std::regex(R"(chains\[|invariants\[|\bv[0-9]+\b)")))
             throw std::runtime_error("readable eeAA must use named SPINAS products and direct formulas");
+        check_automatic_export(directory / "automatic-choice", model(argv[1], 1), opts);
         check_color_export(directory / "color-flows", model(argv[1], 1), opts);
         check_tensor_spin_sum(directory / "mixed-spins", model(argv[1], 1), opts);
         check_fixed_helicity_spin_sum(directory / "aaWW", model(argv[1], 2, "SM", 4), opts);

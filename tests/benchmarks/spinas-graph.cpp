@@ -12,9 +12,11 @@
   cmake --build "$out/build" --target replay
   "$out/build/replay" "$out/points.tsv" 5
 */
-// Cases: qed2, qed4, qed6 (photon count), w4z, w6z, ttZ4g, tt3g3h.
+// Cases: qed2, qed4, qed5, qed6 (photon count), w4z, w4zz, w6z, ttZ3g, ttZ4g, tt3g3h.
 // Omit --export to benchmark just the graph, without generating any C++.
 // --export-graph NEW_PROJECT runs the same replay through a saved graph.
+// --export-auto NEW_PROJECT lets HEPCAT choose. --expected-sums N sets the
+// planned number of spin sums per row, independent of POINTS and SWEEPS.
 // --polarized-only skips the full spin sum. --batch additionally checks and
 // measures the batch spin sum. Optional --frozen EXPRESSIONS_DIR
 // replays SM-7-point/construct.cpp's numbered expression graphs in label order.
@@ -170,15 +172,19 @@ void batch_benchmark(Process& process, const std::vector<Point>& points, unsigne
 }
 
 Legs external(const std::string& name) {
-    if (name == "qed2" || name == "qed4" || name == "qed6") {
+    if (name == "qed2" || name == "qed4" || name == "qed5" || name == "qed6") {
         Legs result{"e", "E"};
         result.insert(result.end(), name.back() - '0', "A");
         return result;
     }
     if (name == "w4z")
         return {"W+", "W-", "Z", "W+", "W-"};
+    if (name == "w4zz")
+        return {"W+", "W-", "Z", "Z", "W+", "W-"};
     if (name == "w6z")
         return {"W+", "W-", "Z", "W+", "W+", "W-", "W-"};
+    if (name == "ttZ3g")
+        return {"t", "T", "Z", "G", "G", "G"};
     if (name == "ttZ4g")
         return {"t", "T", "Z", "G", "G", "G", "G"};
     if (name == "tt3g3h")
@@ -281,13 +287,15 @@ void save(const fs::path& output, const std::vector<Point>& points, bool sum) {
 
 int run(int argc, char** argv) {
     constexpr auto usage = "bench ROOT CASE OUTPUT.tsv POINTS SWEEPS [--polarized-only|--batch] "
-                           "[--frozen EXPRESSIONS_DIR] [--export NEW_PROJECT|--export-graph NEW_PROJECT]";
+                           "[--frozen EXPRESSIONS_DIR] [--export NEW_PROJECT|--export-graph NEW_PROJECT|"
+                           "--export-auto NEW_PROJECT] [--expected-sums N]";
     if (argc < 6)
         throw std::invalid_argument(usage);
     const fs::path root = fs::canonical(argv[1]), output = argv[3];
     const std::string name = argv[2];
     const auto count = positive(argv[4]), sweeps = positive(argv[5]);
-    bool sum = true, batch = false, export_graph = false;
+    bool sum = true, batch = false, expected_given = false;
+    hepcat::spinas_export_options opts;
     fs::path frozen, target;
     for (int i = 6; i < argc; ++i) {
         const std::string opt = argv[i];
@@ -297,12 +305,22 @@ int run(int argc, char** argv) {
             batch = true;
         else if (opt == "--frozen" && i + 1 < argc)
             frozen = fs::canonical(argv[++i]);
-        else if ((opt == "--export" || opt == "--export-graph") && i + 1 < argc && target.empty()) {
-            export_graph = opt == "--export-graph";
+        else if (opt == "--expected-sums" && i + 1 < argc && !expected_given) {
+            const std::string s = argv[++i];
+            const auto r = std::from_chars(s.data(), s.data() + s.size(), opts.expected_spin_sums);
+            if (r.ec != std::errc{} || r.ptr != s.data() + s.size())
+                throw std::invalid_argument("Expected a nonnegative spin sum count, got " + s);
+            expected_given = true;
+        } else if ((opt == "--export" || opt == "--export-graph" || opt == "--export-auto") &&
+                   i + 1 < argc && target.empty()) {
+            if (opt == "--export") opts.numerical_method = hepcat::NumericalMethod::Compiled;
+            if (opt == "--export-graph") opts.numerical_method = hepcat::NumericalMethod::Graph;
             target = fs::absolute(argv[++i]);
         } else
             throw std::invalid_argument(usage);
     }
+    if (expected_given && target.empty())
+        throw std::invalid_argument("--expected-sums requires an export");
     if (fs::exists(output) || (!target.empty() && fs::exists(target)))
         throw std::invalid_argument("Use new paths for the data file and generated project");
     const auto legs = external(name);
@@ -310,7 +328,6 @@ int run(int argc, char** argv) {
     std::cout << "case=" << name << " backend=graph widths=off" << std::endl;
     const hepcat::model model(root / "models", qed ? 3 : 1, qed ? "QED" : "SM");
     const auto family = prepare(model, legs, frozen);
-    hepcat::spinas_export_options opts;
     opts.name = "graph_benchmark";
     opts.runtime_directory = root / "source/internal/export";
     const auto* spinas = std::getenv("HEPCAT_SPINAS_DIR");
@@ -355,11 +372,13 @@ int run(int argc, char** argv) {
     }
     if (!target.empty()) {
         const auto start = Clock::now();
-        opts.numerical_method =
-            export_graph ? hepcat::NumericalMethod::Graph : hepcat::NumericalMethod::Compiled;
-        hepcat::write_spinas_process(target, model, family, opts);
+        const auto project = hepcat::write_spinas_process(target, model, family, opts);
+        const bool export_graph = project.numerical_method == hepcat::NumericalMethod::Graph;
         std::cout << (export_graph ? "graph_export_s=" : "compiled_source_generation_s=") << seconds(start)
-                  << std::endl;
+                  << "\nexport_method=" << (export_graph ? "graph" : "compiled")
+                  << " expected_sums=" << opts.expected_spin_sums
+                  << " source_bytes=" << fs::file_size(target / "process.cpp")
+                  << " graph_bytes=" << (export_graph ? fs::file_size(target / "process.hcg") : 0) << std::endl;
         fs::copy_file(root / "tests/benchmarks/spinas-graph.cpp", target / "replay.cpp");
         fs::copy_file(root / "csource/process_memory.hpp", target / "process_memory.hpp");
         std::ofstream extra(target / "external.cmake");
