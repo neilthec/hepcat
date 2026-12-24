@@ -26,6 +26,22 @@ def denominator(folder,name):
       DENOM=COUP/(SG*DS+CI*M{n}*W{n})"""+src[b:]
 
 
+def complementary_emission(line,waves):
+    """ALOHA can build a W pole from the other three vector momenta."""
+    vertex = re.fullmatch(r'      CALL (VVVV\d+P0_[1234])\(W\(1,(\d+)\),W\(1,(\d+)\),'
+                          r'W\(1,(\d+)\),-?\w+,MDL_MW,ZERO,W\(1,\d+\)\)\n',line)
+    if not vertex or len(waves)!=5 or not set(vertex.groups()[1:])<=waves.keys():
+        return
+    left = [v for key,v in waves.items() if key not in vertex.groups()[1:]]
+    if len(left)!=2:
+        raise ValueError('Repeated external wave at a quartic vertex')
+    if left[0][2]!='ZERO':
+        left.reverse()
+    k,q = left
+    if k[2]=='ZERO' and k[3]=='+' and q[2]=='MDL_MW':
+        return vertex[1],k,q
+
+
 def stable(folder,expected,gluon=False,*,all_gluon_pairs=False):
     proc, = (folder/'SubProcesses').glob('P0_*')
     path = proc/'matrix_1.f'
@@ -54,16 +70,25 @@ def stable(folder,expected,gluon=False,*,all_gluon_pairs=False):
                 found.setdefault(call[1],[]).append((k[1],q[1]))
                 line = line.replace('CALL V','CALL EXT_V').rstrip()[:-1]
                 line += f',\n     $ P(0,{q[1]}),P(0,{k[1]}),{q[3]}1D0)\n'
+        if not gluon:
+            extra = complementary_emission(line,waves)
+            if extra:
+                name,k,q = extra
+                found.setdefault(name,[]).append((k[1],q[1]))
+                line = line.replace('CALL V','CALL EXT_V').rstrip()[:-1]
+                line += f',\n     $ P(0,{q[1]}),P(0,{k[1]}),{q[3]}1D0)\n'
         if dest:
             waves.pop(dest[1],None)
         if wave:
             waves[wave[4]]=wave
         lines.append(line)
-    pairs = [p for name,ps in found.items() if name.startswith('VVV') for p in ps]
+    pairs = [p for name,ps in found.items() if name.startswith('VVV1P0_') for p in ps]
     if len(pairs)!=expected or len({tuple(sorted(p)) for p in pairs})!=expected:
         raise ValueError(f'Unexpected external vector calls {found} for {expected} poles')
     if not gluon and sorted(found.get('VVS1_3',()))!=sorted(pairs):
         raise ValueError('Missing scalar contribution for external W')
+    if any(not set(group)<=set(pairs) for name,group in found.items() if name.startswith('VVVV')):
+        raise ValueError('Unmatched complementary W pole')
     for name in sorted(found):
         lines.append('\n'+denominator(folder,name))
     path.write_text(''.join(lines))
@@ -72,14 +97,19 @@ def stable(folder,expected,gluon=False,*,all_gluon_pairs=False):
 def verify(folder,expected,gluon):
     proc, = (folder/'SubProcesses').glob('P0_*')
     source = (proc/'matrix_1.f').read_text()
-    calls = re.findall(r'^      CALL EXT_(VVV1P0_[123]|VVS1_3)\(',source,re.M)
-    if (sum(x.startswith('VVV') for x in calls)!=expected
+    calls = re.findall(r'^      CALL EXT_(VVV1P0_[123]|VVS1_3|VVVV\d+P0_[1234])\(',source,re.M)
+    if ((gluon and any(name.startswith('VVVV') for name in calls))
+            or sum(x.startswith('VVV1P0_') for x in calls)!=expected
             or calls.count('VVS1_3')!=(0 if gluon else expected)
             or calls.count('VVV1P0_1')!=(expected if gluon else 0)):
         raise ValueError('Incorrect number of stable external vector poles')
     for name in set(calls):
         if source.count(denominator(folder,name))!=1:
             raise ValueError('Unexpected stable vector pole implementation')
+
+
+class Unresolved(ValueError):
+    """Native test completed but sector misses remain."""
 
 
 def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False):
@@ -129,7 +159,7 @@ def replay(original,output,expected,gluon,recoil,all_gluon_pairs=False):
         new,after = run('stable')
         print('Seed',seed,'baseline',prior,'resolved',after)
         if new!=seed or not prior or len(prior)!=len(after) or any(any(row) for row in after):
-            raise ValueError('Unresolved native soft comparison')
+            raise Unresolved('Unresolved native soft comparison')
 
 
 if __name__=='__main__':

@@ -44,22 +44,74 @@ def verify(original,dest):
     return fields
 
 
-def cases(orders,root):
+def vector_pairs(process,order):
+    """All external poles in a real amplitude occur in every FKS sector."""
+    beam,daughters = (part.split() for part in process.split(' -> '))
+    if order=='QCD':
+        # A gluon can be emitted from either incident gluon or by
+        # either member of a pair of indistinguishable outgoing gluons.
+        out = daughters.count('G')+1
+        return beam.count('G')*out+out*(out-1)//2,True
+    if order=='QED':
+        return (sum(x in ('W+','W-') for x in beam+daughters)
+                *(1+daughters.count('A'))),False
+    if order=='QED QCD' and not any(x=='G' or x.startswith('W') for x in beam+daughters):
+        return 0,False
+    raise ValueError(f'Unsupported vector radiation order {order}')
+
+
+def cases(orders,root,include_split=False):
     """Find the external massive emitters and gluon pairs on a flagged seed."""
     with orders.open() as stream:
         for row in csv.DictReader(stream,delimiter='\t'):
             fractions = [float(x) for x in row['soft_failure_fractions'].split(',')]
-            if not any(fractions):
+            if not include_split and not any(fractions):
                 continue
             work = root/row['run']/row['index']
             original, = [x for x in work.glob('ref*') if x.is_dir()]
-            beam,daughters = row['process'].split(' -> ')
-            emitter = 'G' if row['order']=='QCD' else 'W'
-            initial = sum(x.startswith(emitter) for x in beam.split())
-            pairs = 0
-            if initial and any(fractions[:initial]):
-                pairs = initial+sum(x.startswith(emitter) for x in daughters.split())
-            yield row,original,pairs,emitter=='G'
+            if include_split:
+                source, = (original/'SubProcesses').glob('P0_*/test_ME.log')
+                _,labels,counts,failed = summarize(source.read_text())
+                recorded = [row_counts[0]/100 for (kind,_),row_counts in zip(labels,counts)
+                            if kind=='Soft']
+                if recorded!=fractions:
+                    raise ValueError('Disagreement between saved native soft test and '+str(orders))
+                if not failed and not any(any(x) for x in counts):
+                    continue
+            yield row,original,*vector_pairs(row['process'],row['order'])
+
+
+def audit(original,dest,pairs,gluon,collect,follow_up):
+    """Only supplement a reproduced but imperfect first control."""
+    row = dict(archive=dest,status='unverified')
+    try:
+        for path in (dest,follow_up):
+            if path is None:
+                break
+            if path!=dest:
+                if row['status']!='review' or (not collect and not path.exists()):
+                    break
+                row.update(prior_archive=dest,prior_status='review',
+                           prior_replay_misses=row.pop('replay_misses'),
+                           prior_split_misses=row.pop('replay_split_misses'),
+                           archive=path,status='unverified')
+            if collect and not path.exists():
+                recoil = ('Rationalized massive recoil boost.' not in
+                          (original/'SubProcesses/genps_fks.f').read_text())
+                if pairs:
+                    proc, = (original/'SubProcesses').glob('P0_*')
+                    if 'CALL EXT_V' in (proc/'matrix_1.f').read_text():
+                        vector_soft.verify(original,pairs,gluon)
+                        pairs = 0
+                if not recoil and not pairs:
+                    raise ValueError('No additional stabilization applies')
+                with contextlib.redirect_stdout(sys.stderr),contextlib.suppress(vector_soft.Unresolved):
+                    vector_soft.replay(original.resolve(),path.resolve(),pairs,gluon,recoil,
+                                       all_gluon_pairs=gluon)
+            row.update(verify(original,path))
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        row['notes'] = str(exc)
+    return row
 
 
 def main():
@@ -67,35 +119,29 @@ def main():
     arg.add_argument('--orders',nargs=2,type=Path,metavar=('AUDIT_TSV','RUNS'),
                      action='append',required=True)
     arg.add_argument('--archive',type=Path,required=True)
+    arg.add_argument('--follow-up',type=Path,help='Separate archive for a further stability control')
+    arg.add_argument('--include-split',action='store_true',
+                     help='Also inspect each raw log for split-only and collinear misses')
     arg.add_argument('--run',action='store_true',help='Collect missing replays serially before auditing')
     args = arg.parse_args()
+    if args.follow_up and args.follow_up.resolve()==args.archive.resolve():
+        arg.error('Follow-up controls need a separate directory')
     writer = csv.DictWriter(sys.stdout,delimiter='\t',lineterminator='\n',fieldnames=[
         'process','order','source','archive','status','soft_seed','trials','raw_misses',
-        'replay_misses','raw_split_misses','replay_split_misses','notes'])
+        'replay_misses','raw_split_misses','replay_split_misses','notes',
+        'prior_archive','prior_status','prior_replay_misses','prior_split_misses'])
     writer.writeheader()
     seen = set()
     errors = 0
     for rates,root in args.orders:
-        for meta,original,pairs,gluon in cases(rates,root):
+        for meta,original,pairs,gluon in cases(rates,root,args.include_split):
             if original.resolve() in seen:
                 raise ValueError('Duplicate native reference')
             seen.add(original.resolve())
             dest = args.archive/str(original).replace('/','_')
-            row = dict(process=meta['process'],order=meta['order'],source=original,
-                       archive=dest,status='unverified')
-            try:
-                if args.run and not dest.exists():
-                    # Preserve all original calculations and failed diagnostics.
-                    recoil = ('Rationalized massive recoil boost.' not in
-                              (original/'SubProcesses/genps_fks.f').read_text())
-                    if not recoil and not pairs:
-                        raise ValueError('No additional stabilization applies')
-                    with contextlib.redirect_stdout(sys.stderr):
-                        vector_soft.replay(original.resolve(),dest.resolve(),pairs,gluon,recoil,
-                                           all_gluon_pairs=gluon)
-                row.update(verify(original,dest))
-            except (OSError,ValueError,subprocess.SubprocessError) as exc:
-                row['notes'] = str(exc)
+            follow = args.follow_up/dest.name if args.follow_up else None
+            row = dict(process=meta['process'],order=meta['order'],source=original)
+            row.update(audit(original,dest,pairs,gluon,args.run,follow))
             errors += row['status']!='resolved'
             writer.writerow(row)
             sys.stdout.flush()

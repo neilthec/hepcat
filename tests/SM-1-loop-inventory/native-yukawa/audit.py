@@ -51,14 +51,18 @@ def audit(work, request=None):
     case=folder.name[3:]
     if request is None:
         beam,q=case[:2],case[2]
+    # During generation the private export briefly contains the stock
+    # writer. Check the terminal record before inspecting its precision.
+    terminal=folder.with_suffix('.xsect.log')
+    check(terminal.is_file() and 'Run complete' in terminal.read_text(), 'Incomplete native integration')
     proc,=(folder/'SubProcesses').glob('P0_*')
-    check("('%.16e'%float(value))" in (folder/'bin/internal/check_param_card.py').read_text(),
+    writer=(folder/'bin/internal/check_param_card.py').read_text()
+    check(writer.count("('%.16e'%float(value))")==2 and "('%e'%float(value))" not in writer,
           'Parameter precision has not been preserved')
     run,=(folder/'Events').glob('run_*')
     banner,=run.glob('*_banner.txt')
     banner=banner.read_text()
-    check('VERSION 3.8.1' in banner and 'Run complete' in folder.with_suffix('.xsect.log').read_text(),
-          'Incomplete run or wrong version')
+    check('VERSION 3.8.1' in banner,'Wrong MadGraph version')
     order=match(r'^generate .* \[(QCD|QED|QED QCD)\]',banner)
     strong=order=='QCD'
     if request is None:

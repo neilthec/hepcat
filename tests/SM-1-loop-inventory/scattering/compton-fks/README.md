@@ -116,7 +116,16 @@ external on-shell p is
 
 The sign is positive for outgoing emitters. The same expression is
 used for the associated scalar contribution to W radiation. Production
-uses this evaluation from the start, preserving the generated numerators.
+for the vector Compton channels uses this evaluation from the start,
+preserving the generated numerators.
+
+All diagrams in a real matrix element contribute in each FKS sector.
+An incoming W pole must therefore be treated even when only a final
+lepton sector failed. In five-vector real matrix elements ALOHA can
+also construct the same W pole from the three complementary legs
+at a quartic vertex. Momentum conservation gives the opposite
+momentum through that line. Its square is unchanged, so the same
+on-shell formula applies to the complementary denominator too.
 
 
 Use `python3 -B vector_soft.py "$project" "$out/recoil" --recoil` on
@@ -146,6 +155,9 @@ python3 -B soft_replay.py --orders "$audit/orders.tsv" "$runs" \
 ```
 
 Repeat `--orders` with more pairs of paths in the same invocation.
+Include `--include-split` to scan the saved native logs for misses
+confined to one perturbative order or one collinear test, even when
+the summed soft test has no misses.
 Use the same paths without `--run` to verify the archives only. The
 script refuses to overwrite stored evidence. It verifies the saved
 seed, the original failure counts by order and sector, the requested
@@ -154,6 +166,12 @@ checks where present. Missing or altered diagnostics remain
 unverified. An entry marked `resolved` is a limit check alone. Its
 reported cross section still comes from the original integral until
 a new integration is performed.
+
+For an archive made before vector denominators were stabilized, use
+`--follow-up FURTHER_DIRECTORY` to record a second control on the
+original draws. Only a verified first replay marked `review` can
+receive a follow-up. Its path and both original replay counts stay in
+the table. Neither archive changes the observed integration result.
 
 For two representative checks, the original and stabilized calculations
 were integrated separately with matched seeds. For the e U elastic QED

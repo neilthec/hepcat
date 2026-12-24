@@ -27,6 +27,28 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(sum(r.factor == 4 for r in requests),42)
         self.assertTrue(all(r.sectors>=2 for r in requests))
 
+    def test_finished_native_parameter_precision(self):
+        with tempfile.TemporaryDirectory() as td:
+            work=Path(td)
+            project=work/'ref10'
+            card=project/'bin/internal/check_param_card.py'
+            card.parent.mkdir(parents=True)
+            (project/'SubProcesses/P0_dummy').mkdir(parents=True)
+            log=project.with_suffix('.xsect.log')
+            low="('%e'%float(value))\\n"
+            full="('%.16e'%float(value))\\n"
+            card.write_text(low*2)
+            for text in (None, 'Generating'):
+                if text:
+                    log.write_text(text)
+                with self.assertRaisesRegex(ValueError,'Incomplete native integration'):
+                    report.audit.audit(work,object())
+            log.write_text('Run complete')
+            for text in (low*2,full+low,full,full*2+low):
+                card.write_text(text)
+                with self.assertRaisesRegex(ValueError,'Parameter precision'):
+                    report.audit.audit(work,object())
+
     def test_signed_quark_rate(self):
         data=dict(inclusive_qcd=True,sampling="signed smooth",seed=41)
         with tempfile.TemporaryDirectory() as tmp:
