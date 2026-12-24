@@ -51,6 +51,22 @@ struct transfer {
     S U,V;
     exchange_detail::massive_link<S> link_data;
 
+    // Read the charge from the ordered incoming fermion line. Crossing
+    // the two doublet members reverses the charge at both ends and also
+    // reverses the charge used to project each proper vertex.
+    std::string source_end() const {
+        std::string found;
+        for (const auto& v:sm.vertices()) {
+            const auto& r=v.legs;
+            if (r.size()!=3 || r[0]!=n1.name || (r[2]!="W+" && r[2]!="W-")) continue;
+            if (!found.empty() || r[1]!=f1.antiname)
+                throw std::invalid_argument("Expected a unique charged partner");
+            found=r[2];
+        }
+        if (found.empty()) throw std::invalid_argument("Missing charged transition");
+        return found;
+    }
+
     transfer(const model& sm,Algebra& a,const model_particle& n1,const model_particle& f1,
              const model_particle& n2,const model_particle& f2,const spin& state,
              S invariant,S ac,S ad,bool exchange)
@@ -58,7 +74,8 @@ struct transfer {
          m1(a,d.mass(f1.name)),m2(a,d.mass(f2.name)),n(a,d.mass(n2.name)),crossed(state),sign(exchange?-1:1) {
         const S mw(a,d.mass("W+"));
         w=mw*mw;
-        const auto first=d.coupling(n1,f1,"W-"),second=d.coupling(f2,n2,"W+");
+        const auto charge=source_end();
+        const auto first=d.coupling(n1,f1,charge),second=d.coupling(f2,n2,sm.antiparticle(charge));
         if (first.first!=second.first || first.second!=a.integer(0) || second.second!=a.integer(0))
             throw std::invalid_argument("Expected conjugate chiral charged interactions");
         g=S(a,first.first);
@@ -99,8 +116,9 @@ struct transfer {
     }
 
     S vertex(bool upper,bool gluon=false) const {
+        const auto charge=source_end();
         const auto proper=pair_detail::transfer_vertex(sm,upper?f1.name:n2.name,
-                           upper?n1.name:f2.name,upper?"W+":"W-",false,gluon);
+                           upper?n1.name:f2.name,upper?sm.antiparticle(charge):charge,false,gluon);
         const auto& current=upper?crossed.initial:crossed.final;
         const auto& other=upper?crossed.final:crossed.initial;
         const auto& K=crossed.L;

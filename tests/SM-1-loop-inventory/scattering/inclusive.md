@@ -3,8 +3,8 @@
 The [sample list](inclusive.py) contains 21 charged lepton and 24 neutrino
 beam reactions in the canonical crossing. Each has a distinct charged
 pair in the final state. These include quarks with a color sum.
-The inverse reactions and channels with charged-current exchange require
-their own tests. The [crossing inventory](README.md) distinguishes them.
+See the [inverse massive pairs](inverse.md) and
+[charged-current and exchange tests](current.md). The [crossing inventory](README.md) distinguishes them.
 
 ## Check individual momenta
 

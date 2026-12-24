@@ -231,8 +231,8 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
     auto r=current?solver.direct(f,g,q,v,h):solver.neutral({sm,beam,field,h,true});
     if (!current && has_exchange_pairing(sm,f,q)) {
         const bool same=beam==field;
-        if (!same && charged::down_partner(sm,f).name!=field)
-            throw std::invalid_argument("Expected an up-type beam before its down partner");
+        // The charged transfer reads and verifies its own orientation.
+        // Either member can be the incident particle in annihilation.
         const auto x=same?solver.neutral({sm,beam,field,h,true,true}):solver.crossed(f,q,h);
         // Change delta_31 delta_24 and T^a_31 T^a_24 to the same
         // annihilation basis. The W transfer includes the exchange

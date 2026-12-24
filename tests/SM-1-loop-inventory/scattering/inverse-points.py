@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Run the signed and MadLoop checks and report only the verified inverse pairs."""
+import argparse
+import csv
+import math
+from pathlib import Path
+import subprocess
+import sys
+
+from inverse import ROOT, TASKS, request
+
+GROUPS = ('leptons', 'direct', 'partners')
+
+
+def group_index(i):
+    mode, task = TASKS[i]
+    if mode=='massive':
+        return 'leptons'
+    return 'direct' if task[0]=='neutral' else task[0]
+
+
+def compare(args, group):
+    if group=='leptons':
+        cmd = [args.build/'test_sm_charged_pair_full',ROOT/'models','--compare-inverse',
+               args.tables/'charged-pair-full-reference',args.tables/'leptons']
+    else:
+        cmd = [args.build/'test_sm_quark_pair',ROOT/'models',args.tables,'inverse-'+group]
+    print(' '.join(map(str,cmd)),file=sys.stderr,flush=True)
+    done = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    print(done.stdout,file=sys.stderr,flush=True)
+    done.check_returncode()
+    required = {tuple(request(i).legs[::2]):request(i).name
+                for i in range(len(TASKS)) if group_index(i)==group}
+    result = []
+    for line in done.stdout.splitlines():
+        if not line.startswith('Verified pair '):
+            continue
+        _, _, beam, field, raw, fixed, avg = line.split()
+        error = float(raw)
+        if not (math.isfinite(error) and 0<=error<2e-10 and fixed=='64' and avg=='4'):
+            raise ValueError('Unexpected inverse grid result '+line)
+        result.append(dict(process=required.pop((beam,field)), status='compared',
+                           max_scaled_error=error, fixed_spin_count=int(fixed),
+                           average_count=int(avg)))
+    if required:
+        raise ValueError('Missing inverse grids '+str(required))
+    return result
+
+
+if __name__=='__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--build',type=Path,required=True)
+    p.add_argument('--tables',type=Path,required=True)
+    p.add_argument('--group',choices=GROUPS,action='append')
+    args=p.parse_args()
+    selected=args.group or GROUPS
+    if len(set(selected))!=len(selected):
+        p.error('Select each group once')
+    rows = [row for group in selected for row in compare(args,group)]
+    out=csv.DictWriter(sys.stdout,fieldnames=rows[0].keys(),delimiter='\t',lineterminator='\n')
+    out.writeheader()
+    out.writerows(rows)

@@ -23,10 +23,13 @@ SLOTS = dict(neutral=('ut','ub','dt','db'),elastic=('tt','bb'),
 ORDERS = ('EW6','EW4GG2','EW2GG4','GG6')
 
 
-def channels(slot):
+def channels(slot, inverse=False):
     if slot in ('tt','bb'):
         for a in ('uct' if slot=='tt' else 'dsb'):
             yield a,a
+        return
+    if slot=='bt':
+        yield from (pair[::-1] for pair in GENERATIONS)
         return
     if slot=='tb':
         yield from GENERATIONS
@@ -35,7 +38,7 @@ def channels(slot):
         yield from permutations('uct',2)
         return
     i,j = 'ud'.index(slot[0]),'tb'.index(slot[1])
-    for first,last in combinations(GENERATIONS,2):
+    for first,last in combinations(GENERATIONS[::-1] if inverse else GENERATIONS,2):
         yield first[i],last[j]
 
 
@@ -65,7 +68,7 @@ def export(name,model='FullDecays-full'):
 
 COUNTS = dict(ut=(5,'611(+3)',121),ub=(7,'787(+3)',154),dt=(7,'787(+3)',155),
               db=(5,'611(+3)',120),tt=(10,'1150(+6)',244),bb=(10,'1150(+6)',240),
-              tb=(7,'787(+3)',155),udtb=(2,'248',34))
+              tb=(7,'787(+3)',155),bt=(7,'787(+3)',155),udtb=(2,'248',34))
 
 
 def compile_probe(name):
@@ -257,7 +260,7 @@ def run(group,args):
                 if not args.reuse:
                     export(name)
                 folder = compile_probe(name)
-            for beam,field in channels(name):
+            for beam,field in channels(name,args.inverse):
                 base = {}
                 worst = [0.,0.,0.]
                 for scale in (1,2):
@@ -305,7 +308,12 @@ if __name__=='__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--reuse',action='store_true',help='reuse generated projects')
     mode.add_argument('--replay',action='store_true',help='read raw records')
+    parser.add_argument('--inverse',action='store_true',help='Use the inverse massive annihilation channels')
     args = parser.parse_args()
+    if args.inverse:
+        if any(group not in ('neutral','partners') for group in args.group or ()):
+            parser.error('Inverse annihilation requires neutral or partners')
+        SLOTS = dict(neutral=SLOTS['neutral'], partners=('bt',))
     if not (args.replay or args.reuse):
         decays.prepare(args.mg.resolve(),args.ufo.resolve())
     for group in args.group or SLOTS:

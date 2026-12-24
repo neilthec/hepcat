@@ -17,7 +17,7 @@ def matrix(directory, name, beam, field):
                 yield tuple(float(r[k]) for k in ('energy', 'cosine', 'mu')), r
 
 
-def check(folder, beam, field):
+def check(folder, beam, field, ref=None):
     source = folder/'check.f'
     program = folder/'check'
     source.write_text("""      program check
@@ -35,7 +35,8 @@ def check(folder, beam, field):
 """ + routine(beam, field))
     subprocess.run(['gfortran', '-O1', '-o', program, source], check=True)
     neutrino = beam.startswith('n')
-    ref = ROOT/'tests/checks'/('neutral-pair-madloop' if neutrino else 'charged-pair-full-madloop')
+    if ref is None:
+        ref = ROOT/'tests/checks'/('neutral-pair-madloop' if neutrino else 'charged-pair-full-madloop')
     expected = {}
     for key, row in matrix(ref, 'averaged', beam, field):
         if key in expected:

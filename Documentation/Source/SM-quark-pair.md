@@ -125,7 +125,12 @@ auto spin=event.helicity({-1,1,-1,1});
 auto correction=event.average.correction();
 ~~~
 
-The first example gives $u\bar u\to c\bar c$. The second gives
+The first example gives $u\bar u\to c\bar c$. For annihilation into
+the other member of a weak doublet, either member can be incident.
+For example, `sew_quark_pair(sm,"d","u",{-1,1,-1,1})` gives
+$d\bar d\to u\bar u$. The charged transfer and its vertex corrections
+use the orientations of the two charged interactions in the model.
+The second example gives
 $u\bar d\to t\bar b$. For charged currents give the two up-type labels.
 The model determines the two partners. The entries `electroweak` and
 `strong` are the two tree contributions, and `ew`, `mixed` and `qcd`

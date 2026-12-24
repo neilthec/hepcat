@@ -310,7 +310,7 @@ def run(args):
                                 writers['subtractions'].writerow(head+list(row[5:]))
                 print(beam,field,worst,flush=True)
         print('Native scalar-input soft-pole failures',native_failures,'of',physical_count//16)
-        if physical_count!=1344 or worst['scale']>1.e-10:
+        if physical_count!=(192 if args.inverse else 1344) or worst['scale']>1.e-10:
             raise ValueError('Incomplete coverage or inconsistent scale dependence')
 
 
@@ -321,4 +321,10 @@ if __name__=='__main__':
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--reuse',action='store_true',help='reuse compiled probes')
     group.add_argument('--replay',action='store_true',help='recover from saved logs')
-    run(parser.parse_args())
+    parser.add_argument('--inverse',action='store_true',help='Three inverse charged-lepton pairs only')
+    args = parser.parse_args()
+    if args.inverse:
+        # Relabel whole doublets in the MadLoop parameters before each probe.
+        BEAMS = BEAMS[::-1]
+        SLOTS = {'lepton':SLOTS['lepton']}
+    run(args)

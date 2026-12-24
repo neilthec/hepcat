@@ -16,8 +16,8 @@ template<class Born,class Virtual> struct quark_pair_terms {
     quark_color<Virtual> ew,mixed,qcd;
 };
 using quark_pair_expression=quark_pair_terms<amp_expression,amp_expression>;
-// Neutral pairs use f fbar -> q qbar. When the two are partners,
-// put the up-type member first. For charged pairs give the two
+// Neutral pairs use f fbar -> q qbar with either member of a
+// doublet incident. For charged pairs give the two
 // up-type labels and take the down-type partners from the model.
 enum class quark_channel { neutral, charged };
 quark_pair_expression sew_quark_pair(const model&,const std::string& beam,

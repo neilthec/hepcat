@@ -1,4 +1,4 @@
-// test_sm_quark_pair models tests/checks [all | direct | elastic | partners | charged]
+// test_sm_quark_pair models tests/checks [all | direct | elastic | partners | charged | inverse]
 #ifdef CHECK_SPINAS_QUARK_PAIR
 #include "quark_pair.hpp"
 #endif
@@ -9,6 +9,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <map>
 #include <set>
 #include <sstream>
@@ -25,6 +26,9 @@ using spin=std::array<int,4>;
 using point=std::tuple<string,string,int,int>;
 const R pi=std::acos(-1.L);
 R worst=0;
+std::pair<string,string> active;
+std::map<std::pair<string,string>,R> errors;
+std::map<std::pair<string,string>,std::array<unsigned,2>> checks;
 void require(bool ok,const string& reason) {
     if (!ok) throw std::runtime_error(reason);
 }
@@ -35,6 +39,7 @@ void compare(C x,C y,R scale,const string& name) {
         throw std::runtime_error(name);
     }
     worst=std::max(worst,error);
+    errors[active]=std::max(errors[active],error);
 }
 R angle(int E) {
     if (E==500) return .4L;
@@ -97,6 +102,7 @@ struct samples {
     const string group;
     std::map<point,quark_pair_result> events;
     void sample(const string& b,const string& f) {
+        active={b,f};
         const auto in=model_ew_inputs(sm);
         const auto as=model_alpha_s(sm);
         const bool charged=group=="charged";
@@ -169,9 +175,11 @@ struct samples {
             spin h{};
             if (!average) for (auto& x:h) require(bool(r>>x) && (x==1 || x==-1),"Missing spin");
             const auto& result=event->second;
+            active={b,f};
             const R rate=result.average.tree();
             if (mg) {
                 require(seen.emplace(k,h,"all",0).second,"Duplicate MadLoop row");
+                ++checks[active][average];
                 const auto v=average?result.average:result.summed(h);
                 const R norm=average?rate:36*rate;
                 for (auto x:v.born) {
@@ -232,11 +240,15 @@ int main(int argc,char** argv) try {
         {"elastic",{"uu","dd","cc","ss","tt","bb"}},
         {"partners",{"ud","cs","tb"}},
         {"charged",{"uc","ut","cu","ct","tu","tc"}}};
-    require(quick || selection=="all" || groups.count(selection),"Unknown fixture group");
+    const bool inverse=selection=="inverse" || selection=="inverse-direct" || selection=="inverse-partners";
+    require(quick || inverse || selection=="all" || groups.count(selection),"Unknown fixture group");
     for (const auto& [group,pairs]:groups) {
-        if (selection!=group && selection!="all" && !(quick && group=="direct")) continue;
+        if (inverse && group!="direct" && group!="partners") continue;
+        if (inverse && selection!="inverse" && selection!="inverse-"+group) continue;
+        if (!inverse && selection!=group && selection!="all" && !(quick && group=="direct")) continue;
         samples test{sm,group,{}};
-        for (const auto& pair:pairs) {
+        for (auto pair:pairs) {
+            if (inverse) std::swap(pair[0],pair[1]);
             if (quick && pair!="uc") continue;
             std::cout<<"Checking "<<group<<" "<<pair<<std::endl;
             test.sample(pair.substr(0,1),pair.substr(1));
@@ -246,5 +258,13 @@ int main(int argc,char** argv) try {
         const auto prefix=dir+"/quark-pair-madloop/"+(group=="direct"?"":group+"-");
         test.check(prefix+"helicity.csv",true,false,quick);
         test.check(prefix+"averaged.csv",true,true,quick);
+        if (inverse) {
+            for (const auto& pair:pairs) {
+                const string b=pair.substr(1), f=pair.substr(0,1);
+                std::cout<<"Verified pair "<<b<<" "<<f<<" "
+                         <<std::setprecision(17)<<errors.at({b,f})<<" "
+                         <<checks.at({b,f})[0]<<" "<<checks.at({b,f})[1]<<"\n";
+            }
+        }
     }
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

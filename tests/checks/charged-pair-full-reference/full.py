@@ -285,7 +285,7 @@ def generate(folder,destination):
                 raw.append([*base,p.real,s.real,s.imag,v.real,v.imag,q.real,y.real,c.real,uv[idx].real])
     worst = np.max(checks,axis=0)
     print(len(rows),"signed spins. Max phase, UV, soft, scale, CT phase and routing / tree norm",*worst)
-    if len(rows)!=1344 or not np.isfinite(worst).all() or max(worst)>1.e-10:
+    if len(rows)!=64*len(channels) or not np.isfinite(worst).all() or max(worst)>1.e-10:
         raise ArithmeticError("Failed virtual controls")
     labels = "beam field energy cosine mu h1 h2 h3 h4 born "
     for name,header,data in (("reference","ir_re ir_im re im",rows),

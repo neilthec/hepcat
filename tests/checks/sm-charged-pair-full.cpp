@@ -35,6 +35,9 @@ struct value { R born; C ir,finite; };
 using table=std::map<key,value>;
 const spin summed{};
 R worst=0;
+process active;
+std::map<process,R> errors;
+std::map<process,std::array<unsigned,2>> checks;
 
 void require(bool ok,const string& label) {
     if (!ok) throw std::runtime_error(label);
@@ -49,9 +52,11 @@ void check(C actual,C expected,R norm,const string& label) {
         throw std::runtime_error(text.str());
     }
     worst=std::max(worst,error);
+    errors[active]=std::max(errors[active],error);
 }
 
-std::vector<process> channels() {
+std::vector<process> channels(bool inverse=false) {
+    if (inverse) return {{"m","e"},{"l","e"},{"l","m"}};
     std::vector<process> list{{"e","m"},{"e","l"},{"m","l"}};
     for (string b:{"e","m","l"})
         for (string f:{"u","d","s","c","b","t"}) list.emplace_back(b,f);
@@ -65,7 +70,7 @@ spin indices(unsigned i) {
 }
 R angle(int E) {return E==500?.4L:-.27L;}
 
-table read(const fs::path& path,const ew_inputs& input,bool average=false,bool bare=false) {
+table read(const fs::path& path,const ew_inputs& input,bool average=false,bool bare=false,bool inverse=false) {
     std::ifstream file(path);
     string line;
     require(bool(std::getline(file,line)),"Missing "+path.string());
@@ -74,7 +79,7 @@ table read(const fs::path& path,const ew_inputs& input,bool average=false,bool b
                                  "born,ir_re,ir_im,re,im");
     require(line==expected,"Unexpected header in "+path.string());
     table values;
-    const auto all=channels();
+    const auto all=channels(inverse);
     while (std::getline(file,line)) {
         std::replace(line.begin(),line.end(),',',' ');
         std::istringstream row(line);
@@ -82,6 +87,7 @@ table read(const fs::path& path,const ew_inputs& input,bool average=false,bool b
         R E,x,mu,B,a,c,d,e;
         spin h{};
         row>>b>>f>>E>>x>>mu;
+        active={b,f};
         if (!average) for (int& y:h) row>>y;
         if (bare) {
             R uv,duv,dir,dfin,residual;
@@ -100,7 +106,7 @@ table read(const fs::path& path,const ew_inputs& input,bool average=false,bool b
         require(values.emplace(key{{b,f,int(E),scale},h},value{B,{a,c},{d,e}}).second,
                 "Duplicate record "+line);
     }
-    require(values.size()==(average?84:1344),"Incomplete grid in "+path.string());
+    require(values.size()==all.size()*(average?4:64),"Incomplete grid in "+path.string());
     return values;
 }
 
@@ -136,15 +142,16 @@ pair_nlo_result numerical(const model& sm,const process& label,int E,int scale) 
 #endif
 }
 
-void validate(const model& sm,const fs::path& ref,const fs::path& mg,bool symbolic) {
+void validate(const model& sm,const fs::path& ref,const fs::path& mg,bool symbolic,bool inverse=false) {
     const auto nominal=model_ew_inputs(sm);
-    const auto signed_rows=read(ref/"reference.csv",nominal);
-    const auto reconstructed=read(ref/"bare.csv",nominal,false,true);
+    const auto signed_rows=read(ref/"reference.csv",nominal,false,false,inverse);
+    const auto reconstructed=read(ref/"bare.csv",nominal,false,true,inverse);
     const bool test_mg=!mg.empty();
-    const auto amplitudes=test_mg?read(mg/"helicity.csv",nominal):table{};
-    const auto averages=test_mg?read(mg/"averaged.csv",nominal,true):table{};
+    const auto amplitudes=test_mg?read(mg/"helicity.csv",nominal,false,false,inverse):table{};
+    const auto averages=test_mg?read(mg/"averaged.csv",nominal,true,false,inverse):table{};
     unsigned n=0,expressions=0;
-    for (const auto& label:channels()) {
+    for (const auto& label:channels(inverse)) {
+        active=label;
         const auto& [beam,field]=label;
         const R colors=sm.particle(field).color;
         std::map<point,pair_nlo_result> cache;
@@ -177,6 +184,7 @@ void validate(const model& sm,const fs::path& ref,const fs::path& mg,bool symbol
                 check(x.loop.finite,row.finite,norm,tag+" finite");
                 check(event.weak.helicity(h).loop.uv,0,norm,tag+" weak UV");
                 if (test_mg) {
+                    ++checks[active][0];
                     const auto& y=amplitudes.at({p,h});
                     const R weight=colors*x.born;
                     check(weight*x.born,y.born,event.born,tag+" MadLoop Born");
@@ -213,6 +221,7 @@ void validate(const model& sm,const fs::path& ref,const fs::path& mg,bool symbol
             check(ir.real(),event.virt.single_pole,born,tag+" real soft spin sum");
             check(finite.real(),event.virt.finite,born,tag+" real finite spin sum");
             if (test_mg) {
+                ++checks[active][1];
                 const auto& y=averages.at({p,summed});
                 check(born,y.born,born,tag+" MadLoop Born");
                 check(ir,y.ir,born,tag+" MadLoop soft");
@@ -221,8 +230,14 @@ void validate(const model& sm,const fs::path& ref,const fs::path& mg,bool symbol
         }
         if (symbolic) std::cout<<beam<<" -> "<<field<<" symbolic helicities "<<expressions<<std::endl;
     }
-    require(n==1344 && (!symbolic || expressions==336),"Incomplete scan");
-    std::cout<<n<<" signed amplitudes, 84 spin averages, "<<expressions
+    require(n==(inverse?192:1344) && (!symbolic || expressions==(inverse?48:336)),"Incomplete scan");
+    if (inverse && test_mg) {
+        for (const auto& k:channels(true))
+            std::cout<<"Verified pair "<<k.first<<" "<<k.second<<" "
+                     <<std::setprecision(17)<<errors.at(k)<<" "
+                     <<checks.at(k)[0]<<" "<<checks.at(k)[1]<<"\n";
+    }
+    std::cout<<n<<" signed amplitudes, "<<n/16<<" spin averages, "<<expressions
              <<" symbolic expressions, max scaled error "<<worst<<'\n';
 }
 
@@ -257,6 +272,7 @@ int main(int argc,char** argv) try {
     if (mode=="--compare" && (argc==4 || argc==5))
         validate(sm,argv[3],argc==5?fs::path(argv[4]):fs::path{},false);
 #ifndef CHECK_SPINAS_CHARGED_GRID
+    else if (mode=="--compare-inverse" && argc==5) validate(sm,argv[3],argv[4],true,true);
     else if (mode=="--symbolic" && argc==4) validate(sm,argv[3],{},true);
     else if (mode=="--export" && argc==4) export_all(sm,argv[3]);
 #endif
