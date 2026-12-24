@@ -134,6 +134,10 @@ class Request:
         if 'QCD' in self.order or self.mode == 'gluon':
             alpha = get('alpha_s value used for the virtuals is (for the first PS point):')
             check(math.isclose(alpha, ALPHA_S, rel_tol=1e-8), 'Incorrect strong coupling')
+        if self.mode in ('massive', 'gluon'):
+            import quark_r2
+            if quark_r2.required(self.legs, self.order):
+                quark_r2.verify(work, folder, self.legs)
         if self.order == 'QCD' and self.mode == 'neutral':
             field = self.legs[2]
             slot = integrate.fields(field, self.order)[0]

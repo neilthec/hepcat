@@ -16,7 +16,7 @@ DRIVER=runpy.run_path(str(HERE.parent/'native-yukawa/ew-point.py'))
 CSV=HERE.parents[1]/'checks/gluon-elastic-madloop/averaged.csv'
 
 
-def point(sub,row,qp):
+def point(sub,row,qp,divisor=2):
     e,c,mu=[row[k] for k in ('energy','cosine','mu')]
     text=subprocess.check_output(['./ew-point'],cwd=sub,text=True,timeout=180,
                         input=f'{e} {c} {mu}\n1\n-1\n',stderr=subprocess.STDOUT)
@@ -33,11 +33,11 @@ def point(sub,row,qp):
         raise ValueError('Missing pole coefficients')
     reference=[float(row[k]) for k in ('born','ir2_re','ir_re','re')]
     # Restore the symmetry divisor included by native MadFKS.
-    errors=[abs(2*float(a)-r)/reference[0]
+    errors=[abs(divisor*float(a)-r)/reference[0]
             for a,r in zip((b,pole['DOUBLE'],pole['SINGLE'],v),reference)]
-    print(e,c,status,*errors,flush=True)
     if not all(math.isfinite(x) and x<tol for x,tol in zip(errors,(1e-9,1e-8,1e-8,1e-5))):
-        raise ValueError('Virtual coefficient failed')
+        raise ValueError(f'Virtual coefficient failed at {e}, {c}, errors {errors}')
+    return e,c,status,*errors
 
 
 def replay(folder,qp):
@@ -57,7 +57,7 @@ def replay(folder,qp):
             DRIVER['build'](sub,qp,gs=float(op.GS))
             print('E cosine status |dBorn|/B |ddouble|/B |dsingle|/B |dfinite|/B')
             for row in rows:
-                point(sub,row,qp)
+                print(*point(sub,row,qp),flush=True)
         except Exception:
             logs=Path(tempfile.mkdtemp(dir=original.parent,prefix='gg-point-failed-'))
             for path in sub.glob('ew-point-*.log'):

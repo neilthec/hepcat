@@ -100,6 +100,9 @@ def run(args, task=None):
     shutil.copytree(ufo,dest,dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__','*.pyc','*.pkl'))
     model = ew.prepare_ew(root)
+    import quark_r2
+    if quark_r2.required(legs, order):
+        quark_r2.extend(root)
     ew_isr.fixed_beams(root)
     native.export(folder,command(legs,order),model)
     mg.integration_settings(folder,args.seed,args.points)

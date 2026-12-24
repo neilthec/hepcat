@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 import report
+import quark_r2
 
 HERE = Path(__file__).resolve().parent
 
@@ -37,6 +38,47 @@ class NativeTests(unittest.TestCase):
             incoming = r.legs.count('G') if r.order=='QCD' else int(r.legs[0].startswith('W'))
             self.assertEqual(r.sectors,2+incoming)
             self.assertEqual(r.beam_map is not None,incoming>0)
+
+    def test_massive_internal_quark_rule(self):
+        for mode, count, expected in [('massive',124,16), ('gluon',60,20)]:
+            requests = [report.Request(mode,i) for i in range(count)]
+            selected = [r for r in requests if quark_r2.required(r.legs, r.order)]
+            self.assertEqual(len(selected), expected)
+            self.assertTrue(all(r.order == 'QCD' and r.legs[-1].lower() in 'udcs'
+                                for r in selected))
+        # A minimal UFO fixture. The native W pair exchanges the partner
+        # quark. A nonzero scalar insertion with the wrong flavor must fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            model = work/'MG/models/EWR2'
+            model.mkdir(parents=True)
+            (model/'CT_couplings.py').write_text('\n\n'.join(
+                f"R2_QQ{q}=Coupling(name='R2_QQ{q}',value=2*M{q.upper()})" for q in 'tb'))
+            vertices = []
+            for q in 'tbudcs':
+                k = 'V_R2'+q.upper()*2
+                l = ', L.R2_QQ_2' if q in 'tb' else ''
+                c = ',(0,1,0):C.R2_QQ'+q if q in 'tb' else ''
+                vertices.append(f"{k}=CTVertex(name='{k}',particles=[P.{q}],"
+                                f"lorentz=[L.R2_QQ_1{l}],couplings={{(0,0,0):C.R2_QQq{c}}})")
+            (model/'CT_vertices.py').write_text('\n\n'.join(vertices))
+            export = work/'ref'
+            sub = export/'SubProcesses/P0_wpwm_ccx/V0_wpwm_ccx'
+            sub.mkdir(parents=True)
+            for prefix in ('','mp_'):
+                (sub/(prefix+'helas_calls_ampb_1.f')).write_text(
+                    '      CALL '+prefix.upper()+'R2_QQ_1_R2_QQ_2_0(W,R2_QQQ,R2_QQS,A)')
+            args = work, export, ('W+','W-','c','C')
+            with self.assertRaises(ValueError):
+                quark_r2.verify(*args)
+            quark_r2.extend(work/'MG')
+            quark_r2.verify(*args)
+            with self.assertRaises(ValueError):
+                quark_r2.extend(work/'MG')
+            path = sub/'mp_helas_calls_ampb_1.f'
+            path.write_text(path.read_text().replace('R2_QQS','R2_QQC'))
+            with self.assertRaises(ValueError):
+                quark_r2.verify(*args)
 
     def test_all_quark_orders(self):
         requests = [report.Request('quarks',i) for i in range(27)]

@@ -37,7 +37,11 @@ def lookup():
                             ('u', 'u', 'd'), ('c', 'c', 's'), ('t', 't', 'b')]:
             plus, minus = ('p', 'm') if field.startswith('n') else ('x', '')
             yield ('wp'+other.lower(), a+b+plus), (charged, 'W+'+other, field)
-            yield ('wm'+other.lower(), a+'x'+b+minus), (charged, 'W-'+other, field.capitalize())
+            # MadFKS can choose the opposite final-state order from
+            # standalone MadLoop for W- beams. The sign of cos(theta)
+            # must then follow the same tagged leg.
+            for final in (a+'x'+b+minus, b+minus+a+'x'):
+                yield ('wm'+other.lower(), final), (charged, 'W-'+other, field.capitalize())
 
 
 def replay(folder, qp, order):
@@ -58,8 +62,10 @@ def replay(folder, qp, order):
         raise ValueError('Expected three independent angles')
     POINTS['build'](sub, qp, gs=reference_gs() if order == 'QCD' else None)
     print('beam field E cos(theta) MadLoop_status |dBorn|/B |dpole|/B |dfinite|/B')
+    swapped = 'call os_ew_shift(p(:,(/1,2,4,3/)),' in (sub/'BinothLHA.f').read_text()
     for row in rows:
-        POINTS['compare'](sub, row, qp)
+        actual = dict(row, cosine=str(-float(row['cosine']))) if swapped else row
+        POINTS['compare'](sub, actual, qp)
 
 
 def main():

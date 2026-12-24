@@ -89,6 +89,45 @@ particles in the following order.
   $W^- Z\to\bar t b$. The fixed-angle replay uses unequal daughter
   energies where needed.
 
+## Light-quark masses in the finite QCD terms
+
+The source UFO includes the scalar rational term of the internal quark
+two-point function for the top and bottom slots only. For a massive
+quark of flavor $q$ its coupling in UFO conventions is
+$$
+ i\,\mathrm{lhv}\,\frac{g_s^2 C_F}{16\pi^2}\,2m_q,
+ \qquad C_F=\frac{N_c^2-1}{2N_c}.
+$$
+This term is finite. A pole check alone cannot detect its absence.
+For instance, at $800$ GeV and $\cos\theta=0.27$ the discrepancy between
+the native and standalone finite QCD interferences for
+$gZ\to c\bar c$, divided by the Born square, was $1.26\times10^{-5}$
+before matching the light-quark masses and $1.85\times10^{-15}$ after.
+
+For the affected QCD corrections, `massive.py` and `gluon_fks.py` call
+[`quark_r2.extend(root)`](quark_r2.py) after creating the private UFO
+and before importing it. We copy its top coupling and vertex, checking
+the same substitution for the bottom, and use the four physical masses
+for $u,d,c,s$. The correction acts only on the exchanged quark. For
+$W^+W^-\to c\bar c$ the exchanged quark is the strange quark. The
+Yukawa couplings and their counterterms are unchanged. The audit
+checks the flavor in the generated double and quadruple precision
+calls. For two neutral electroweak beams `integrate.py` already uses
+the massive top or bottom slot at the requested mass.
+
+Replay the virtuals from the completed reference directories against
+the standalone MadLoop calculation, which uses the massive slots.
+For example, set `g` and `w` to the work directories for indices
+16 of `gluon_fks.py` and 49 of `massive.py`, respectively, then run
+
+~~~sh
+python3 -B "$d/gluon-point.py" --qp "$g/ref16"
+python3 -B "$d/ew-point.py" --order QCD --qp "$w/ref49"
+~~~
+
+For reversed daughter order the cosine changes sign to follow the same
+tagged particle. Both commands build the probes in temporary copies.
+
 ## Fixed-energy radiation from a massive beam
 
 `massive.py` restricts initial splittings in its private generator copy
