@@ -20,6 +20,15 @@ class Evidence(unittest.TestCase):
                          n_calchep_pull='2',MadEvent_pb='7',MadEvent_error_pb='0.2',
                          MadEvent_pull='0',MadEvent_calls='31')
 
+    def test_inclusive_quarks_need_both_orders(self):
+        name="ne Ne -> b B"
+        items=item(name,"inclusive")
+        row=dict(self.rate,process=name,corrections="QED")
+        with self.assertRaises(ValueError):
+            cov.add_fks(items,[row])
+        cov.add_fks(items,[dict(row,corrections="QCD+QED")])
+        self.assertEqual(items[cov.identity(name)]["integrated"],"compared")
+
     def test_inventory(self):
         counts = cov.Counter(group for name,group in cov.index().values())
         self.assertEqual(counts, dict(inclusive=45,radiation=197,zero=6,finite=49))
@@ -86,6 +95,23 @@ class Evidence(unittest.TestCase):
         self.assertEqual(d['integrated'],'compared')
         self.assertEqual(d['CH_pb'],10)
         self.assertEqual(d['CH_repeat_pb'],'8')
+
+    def test_interference_resampling(self):
+        name='h Ne -> Z Ne'
+        initial=dict(process=name,status='RATE_REVIEW',ch_pb='2',ch_error_pb='.2',ch_calls=100,
+                     me_pb='1',me_error_pb='.3',me_calls=150,max_point_relative='1e-13',
+                     madloop_16_pb='1',madloop_8_pb='.999')
+        items=item(name,'other crossing')
+        cov.add_finite(items,[initial],extra=True)
+        second=dict(initial,status='PASS',ch_pb='1.1',ch_error_pb='.1',ch_calls=300,
+                    me_error_pb='.1',me_calls=350,ch_common_pull='1',me_pull='0')
+        for change in [dict(ch_calls=50),dict(madloop_16_pb='1.4'),dict(ch_common_pull='8')]:
+            with self.assertRaises(ValueError):
+                cov.repeat_interference(items,[dict(second,**change)])
+        cov.repeat_interference(items,[second])
+        rec=items[cov.identity(name)]
+        self.assertEqual((rec['CH_pb'],rec['CH_repeat_pb']),('2','1.1'))
+        self.assertEqual(rec['integrated'],'compared')
 
     def test_zero_has_no_rate(self):
         name='A A -> A h'

@@ -26,6 +26,7 @@ struct semileptonic_current::data {
     const model& sm;
     ew_inputs in;
     R alpha_s,lepton,up,down;
+    bool inverse;
     struct coefficients {
         moment_detail::prepared_tensor born,ew,qcd;
         explicit coefficients(const semileptonic_current_expression& a)
@@ -40,13 +41,15 @@ struct semileptonic_current::data {
                 throw std::invalid_argument("Expected massive charged fermions");
             return values.at(particle.mass);
         };
-        const auto& p=sm.particle(beam);
-        const auto& q=sm.particle(field);
+        inverse=sm.particle(beam).color==3;
+        const auto& p=sm.particle(inverse?field:beam);
+        const auto& q=sm.particle(inverse?beam:field);
         lepton=read(p);
         up=read(q);
         down=read(pair_detail::charged::down_partner(sm,q));
         for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) {
-            const std::array<int,4> h{beam==p.name?-1:1,i,j,k};
+            const int nu=(inverse?field:beam)==p.name?-1:1;
+            const auto h=inverse?std::array<int,4>{j,k,nu,i}:std::array<int,4>{nu,i,j,k};
             amplitudes.emplace(index(h),sew_semileptonic_current(sm,beam,field,h));
         }
     }
@@ -80,10 +83,12 @@ semileptonic_current_result semileptonic_current::evaluate(R s,R cosine) const {
         if (!(std::max(std::abs(h.ew.uv),std::abs(h.qcd.uv))<
               1.e-10L*std::max(1.L,std::abs(h.born))))
             throw std::runtime_error("Uncanceled UV pole in semileptonic current");
-        // Three final colors, one physical neutrino spin, two charged spins.
-        out.born+=3*h.born*h.born/2;
-        out.ew=out.ew+(3*h.born)*h.ew;
-        out.qcd=out.qcd+(3*h.born)*h.qcd;
+        // A single color delta has norm three. The initial average
+        // is over two lepton spins or 4 spins times 9 quark colors.
+        const R weight=p->inverse?3.L/36:3.L/2;
+        out.born+=weight*h.born*h.born;
+        out.ew=out.ew+(2*weight*h.born)*h.ew;
+        out.qcd=out.qcd+(2*weight*h.born)*h.qcd;
     }
     return out;
 }

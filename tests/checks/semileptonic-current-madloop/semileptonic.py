@@ -21,12 +21,17 @@ import portal
 sys.path.insert(0,str(HERE.parent/'closed-hhhh-madloop'))
 import scalar as hhhh
 
-SLOTS = {'nu':'ve e+ > t b~','anti':'ve~ e- > t~ b'}
+SLOTS = {'nu':'ve e+ > t b~','anti':'ve~ e- > t~ b',
+         'nurev':'t b~ > ve e+','antirev':'t~ b > ve~ e-'}
 
 
-def generate(mg,ufo):
+def slots(inverse):
+    return [name for name in SLOTS if name.endswith('rev')==inverse]
+
+
+def generate(mg,ufo,inverse=False,orders=('QED','QCD')):
     decays.prepare(mg.resolve(),ufo.resolve())
-    for charge,sector in product(SLOTS,('QED','QCD')):
+    for charge,sector in product(slots(inverse),orders):
         name = charge+'_'+sector
         physical.pair.generate(name,['import model FullDecays-full',
                 f'generate {SLOTS[charge]} QED=2 QCD=0 [virt={sector}]'])
@@ -39,6 +44,8 @@ def channels(name):
 
 def compile_probe(name):
     charge,sector = name.split('_')
+    inverse = charge.endswith('rev')
+    denominator = 36 if inverse else 4
     counts = ('2 Born, 172 loops, 30 R2, 0 UV' if sector=='QED' else
               '2 Born, 2 loops, 2 R2, 0 UV')
     if 'Contributing diagrams generated: '+counts not in Path(name+'.log').read_text():
@@ -46,7 +53,7 @@ def compile_probe(name):
     folder, = Path(name,'SubProcesses').glob('P*_*')
     source = (folder/'loop_matrix.f').read_text()
     if (f'Process: {SLOTS[charge]} ' not in source
-            or not re.search(r'DATA IDEN/\s*4/',source)
+            or not re.search(rf'DATA IDEN/\s*{denominator}/',source)
             or not re.search(r'NCOMB\s*=\s*16\b',source)):
         raise ValueError('Unexpected process or spin count in '+name)
     prefix = re.search(r'SUBROUTINE (ML5_\d+_)SLOOPMATRIX_THRES',source)[1]
@@ -65,15 +72,32 @@ def compile_probe(name):
     # changing either of the two amplitudes used by MadLoop.
     path = folder/'mp_helas_calls_ampb_1.f'
     src = path.read_text()
-    order = ('GC_39','GC_48') if charge=='nu' else ('GC_30','GC_21')
-    call, = [s for s in src.splitlines() if 'CALL MP_FFS1_3_0' in s and 'AMP(2)' in s]
-    if not all(v in call for v in order):
+    order = ('GC_39','GC_48') if charge in ('nu','antirev') else ('GC_30','GC_21')
+    call, = [s for s in src.splitlines() if 'CALL MP_FFS' in s and 'AMP(2)' in s]
+    if inverse:
+        # The two quark Yukawas are already in an incoming scalar current.
+        # Rebuild that current in a separate buffer before projecting it
+        # on the same leptonic interaction as the original amplitude.
+        source, = [s for s in src.splitlines() if 'CALL MP_FFS1_3_3' in s]
+        leg = re.search(r'W\(1,\d+\)\)$',source)[0][:-1]
+        if leg not in call:
+            raise ValueError('Missing charged scalar in the Born terms')
+    else:
+        source = call
+    if not all(v in source for v in order):
         raise ValueError('Unexpected Yukawa labels')
     if 'COMMON/YUKAWA_BORN/' not in src:
         src = src.replace('      IMPLICIT NONE',
             '      IMPLICIT NONE\n      COMPLEX*32 YUK(2)\n      COMMON/YUKAWA_BORN/YUK')
-        extra = [call.replace('AMP(2)',f'YUK({i})').replace(v,'(0.0E0_16,0.0E0_16)')
-                 for i,v in enumerate(order[::-1],1)]
+        extra = []
+        if inverse:
+            src = src.replace('COMPLEX*32 YUK(2)','COMPLEX*32 YUK(2),YCUR(6)')
+        for i,v in enumerate(order[::-1],1):
+            setup = source.replace(v,'(0.0E0_16,0.0E0_16)')
+            if inverse:
+                extra += [setup.replace(leg,'YCUR'),call.replace(leg,'YCUR').replace('AMP(2)',f'YUK({i})')]
+            else:
+                extra.append(setup.replace('AMP(2)',f'YUK({i})'))
         path.write_text(src.replace(call,'\n'.join([call,*extra])))
     (folder/'check_sa.o').unlink(missing_ok=True)
     (folder/'check_sa.f').write_text(driver)
@@ -102,7 +126,9 @@ def scan(name,folder,beam,field,scale,phase,variant):
     record, = [r for r in lines if r.startswith('INPUT')]
     actual = list(map(float,record.split()[1:]))
     src = physical.inputs()[MASS[beam.lower()]]
-    expected = [0.,src,cfg['MT'],cfg['MB'],cfg['MZ'],cfg['MW'],cfg['MH'],cfg['MU_R']]
+    inverse = 'rev_' in name
+    masses = [0.,src,cfg['MT'],cfg['MB']]
+    expected = (masses[2:]+masses[:2] if inverse else masses)+[cfg['MZ'],cfg['MW'],cfg['MH'],cfg['MU_R']]
     if actual[:-1]!=expected or abs(actual[-1]-GS)>1.e-14:
         raise ValueError('Wrong masses or scale in '+str(raw))
     tables,parts = {},{}
@@ -134,7 +160,9 @@ def scan(name,folder,beam,field,scale,phase,variant):
         if key in rows:
             raise ValueError('Repeated spin')
         born,value,pole,double = map(float,values[-4:])
-        rows[key] = (born,pole,value,double)
+        # At fixed spin MadLoop still averages the initial quark
+        # colors. Preserve the color sum until the final average.
+        rows[key] = tuple((9 if inverse else 1)*x for x in (born,pole,value,double))
     if set(tables)!=set(GRID):
         raise ValueError('Missing grid point')
     for rows in tables.values():
@@ -144,10 +172,10 @@ def scan(name,folder,beam,field,scale,phase,variant):
             if abs(fsum(fixed)/4-avg)>1.e-10*rows[()][0]:
                 raise ValueError('Inconsistent spin sum')
         for h in list(rows):
-            if h and h[0]!=(-1 if name.startswith('nu') else 1):
+            if h and h[2 if inverse else 0]!=(-1 if name.startswith('nu') else 1):
                 if max(map(abs,rows.pop(h)))>1.e-25*rows[()][0]:
                     raise ValueError('Nonzero sterile state in '+str(raw))
-        rows[()] = tuple(2*a for a in rows[()])
+        rows[()] = tuple((1/9 if inverse else 2)*a for a in rows[()])
     return tables,parts
 
 
@@ -257,7 +285,7 @@ def combine(name,folder,beam,field,scale,variant):
             if (err>1.e-11 and variant=='shell') or not all(map(isfinite,values)):
                 raise ValueError('Pole mismatch '+str((beam,field,scale,point,spin,err)))
             out[spin] = values
-        out[()] = tuple(fsum(column)/2 for column in zip(*out.values()))
+        out[()] = tuple(fsum(column)/(36 if 'rev_' in name else 2) for column in zip(*out.values()))
     return tables
 
 
@@ -284,7 +312,7 @@ def report(args,order):
         diagnostic = csv.writer(stack.enter_context(open(prefix+'pole-checks.csv','w')),lineterminator='\n')
         diagnostic.writerow((key+'shell_error native_error native_status').split())
         physical_count = native_failures = 0
-        for charge in SLOTS:
+        for charge in slots(args.inverse):
             name = charge+'_'+order
             if args.replay:
                 folder = None
@@ -293,6 +321,7 @@ def report(args,order):
             else:
                 folder = compile_probe(name)
             for beam,field in channels(name):
+                labels = (field,beam) if args.inverse else (beam,field)
                 base = {}
                 for scale in (1,2):
                     mu = physical.inputs()['MU_R']*scale
@@ -308,7 +337,7 @@ def report(args,order):
                             raise ArithmeticError('Unexpected massive pole')
                         failed = unmatched>1.e-11
                         native_failures += failed
-                        diagnostic.writerow([beam,field,*point,mu,primary,unmatched,'FAIL' if failed else 'PASS'])
+                        diagnostic.writerow([*labels,*point,mu,primary,unmatched,'FAIL' if failed else 'PASS'])
                         for h,row in table.items():
                             values = row[:5]
                             raw = native[point][h][:5]
@@ -322,7 +351,7 @@ def report(args,order):
                             worst['native'] = max(worst['native'],max(
                                 abs(a-b) for a,b in zip(values,raw))/norm)
                             stem = 'helicity' if h else 'averaged'
-                            head = [beam,field,*point,mu,*h]
+                            head = [*labels,*point,mu,*h]
                             writers[stem].writerow(head+list(values))
                             writers['native-'+stem].writerow(head+list(raw))
                             if h:
@@ -341,8 +370,12 @@ if __name__=='__main__':
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--reuse',action='store_true',help='reuse compiled probes')
     group.add_argument('--replay',action='store_true',help='recover from saved logs')
+    parser.add_argument('--inverse',action='store_true',help='Quark beams with an outgoing lepton doublet')
+    parser.add_argument('--order',choices=('QED','QCD'),action='append')
+    parser.add_argument('--generated',action='store_true',help='Compile an existing unmodified MadLoop export')
     args = parser.parse_args()
-    if not (args.reuse or args.replay):
-        generate(args.mg,args.ufo)
-    for order in ('QED','QCD'):
+    orders = args.order or ('QED','QCD')
+    if not (args.reuse or args.replay or args.generated):
+        generate(args.mg,args.ufo,args.inverse,orders)
+    for order in orders:
         report(args,order)

@@ -29,9 +29,9 @@ def check(folder, task, first, tables=None):
 """+routine(*task,first))
     subprocess.run(['gfortran','-O1','-o',program,source],check=True)
     a,b,c,d = legs
+    initial_quarks = kind=='semileptonic' and a.lower() in 'udcsbt'
     if kind=='semileptonic':
-        beam = b.swapcase()
-        field = c
+        beam,field = (a,d.swapcase()) if initial_quarks else (b.swapcase(),c)
         prefix = 'ew-' if order=='QED' else 'qcd-'
         labels = ('w','up','down')
     elif kind=='leptonic':
@@ -53,7 +53,7 @@ def check(folder, task, first, tables=None):
     for key,r in rows('averaged'):
         if key in expected:
             raise ValueError('Duplicate spin average')
-        expected[key] = [float(r['born'])/(4 if kind=='exchange' else 1 if kind=='elastic' else 2),0.,0.]
+        expected[key] = [float(r['born'])/(4 if kind=='exchange' else 1 if kind=='elastic' or initial_quarks else 2),0.,0.]
     seen = set()
     for key,r in rows('subtractions'):
         spin = tuple(r['h'+str(i)] for i in range(1,5))
@@ -61,7 +61,7 @@ def check(folder, task, first, tables=None):
             raise ValueError('Repeated spin')
         seen.add((key,spin))
         for i,part in enumerate(('re','pole'),1):
-            expected[key][i] += sum(float(r[label+'_'+part]) for label in labels)/4
+            expected[key][i] += sum(float(r[label+'_'+part]) for label in labels)/(36 if initial_quarks else 4)
     if len(expected)!=4 or len(seen)!=dict(semileptonic=32,leptonic=16,elastic=64,exchange=16)[kind]:
         raise ValueError(f'Incomplete reference for {task}, found {len(expected)} and {len(seen)}')
     m,n,u,v = [float(terms.external_data(f.lower(),'ew','physical')[0]) for f in legs]

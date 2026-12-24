@@ -195,7 +195,10 @@ def add_fks(items, rows):
         d = items[identity(r['process'])]
         check(d['category'] in ('inclusive','radiation','other crossing') and not d['reference'],
               'Duplicate or unexpected MadFKS result')
-        d.update(reference='MadFKS', notes=r.get('notes',''), integrated=r['status'])
+        if d['category']=='inclusive' and any(t.lower() in tuple('udscbt') for t in r['process'].split()):
+            check(r.get('corrections')=='QCD+QED','Need both inclusive correction orders')
+        d.update(reference='MadFKS', notes=r.get('notes',''), integrated=r['status'],
+                 corrections=r.get('corrections',''))
         rates(d,r,'n_calchep','MadEvent')
         if r['status']=='compared':
             check(all(k in d for k in ('CH_pb','ME_pb','native_pb','native_error_pb')) and
@@ -208,6 +211,30 @@ def add_fks(items, rows):
                 d[label+'_pull'] = delta/sigma
                 check(abs(delta/sigma)<=3 and math.isclose(delta/sigma,float(r[host+'_pull']),
                       rel_tol=1e-9,abs_tol=1e-10), 'Review '+r['process'])
+
+
+def repeat_interference(items, rows):
+    for row in rows:
+        if row['status']!='PASS':
+            continue
+        k=identity(row['process'])
+        d=items[k]
+        check(d['reference']=='MadLoop quadrature' and d['point']=='compared' and
+              d['integrated']=='review' and d['notes']=='RATE_REVIEW',
+              'Need a finite interference rate with an initial survey discrepancy')
+        new={k:dict(category=d['category'],family=d['family'],point='pending',integrated='pending')}
+        add_finite(new,[row],extra=True)
+        r=new[k]
+        check(float(d['madloop_16_pb'])==float(r['madloop_16_pb']) and
+              max(abs(float(row[p])) for p in ('ch_common_pull','me_pull'))<=4,
+              'Different reference or inconsistent repeat')
+        for host in ('CH','ME'):
+            check(r[host+'_calls']>d[host+'_calls'] and
+                  float(r[host+'_error_pb'])<float(d[host+'_error_pb']),'Need improved precision')
+        for host in ('CH','ME'):
+            for field in ('_calls','_pb','_error_pb'):
+                d[host+'_repeat'+field]=r[host+field]
+        d.update(integrated='compared',notes='Initial rate flagged. Higher statistics agree.')
 
 
 def review_repeat(items, rows, native=False):
@@ -253,6 +280,7 @@ def main():
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
     p.add_argument('--madfks-repeat',type=Path,action='append',default=[])
+    p.add_argument('--interference-repeat',type=Path,action='append',default=[])
     p.add_argument('--native-repeat',type=Path,action='append',default=[])
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--require-complete',choices=('families','crossings'))
@@ -289,6 +317,8 @@ def main():
         add_fks(items,table(path))
     for path in a.madfks_repeat:
         review_repeat(items,table(path))
+    for path in a.interference_repeat:
+        repeat_interference(items,table(path))
     for path in a.native_repeat:
         review_repeat(items,table(path),native=True)
     summary = Counter()

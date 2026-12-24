@@ -15,13 +15,22 @@ incident particles in this order. For example, use `d U S c` with
 `--require-crossing` for `d U -> s C`. Both weak transitions, the
 external spinors and the real radiation are evaluated in that order.
 
-The last six reactions pair an antineutrino with a charged lepton.
+Six additional reactions pair an antineutrino with a charged lepton.
 For example, `Ne e nm M` selects `Ne e -> Nm m`. The independent
 reference evaluates both charged currents before restoring the external
 leg order. Only the positive-helicity antineutrinos contribute. The
 physical spin average divides by two. The native MadGraph process
 includes both incoming spins in its flux, so the comparison multiplies
 that native result by two after checking its averaging convention.
+
+The remaining 18 reactions have a quark and an antiquark incident on
+a charged current. For example, `u D Ne e` selects `u D -> ne E`. A
+second command with `U d ne E` selects `U d -> Ne e`. Both QCD and
+electromagnetic radiation from the massive incident quarks enter the
+energy veto. The tagged final particles are leptons. MadFKS uses two
+separate orders, with the Born contribution included once. The HEPCAT
+hosts integrate the combined weight. The spin and color average uses
+36 incident states.
 
 ## A single reaction
 
@@ -71,7 +80,7 @@ $M_Z$ and $2 M_Z$. The three programs below use separate inputs.
   Initial-state averages divide by 4 for charged leptons or 36 for quarks.
 
 ~~~sh
-cmake --build "$b" --target test_sm_charged_pair_full test_sm_quark_pair test_sm_leptonic_current
+cmake --build "$b" --target test_sm_charged_pair_full test_sm_quark_pair test_sm_leptonic_current test_sm_semileptonic_current
 checks="$PWD/tests/checks"
 python3 -B "$d/inverse-reference.py" "$LIBS" "$out"
 mkdir -p "$out"/{leptons,quark-pair-madloop,leptonic-current-reference,leptonic-current-madloop}
@@ -83,15 +92,23 @@ python3 -B "$checks/leptonic-current-reference/leptons.py" "$LIBS" \
     "$MG5" "$UFO" --inverse)
 (cd "$out/quark-pair-madloop" && python3 -B "$checks/quark-pair-madloop/quark_pairs.py" \
     "$MG5" "$UFO" --inverse)
+mkdir -p "$out"/{semileptonic-current-reference,semileptonic-current-madloop}
+python3 -B "$checks/semileptonic-current-reference/semileptons.py" "$LIBS" \
+    "$out/semileptonic-current-reference" --inverse
+(cd "$out/semileptonic-current-madloop" && python3 -B "$checks/semileptonic-current-madloop/semileptonic.py" \
+    "$MG5" "$UFO" --inverse)
 python3 -B "$d/inverse.py" counterterms --records "$out/leptons"
 python3 -B "$d/inverse-points.py" --build "$b" --tables "$out" > "$out/points.tsv"
 ~~~
 
-The [point driver](inverse-points.py) runs both C++ tests and reports
+The [point driver](inverse-points.py) runs the C++ tests and reports
 the largest scaled discrepancy for each process. To run one group,
-select `--group leptons`, `--group partners`, `--group direct`, `--group charged` or `--group currents`.
+select `--group leptons`, `--group partners`, `--group direct`, `--group charged`,
+`--group currents` or `--group quark-currents`.
 Each process requires four spin averages and either 16 fixed-spin records
-with two antineutrinos or 64 with four massive legs.
+with two antineutrinos, 32 with one massless neutrino or 64 with
+four massive legs. The semileptonic check compares both EW and QCD
+coefficients separately at each spin and at each average.
 The counterterm test separately compiles and checks the local
 variations over three scales for quarks and two scales for leptons.
 
@@ -125,7 +142,10 @@ python3 -B "$d/inverse.py" report --work "$out/native" \
   --records "$out/hosts" --output "$out/summary"
 ~~~
 
-Repeat both integrations for each index from 0 to 29. Use a higher
+Run the native integration for each index from 0 through 65. Run the hosts
+for all indices from 0 through 29, then only the even indices from 30
+through 64. The following odd index is the other perturbative order for
+the same semileptonic reaction. Use a higher
 numeric run directory for a new native attempt. The audit takes the
 latest for each index, verifies the subprocess and cuts, and retains
 the estimated errors and MadLoop status counts. Add `--require-complete`

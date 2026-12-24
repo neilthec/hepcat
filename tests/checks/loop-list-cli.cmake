@@ -84,6 +84,16 @@ if(NOT lepton MATCHES "LoopPairD" OR NOT current MATCHES "\"Ne\", *\"e\", *\"Nm\
     message(FATAL_ERROR "Mismatched antineutrino and lepton beam")
 endif()
 
+# Radiation on the two incoming quarks remains present even when both
+# tagged final particles are leptons.
+check_run(weakbeam "${CLI}" "${MODELS}" u D Ne e --require-crossing
+    --projection semileptonic.u.e.-+-+.ew --format mathematica --spinas "${out}/quark-beam")
+file(READ "${out}/quark-beam/integration.json" current)
+if(NOT weakbeam MATCHES "LoopPairD" OR NOT current MATCHES "\"u\", *\"D\", *\"ne\", *\"E\""
+   OR NOT current MATCHES "\"real_gluon\": *true")
+    message(FATAL_ERROR "Mismatched semileptonic quark beam")
+endif()
+
 # One particle from each pair is a different physical channel.
 execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"
     RESULT_VARIABLE status)

@@ -24,6 +24,13 @@ extern "C" double hc_jet_error_pb() {
 #endif
 #ifdef HC_NEUTRAL_PAIR
 #include "sm_massive_photon.hpp"
+#ifdef HC_INCLUSIVE_QCD
+#include "qcd/pair_gluon.hpp"
+#endif
+#endif
+#ifdef HC_INCLUSIVE_QCD
+#include "sm_pair_gluon.hpp"
+#include "sm_gluon_cut.hpp"
 #endif
 #ifdef HC_CHARGED
 #include "inclusive.hpp"
@@ -98,6 +105,39 @@ long double squared() {
     return value;
 }
 #else
+#ifdef HC_INCLUSIVE_QCD
+// A finite NLO projection can be negative at some angles. The difference
+// of the two positive components below is the original signed weight.
+long double inclusive_component(long double value, long double born, int part) {
+    if (!part) return value;
+    return (std::hypot(value,.125L*born)+(part==1?value:-value))/2;
+}
+
+// A colorless beam leaves only the final singlet pair as gluon emitters.
+// Its two ends are exactly the final-only photon square with the ratio
+// of the strong and electromagnetic open-line factors. Do not rescale
+// radiation from the beam or its interference with the final pair.
+long double inclusive_strong(const hepcat::sm_loop::pair_gluon_result& g,
+                             long double born, long double normalization,
+                             const hepcat::sm_loop::integrated_photon& final) {
+    using namespace hepcat::sm_loop;
+    static const long double factor=[] {
+        const auto& m=model_point();
+        auto value=[&](fermion_sector sector) {
+            const auto line=sew_open_line(m,hc_field,"Z",sector);
+            return evaluate_open_line(line,m,hc_energy*hc_energy).loop_factor;
+        };
+        return value(fermion_sector::qcd)/value(fermion_sector::qed);
+    }();
+    if (!(normalization>0 && factor>0 && born>0 && std::abs(g.born-born)<1.e-8L*born))
+        throw std::runtime_error("Inconsistent electroweak and strong Born weights");
+    const auto norm=born*factor/normalization;
+    if (!(std::abs(g.virt.double_pole+norm*final.double_pole)+
+          std::abs(g.virt.single_pole+norm*final.single_pole)<1.e-8L*born))
+        throw std::runtime_error("Uncancelled final-state gluon pole");
+    return g.virt.finite+norm*final.finite;
+}
+#endif
 long double averaged(long double z, int part) {
     const auto& sm=model_point();
     constexpr long double e=hc_energy;
@@ -122,7 +162,11 @@ long double averaged(long double z, int part) {
     const auto pole=pair_soft_pole(k,z).total;
     if (!(std::abs(v.virt.single_pole+pole)+std::abs(v.virt.double_pole)<1.e-8L*v.born))
         throw std::runtime_error("Uncancelled soft pole in charged pair");
-    return v.born*(1+r.real.finite/r.born)+v.virt.finite;
+    auto result=v.born*(1+r.real.finite/r.born)+v.virt.finite;
+#ifdef HC_INCLUSIVE_QCD
+    return inclusive_component(result+inclusive_strong(p.gluon(),v.born,r.born,r.final),v.born,part);
+#endif
+    return result;
 #elif defined(HC_NU_PAIR_TRANSFER)
 #ifdef HC_NEUTRAL_PAIR
     using elastic=neutral_pair_project::elastic;
@@ -153,7 +197,13 @@ long double averaged(long double z, int part) {
         if (!(rad.born>0 && std::abs(v.ir.real()+born*rad.real.single_pole/rad.born)
               <1.e-8L*born && std::abs(rad.double_pole)<1.e-10L*rad.born))
             throw std::runtime_error("Uncancelled final-pair photon pole");
-        return born*(1+rad.real.finite/rad.born)+v.finite.real();
+        auto result=born*(1+rad.real.finite/rad.born)+v.finite.real();
+#ifdef HC_INCLUSIVE_QCD
+        static pair_gluon_project::process qcd(sm,hc_key,hc_field);
+        qcd.set_kinematics(e*e,z);
+        return inclusive_component(result+inclusive_strong(qcd.result(),born,rad.born,rad.real),born,part);
+#endif
+        return result;
     }
 #endif
     return p.amp2()+v.finite.real();
@@ -248,7 +298,7 @@ long double event(const double* p, int part, bool map_cut) {
 } // namespace
 
 static double weight_at(const double* momenta, int part, bool map_cut) try {
-#if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
+#if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON) || defined(HC_INCLUSIVE_QCD)
     if (part < 0 || part > 2) throw std::invalid_argument("Invalid integration component");
 #else
     if (part != 0) throw std::invalid_argument("No split required for this observable");
@@ -258,7 +308,7 @@ static double weight_at(const double* momenta, int part, bool map_cut) try {
 #else
     const double weight=event(momenta,part,map_cut);
 #endif
-#if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON)
+#if defined(HC_FOUR_HIGGS) || defined(HC_MASSIVE_IR) || defined(HC_FOUR_GLUON) || defined(HC_INCLUSIVE_QCD)
     if (!std::isfinite(weight) || (part != 0 && weight < 0))
         throw std::runtime_error("Invalid signed scattering component");
 #elif defined(HC_CHARGED)

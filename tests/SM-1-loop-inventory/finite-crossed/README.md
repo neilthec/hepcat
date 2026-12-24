@@ -380,7 +380,10 @@ new folder. The following example uses an inverse process originally
 in `$out/inverse-1`, with a different seed in the reference survey.
 The audit preserves the original result in `inverse.tsv` and writes
 `follow.tsv` separately. A precision replay is not an independent
-sampling test if its seed is unchanged.
+sampling test if its seed is unchanged. For a different neutral scattering
+region, use the physical key, for example `AZAh`, with `host-1/AZAh` and
+`regioncheck-1/AZAh` in the same layout. The audit identifies the original
+physical beams and requires a new reference seed and a larger call count.
 
 ```bash
 i=27

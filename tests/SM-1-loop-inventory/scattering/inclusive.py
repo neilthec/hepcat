@@ -34,10 +34,12 @@ def observable(data, family, beam, field):
     spectrum = [172.5, 4.2, 1.3, .095, .00216, .0047, .0005, .105, 1.777]
     masses = {**dict.fromkeys(('ne', 'nm', 'nl'), 0.), **dict(zip('tbcsudeml', spectrum))}
     neutrino = beam.startswith('n')
+    strong = field in 'udcsbt'
     if (data.get('status') != 'available' or data['channel'] != beam or
             data['provider'] != ('neutral_pair' if neutrino else 'pair_closed') or
             data.get('radiation') != ('inclusive final pair' if neutrino else None) or
-            data.get('weight') != 'NLO EW inclusive, no QCD' or
+            data.get('inclusive_qcd', False) != strong or
+            data.get('weight') != ('NLO EW + QCD inclusive' if strong else 'NLO EW inclusive, no QCD') or
             data['energy_GeV'] != 500 or data['abs_cos_max'] != 1 or
             data['legs'] != pair or data['incoming_count'] != 2 or
             data['widths'] != 0 or data['pdf'] or
@@ -48,6 +50,33 @@ def observable(data, family, beam, field):
             data.get('minimum_pair_mass_GeV') != (None if neutrino else 400)):
         raise ValueError('Unexpected inclusive export for ' + family)
     return ' '.join(pair[:2]) + ' -> ' + ' '.join(pair[2:])
+
+
+def check_components(path, data, rates):
+    """Reconstruct both reported integrals from their two unmodified surveys."""
+    if not data.get("inclusive_qcd"):
+        return
+    if data.get("sampling")!="signed smooth":
+        raise ValueError("Missing signed integration prescription")
+    with (path/"components.tsv").open() as f:
+        pieces=list(csv.DictReader(f, delimiter="\t"))
+    if len(pieces)!=4 or len(rates)!=2 or {r["host"] for r in rates}!={"n_calchep","MadEvent"}:
+        raise ValueError("Missing signed survey components")
+    for r in rates:
+        rows=[p for p in pieces if p["host"]==r["host"]]
+        if [p["square"] for p in rows]!=["positive","negative"]:
+            raise ValueError("Missing or repeated survey")
+        if [int(p["seed"]) for p in rows]!=[data["seed"],(data["seed"]+15039)%30080+1]:
+            raise ValueError("Incorrect signed survey seeds")
+        if any(int(p["calls"])<=0 or not (0<=float(p["pb"])<math.inf and
+               0<=float(p["error_pb"])<math.inf) for p in rows):
+            raise ValueError("Invalid survey input")
+        value=float(rows[0]["pb"])-float(rows[1]["pb"])
+        err=math.hypot(*(float(p["error_pb"]) for p in rows))
+        if not (math.isclose(float(r["value_pb"]),value,rel_tol=1e-12)
+                and math.isclose(float(r["error_pb"]),err,rel_tol=1e-12)
+                and int(r["calls"])==sum(int(p["calls"]) for p in rows)):
+            raise ValueError("Signed estimate differs from component surveys")
 
 
 def collect(args):
@@ -63,6 +92,7 @@ def collect(args):
             raise ValueError('Mismatched sampling for ' + family)
         with (path / 'rates.tsv').open() as f:
             rates = list(csv.DictReader(f, delimiter='\t'))
+        check_components(path, data, rates)
         if len(rates) != 2 or {r['host'] for r in rates} != {'n_calchep', 'MadEvent'}:
             raise ValueError('Missing or repeated host in ' + family)
         for rate in rates:
@@ -101,6 +131,8 @@ def run(args):
            '--seed', str(args.seed + args.index)]
     print(' '.join(map(str, cmd)), flush=True)
     subprocess.run(cmd, check=True)
+    if data.get("sampling")=="signed smooth":
+        shutil.copy2(project/'integration/components.tsv', record/'components.tsv')
     for name in ('inputs.json', 'rates.tsv'):
         shutil.copy2(project / 'integration' / name, record / name)
 

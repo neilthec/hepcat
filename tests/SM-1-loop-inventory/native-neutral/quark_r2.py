@@ -12,7 +12,10 @@ import re
 def required(legs, order):
     # The two incident bosons exchange quarks on the open line. For
     # charged currents the mixing matrix is diagonal in this benchmark.
-    return order == 'QCD' and legs[2].lower() in ('u', 'd', 'c', 's')
+    # A colorless lepton pair producing q qbar by neutral exchange has
+    # no internal quark propagator in the Born amplitude.
+    return (order == 'QCD' and legs[2].lower() in ('u', 'd', 'c', 's')
+            and all(b in ('A','Z','h','W+','W-','G') for b in legs[:2]))
 
 
 def _block(text, name):

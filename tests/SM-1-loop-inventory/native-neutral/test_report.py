@@ -1,6 +1,7 @@
 """Structural checks. These never certify a numerical integration."""
 import csv
 import json
+import runpy
 import tempfile
 from pathlib import Path
 import unittest
@@ -13,18 +14,46 @@ HERE = Path(__file__).resolve().parent
 
 class NativeTests(unittest.TestCase):
     def test_reactions(self):
-        requests = [report.Request(mode,i) for mode,n in [('neutral',90),('massive',124)]
+        requests = [report.Request(mode,i) for mode,n in [('neutral',90),('massive',160)]
                     for i in range(n)]
         keys = [(r.name,r.order) for r in requests]
-        self.assertEqual(len(set(keys)),214)
+        self.assertEqual(len(set(keys)),250)
         self.assertEqual(len({r.name for r in requests}),154)
         with (HERE.parent/'radiation-rates.tsv').open() as f:
             expected = {r['process'] for r in csv.DictReader(f, delimiter='\t')
                         if r['group'] in ('bosonpair','chargedboson')}
         self.assertEqual({r.name for r in requests if r.cut == 'veto'}, expected)
         self.assertEqual(sum(r.keep_born for r in requests),154)
-        self.assertEqual(sum(r.factor == 4 for r in requests),24)
+        self.assertEqual(sum(r.factor == 4 for r in requests),42)
         self.assertTrue(all(r.sectors>=2 for r in requests))
+
+    def test_signed_quark_rate(self):
+        data=dict(inclusive_qcd=True,sampling="signed smooth",seed=41)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            rates=[]
+            with (path/"components.tsv").open("w") as f:
+                f.write("host\tsquare\tseed\tpb\terror_pb\tcalls\n")
+                for host in ("n_calchep","MadEvent"):
+                    f.write(f"{host}\tpositive\t41\t0.1\t0.03\t60\n")
+                    f.write(f"{host}\tnegative\t15081\t0.2\t0.04\t80\n")
+                    rates.append(dict(host=host,value_pb=-.1,error_pb=.05,calls=140))
+            check=report.massive.inclusive.check_components
+            check(path,data,rates)
+            for field,x in [('calls',60),('error_pb',.07),('value_pb',.1)]:
+                with self.assertRaises(ValueError):
+                    check(path,data,[rates[0],dict(rates[1],**{field:x})])
+
+    def test_inclusive_qcd(self):
+        qcd = [report.Request("massive",i) for i in range(124,160)]
+        self.assertEqual(len({r.name for r in qcd}), 36)
+        for r in qcd:
+            self.assertEqual((r.cut,r.order,r.sectors,r.keep_born),("inclusive","QCD",2,False))
+            self.assertFalse(r.beam_map)
+            self.assertFalse(quark_r2.required(r.legs, r.order))
+            cut=report.massive.measurement(r.legs, r.cut, r.order)
+            self.assertIn('ipdg(i).eq.21',cut)
+            self.assertEqual('400D0' in cut, r.factor==1)
 
     def test_gluon_pairs(self):
         requests = [report.Request('gluon', i) for i in range(60)]
@@ -40,7 +69,7 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(r.beam_map is not None,incoming>0)
 
     def test_massive_internal_quark_rule(self):
-        for mode, count, expected in [('massive',124,16), ('gluon',60,20)]:
+        for mode, count, expected in [('massive',160,16), ('gluon',60,20)]:
             requests = [report.Request(mode,i) for i in range(count)]
             selected = [r for r in requests if quark_r2.required(r.legs, r.order)]
             self.assertEqual(len(selected), expected)
@@ -88,6 +117,25 @@ class NativeTests(unittest.TestCase):
         self.assertEqual({r.name for r in requests},expected)
         self.assertTrue(all(r.order=='QED QCD' and r.sectors==8 for r in requests))
         self.assertEqual(sum(r.group=='charged' for r in requests),6)
+
+    def test_virtual_replay_order_and_scan(self):
+        probe = runpy.run_path(str(HERE/'ew-point.py'))
+        lookup = dict(probe['lookup']())
+        for beam,first,swapped in [('wpa','vmmup','mupvm'), ('wma','vexem','emvex')]:
+            self.assertEqual(lookup[beam, first], lookup[beam, swapped])
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp)/'virtual.csv'
+            header = 'process,field,energy,cosine,mu,born,ew_single,ew_finite,qcd_single,qcd_finite\n'
+            row = 'W-A,Ne,500,.3,91,1.,0.02,-0.5,0.,0.\n'
+            sample.write_text(header+row)
+            args = sample,'W-A','Ne','QED'
+            point, = probe['scan_points'](*args)
+            self.assertEqual((point['ir_re'],point['re']),('0.02','-0.5'))
+            with self.assertRaises(ValueError):
+                probe['scan_points'](sample,'W+A','ne','QED')
+            sample.write_text(header+2*row)
+            with self.assertRaises(ValueError):
+                probe['scan_points'](*args)
 
     def test_native_daughter_order(self):
         with tempfile.TemporaryDirectory() as tmp:

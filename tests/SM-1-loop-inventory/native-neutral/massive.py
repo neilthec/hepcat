@@ -33,6 +33,11 @@ TASKS = [(legs, cut, order) for legs,cut in reactions() for order in
          (('QCD', 'QED') if cut=='veto' and legs[2].lower() in QUARKS else ('QED',))]
 
 
+# Preserve the indices and seeds of existing independent weak surveys.
+TASKS.extend((legs,cut,"QCD") for legs,cut in reactions()
+             if cut=="inclusive" and legs[2].lower() in QUARKS)
+
+
 def mg_name(p):
     if p in ('A','Z','h','W+','W-','G'):
         return 'g' if p=='G' else p.lower()
@@ -49,13 +54,14 @@ def command(legs, order):
     return f'{a} {b} > {c} {d} QED=2 QCD=0 [{order}]'
 
 
-def measurement(legs, cut):
+def measurement(legs, cut, order='QED'):
     if cut=='veto':
         return (HERE/'veto.f').read_text()
     if cut!='inclusive':
         raise ValueError('Unknown cut')
     minimum = '0D0' if legs[0] in NEUTRINOS else '400D0'
-    return (HERE/'inclusive.f').read_text().replace('@MINIMUM@', minimum)
+    src=(HERE/'inclusive.f').read_text().replace('@MINIMUM@', minimum)
+    return src.replace("ipdg(i).eq.22","ipdg(i).eq.21") if order=="QCD" else src
 
 
 def ordering(folder, legs):
@@ -108,17 +114,19 @@ def run(args, task=None):
     mg.integration_settings(folder,args.seed,args.points)
     if cut=='inclusive':
         import inclusive_ct
-        ew._massive.configure_ew(folder,c,a,shift=lambda q,beam:inclusive_ct.routine(beam,q))
+        ew.configure_ew(folder,c,a,order,shift=lambda q,beam:inclusive_ct.routine(beam,q,order))
     else:
         ew.configure_ew(folder,c,a+b,order)
     align_counterterm(folder, legs)
-    keep_born = cut=='inclusive' or order=='QCD' or c.lower() not in QUARKS
+    keep_born = order=='QED' if cut=='inclusive' else (order=='QCD' or c.lower() not in QUARKS)
     select_ew(folder, include_born=keep_born)
     card_settings(folder,args.grid)
-    source = measurement(legs,cut)
+    source = measurement(legs,cut,order)
     (folder/'Cards/tagged.f').write_text(source)
     emitters = sum(p.lower() in QUARKS or p.lower() in LEPTON for p in legs)
-    prepare_phase_space(folder,args.exponent,emitters, a in LEPTON)
+    if order=='QCD':
+        emitters = sum(p.lower() in QUARKS for p in legs)
+    prepare_phase_space(folder,args.exponent,emitters, order=='QED' and a in LEPTON)
     if order=='QED' and (a in LEPTON or a in ('W+','W-')):
         ew_isr.patch(folder,args.exponent)
     mg.check(mg.integrate(folder),'Native integration failed')

@@ -35,7 +35,9 @@ int main(int argc,char** argv) try {
     check({"ne","Ne","Z"},true,R"("legs": ["Z", "ne", "Ne"])");
     check({"Z","b","B"},true,"NLO EW + QCD inclusive");
     check({"ne","Ne","m","M"},true,"inclusive final pair");
-    check({"ne","Ne","b","B"},true,"inclusive final pair");
+    check({"ne","Ne","b","B"},true,R"("inclusive_qcd": true)");
+    check({"e","E","d","D"},true,"signed smooth");
+    check({"e","E","t","T"},true,"NLO EW + QCD inclusive");
     check({"ne","Ne","e","E"},true,"massive subtraction");
     check({"A","A","m","M"},true,"massive subtraction");
     check({"u","U","t","T"},true,R"("real_gluon": true)");

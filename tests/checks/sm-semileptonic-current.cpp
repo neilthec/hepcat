@@ -9,6 +9,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <map>
 #include <set>
 #include <sstream>
@@ -24,6 +25,8 @@ using std::string;
 using spin=std::array<int,4>;
 using point=std::tuple<string,string,int,int>;
 R worst=0;
+std::map<std::pair<string,string>,R> errors;
+std::pair<string,string> current;
 void require(bool ok,const string& reason) {
     if (!ok) throw std::runtime_error(reason);
 }
@@ -34,6 +37,7 @@ void compare(C x,C y,R scale,const string& name) {
         throw std::runtime_error(name);
     }
     worst=std::max(worst,error);
+    errors[current]=std::max(errors[current],error);
 }
 R angle(int E) {
     if (E==500) return .4L;
@@ -45,6 +49,8 @@ struct samples {
     const model& sm;
     std::map<point,semileptonic_current_result> events;
     void sample(const string& b,const string& f,int scale) {
+        current={b,f};
+        const bool reverse=sm.particle(b).color==3;
         auto in=model_ew_inputs(sm);
         in.scale=in.mz*scale;
 #ifdef CHECK_SPINAS_SEMILEPTONIC_CURRENT
@@ -61,7 +67,12 @@ struct samples {
             const R x=kf*std::sqrt(1-z*z);
             const ldouble pa[]{ki,0,0,ki},pb[]{E-ki,0,0,-ki};
             const ldouble pc[]{eu,x,0,kf*z},pd[]{ed,-x,0,-kf*z};
-            p.set_momenta(pa,pb,pc,pd);
+            if (reverse) {
+                const ldouble a[]{eu,0,0,kf},b[]{ed,0,0,-kf};
+                const R y=ki*std::sqrt(1-z*z);
+                const ldouble c[]{ki,y,0,ki*z},d[]{E-ki,-y,0,-ki*z};
+                p.set_momenta(a,b,c,d);
+            } else p.set_momenta(pa,pb,pc,pd);
             const auto result=p.result();
             compare(p.amp2(),result.born,result.born,"SPINAS spin average");
 #else
@@ -78,7 +89,8 @@ struct samples {
             const auto soft_ew=in.alpha/(2*pi)*(2.L/3*top+1.L/3*bottom-2.L/9*pair);
             const auto soft_qcd=model_alpha_s(sm)/(2*pi)*(4.L/3)*pair;
             for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) {
-                const spin h{sm.particle(b).name==b?-1:1,i,j,k};
+                const int sign=sm.particle(b).name==b?-1:1;
+                const spin h=reverse?spin{j,k,sign,i}:spin{sign,i,j,k};
                 const auto v=result.helicity(h);
                 const R norm=std::abs(v.born);
                 compare(v.ew.uv,0,norm,"EW UV");
@@ -118,6 +130,7 @@ struct samples {
             const int E=static_cast<int>(energy),scale=mu>1.5L*in.mz?2:1;
             require(std::abs(angle(E)-z)<1.e-14L && std::abs(mu/in.mz-scale)<1.e-14L,
                     "Unexpected angle or scale");
+            current={b,f};
             const point key{b,f,E,scale};
             require(seen.emplace(key,h).second,"Duplicate spin or sample "+line);
             const auto& p=events.at(key);
@@ -138,14 +151,17 @@ struct samples {
 } // namespace
 
 int main(int argc,char** argv) try {
-    require(argc==3,"Pass models and tests/checks");
+    const bool inverse=argc==4 && string(argv[3])=="--inverse";
+    require(argc==3 || inverse,"Pass models and tests/checks [--inverse]");
     const model sm(argv[1],1,"SM",4);
     const string dir=argv[2];
     samples test{sm,{}};
     for (string i:{"e","m","l"}) for (string j:{"u","c","t"})
         for (int scale:{1,2}) {
-            test.sample(i,j,scale);
-            test.sample(sm.antiparticle(i),sm.antiparticle(j),scale);
+            const auto& a=inverse?j:i;
+            const auto& b=inverse?i:j;
+            test.sample(a,b,scale);
+            test.sample(sm.antiparticle(a),sm.antiparticle(b),scale);
         }
     for (string sector:{"ew","qcd"}) {
         const auto mg=dir+"/semileptonic-current-madloop/"+sector;
@@ -155,13 +171,15 @@ int main(int argc,char** argv) try {
         test.check(mg+"-averaged.csv",qcd,true,true);
     }
     // Inspect the full symbolic sum and vary only the strong coupling.
-    const auto formula=sew_semileptonic_current(sm,"e","t",{-1,1,-1,1});
+    const string beam=inverse?"t":"e",field=inverse?"e":"t";
+    const auto formula=sew_semileptonic_current(sm,beam,field,{-1,1,-1,1});
     const auto in=model_ew_inputs(sm);
     const R alpha=model_alpha_s(sm);
     auto get=[&](const amp_expression& f,R coupling) {
         return evaluate_pair_nlo_expression(f,sm,in,250000,.4L,coupling);
     };
-    const auto spin0=test.events.at(point{"e","t",500,1}).helicity({-1,1,-1,1});
+    current={beam,field};
+    const auto spin0=test.events.at(point{beam,field,500,1}).helicity({-1,1,-1,1});
     compare(get(formula.loop,alpha).finite,spin0.ew.finite+spin0.qcd.finite,1,"Coherent sum");
     compare(get(formula.loop,0).finite,spin0.ew.finite,1,"Zero strong coupling");
     compare(get(formula.qcd,2*alpha).finite,2.L*spin0.qcd.finite,1,"Strong coupling scaling");
@@ -174,6 +192,8 @@ int main(int argc,char** argv) try {
     reject([&]{sew_semileptonic_current(sm,"e","T",{-1,1,-1,1});});
     reject([&]{sew_semileptonic_current(sm,"m","c",{-1,1,0,1});});
     require(sew_semileptonic_current(sm,"M","C",{-1,1,1,1}).loop.plain_text()=="0","Wrong neutrino spin");
+    if (inverse) for (const auto& [key,value]:errors)
+        std::cout<<"Verified pair "<<key.first<<" "<<key.second<<" "<<std::setprecision(17)<<value<<" 32 4\n";
     std::cout<<"1152 signed amplitudes, 1152 MadLoop spin projections and 144 averages. "
              <<"Largest discrepancy per spin Born "<<worst<<'\n';
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

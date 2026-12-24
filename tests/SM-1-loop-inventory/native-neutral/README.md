@@ -56,7 +56,7 @@ Each list is a plan. No validation is implied by an entry in it.
 |---|---:|---:|---|
 | integrate.py | 54 | 90 | Two neutral bosons into a charged pair with radiation veto |
 | massive.py | 55 | 79 | Charged boson channels with the same veto |
-| massive.py | 45 | 45 | Inclusive annihilation to charged fermions, EW only |
+| massive.py | 45 | 81 | Inclusive annihilation to charged fermions, EW and, for 36 quark pairs, QCD |
 | four-fks.py | 27 | 27 | Four quarks with both radiative orders and their interference |
 | gluon_fks.py | 30 | 60 | One or two incident gluons into quarks, QCD and EW separately |
 | elastic_run.py | 1 | 1 | Gluon-only dijets, QCD |
@@ -70,6 +70,15 @@ the entire angular range. With a charged lepton beam require a pair mass
 above 400 GeV. With two neutrino beams keep all pair masses and undo the
 native average over four initial spins after checking its denominator.
 Only one initial helicity pair is physical. All rates are in pb.
+
+For inclusive annihilation, indices 0 through 44 in `massive.py`
+include the Born term and the EW correction. Indices 124 through 159
+give the separate QCD correction only. Apply the same cut to the two
+tagged massive fermions for both orders. The gluon is omitted from
+the invariant just as the photon is. Keep the original nine purely
+leptonic rates. For example, combine indices 0 and 124 for the default
+electron-positron to bottom pair export. The audit checks the radiation
+sectors, local variation, and Born count before summing the two orders.
 
 For an EW Born process with final quarks and a veto, count the Born
 weight once, in the QCD run. Add the signed EW correction and combine

@@ -1,4 +1,4 @@
-C     Positive outgoing transverse up-quark momentum. Outgoing quarks keep unequal masses.
+C     Keep unequal masses on either side of the charged current.
       PROGRAM CURRENT
       USE avh_olo_forCutTools, ONLY: olo_onshell
       IMPLICIT NONE
@@ -6,7 +6,7 @@ C     Positive outgoing transverse up-quark momentum. Outgoing quarks keep unequ
       INCLUDE 'nsqso_born.inc'
       INCLUDE 'nsquaredSO.inc'
       REAL*8 ZERO, PMASS(4), P(0:3,4), ENERGY, C
-      REAL*16 E, K, Q, A, B, R, F, EF
+      REAL*16 E, K, Q, A, B, R, F, EF, G4, EI
       PARAMETER (ZERO=0D0)
       REAL*8 ANS(0:3,0:MAX(NSQSO_BORN,NSQUAREDSO))
       REAL*8 ACC(0:NSQUAREDSO)
@@ -18,21 +18,23 @@ C     Positive outgoing transverse up-quark momentum. Outgoing quarks keep unequ
       COMMON/YUKAWA_BORN/YUK
       CALL SETPARA('param_card.dat')
       INCLUDE 'pmass.inc'
-      A=PMASS(2)
-      B=PMASS(4)
+      A=PMASS(1)
+      B=PMASS(2)
       F=PMASS(3)
+      G4=PMASS(4)
       WRITE(*,'(A,9ES28.17E3)') 'INPUT', PMASS,
      $     MDL_MZ,MDL_MW,MDL_MH,MU_R,G
       DO
         READ(*,*,END=100) ENERGY,C
         E=ENERGY
-        IF (E.LE.MAX(A,B+F)) STOP 1
-        K=(E-A)*(E+A)/(2*E)
-        EF=(E*E+F*F-B*B)/(2*E)
+        IF (E.LE.MAX(A+B,F+G4)) STOP 1
+        EI=(E*E+A*A-B*B)/(2*E)
+        K=SQRT((EI-A)*(EI+A))
+        EF=(E*E+F*F-G4*G4)/(2*E)
         Q=SQRT((EF-F)*(EF+F))
         R=SQRT(1-REAL(C,16)**2)
-        P(:,1)=(/DBLE(K),ZERO,ZERO,DBLE(K)/)
-        P(:,2)=(/DBLE(E-K),ZERO,ZERO,-DBLE(K)/)
+        P(:,1)=(/DBLE(EI),ZERO,ZERO,DBLE(K)/)
+        P(:,2)=(/DBLE(E-EI),ZERO,ZERO,-DBLE(K)/)
         P(:,3)=(/DBLE(EF),DBLE(Q*R),ZERO,DBLE(Q*C)/)
         P(:,4)=(/DBLE(E-EF),-P(1:3,3)/)
         CALL @PREFIX@SLOOPMATRIXHEL_THRES(P,-1,ANS,-1D0,ACC,STATUS)

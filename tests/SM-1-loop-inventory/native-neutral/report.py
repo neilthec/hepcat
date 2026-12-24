@@ -56,7 +56,8 @@ class Request:
         else:
             raise ValueError('Unknown beam set')
         a, b, c, d = self.legs
-        self.keep_born = self.cut == 'inclusive' or c.lower() not in MASS or self.order == 'QCD'
+        self.keep_born = (self.order == 'QED' if self.cut=='inclusive' else
+                          c.lower() not in MASS or self.order == 'QCD')
         self.name = f'{a} {b} -> {c} {d}'
         self.project_pair = massive.ew_isr.project_pair
         self.sectors = sum(self.radiates(x) for x in self.legs)
@@ -81,7 +82,7 @@ class Request:
         if any(p.lower() == 'e' for p in self.legs):
             check('function soft_dot(' in (folder/'SubProcesses/fks_singular.f').read_text(),
                   'Missing resolved electron eikonal')
-        source = massive.measurement(self.legs, self.cut)
+        source = massive.measurement(self.legs, self.cut, self.order)
         check((folder/'Cards/tagged.f').read_text() == source, 'Unexpected measurement')
         integrate.check_measurement(folder, source)
         for k,v in dict(ptl=0., etal=-1., etaj=-1., mll=0., mll_sf=0., drll=0., drll_sf=0.).items():
@@ -106,6 +107,10 @@ class Request:
                               ('J', [i for i,k in enumerate(slots, 1) if self.radiates(self.legs[k-1])])]:
             text = audit.match('DATA FKS_'+key+r'_D\s*/([^/]+)/', fks)
             check(sorted(map(int, text.split(','))) == expected, 'Different FKS sectors '+key)
+        if self.cut=='inclusive':
+            from inclusive_ct import routine
+            check(routine(self.legs[0], self.legs[2], self.order) in
+                  (folder/'SubProcesses/BinothLHA.f').read_text(), 'Wrong inclusive variation')
         if self.mode == 'gluon':
             from gluon_ct import routine
             a,b,q,_ = self.legs
@@ -117,7 +122,7 @@ class Request:
                 initial = (a,b).count('G')
                 check(trials == [str(j+1) for j in range(initial)] and 'FAILED.' not in log,
                       'Incoming collinear limit failure')
-        fermions = sum(x.lower() in ALL for x in self.legs)
+        fermions = sum(x.lower() in ALL and self.radiates(x) for x in self.legs)
         check((proc/'matrix_1.f').read_text().count('CALL EXT_FFV1_') == fermions,
               'Missing stable radiation pole')
         if self.factor != 1:
@@ -181,7 +186,7 @@ def compare(req, path, value, err):
               tuple(data['legs']) == req.legs and data['incoming_count'] == 2 and
               data['abs_cos_max'] == .8 and data['maximum_radiated_fraction'] == .04 and
               data['widths'] == 0 and not data['pdf'], 'Mismatched observable')
-        check(data['real_gluon'] == (req.legs[2].lower() in MASS), 'Wrong QCD content')
+        check(data['real_gluon'] == any(x.lower() in MASS for x in req.legs), 'Wrong QCD content')
     model = data['model']
     check(model['fermions'] == [ALL[x] for x in 'tbcsudeml'] and model['mh'] == 125 and
           model['mw'] == 80.385 and math.isclose(model['mz'], MU, rel_tol=1e-13) and
@@ -190,6 +195,8 @@ def compare(req, path, value, err):
     with (path/'rates.tsv').open() as f:
         rates = list(csv.DictReader(f, delimiter='\t'))
     check(len(rates) == 2 and {r['host'] for r in rates} == set(HOSTS), 'Need both exports')
+    if req.cut=="inclusive":
+        massive.inclusive.check_components(path,data,rates)
     out = {}
     for r in rates:
         k = r['host']
@@ -239,7 +246,8 @@ def run(args, requests):
         grouped[item.name].append(item)
     for name, reqs in grouped.items():
         results, issues = [], []
-        summary = dict(process=name, status='pending', notes='', spin_factor=reqs[0].factor)
+        summary = dict(process=name, status='pending', notes='', spin_factor=reqs[0].factor,
+                       corrections='+'.join(sorted(q.order for q in reqs)))
         for req in reqs:
             jobs = [d for d in args.work.iterdir() if d.name.isdigit() and (d/str(req.index)).is_dir()]
             if not jobs:

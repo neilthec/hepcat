@@ -17,11 +17,12 @@ from current_ct import TASKS, routine
 def ordering(folder, legs):
     # MadGraph can reorder the daughters. Match particle labels before
     # evaluating the angle in the interference and counting FKS sectors.
+    average = 36 if legs[0].lower() in fks.QUARKS else 4
     sub, = (folder/'SubProcesses').glob('P0_*')
     virtual, = sub.glob('V0_*')
     for path in [sub/'born.f', sub/'matrix_1.f', virtual/'loop_matrix.f']:
         values = re.findall(r'(?mi)^\s+DATA IDEN(?:_VALUES)?\s*/([^/]+)/',path.read_text())
-        if not values or any(int(v)!=4 for group in values for v in group.split(',')):
+        if not values or any(int(v)!=average for group in values for v in group.split(',')):
             raise ValueError('Unexpected spin average in '+str(path))
     return fks.ordering(folder,legs)
 

@@ -342,6 +342,13 @@ struct family {
                         {"leptonic." + d->antiname + "." + e->antiname + ".+-+-.loop"}};
             return {order, {"leptonic." + e->name + "." + d->name + ".-+-+.loop"}};
         }
+        if ((u->color==3 && (beams==labels{u->name,e->antiname} || beams==labels{e->antiname,u->name})) ||
+            (v->color==3 && (beams==labels{v->antiname,d->name} || beams==labels{d->name,v->antiname}))) {
+            const auto base = u->color==3 ? "semileptonic." + u->name + "." + d->name + ".-+-+"
+                                          : "semileptonic." + v->antiname + "." + e->antiname + ".+-+-";
+            const auto quarks_first=u->color==3 ? order : labels{v->antiname,d->name,u->name,e->antiname};
+            return {quarks_first, {base+".qcd"}, {base+".ew",base+".loop"}};
+        }
         const auto base = u->color == 1 ? "semileptonic." + e->name + "." + v->name + ".-+-+"
                                         : "semileptonic." + d->antiname + "." + u->antiname + ".+-+-";
         const auto leptons_first = u->color == 1 ? order : labels{v->antiname, d->name, u->name, e->antiname};

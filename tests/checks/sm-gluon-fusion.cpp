@@ -139,19 +139,21 @@ int main(int argc,char** argv) {
     // commute. Interchanging the two species therefore changes only
     // the incident color average, by a factor of eight. Use three
     // distinct (s,z) points on the same immutable channel.
+    {
 #ifdef CHECK_SPINAS_GLUON_FUSION
-    const gluon_fusion_project::channel prepared(sm,"GAGA");
+        const gluon_fusion_project::channel prepared(sm,"GAGA");
 #else
-    const gluon_fusion_kernel prepared(sm,"GAGA",in,a);
+        const gluon_fusion_kernel prepared(sm,"GAGA",in,a);
 #endif
-    for (const auto& [key,ref]:all) if (std::get<0>(key)=="AA") {
-        const auto e=std::get<1>(key),z=std::get<2>(key);
+        for (const auto& [key,ref]:all) if (std::get<0>(key)=="AA") {
+            const auto e=std::get<1>(key),z=std::get<2>(key);
 #ifdef CHECK_SPINAS_GLUON_FUSION
-        const auto value=gluon_fusion_project::process(prepared,e,z).amp2();
+            const auto value=gluon_fusion_project::process(prepared,e,z).amp2();
 #else
-        const auto value=prepared.evaluate(e,z).averaged();
+            const auto value=prepared.evaluate(e,z).averaged();
 #endif
-        check(std::abs(value/(8*ref.average)-1)<3e-8L,"Prepared gluon-photon transfer");
+            check(std::abs(value/(8*ref.average)-1)<3e-8L,"Prepared gluon-photon transfer");
+        }
     }
     R linear=0,circular=0,mad=0,square=0,average=0,zero=0,ward=0,poles=0;
     unsigned n=0,nw=0;

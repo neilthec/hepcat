@@ -101,7 +101,7 @@ def vertex(tensor,states,incident,energy,scale,rotate):
                   for axis in axes.vectors])*ww.gw
     V = ch.two_fermions(tensor,"W",energy,"Z",left,left,pair,axes.vectors,right)
     Q = np.zeros_like(V)
-    if not incident and all(states.mass):
+    if all(states.mass):
         V += ch.two_fermions(tensor,"W",energy,"h",left,left,pair,axes.vectors,right)
         photon = ch.two_fermions(tensor,"W",energy,"A",left,left,pair,axes.vectors,right)
         V += photon
@@ -122,9 +122,11 @@ def vertex(tensor,states,incident,energy,scale,rotate):
 
 def amplitude(initial,final,box,energy,scale):
     tree,ew = lep.amplitude(initial[:2],final[:2],box,energy,scale)
+    # Only the line with two massive quarks has a color correction.
     A,G = initial[0],final[2]
-    T = -np.einsum("aij,zakl->zijkl",A[1:],G[:,1:])
-    L = np.einsum("ij,zkl->zijkl",A[0],G[:,0])
+    F,B = initial[2],final[0]
+    T = -np.einsum("aij,zakl->zijkl",A[1:],G[:,1:])-np.einsum("zaij,akl->zijkl",F[:,1:],B[1:])
+    L = np.einsum("ij,zkl->zijkl",A[0],G[:,0])+np.einsum("zij,kl->zijkl",F[:,0],B[0])
     return tree,ew,T/(energy**2-ww.w)-L/ww.w
 
 
@@ -144,14 +146,16 @@ def soft(beam,final):
     return ww.C*ww.e**2*U,2*ww.C*g2_cf*(eikonal(1,2)-1)
 
 
-def generate(folder,output):
+def generate(folder,output,inverse=False):
     rows,checks,previous,conjugates = [[],[]],[],{},{}
     flavors = [*product('eml','uct'),*product('EML','UCT')]
+    if inverse:
+        flavors = [(q,l) for l,q in flavors]
     for scale in (1,2):
         _,tensor = ex.integrals(folder/"ew-weak-lower-reference.so",scale)
         tasks = []
         for (i,j),(E,x) in product(flavors,lep.grid):
-            a,b = States(i,E,1.,True),States(j,E,x,False)
+            a,b = States(i,E,1.,not inverse),States(j,E,x,inverse)
             box = boxes(tensor,a,b,E,False)
             repeat = boxes(tensor,a,b,E,True)
             tasks.append((a,b,box,abs(box-repeat).max(),E,x))
@@ -166,7 +170,7 @@ def generate(folder,output):
 
         @lru_cache(None)
         def current(name,incident,E,x):
-            states = States(name,E,x,incident)
+            states = States(name,E,x,incident!=inverse)
             A = vertex(tensor,states,incident,E,scale,False)
             B = vertex(tensor,states,incident,E,scale,True)
             for left,right in zip(A,B):
@@ -187,8 +191,12 @@ def generate(folder,output):
             if not norm or not np.isfinite(B).all():
                 raise ValueError("Invalid tree")
             off = np.ones(B.shape,bool)
-            off[int(i.isupper()),:,:,:] = False
-            for k,((uv,finite,ir),prediction) in enumerate(zip(raw[1:],soft(a,b))):
+            if inverse:
+                off[:,:,int(j.isupper()),:] = False
+            else:
+                off[int(i.isupper()),:,:,:] = False
+            poles = soft(b,a) if inverse else soft(a,b)
+            for k,((uv,finite,ir),prediction) in enumerate(zip(raw[1:],poles)):
                 inactive = max(abs(A[off]).max() for A in [B,uv,ir,finite])
                 key = i,j,E,k
                 delta = 0. if scale==1 else abs(finite-previous[key]-log(4)*ir).max()
@@ -209,7 +217,8 @@ def generate(folder,output):
                 errors = np.array([abs(B.imag).max(),abs(uv).max(),abs(ir-prediction*B).max(),
                                    inactive,delta,routing,cp])/norm
                 checks.append(errors)
-                print(i,j,E,scale,k,"avg",3*norm**2/2,3*np.sum(B*ir),3*np.sum(B*finite),
+                factor = 1/12 if inverse else 3/2
+                print(i,j,E,scale,k,"avg",factor*norm**2,2*factor*np.sum(B*ir),2*factor*np.sum(B*finite),
                       "errors",*errors,flush=True)
     worst = np.max(checks,axis=0)
     print(list(map(len,rows)),"signed spins. Max phase, UV, soft, forbidden, scale, route and CP / tree norm",*worst)
@@ -228,5 +237,6 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--inverse",action="store_true")
     args = parser.parse_args()
-    generate(args.folder,args.output)
+    generate(args.folder,args.output,args.inverse)

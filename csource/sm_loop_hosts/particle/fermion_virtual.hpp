@@ -48,9 +48,8 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
     static quark_pair_project::process p(sm,quark_pair_project::beam,
         quark_pair_project::field,quark_pair_project::channel);
 #elif defined(HC_SEMILEPTONIC_CURRENT)
-    // The key is the charged lepton (or its conjugate). The third physical
-    // leg selects the outgoing quark doublet and its orientation.
-    static semileptonic_current_project::process p(sm,hc_key,hc_field);
+    const bool quarks=sm.particle(hc_key).color==3;
+    static semileptonic_current_project::process p(sm,hc_key,quarks?sm.antiparticle(hc_last):hc_field);
 #elif defined(HC_LEPTONIC_CURRENT)
     static leptonic_current_project::process p(sm,hc_key,sm.antiparticle(hc_last));
 #elif defined(HC_ELASTIC_PAIR)
@@ -75,8 +74,8 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
 #elif defined(HC_SEMILEPTONIC_CURRENT)
     const auto& ew=result.ew;
     const auto& strong=result.qcd;
-    // The outgoing doublet is a color singlet, also for the conjugate beam.
-    v.color[5]=-4.L/3*v.born;
+    // Choose the incident (1,2) or outgoing (3,4) color dipole.
+    v.color[quarks?0:5]=-4.L/3*v.born;
 #else
     const auto& ew=result.virt;
 #endif

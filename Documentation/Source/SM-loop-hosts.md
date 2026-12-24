@@ -177,8 +177,10 @@ their default order. Omit the flag to run them in the supported order.
 * For a distinct charged-lepton pair annihilating to a different charged
   fermion pair use **all angles** and \(M_{f\bar f}>400\) GeV at 500 GeV.
   Set `--min-pair-mass` to change the cut. The real photon integral rejects
-  a mass range containing an open, zero-width Z or Higgs pole. There is
-  no QCD correction in this rate, even for final quarks.
+  a mass range containing an open, zero-width Z or Higgs pole. For quark
+  pairs the cut is on the two quarks alone, without the photon or gluon.
+  This is a massive, bare-pair observable. Its fixed-order corrections
+  can be large when the quark masses are small.
 * For neutral-current production of a massive charged pair from neutrino
   beams integrate over all photon energies and all angles. The final state
   can be a quark pair or a different generation of charged leptons.
@@ -187,6 +189,18 @@ their default order. Omit the flag to run them in the supported order.
 * Decays use the full two-body phase space with no cuts. For inclusive
   decays the real radiation is already integrated. Do not impose cuts on
   its unresolved momentum.
+
+For both kinds of lepton beams the inclusive quark rate includes the
+electroweak and QCD corrections by default. Use `--ew-only` on the
+exported `run_hosts.py` for the original electroweak calculation.
+The virtual gluon contribution comes from the quark-pair SPINAS client.
+Only the final quarks can emit a gluon. For a color singlet pair the
+gluon square follows from the final-state photon square by multiplying
+by \(C_F\alpha_s/(Q_q^2\alpha)\). HEPCAT determines this ratio from
+the sewn couplings. The implementation checks the Born normalization
+and each pole cancellation independently. The two surveys in
+`components.tsv` are nonnegative. Their difference gives the signed
+NLO result, including the Born term once.
 
 For the charged-beam inclusive rate let \(B(z)\) be the Born square,
 \(V(z)\) the finite virtual interference, \(\sigma_B\) the integrated

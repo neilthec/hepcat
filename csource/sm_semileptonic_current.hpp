@@ -8,7 +8,9 @@ namespace hepcat::sm_loop {
 // Physical order nu_i, anti-lepton_i, up_j, anti-down_j. Use the names
 // of the charged lepton and the up quark, e.g. ("e","u"). Their two
 // conjugate names ("E","U") request the charge-conjugate process.
-// Coefficients are for one matching final color, in the scattering plane.
+// Reverse the order of the two names for quark beams. The first
+// leg on either side is the neutrino or the up quark (or antiparticle).
+// Coefficients are for one matching color, in the scattering plane.
 struct semileptonic_current_expression {
     amp_expression born,ew,qcd,loop;
 };
@@ -23,7 +25,7 @@ struct semileptonic_current_result {
     std::array<spin,16> amplitudes{};
     spin helicity(std::array<int,4>) const;
     long double born{};
-    ct_value ew{},qcd{}; // 2 B*V averaged over incident spins and summed over final colors and spins
+    ct_value ew{},qcd{}; // 2 B*V with incident spin and color averages
 };
 
 class semileptonic_current {

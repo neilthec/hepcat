@@ -53,6 +53,9 @@ constexpr double hc_energy={args.roots},hc_cut={args.cut};
 constexpr int hc_symmetry={2 if data['legs'][-1]==data['legs'][-2] else 1};
 constexpr bool hc_born={int(data['weight'].startswith('Born'))};
 """)
+    if data.get("inclusive_qcd"):
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write("#define HC_INCLUSIVE_QCD\n")
     if "nu_pair_sign" in mapping:
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"#define HC_NU_PAIR_TRANSFER {mapping['nu_pair_sign']}\n")
@@ -320,6 +323,9 @@ def main(project):
                        help='Run quark Yukawas in the Born and NLO QCD terms at this MS-bar scale. Keep the EW correction on shell.')
     charged_beam = data['provider'] == 'pair_closed'
     inclusive = charged_beam or data.get('radiation') == 'inclusive final pair'
+    if data.get('inclusive_qcd'):
+        p.add_argument('--ew-only',action='store_true',
+                       help='Omit the strong correction to the inclusive final quark pair')
     if not decay:
         p.add_argument('--points', type=int, default=200, help='Survey proposals per iteration')
         p.add_argument('--iterations', type=int, default=4)
@@ -370,6 +376,9 @@ def main(project):
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    if getattr(args, "ew_only", False):
+        data.update(inclusive_qcd=False, weight="NLO EW inclusive, no QCD")
+        data.pop("sampling",None)
     if getattr(args,"precision","auto")!="auto" and (not args.native_ufo or args.build_only):
         p.error("--precision requires a native comparison with --native-ufo")
     if args.physical_order:

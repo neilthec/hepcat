@@ -16,18 +16,19 @@ constexpr auto client=R"cpp(#pragma once
 #include <stdexcept>
 
 namespace semileptonic_current_project {
-// Fixed helicities are in the center-of-mass frame, with the outgoing
-// up-type quark or antiquark in the positive-x half of the scattering plane.
+// Fixed helicities are in the center-of-mass frame, with the upper
+// member of the outgoing doublet in the positive-x half of the scattering plane.
 class process final : public spinas::process {
     hepcat::sm_loop::semileptonic_current kernel_;
+    bool inverse_;
     std::optional<hepcat::sm_loop::semileptonic_current_result> point_;
 public:
     process(const hepcat::model& sm,const std::string& initial,const std::string& final,
             hepcat::sm_loop::ew_inputs in)
-        :kernel_(sm,initial,final,in) {}
+        :kernel_(sm,initial,final,in),inverse_(sm.particle(initial).color==3) {}
     process(const hepcat::model& sm,const std::string& initial,const std::string& final,
             hepcat::sm_loop::ew_inputs in,long double alpha_s)
-        :kernel_(sm,initial,final,in,alpha_s) {}
+        :kernel_(sm,initial,final,in,alpha_s),inverse_(sm.particle(initial).color==3) {}
     process(const hepcat::model& sm,const std::string& initial,const std::string& final)
         :process(sm,initial,final,hepcat::sm_loop::model_ew_inputs(sm)) {}
     ldouble lepton_mass() const {return kernel_.lepton_mass();}
@@ -44,7 +45,8 @@ public:
         for (unsigned i=0;i<4;++i) if (!(std::abs((a[i]+b[i])-(q[i]+r[i]))<=1.e-10L*(a[0]+b[0])))
             throw std::invalid_argument("Momentum mismatch");
         const auto m=lepton_mass(),u=up_mass(),d=down_mass();
-        const spinas::particle p1(a,0),p2(b,m),p3(q,u),p4(r,d);
+        const spinas::particle p1(inverse_?q:a,0),p2(inverse_?r:b,m),
+                               p3(inverse_?a:q,u),p4(inverse_?b:r,d);
         const auto s=2*p1.dot(p2)+m*m;
         if (!(s>m*m && s>(u+d)*(u+d))) throw std::invalid_argument("Closed current or threshold");
         const auto k=std::sqrt((s-(u+d)*(u+d))*(s-(u-d)*(u-d)));
@@ -104,18 +106,20 @@ void write_semileptonic_current_spinas(const model& sm,const std::filesystem::pa
     }
     for (const auto& f:sm.particles()) {
         if (f.spin2!=1 || f.mass=="0" || f.color!=1) continue;
-        for (const auto& field:ups) for (bool cp:{false,true}) {
-            const auto& beam=cp?f.antiname:f.name;
+        for (const auto& field:ups) for (bool cp:{false,true}) for (bool inverse:{false,true}) {
+            const auto& lepton=cp?f.antiname:f.name;
             const auto& up=cp?sm.particle(field).antiname:field;
+            const auto& beam=inverse?up:lepton;
+            const auto& final=inverse?lepton:up;
             for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) {
-                const std::array<int,4> h{cp?1:-1,i,j,k};
-                std::string key=beam+"."+up+".";
+                const auto h=inverse?std::array<int,4>{j,k,cp?1:-1,i}:std::array<int,4>{cp?1:-1,i,j,k};
+                std::string key=beam+"."+final+".";
                 for (int sign:h) key+=sign>0?'p':'m';
-                const auto x=sew_semileptonic_current(sm,beam,up,h);
+                const auto x=sew_semileptonic_current(sm,beam,final,h);
                 linked::formula(dir,key+".born",x.born);
                 linked::formula(dir,key+".ew",x.ew);
                 linked::formula(dir,key+".qcd",x.qcd);
-                index<<beam<<'\t'<<up;
+                index<<beam<<'\t'<<final;
                 for (int sign:h) index<<'\t'<<sign;
                 index<<'\t'<<key<<'\n';
             }

@@ -2,7 +2,12 @@
 
 The [sample list](inclusive.py) contains 21 charged lepton and 24 neutrino
 beam reactions in the canonical crossing. Each has a distinct charged
-pair in the final state. These include quarks with a color sum.
+pair in the final state. For the 36 quark channels, both public hosts
+integrate the EW and strong corrections with a single Born term.
+The comparison needs the two independently generated
+[MadFKS orders](../native-neutral/README.md). Selecting `--ew-only`
+reproduces the earlier, separate EW test. That test alone does not
+satisfy the combined coverage check.
 See the [inverse massive pairs](inverse.md) and
 [charged-current and exchange tests](current.md). The [crossing inventory](README.md) distinguishes them.
 

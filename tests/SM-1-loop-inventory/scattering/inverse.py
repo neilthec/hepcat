@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent/'native-neutral'))
 import massive
 import report
 import four_quarks
-from current_ct import negative_currents
+from current_ct import negative_currents, quark_currents
 
 
 def cases():
@@ -29,6 +29,8 @@ def cases():
     for task in four_quarks.conjugates():
         yield 'quarks', task
     for task in negative_currents():
+        yield 'current', task
+    for task in quark_currents():
         yield 'current', task
 
 
@@ -52,8 +54,8 @@ def host(args, req):
     subprocess.run([exe, ROOT/'models', *incoming,'--require-crossing','--spinas',project],
                    check=True)
     data = json.loads((project/'integration.json').read_text())
-    provider = {'quarks':'quark_pair','massive':'pair_closed','current':'leptonic_current'}[req.mode]
-    channel = anti(b) if req.mode=='current' else a
+    provider = req.kind+'_current' if req.mode=='current' else ('quark_pair' if req.mode=='quarks' else 'pair_closed')
+    channel = anti(b) if provider=='leptonic_current' else a
     if data['legs']!=list(req.legs) or data['channel']!=channel or data['provider']!=provider:
         raise ValueError('Wrong provider or crossing')
     with (project/'process.tsv').open() as f:
@@ -87,8 +89,8 @@ def main():
     p.add_argument('--require-complete',action='store_true')
     args=p.parse_args()
     requests = list(map(request,range(len(TASKS))))
-    if len({q.name for q in requests})!=30:
-        raise ValueError('Expected 30 distinct inverse channels')
+    if len(requests)!=66 or len({q.name for q in requests})!=48:
+        raise ValueError('Expected 48 distinct inverse channels and 66 native orders')
     if args.mode=='list':
         for q in requests:
             print(q.index,q.name,q.command,sep='\t')
@@ -106,12 +108,12 @@ def main():
                     value = ew.check(Path(work), q.legs[0], q.legs[2], args.records)
                 elif q.mode=='current':
                     value = max(charged.check(Path(work), TASKS[q.index][1], first,
-                                              args.records.parent/'leptonic-current-madloop')
+                                              args.records.parent/(q.kind+'-current-madloop'))
                                 for first in (3,4))
                 else:
                     value = quarks.check(Path(work), q.group, q.a, q.b)
                 errors.append(value)
-            print('12 charged-lepton, 63 quark and 48 current checks. Maximum residual / Born',max(errors))
+            print('12 charged-lepton, 63 quark and 336 current checks. Maximum residual / Born',max(errors))
         return
     needs = {'native':('index','work','mg','ufo'),
              'hosts':('index','project','records','mg','build','calchep','spinas'),
@@ -124,6 +126,8 @@ def main():
         report.run(args,requests)
         return
     mode,task=TASKS[args.index]
+    if args.mode=='hosts' and mode=='current' and not requests[args.index].keep_born:
+        p.error('The preceding index generates both host orders in one run')
     if args.seed is None:
         args.seed = (53281 if args.mode=='native' else 2123)+args.index
     if args.points is None:

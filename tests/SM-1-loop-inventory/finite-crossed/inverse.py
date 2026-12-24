@@ -137,7 +137,7 @@ def run_export(args, original, legs, method, seed):
                "--spinas",args.spinas,"--models",ROOT/"models","--physical-order",*legs,
                "--madgraph",args.madgraph,"--calchep",args.calchep,
                "--roots",str(ENERGY),"--cut",str(LIMIT),"--seed",str(seed),
-               "--points","40","--iterations","3"]
+               "--points",str(getattr(args,"points",40)),"--iterations",str(getattr(args,"iterations",3))]
     induced = weight(original)=="loop squared"
     if induced:
         command.extend(["--native-ufo",args.ufo])

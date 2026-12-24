@@ -160,18 +160,22 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
     const bool charged_beam=c.project=="pair_closed";
     const bool final_radiation=c.project=="neutral_pair" && sm.particle(c.legs[2]).mass!="0";
     const bool inclusive=charged_beam || final_radiation;
+    const bool inclusive_qcd=inclusive && sm.particle(c.legs[2]).color==3;
+    if (inclusive_qcd && final_radiation && !fs::is_regular_file(dir/"qcd"/"pair_gluon.hpp"))
+        throw std::runtime_error("Missing the final-state gluon SPINAS project");
     const bool resolved=c.project=="boson_pair" || c.project=="charged_boson" ||
         c.project=="gluon_quark" || c.project=="quark_pair" || c.project=="leptonic_current" ||
         c.project=="semileptonic_current" || c.project=="elastic_pair" ||
         (c.project=="exchange_pair" && sm.particle(c.legs[2]).mass!="0");
     const bool gluon=resolved && c.project!="charged_boson" &&
-        sm.particle(c.legs[2]).color==3;
+        (sm.particle(c.legs[2]).color==3 ||
+         (c.project=="semileptonic_current" && sm.particle(c.legs[0]).color==3));
     const bool charged=c.project=="charged";
     const bool strong=charged && sm.particle(c.legs[1]).color==3;
     info<<"{\n  \"status\": \"available\",\n  \"provider\": "<<std::quoted(c.project)
         <<",\n  \"channel\": "<<std::quoted(c.key)
         <<",\n  \"weight\": \""<<(c.project=="four_gluon"?"NLO QCD gluon jets, MSbar incident gluons":resolved?(gluon?"NLO EW + QCD with radiation veto":"NLO EW with radiation veto"):strong?"NLO EW + QCD inclusive":charged?"NLO EW inclusive":
-        inclusive?"NLO EW inclusive, no QCD":c.born?"Born + 2 Re(Born* virtual)":"loop squared")<<"\","
+        inclusive_qcd?"NLO EW + QCD inclusive":inclusive?"NLO EW inclusive, no QCD":c.born?"Born + 2 Re(Born* virtual)":"loop squared")<<"\","
         <<"\n  \"incoming_count\": "<<(decay?1:2)<<",\n  \"legs\": [";
     for (unsigned i=0;i<c.legs.size();++i)
         info<<(i?", ":"")<<std::quoted(c.legs[i]);
@@ -205,6 +209,7 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
         info<<"]";
     }
     if (c.project=="four_higgs") info<<",\n  \"sampling\": \"coherent-minus-loop\"";
+    if (inclusive_qcd) info<<",\n  \"inclusive_qcd\": true,\n  \"sampling\": \"signed smooth\"";
     if (final_radiation) info<<",\n  \"radiation\": \"inclusive final pair\"";
     if (charged_beam) info<<",\n  \"minimum_pair_mass_GeV\": 400";
     info<<"\n}\n";

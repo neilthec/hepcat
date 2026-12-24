@@ -110,9 +110,12 @@ struct transfer {
              + link_data.insertion(b.transverse+f.transverse,b.dyad+f.dyad);
     }
 
-    S gluon() const {
+    S gluon(bool incoming=false) const {
         constexpr auto qcd=fermion_sector::qcd;
-        return vertex(false,true)+tree()*(field(n2,qcd)+field(f2,qcd))/2;
+        const auto& n=incoming?n1:n2;
+        const auto& f=incoming?f1:f2;
+        if (n.color!=3 || f.color!=3) throw std::invalid_argument("Expected a colored current");
+        return vertex(incoming,true)+tree()*(field(n,qcd)+field(f,qcd))/2;
     }
 
     S vertex(bool upper,bool gluon=false) const {

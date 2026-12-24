@@ -31,8 +31,19 @@ def negative_currents():
             yield kind, (a.capitalize(), b.lower(), c.capitalize(), d.lower()), order
 
 
+def quark_currents():
+    for kind, (a,b,c,d), order in TASKS:
+        if kind=='semileptonic':
+            yield kind, (c,d,a,b), order
+
+
 def routine(kind, legs, order, first=3):
     """Return a fixed-form os_ew_shift(p,mu2,bt,ct) for spin-averaged Born and local interference."""
+    initial_quarks=(kind,legs,order) in quark_currents()
+    if initial_quarks:
+        # The open currents in the local variation are ordered by species.
+        # Interchange both pairs together, which preserves s and t.
+        legs = (*legs[2:],*legs[:2])
     if (kind, legs, order) not in TASKS and (kind, legs, order) not in negative_currents():
         raise ValueError('Unsupported channel or order')
     weak = terms.weak
@@ -71,4 +82,12 @@ def routine(kind, legs, order, first=3):
                             common=2*(a[4]-dv)+sum(a[3],terms.ZERO),
                             de=de,ds2=ds2,dz=dz,dh=dh,pref=pref).items():
         decl.append(line(name+'(2)', (value.finite, value.uv+value.ir)))
-    return (HERE/'current_ct.f').read_text().replace('@INPUTS@','\n'.join(decl))
+    source=(HERE/'current_ct.f').read_text().replace('@INPUTS@','\n'.join(decl))
+    if initial_quarks:
+        # Keep the same singlet norm 3 but average over four incident
+        # spins and nine colors. The exported IDEN is checked separately.
+        if source.count('*colors/4,8)')!=2:
+            raise ValueError('Unexpected initial averaging convention')
+        source=source.replace('denominator 4 including neutrino beams','denominator 36 for quark beams')
+        source=source.replace('*colors/4,8)','*colors/36,8)')
+    return source
