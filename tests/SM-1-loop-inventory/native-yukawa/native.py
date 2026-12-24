@@ -13,6 +13,33 @@ sys.path.insert(0,str(HERE.parent/'native-top'))
 import run as mg
 
 
+def stable_recoil(folder):
+    """Evaluate the massive final-state recoil boost without cancellation.
+
+    For squared masses j and r of the emitter and recoiling system,
+    (s+r-j)^2 - lambda(s,j,r) = 4*s*r. Rationalize the small difference
+    using the conjugate sum, including its continuous massless limit.
+    """
+    path = folder/'SubProcesses/genps_fks.f'
+    mg.check(not path.is_symlink() and path.resolve().is_relative_to(folder.resolve()),
+             'Expected private recoil mapping')
+    text = path.read_text()
+    old = """      if(xmrec2.lt.1.d-16*shat)then
+         expybst=sqrtshat*sumrec/(shat-xmj2)*
+     &           (1+xmj2*xmrec2/(shat-xmj2)**2)
+      else
+         expybst=sumrec/(2*sqrtshat*xmrec2)*
+     &           (shat+xmrec2-xmj2-shat*sqrt(cffC2))
+      endif"""
+    new = """c     Rationalized massive recoil boost.
+      expybst=2d0*sqrtshat*sumrec/
+     &        (shat+xmrec2-xmj2+shat*sqrt(cffC2))"""
+    mg.check(text.count(old)==1 and
+             text.count('cffC2=(1-(xmhat-xmjhat)**2)*(1-(xmhat+xmjhat)**2)')==1,
+             'Unexpected massive recoil map')
+    path.write_text(text.replace(old,new))
+
+
 def massive_checks(folder):
     # Use the squared sum also when a beam has mass. These are consistency
     # checks. Leave their tolerances, momentum generation and flux intact.

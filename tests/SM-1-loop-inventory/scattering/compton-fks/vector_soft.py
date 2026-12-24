@@ -78,7 +78,7 @@ def verify(folder,expected,gluon):
             raise ValueError('Unexpected stable vector pole implementation')
 
 
-def replay(original,output,expected,gluon):
+def replay(original,output,expected,gluon,recoil):
     data = (original/'test_ME_input.txt').read_text()
     if data.split()[:6]!=['2','-2','-2','100','100','0']:
         raise ValueError('Need 100-trial native tests')
@@ -112,7 +112,13 @@ def replay(original,output,expected,gluon):
             return counts(logfile.read_text())
         if run('baseline')!=(seed,prior):
             raise ValueError('Original failures did not replay')
-        stable(folder,expected,gluon)
+        if expected:
+            stable(folder,expected,gluon)
+        if recoil:
+            import sys
+            sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'native-yukawa'))
+            from native import stable_recoil
+            stable_recoil(folder)
         with (output/'build.log').open('w') as log:
             subprocess.run(['make','-j1','test_soft_col_limits'],cwd=proc,check=True,
                            stdout=log,stderr=subprocess.STDOUT,timeout=180)
@@ -126,7 +132,10 @@ if __name__=='__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('source',type=Path)
     p.add_argument('output',type=Path)
-    p.add_argument('--pairs',type=int,required=True)
+    p.add_argument('--pairs',type=int,default=0)
+    p.add_argument('--recoil',action='store_true')
     p.add_argument('--gluon',action='store_true')
     args = p.parse_args()
-    replay(args.source.resolve(),args.output.resolve(),args.pairs,args.gluon)
+    if args.pairs<0 or not args.pairs and (args.gluon or not args.recoil):
+        p.error('Specify --pairs for a vector test, --recoil for the massive final-state map, or both')
+    replay(args.source.resolve(),args.output.resolve(),args.pairs,args.gluon,args.recoil)

@@ -1,6 +1,6 @@
-# Native MadFKS validation for neutral Compton scattering
+# Native MadFKS validation for Compton scattering
 
-The 162 physical channels use one of A, Z and h in each boson slot
+The 162 neutral channels use one of A, Z and h in each boson slot
 and the same massive charged fermion or antifermion in each fermion
 slot. Native generation uses the actual incoming and outgoing assignment.
 The 270 integrations include one EW contribution with Born per channel
@@ -49,3 +49,87 @@ states directly in this physical region. `check_compton.py` compares the
 compiled local terms with independently oriented helicity projections
 at three kinematics and scales. `test_compton.py` also checks the
 Klein-Nishina Born result and identical-photon permutation symmetry.
+
+## Charged weak crossings
+
+Add `--charged` to the listing, generation and reporting commands. Use a
+separate output directory for this inventory. It contains 144 reactions
+with one W and a photon, Z or Higgs, in both directions, plus 48 elastic
+W reactions. Both W charges and the three diagonal doublets of each kind
+are included. Indices 0 through 287 give 192 EW contributions and 96 QCD
+corrections. The counterterm uses the same ordered open line and boson
+exchanges as the independent weak pair reference. Its external momenta
+and polarization states are evaluated in the specified scattering region.
+The report restores the one active incoming neutrino spin after checking
+the native two-spin average. The denominator evaluation below is applied to external fermions and
+the matched vector and scalar poles in channels with radiating W bosons.
+
+## Incident gluon
+
+Use `--gluon` with a third output directory. The 48 processes have an
+incoming gluon and quark or antiquark, with A, Z, h or W in the final
+state. Indices 0 through 95 alternate Born plus QCD and EW correction.
+The initial spin and color divisor is 96. The generator uses the
+two-component open-line counterterm, the same massive quark rational
+terms as the pair reference and the six-flavor MSbar coupling at MZ.
+
+For QCD a gluon parallel to the incoming gluon requires the collinear
+subtraction. The first beam uses the native nonprojected mapping with
+a massive spectator. At collinearity the retaining fraction is
+`z = 1 - E_radiated / E_beam_gluon`. The massive incident quark has
+only a soft singularity and uses the fixed-energy recoil. The audit
+rebuilds both private mappings and requires the native collinear,
+soft, and pole tests. The same cuts apply in both calculations.
+These fixed-parton coefficients do not include a PDF convolution.
+
+Run `python3 -B check_vectors.py` and
+`python3 -B check_vectors.py --gluon` to compare the compiled Born
+and local variations with the independently oriented signed probes.
+They cover both daughter orderings at three choices of energy, angle and
+scales, for 864 and 288 comparisons respectively. Use the full
+integration settings above for rates. Short jobs with very small
+adaptive grids serve only to test generation and execution.
+
+## Replaying soft tests
+
+A nominally passed native sector can contain individual soft-limit
+failures. Inspect the recorded fractions as well as the sector verdict.
+For an original project whose vector denominators still subtract
+two large squares, replay the same soft tests on a temporary copy
+
+~~~sh
+python3 -B vector_soft.py "$project" "$out/soft-check" --pairs 1
+~~~
+
+Here `$project` contains `test_ME_input.txt` and the generated
+`SubProcesses`. Set `--pairs` to the number of distinct external W
+and outgoing photon pairs. For a radiating initial gluon, use
+`--pairs 1 --gluon`. The script first reproduces the original failure
+counts with the saved seed, then tests the identical draws with
+the on-shell external denominator. It retains the native convergence
+criterion. The signed denominator for emission of a null k from an
+external on-shell p is
+
+```
+± (k⁰/p⁰) [m² + |p⃗ − k⃗ p⁰/k⁰|²]
+```
+
+The sign is positive for outgoing emitters. The same expression is
+used for the associated scalar contribution to W radiation. Production
+uses this evaluation from the start, preserving the generated numerators.
+
+
+Use `python3 -B vector_soft.py "$project" "$out/recoil" --recoil` on
+a project predating the stable final recoil. In the massive emission
+map let `j` and `r` denote squared masses of the emitter and spectator.
+The difference `s+r-j-sqrt(lambda(s,r,j))` loses precision for a light
+spectator. Multiplication by the conjugate sum gives `4sr`. Thus a
+stable boost uses
+
+~~~text
+exp(y) = 2 sqrt(s) (E_rec + |p_rec|) / (s + r - j + sqrt(lambda(s,r,j)))
+~~~
+
+The original subtraction and this ratio have the same analytic limit.
+The replay uses private copies and keeps the original failures and
+momenta in `baseline.fort.77` and `baseline.fort.78` when present.

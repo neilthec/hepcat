@@ -71,6 +71,7 @@ def prepare_phase_space(folder, exponent, emitters=2, incoming=False, *, multipl
     native.mg.stable_replay(folder)
     native.mg.resolve_dead_cone(folder, exponent)
     ew_isr.stable_soft(folder)
+    native.stable_recoil(folder)
     native.angular_map(folder)
     if emitters:
         native.stable_radiation(folder, emitters=emitters, incoming=incoming, multiplicity=multiplicity)

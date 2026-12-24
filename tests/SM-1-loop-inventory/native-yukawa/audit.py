@@ -8,7 +8,7 @@ import sys
 import tempfile
 import shutil
 
-from native import HERE, mg, massive_checks, angular_map
+from native import HERE, mg, massive_checks, angular_map, stable_recoil
 from run import check
 
 
@@ -31,6 +31,8 @@ def verify_sources(work, sub, exponent, logarithmic, beam_map=None, project_pair
         massive_checks(root)
         mg.stable_replay(root)
         mg.resolve_dead_cone(root,exponent)
+        if 'Rationalized massive recoil boost.' in (sub/'genps_fks.f').read_text():
+            stable_recoil(root)
         if logarithmic:
             angular_map(root)
         if project_pair and 'Enforce exact two-body energy and momentum balance.' in (sub/'check_poles.f').read_text():
