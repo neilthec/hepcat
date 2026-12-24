@@ -132,6 +132,11 @@ remain visible and are outside the physical reaction count.
 
 Use `--require-complete families` for the 297 primary reactions or
 `--require-complete crossings` for all 1,553 physical beam choices.
+Use `--precision-repeat review.tsv` for each additional
+[finite interference run](../finite-scattering/README.md) made with
+`host_repeat.py`. This preserves the original host results, checks
+the independent seed and requires more calls for both hosts.
+
 The `CH_error_over_reference` and `ME_error_over_reference` columns
 give the reported one-standard-error uncertainty divided by the
 absolute reference rate. A value of 0.2 means a 20% uncertainty on

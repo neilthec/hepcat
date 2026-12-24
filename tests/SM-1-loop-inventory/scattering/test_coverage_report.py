@@ -20,6 +20,33 @@ class Evidence(unittest.TestCase):
                          n_calchep_pull='2',MadEvent_pb='7',MadEvent_error_pb='0.2',
                          MadEvent_pull='0',MadEvent_calls='31')
 
+    def test_precision_repeat_requires_same_grid_and_new_statistics(self):
+        scale=389379338./389379660.
+        original=dict(point='compared', integrated='compared', reference='MadLoop quadrature',
+                      madloop_16_pb=2., CH_pb=2.05, CH_error_pb=.25, ME_pb=1.9, ME_error_pb=.35)
+        pair=cov.identity('h h -> h h')
+        repeat=dict(process='h h -> h h', status='REPEAT_AGREES', initial_seed=1, repeat_seed=1980,
+                    madloop_16_pb=2., madloop_8_pb=2.01,
+                    initial_ch_pb=2.05, initial_ch_error_pb=.25, initial_ch_calls=22,
+                    initial_me_pb=1.9, initial_me_error_pb=.35, initial_me_calls=31,
+                    ch_pb=2./scale, ch_error_pb=.04/scale, ch_calls=125, ch_pull=0.,
+                    me_pb=1.98, me_error_pb=.02, me_calls=158, me_pull=-1.)
+        for change in (dict(initial_seed=1980),dict(me_calls=30),dict(me_pull=0.),
+                       dict(madloop_16_pb=2.4),dict(initial_ch_pb=2.03)):
+            with self.assertRaises(ValueError):
+                cov.finite_precision_repeat({pair:dict(original)}, [dict(repeat,**change)])
+        items={pair:dict(original)}
+        cov.finite_precision_repeat(items,[repeat])
+        cov.survey_precision(items[pair])
+        self.assertEqual(items[pair]['ME_error_over_reference'],.01)
+        self.assertEqual(items[pair]['ME_pb'],1.9)
+        self.assertEqual(items[pair]['integrated'],'compared')
+        with self.assertRaises(ValueError):
+            cov.finite_precision_repeat(items,[repeat])
+        items={pair:dict(original)}
+        cov.finite_precision_repeat(items,[dict(repeat,madloop_8_pb=3.,status='GRID_REVIEW')])
+        self.assertEqual(items[pair]['integrated'],'review')
+
     def test_precision_uses_repeats_and_preserves_negative_rates(self):
         d = dict(integrated='compared', native_pb='-2', native_error_pb=.5,
                  confirm_pb='-2.5', confirm_error_pb=.25, CH_error_pb=.75,

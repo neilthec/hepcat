@@ -617,6 +617,44 @@ def review_repeat(items, rows, native=False):
         d.update(integrated='compared',notes='Initial rate flagged. Higher statistics agree.')
 
 
+def finite_precision_repeat(items, rows):
+    """Record a higher-statistics host check without silently replacing the survey."""
+    check(len(rows)==1, 'Expected one host precision repeat')
+    r=rows[0]
+    d=items[identity(r['process'])]
+    check(d['point']=='compared' and d['integrated']=='compared' and
+          d['reference']=='MadLoop quadrature' and 'CH_repeat_pb' not in d,
+          'Need one original finite interference comparison')
+    ref=float(d['madloop_16_pb'])
+    check(math.isclose(ref,float(r['madloop_16_pb']),rel_tol=1e-10) and
+          abs(int(r['initial_seed'])-int(r['repeat_seed'])) not in (0,15040),
+          'Wrong reference or overlapping random streams')
+    worst=0.
+    converged=True
+    for host in ('CH','ME'):
+        key=host.lower()
+        for suffix in ('_pb','_error_pb'):
+            check(math.isclose(float(d[host+suffix]),float(r['initial_'+key+suffix]),rel_tol=1e-12),
+                  'Repeat changed original estimate')
+        prior=int(r['initial_'+key+'_calls'])
+        check(0<prior<int(r[key+'_calls']) and int(d.get(host+'_calls',prior))==prior,
+              'Missing or unchanged sample count')
+        error=float(r[key+'_error_pb'])
+        check(0<error<math.inf, 'Invalid host error')
+        scale=389379338./389379660. if host=='CH' else 1.
+        pull=(scale*float(r[key+'_pb'])-ref)/(scale*error)
+        check(isfinite(pull) and math.isclose(pull,float(r[key+'_pull']),rel_tol=1e-9,abs_tol=1e-10),
+              'Incorrect pull on repeat')
+        worst=max(worst,abs(pull))
+        converged &= abs(float(r['madloop_8_pb'])-ref)<error
+        d[host+'_calls']=prior
+        for suffix in ('_pb','_error_pb','_calls','_pull'):
+            d[host+'_repeat'+suffix]=r[key+suffix]
+    d.update(precision_seed=r['repeat_seed'],precision_status=r['status'])
+    if worst>4 or not converged or r['status']!='REPEAT_AGREES':
+        d.update(integrated='review',notes='Review additional host survey')
+
+
 def survey_precision(d):
     """Show how well resolved an agreement is without changing the pass criteria."""
     if d['integrated'] not in ('compared','review'):
@@ -659,6 +697,8 @@ def main():
     p.add_argument('--madfks-repeat',type=Path,action='append',default=[])
     p.add_argument('--interference-repeat',type=Path,action='append',default=[])
     p.add_argument('--native-repeat',type=Path,action='append',default=[])
+    p.add_argument('--precision-repeat',type=Path,action='append',default=[],
+                   help='One host_repeat.py record for a low-statistics interference survey')
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--require-complete',choices=('families','crossings'))
     a=p.parse_args()
@@ -727,6 +767,8 @@ def main():
         review_repeat(items,table(path),native=True)
     for path in a.finite_supplement:
         add_supplement(items,table(path))
+    for path in a.precision_repeat:
+        finite_precision_repeat(items,table(path))
     for d in items.values():
         survey_precision(d)
     summary = Counter()
