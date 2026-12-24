@@ -54,7 +54,10 @@ def host(args, req):
     subprocess.run([exe, ROOT/'models', *incoming,'--require-crossing','--spinas',project],
                    check=True)
     data = json.loads((project/'integration.json').read_text())
-    provider = req.kind+'_current' if req.mode=='current' else ('quark_pair' if req.mode=='quarks' else 'pair_closed')
+    if req.mode=='current':
+        provider=req.kind+('_pair' if req.kind=='exchange' else '_current')
+    else:
+        provider='quark_pair' if req.mode=='quarks' else 'pair_closed'
     channel = anti(b) if provider=='leptonic_current' else a
     if data['legs']!=list(req.legs) or data['channel']!=channel or data['provider']!=provider:
         raise ValueError('Wrong provider or crossing')
@@ -62,10 +65,15 @@ def host(args, req):
         rows = list(csv.DictReader(f,delimiter='\t'))
     if not rows or any(r['canonical_all_incoming'].split()!=incoming for r in rows):
         raise ValueError('Wrong formula')
+    options=[]
+    if getattr(args,'map_cut',False):
+        if req.cut!='veto':
+            raise ValueError('The angular map requires an angular cut')
+        options.append('--map-cut')
     subprocess.run([sys.executable,'-B',project/'run_hosts.py','--build',args.build,
                     '--models',ROOT/'models','--spinas',args.spinas,'--calchep',args.calchep,
                     '--madgraph',args.mg,'--points',str(args.points),
-                    '--iterations',str(args.iterations),'--seed',str(args.seed)], check=True)
+                    '--iterations',str(args.iterations),'--seed',str(args.seed),*options], check=True)
     path = args.records / str(req.index)
     path.mkdir(parents=True,exist_ok=False)
     names = ['rates.tsv','inputs.json']
@@ -85,6 +93,7 @@ def main():
     p.add_argument('--grid',type=int,default=2048)
     p.add_argument('--iterations',type=int,default=4)
     p.add_argument('--seed',type=int)
+    p.add_argument('--map-cut',action='store_true',help='Request sampling only the accepted angular interval')
     p.add_argument('--exponent',type=int,default=13,choices=(12,13,14))
     p.add_argument('--require-complete',action='store_true')
     args=p.parse_args()

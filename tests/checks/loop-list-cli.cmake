@@ -94,6 +94,14 @@ if(NOT weakbeam MATCHES "LoopPairD" OR NOT current MATCHES "\"u\", *\"D\", *\"ne
     message(FATAL_ERROR "Mismatched semileptonic quark beam")
 endif()
 
+check_run(neutrinos "${CLI}" "${MODELS}" e E Nm nm --require-crossing
+    --projection exchangepair.e.nm.-+-+.loop --format mathematica --spinas "${out}/nu-final")
+file(READ "${out}/nu-final/integration.json" current)
+if(NOT neutrinos MATCHES "LoopPairD" OR NOT current MATCHES "\"e\", *\"E\", *\"nm\", *\"Nm\""
+   OR NOT current MATCHES "massive subtraction")
+    message(FATAL_ERROR "Missing radiation from an incident lepton")
+endif()
+
 # One particle from each pair is a different physical channel.
 execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"
     RESULT_VARIABLE status)

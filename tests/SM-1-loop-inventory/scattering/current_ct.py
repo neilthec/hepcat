@@ -37,14 +37,22 @@ def quark_currents():
             yield kind, (c,d,a,b), order
 
 
+def final_neutrinos():
+    for a in 'eml':
+        for b in 'eml':
+            yield 'exchange', (a, a.upper(), 'n'+b, 'N'+b), 'QED'
+
+
 def routine(kind, legs, order, first=3):
     """Return a fixed-form os_ew_shift(p,mu2,bt,ct) for spin-averaged Born and local interference."""
     initial_quarks=(kind,legs,order) in quark_currents()
-    if initial_quarks:
+    inverse_nu=(kind,legs,order) in final_neutrinos()
+    neutral_only=inverse_nu and legs[2]!='n'+legs[0]
+    if initial_quarks or inverse_nu:
         # The open currents in the local variation are ordered by species.
         # Interchange both pairs together, which preserves s and t.
         legs = (*legs[2:],*legs[:2])
-    if (kind, legs, order) not in TASKS and (kind, legs, order) not in negative_currents():
+    if not neutral_only and (kind, legs, order) not in TASKS and (kind, legs, order) not in negative_currents():
         raise ValueError('Unsupported channel or order')
     weak = terms.weak
     qcd = order=='QCD'
@@ -72,7 +80,7 @@ def routine(kind, legs, order, first=3):
         raise ValueError('Unexpected outgoing slot')
     decl = [f'      integer, parameter :: first={first}',
             f'      integer, parameter :: colors={3 if kind=="semileptonic" else 1}',
-            f'      integer, parameter :: mode={1 if kind=="elastic" else 2 if kind=="exchange" else 0}']
+            f'      integer, parameter :: mode={3 if neutral_only else 1 if kind=="elastic" else 2 if kind=="exchange" else 0}']
     for name, value in dict(ma=a[0],mb=b[0],mc=c[0],md=d[0],qa=a[1],qc=c[1],az=tuple(a[2]),
                             cz=tuple(c[2]),mz2=terms.Z,mh2=terms.H,mw2=w,vev=terms.V,
                             gz2=terms.g**2,gw2=(weak.e/weak.sw)**2/2,e2=weak.e**2).items():
@@ -83,6 +91,13 @@ def routine(kind, legs, order, first=3):
                             de=de,ds2=ds2,dz=dz,dh=dh,pref=pref).items():
         decl.append(line(name+'(2)', (value.finite, value.uv+value.ir)))
     source=(HERE/'current_ct.f').read_text().replace('@INPUTS@','\n'.join(decl))
+    if neutral_only:
+        # No charged exchange for distinct lepton families. Keep the
+        # nonexchange Z variation and both external field shifts.
+        key='           else\n            wv=-vector'
+        if source.count(key)!=1:
+            raise ValueError('Unexpected charged-current branch')
+        source=source.replace(key,'           elseif(mode.eq.2)then\n            wv=-vector')
     if initial_quarks:
         # Keep the same singlet norm 3 but average over four incident
         # spins and nine colors. The exported IDEN is checked separately.

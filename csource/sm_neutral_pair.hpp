@@ -32,6 +32,7 @@ class neutral_pair {
     neutral_pair(const model&,const std::string& beam,const std::string& field,ew_inputs);
     neutral_pair_result evaluate(long double s,long double cosine) const;
     long double mass() const {return final_mass;}
+    long double beam_mass() const {return 0;}
   private:
     weak_pair weak;
     long double final_mass;

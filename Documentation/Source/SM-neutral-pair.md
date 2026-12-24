@@ -276,3 +276,48 @@ assignments and therefore 48 [signed checks](../../tests/checks/exchange-pair-re
 and 12 spin sums on the stated grid. For these charged final states
 the virtual result still needs real emission for an infrared-safe
 cross section.
+
+## Charged lepton beams and a final neutrino pair
+
+Use the `exchange-pair` project for $\ell^-\ell^+\to\nu_j\bar\nu_j$.
+For $j=\ell$ include both the neutral current and the charged exchange
+with its fermion sign. For the other two flavors the charged exchange
+vanishes. The standard model used here has real couplings and
+diagonal mixing.
+
+For fixed $s$ and scattering cosine, reverse both open lines in the
+signed amplitude. The transformation that interchanges the two axes
+in the scattering plane acts on the two-component helicity basis by
+
+$$
+\begin{pmatrix}
+ \cos(\theta/2)&\sin(\theta/2)\\
+ \sin(\theta/2)&-\cos(\theta/2)
+\end{pmatrix}.
+$$
+
+It maps the spinor $(1,0)$ onto
+$(\cos(\theta/2),\sin(\theta/2))$ and the spinor $(0,1)$ onto
+the negative of $(-\sin(\theta/2),\cos(\theta/2))$. The four signs
+give the product of the four doubled helicities. Thus
+
+$$
+\mathcal M(\ell^-_{h_1}\ell^+_{h_2}\to\nu_{j,h_3}\bar\nu_{j,h_4})
+= h_1h_2h_3h_4\,
+\mathcal M(\nu_{j,h_3}\bar\nu_{j,h_4}\to\ell^-_{h_1}\ell^+_{h_2}).
+$$
+
+Each scalar integral retains its causal prescription and absorptive
+part. The ordered masses become $(m_\ell,m_\ell,0,0)$. The beam
+average now divides the spin sum by four. The flux uses the incoming
+charged masses. Generate real photon emission with the charged leptons
+in the initial state, including radiation from the exchanged charged
+line when present.
+
+~~~sh
+"$build/hepcat-loop" models e E Ne ne --require-crossing --spinas tests/results/ee-nunu
+"$build/hepcat-loop-formulas" models sm exchangepair.e.nm.-+-+.loop mathematica
+~~~
+
+[Independent checks](../../tests/SM-1-loop-inventory/scattering/neutrino-final.md)
+use charged beams directly in the signed reference, MadLoop and MadFKS.

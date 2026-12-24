@@ -166,7 +166,8 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
     const bool resolved=c.project=="boson_pair" || c.project=="charged_boson" ||
         c.project=="gluon_quark" || c.project=="quark_pair" || c.project=="leptonic_current" ||
         c.project=="semileptonic_current" || c.project=="elastic_pair" ||
-        (c.project=="exchange_pair" && sm.particle(c.legs[2]).mass!="0");
+        (c.project=="exchange_pair" && (sm.particle(c.legs[0]).mass!="0" ||
+                                       sm.particle(c.legs[2]).mass!="0"));
     const bool gluon=resolved && c.project!="charged_boson" &&
         (sm.particle(c.legs[2]).color==3 ||
          (c.project=="semileptonic_current" && sm.particle(c.legs[0]).color==3));

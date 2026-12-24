@@ -3,9 +3,10 @@
 
 namespace hepcat::sm_loop {
 
-// Two coherent pairings in a neutrino-initiated reaction. Exchange
+// Coherent pairings when one pair is a neutrino pair. Exchange
 // contributions already include the sign for interchanging fermions.
-// Physical order nu, anti-nu, f, anti-f. The loop is the full virtual
+// The incident pair comes first. A charged lepton pair may precede
+// the neutrino pair in a reversed reaction. The loop is the full virtual
 // electroweak amplitude in the same convention as sew_neutral_pair.
 struct exchange_pair_expression {
     amp_expression direct_born,exchange_born,born,direct,exchange,loop;
@@ -21,7 +22,7 @@ struct exchange_pair_result {
     std::array<spin,16> amplitudes{};
     spin helicity(std::array<int,4>) const;
     long double born{};
-    ct_value virt{}; // 2 B*V summed over physical final spins
+    ct_value virt{}; // 2 B*V summed over final spins, averaged over beams
 };
 
 // Construct the exact coefficients once and replay their moments at
@@ -31,6 +32,7 @@ class exchange_pair {
     exchange_pair(const model&,const std::string& beam,const std::string& field,ew_inputs);
     exchange_pair_result evaluate(long double s,long double cosine) const;
     long double mass() const;
+    long double beam_mass() const;
   private:
     struct data;
     std::shared_ptr<const data> p;

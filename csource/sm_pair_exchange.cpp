@@ -20,7 +20,7 @@ exchange_pair_result::spin exchange_pair_result::helicity(std::array<int,4> h) c
 struct exchange_pair::data {
     const model& sm;
     ew_inputs in;
-    R m;
+    R m,n;
     struct coefficients {
         moment_detail::prepared_tensor born,loop;
         explicit coefficients(const exchange_pair_expression& a)
@@ -30,14 +30,19 @@ struct exchange_pair::data {
     data(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
         :sm(sm),in(in) {
         const auto values=symbolic::bindings(sm,in);
-        const auto& mass=sm.particle(field).mass;
-        m=mass=="0"?0:values.at(mass);
-        if (mass!="0" && !(m>0))
-            throw std::invalid_argument("A positive charged-particle mass is required");
-        for (unsigned j=0;j<4;++j) {
-            if (m==0 && j!=1) continue;
-            const std::array<int,4> h{-1,1,j&2?1:-1,j&1?1:-1};
-            amplitudes.emplace(4+j,sew_exchange_pair(sm,beam,field,h));
+        auto read=[&](const std::string& name) -> R {
+            const auto& mass=sm.particle(name).mass;
+            if (mass=="0") return 0;
+            if (!(values.at(mass)>0))
+                throw std::invalid_argument("A positive charged-particle mass is required");
+            return values.at(mass);
+        };
+        n=read(beam);
+        m=read(field);
+        for (unsigned j=0;j<16;++j) {
+            if ((n==0 && j/4!=1) || (m==0 && j%4!=1)) continue;
+            const std::array<int,4> h{j&8?1:-1,j&4?1:-1,j&2?1:-1,j&1?1:-1};
+            amplitudes.emplace(j,sew_exchange_pair(sm,beam,field,h));
         }
     }
 };
@@ -45,9 +50,10 @@ struct exchange_pair::data {
 exchange_pair::exchange_pair(const model& sm,const std::string& beam,const std::string& field,ew_inputs in)
     :p(std::make_shared<data>(sm,beam,field,in)) {}
 R exchange_pair::mass() const {return p->m;}
+R exchange_pair::beam_mass() const {return p->n;}
 
 exchange_pair_result exchange_pair::evaluate(R s,R cosine) const {
-    if (!(s>4*p->m*p->m && std::isfinite(s) && s!=p->in.mz*p->in.mz &&
+    if (!(s>4*p->m*p->m && s>4*p->n*p->n && std::isfinite(s) && s!=p->in.mz*p->in.mz &&
           s!=p->in.mh*p->in.mh && std::abs(cosine)<1))
         throw std::invalid_argument("Expected open pair away from neutral poles and interior angle");
     exchange_pair_result out{};
@@ -61,8 +67,9 @@ exchange_pair_result exchange_pair::evaluate(R s,R cosine) const {
         h.loop=event.evaluate(amplitude.loop);
         if (!(std::abs(h.loop.uv)<1.e-10L*std::max(1.L,std::abs(h.born))))
             throw std::runtime_error("Uncanceled UV pole in exchanged amplitude");
-        out.born+=h.born*h.born;
-        out.virt=out.virt+(2*h.born)*h.loop;
+        const R spin_average=p->n==0?1.L:.25L;
+        out.born+=spin_average*h.born*h.born;
+        out.virt=out.virt+(2*spin_average*h.born)*h.loop;
     }
     return out;
 }

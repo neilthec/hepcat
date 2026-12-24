@@ -10,6 +10,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <map>
 #include <set>
 #include <sstream>
@@ -74,7 +75,9 @@ struct samples {
     const model& sm;
     bool charged;
     std::map<point,exchange_pair_result> events;
-    void check(const string& path,bool madloop,bool sum) {
+    std::map<std::pair<string,string>,R> errors;
+    void check(const string& path,bool madloop,bool sum,const string& channel="") {
+        const bool inverse=!channel.empty();
         std::ifstream table(path);
         string line;
         require(bool(std::getline(table,line)),"Missing reference "+path);
@@ -91,7 +94,12 @@ struct samples {
             require(row && !(row>>extra),"Missing or extra fields in "+line);
             const point key{b,f,E,z,mu};
             require(seen.emplace(key,h).second,"Repeated row in "+path);
-            require((charged?b=="n"+f:b==f) && (sum || (h[0]==-1 && h[1]==1)) &&
+            if (inverse) {
+                const bool partner=f=="n"+b;
+                require((channel=="all" || (channel=="partners")==partner) &&
+                        (sum || (h[2]==-1 && h[3]==1)),"Incorrect neutrino pairing or spin");
+                worst=0;
+            } else require((charged?b=="n"+f:b==f) && (sum || (h[0]==-1 && h[1]==1)) &&
                     (sum || charged || h==physical),"Incorrect lepton pairing or spin");
             auto [it,fresh]=events.try_emplace(key);
             if (fresh) {
@@ -103,7 +111,8 @@ struct samples {
 #ifdef CHECK_SPINAS_EXCHANGE_PAIR
                 exchange_pair_project::process p(sm,b,f,in);
                 const ldouble e=E/2,r=std::sqrt(e*e-p.mass()*p.mass()),x=r*std::sqrt(1-z*z);
-                const ldouble u[]{e,0,0,e},v[]{e,0,0,-e},q[]{e,x,0,r*z},k[]{e,-x,0,-r*z};
+                const ldouble t=std::sqrt(e*e-p.beam_mass()*p.beam_mass());
+                const ldouble u[]{e,0,0,t},v[]{e,0,0,-t},q[]{e,x,0,r*z},k[]{e,-x,0,-r*z};
                 p.set_momenta(u,v,q,k);
                 it->second=p.result();
 #else
@@ -119,10 +128,16 @@ struct samples {
             compare(v.uv,0,norm,"UV");
             compare(v.ir,{ir,ii},norm,"IR");
             compare(v.finite,{re,im},norm,"Virtual");
-            for (unsigned i=0;i<16;++i) if (i/4!=1 || (!charged && i!=5)) {
+            if (inverse) errors[{b,f}]=std::max(errors[{b,f}],worst);
+            for (unsigned i=0;i<16;++i) if (inverse?i%4!=1:i/4!=1 || (!charged && i!=5)) {
                 const auto& inactive=p.amplitudes[i];
                 require(inactive.born==0 && inactive.loop.finite==C{},"Inactive chirality");
             }
+        }
+        if (inverse) {
+            const unsigned count=channel=="all"?9:channel=="partners"?3:6;
+            require(seen.size()==count*(sum?4:16) && events.size()==36,"Missing points in "+path);
+            return;
         }
         require(seen.size()==(sum || !charged?12:48) && events.size()==12,"Missing points in "+path);
         for (string beam:{"ne","nm","nl"}) {
@@ -135,14 +150,32 @@ struct samples {
 } // namespace
 
 int main(int argc,char** argv) try {
-    require(argc==3,"Pass models and tests/checks");
+    const bool inverse=argc==4 && string(argv[3])=="--neutrino-final";
+    require(argc==3 || inverse,"Pass models and test tables [--neutrino-final]");
     const model sm(argv[1],1,"SM",4);
     const string directory=argv[2];
-    samples suite{sm,false,{}};
+    if (inverse) {
+        samples test{sm,true,{},{}};
+        test.check(directory+"/reference.csv",false,false,"all");
+        for (string channel:{"direct","partners"}) {
+            const auto prefix=directory+"/"+channel;
+            test.check(prefix+"-helicity.csv",true,false,channel);
+            test.check(prefix+"-averaged.csv",true,true,channel);
+        }
+        std::cout<<"process\tstatus\tmax_scaled_error\tfixed_spin_count\taverage_count\n";
+        for (string b:{"e","m","l"}) for (string f:{"ne","nm","nl"}) {
+            const auto error=test.errors.at({b,f});
+            require(error<2.e-10L,"Excessive inverse error");
+            std::cout<<b<<" "<<sm.antiparticle(b)<<" -> "<<f<<" "<<sm.antiparticle(f)
+                     <<"\tcompared\t"<<std::setprecision(17)<<error<<"\t16\t4\n";
+        }
+        return 0;
+    }
+    samples suite{sm,false,{},{}};
     suite.check(directory+"/exchange-pair-reference/neutrino.csv",false,false);
     suite.check(directory+"/exchange-pair-madloop/neutrino-helicity.csv",true,false);
     suite.check(directory+"/exchange-pair-madloop/neutrino-averaged.csv",true,true);
-    samples leptons{sm,true,{}};
+    samples leptons{sm,true,{},{}};
     leptons.check(directory+"/exchange-pair-reference/charged.csv",false,false);
     leptons.check(directory+"/exchange-pair-madloop/charged-helicity.csv",true,false);
     leptons.check(directory+"/exchange-pair-madloop/charged-averaged.csv",true,true);

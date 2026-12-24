@@ -34,13 +34,17 @@ def generate(mg,ufo):
             f'generate ve ve~ > {daughters} QED=2 QCD=0 [virt=QED]'])
 
 
-def compile_probe(name):
-    counts = COUNTS[name]
+def compile_probe(name, request=None):
+    if request is None:
+        process = 've ve~ > '+SLOTS[name]
+        counts = COUNTS[name]
+    else:
+        process, counts = request
     if 'Contributing diagrams generated: '+counts not in Path(name+'.log').read_text():
         raise ValueError('Unexpected MadLoop content in '+name)
     folder, = Path(name,'SubProcesses').glob('P*_*')
     source = (folder/'loop_matrix.f').read_text()
-    if (f'Process: ve ve~ > {SLOTS[name]} ' not in source
+    if (f'Process: {process} ' not in source
             or not re.search(r'DATA IDEN/\s*4/',source)
             or not re.search(r'NCOMB\s*=\s*16\b',source)):
         raise ValueError('Unexpected process or spin count in '+name)
@@ -50,10 +54,8 @@ def compile_probe(name):
     if not link.exists():
         link.symlink_to(module)
     driver = (HERE.parent/'pair-gluon-madloop/pairs.f').read_text().replace('@PREFIX@',prefix)
-    signs = '(-1.000000000000000D+00)*AMP(1)+AMP(2)'
-    n = 2 if name=='neutrino' else 3
-    if n==3:
-        signs += '+AMP(3)'
+    n = int(counts.split()[0])
+    signs = '(-1.000000000000000D+00)*AMP(1)'+''.join(f'+AMP({i})' for i in range(2,n+1))
     if 'JAMP(1,1) = '+signs+'\n' not in (folder/'born_matrix.f').read_text():
         raise ValueError('Unexpected Born decomposition')
     driver = driver.replace('      CALL SETPARA',
@@ -71,8 +73,9 @@ def compile_probe(name):
     return folder
 
 
-def scan(name,folder,beam,field,scale,phase,variant):
-    cfg = portal.parameters('up',beam,'t',scale)
+def scan(name,folder,beam,field,scale,phase,variant,*,inverse=False):
+    cfg = (portal.parameters('lepton',beam,field,scale) if inverse and beam!='n'+field
+           else portal.parameters('up',beam,'t',scale))
     raw = Path(f'{beam}-{field}-{scale}-{variant}-{int(phase)}.raw')
     if folder:
         generate_log(name,folder,cfg,4,phase,variant,raw)
@@ -88,6 +91,8 @@ def scan(name,folder,beam,field,scale,phase,variant):
     actual = list(map(float,record.split()[1:]))
     target = 0. if name=='neutrino' else physical.inputs()[MASS[field]]
     expected = [0.,0.,target,target,cfg['MZ'],cfg['MW'],cfg['MH'],cfg['MU_R']]
+    if inverse:
+        expected[:4] = [target,target,0.,0.]
     if actual[:-1]!=expected or abs(actual[-1]-GS)>1.e-14:
         raise ValueError('Wrong masses or scale in '+str(raw))
     tables,parts = {},{}
@@ -126,10 +131,11 @@ def scan(name,folder,beam,field,scale,phase,variant):
             if abs(fsum(fixed)/4-avg)>1.e-10*rows[()][0]:
                 raise ValueError('Inconsistent spin sum')
         for h in list(rows):
-            if h and (h[:2]!=(-1,1) or (name=='neutrino' and h[2:]!=(-1,1))):
+            if h and ((h[2:] if inverse else h[:2])!=(-1,1) or (name=='neutrino' and h[2:]!=(-1,1))):
                 if max(map(abs,rows.pop(h)))>1.e-25*rows[()][0]:
                     raise ValueError('Nonzero sterile state in '+str(raw))
-        rows[()] = tuple(4*a for a in rows[()])
+        if not inverse:
+            rows[()] = tuple(4*a for a in rows[()])
     return tables,parts
 
 
@@ -165,8 +171,8 @@ def variations(beam,field,energy,cos,spin):
     scalar = vector+2*dm+R-L-dW/w.w-hhhh.constants()[1]/(t-w.w)
     return neutral,vector,scalar
 
-def combine(name,folder,beam,field,scale,variant):
-    real,imag = [scan(name,folder,beam,field,scale,phase,variant) for phase in (False,True)]
+def combine(name,folder,beam,field,scale,variant,*,inverse=False):
+    real,imag = [scan(name,folder,beam,field,scale,phase,variant,inverse=inverse) for phase in (False,True)]
     tables = {}
     for point in GRID:
         re,im = real[0][point],imag[0][point]
@@ -178,7 +184,10 @@ def combine(name,folder,beam,field,scale,variant):
             B,P,V,D = re[spin]
             BI,PI,VI,DI = im[spin]
             terms = real[1][point,spin]
-            shifts_by_term = variations(beam,field,*point,spin)
+            if inverse and beam!='n'+field:
+                shifts_by_term = [portal.fractional(beam,field,point[0],*spin[:2])[0]]
+            else:
+                shifts_by_term = variations(beam,field,*point,spin[2:]+spin[:2] if inverse else spin)
             if (B!=BI or D or DI or terms!=imag[1][point,spin]
                     or len(terms)!=len(shifts_by_term)):
                 raise ValueError('Check Born projection and double pole')
@@ -195,7 +204,7 @@ def combine(name,folder,beam,field,scale,variant):
             if err>1.e-11 or not all(map(isfinite,values)):
                 raise ValueError('Pole mismatch '+str((beam,field,scale,point,spin,err)))
             out[spin] = values
-        out[()] = tuple(fsum(column) for column in zip(*out.values()))
+        out[()] = tuple(fsum(column)/(4 if inverse else 1) for column in zip(*out.values()))
     return tables
 
 

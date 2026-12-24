@@ -28,39 +28,40 @@ def boxes(tensor, beam, field, energy, cosine):
     """Use the rank-two Cartesian division with the physical doublet partner masses."""
     m, charge, t = ch.species64(field)
     E = energy/2
-    initial, anti = ref.external(E, 0., 1.)
+    u, qi0, ti = ch.species64(beam)
+    initial, anti = ref.external(E, u, 1.)
     out, antiout = ref.external(E, m, cosine)
     P = np.array([energy, 0., 0., 0.])
-    p1 = np.array([E, 0., 0., E])
+    p1 = np.array([E, 0., 0., sqrt(E*E-u*u)])
     p = sqrt(E*E-m*m)
     p3 = np.array([E, p*sqrt(1-cosine**2), 0., p*cosine])
-    s, d = energy**2, m*m
+    s, d, h = energy**2, m*m, u*u
     result = np.zeros((3, 2, 2, 2, 2), complex)
     for X in ("Z", "W"):
         # Neutral exchange gives both orders. Charge fixes the W order.
         mi, mf = (ch.species64(ch.partners[a])[0] if X=="W" else ch.species64(a)[0]
                   for a in (beam,field))
         M = v.mass[X]
-        for direct in ([t > 0] if X=="W" else [False, True]):
+        for direct in ([t*ti > 0] if X=="W" else [False, True]):
             target = p3 if direct else P-p3
             sign = 1 if direct else -1
             delta = p1-target
             moments = [
                 tensor([-P, -target], [s, d, d], [M, M, mf]),
-                tensor([-P, -p1], [s, 0., 0.], [M, M, mi]),
+                tensor([-P, -p1], [s, h, h], [M, M, mi]),
                 tensor([-P], [s], [M, M]),
-                tensor([-p1, -P, -target], [0., 0., d, d, s, -delta @ delta], [M,mi,M,mf]),
+                tensor([-p1, -P, -target], [h, h, d, d, s, -delta @ delta], [M,mi,M,mf]),
             ]
             for (i, x), (j, y) in product(lower.polarizations(X), repeat=2):
                 near, far = ((X, i), (X, j)) if direct else ((X, j), (X, i))
-                start = lower.endpoint((X,i), initial, p1, -1, 0., mi, 0., 0., .5)
-                end = lower.endpoint((X,j), anti, P-p1, 1, 0., 0., mi, 0., .5)
+                start = lower.endpoint((X,i), initial, p1, -1, u, mi, u, qi0, ti)
+                end = lower.endpoint((X,j), anti, P-p1, 1, u, u, mi, qi0, ti)
                 left = lower.endpoint(near, out, p3, -1, m, m, mf, charge, t)
                 right = lower.endpoint(far, antiout, P-p3, 1, m, mf, m, charge, t)
                 hi, qi = lower.shifted(lower.divide(end, start, mi), p1, -1)
                 hf, qf = lower.shifted(lower.divide(left, right, mf), sign*target, -sign)
-                for integral, (u,vv) in zip(moments, ((qi,hf),(hi,qf),(qi,qf),(hi,hf))):
-                    result[:2] += x*y*np.einsum("aji,vab,bkl->vijkl", u, integral, vv)
+                for integral, (uu,vv) in zip(moments, ((qi,hf),(hi,qf),(qi,qf),(hi,hf))):
+                    result[:2] += x*y*np.einsum("aji,vab,bkl->vijkl", uu, integral, vv)
     return ww.C*result
 
 
@@ -149,7 +150,7 @@ def photon_neutrino(tensor,energy,external,partner,states,basis):
     return ww.C*result[1]
 
 
-def current(tensor,field,leg,energy,cosine,scale):
+def current(tensor,field,leg,energy,cosine,scale,*,inverse=False):
     """Spatial spin projections. Each pair has a common three-axis basis."""
     ext,partner = (ch.species64(name) for name in (field,ch.partners[field]))
     angle = cosine if leg else 1.
@@ -165,7 +166,7 @@ def current(tensor,field,leg,energy,cosine,scale):
     _,Q,T = ext
     gL, gR = ww.g/ww.cw*(T-Q*ww.sw**2), -ww.g/ww.cw*Q*ww.sw**2
     dz += gL*left[:,None,None,None]*L+gR*right[:,None,None,None]*R
-    da = np.zeros_like(dz) if leg else photon_neutrino(tensor,energy,ext,partner,states,basis)
+    da = np.zeros_like(dz) if bool(leg)!=inverse else photon_neutrino(tensor,energy,ext,partner,states,basis)
 
     def rotate(x):
         value = np.einsum("ij,...jab->...iab",basis.T,x)[...,1:,:,:]
@@ -173,15 +174,19 @@ def current(tensor,field,leg,energy,cosine,scale):
     return tuple(map(rotate,(tree,photon,dz,da)))
 
 
-def feynman_sum(incident,final,box,energy,scale):
+def feynman_sum(incident,final,box,energy,scale,*,inverse=False):
     """Contract the two currents, plus the box and corrected neutral exchange."""
-    # With massless neutrinos the initial spinor current is conserved.
-    # In the rest frame only its three spatial projections enter.
+    # The neutrino current is conserved. Put the neutral side first
+    # in the algebra, and restore the physical spin order below.
+    if inverse:
+        incident,final=final,incident
     J,_,dJ,dA = incident
     K,A,dK,_ = final
     s = energy**2
 
     def exchange(left,right):
+        if inverse:
+            left,right=right,left
         return -np.einsum("...aij,...akl->...ijkl",left,right)
     born = exchange(J,K)/(s-ww.z)
     mix = exchange(J,A)/(s-ww.z)

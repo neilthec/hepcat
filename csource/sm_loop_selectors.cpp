@@ -281,10 +281,9 @@ struct family {
         const auto* a = fermions[0];
         const auto* b = fermions[1];
         if (rank(b) < rank(a)) std::swap(a, b);
-        // Both massive-pair providers sew again in the requested region.
-        // They accept distinct charged-lepton pairs or two quark pairs.
-        // Swapping only a single particle would move to a different cut.
-        if (a != b && a->color == b->color && a->mass != "0" && b->mass != "0" &&
+        // Allow the complete incident pair to select its direction.
+        // Moving just one particle would select a different physical cut.
+        if (a != b && a->color == b->color && b->mass != "0" &&
             (beams == labels{b->name, b->antiname} || beams == labels{b->antiname, b->name}))
             std::swap(a,b);
         const labels order{a->name, a->antiname, b->antiname, b->name};
@@ -305,6 +304,7 @@ struct family {
             const string kind = up(*a).name == up(*b).name ? "exchangepair." : "neutralpair.";
             return {order, {kind + pair + ".loop"}};
         }
+        if (b->mass=="0") return {order, {"exchangepair." + pair + ".loop"}};
         if (a == b) return {order, {"elastic." + a->name + ".-+-+.loop"}};
         return {order, {"ewpair." + pair + ".loop"}};
     }

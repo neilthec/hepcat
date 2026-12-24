@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from current_ct import TASKS, HERE, routine, terms
+from current_ct import TASKS, HERE, final_neutrinos, routine, terms
 
 
 def check(folder, task, first, tables=None):
@@ -29,6 +29,7 @@ def check(folder, task, first, tables=None):
 """+routine(*task,first))
     subprocess.run(['gfortran','-O1','-o',program,source],check=True)
     a,b,c,d = legs
+    inverse_nu = task in final_neutrinos()
     initial_quarks = kind=='semileptonic' and a.lower() in 'udcsbt'
     if kind=='semileptonic':
         beam,field = (a,d.swapcase()) if initial_quarks else (b.swapcase(),c)
@@ -40,7 +41,8 @@ def check(folder, task, first, tables=None):
     elif kind=='elastic':
         beam,field,prefix,labels = a,c,'',('ct',)
     else:
-        beam,field,prefix,labels = a,c,'charged-',('s','t','scalar')
+        prefix = ('partners-' if c=='n'+a else 'direct-') if inverse_nu else 'charged-'
+        beam,field,labels = a,c,('s','t','scalar')
     path = HERE.parents[1]/'checks'/(kind+('-current' if kind.endswith('leptonic') else '-pair')+'-madloop')
     if tables is not None:
         path = tables
@@ -53,7 +55,8 @@ def check(folder, task, first, tables=None):
     for key,r in rows('averaged'):
         if key in expected:
             raise ValueError('Duplicate spin average')
-        expected[key] = [float(r['born'])/(4 if kind=='exchange' else 1 if kind=='elastic' or initial_quarks else 2),0.,0.]
+        factor=1 if inverse_nu or initial_quarks or kind=='elastic' else 4 if kind=='exchange' else 2
+        expected[key] = [float(r['born'])/factor,0.,0.]
     seen = set()
     for key,r in rows('subtractions'):
         spin = tuple(r['h'+str(i)] for i in range(1,5))

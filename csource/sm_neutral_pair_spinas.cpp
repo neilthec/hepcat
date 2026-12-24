@@ -20,7 +20,7 @@ public:
         :kernel_(sm,beam,field,in) {}
     process(const hepcat::model& sm,const std::string& beam,const std::string& field)
         :process(sm,beam,field,hepcat::sm_loop::model_ew_inputs(sm)) {}
-    ldouble beam_mass() const {return 0;}
+    ldouble beam_mass() const {return kernel_.beam_mass();}
     ldouble mass() const {return kernel_.mass();}
     void set_kinematics(ldouble s,ldouble z) {
         point_.reset();
@@ -71,7 +71,7 @@ int main(int argc,char** argv) try {
              <<"  Single infrared pole    "<<v.ir<<'\n'
              <<"  Finite part              "<<v.finite<<'\n'
              <<"Single color, helicities -+-+, finite amplitude "<<spin.loop.finite<<'\n'
-             <<"Charged final states require real photon emission for a cross section.\n";
+             <<"Charged states require real photon emission for a cross section.\n";
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 )cpp";
 void scattering(const model& sm,const std::filesystem::path& output,bool repeated) {
@@ -155,12 +155,15 @@ void write_exchange_pair_spinas(const model& sm,const std::filesystem::path& out
     auto index=linked::file(output/"helicities.tsv");
     index<<"beam\tfield\th1\th2\th3\th4\tfile_prefix\n";
     for (const auto& f:sm.particles()) {
-        if (f.spin2!=1 || f.color!=1 || f.mass!="0") continue;
+        if (f.spin2!=1 || f.color!=1) continue;
+        const bool inverse=f.mass!="0";
         for (const auto& g:sm.particles()) {
-            if (g.spin2!=1 || g.color!=1 || !pair_detail::has_exchange_pairing(sm,f,g)) continue;
+            if (g.spin2!=1 || g.color!=1) continue;
+            if (inverse?g.mass!="0":!pair_detail::has_exchange_pairing(sm,f,g)) continue;
             for (unsigned i=0;i<4;++i) {
-                if (g.mass=="0" && i!=1) continue;
-                const std::array<int,4> h{-1,1,i&2?1:-1,i&1?1:-1};
+                if (!inverse && g.mass=="0" && i!=1) continue;
+                const auto h=inverse?std::array<int,4>{i&2?1:-1,i&1?1:-1,-1,1}:
+                                     std::array<int,4>{-1,1,i&2?1:-1,i&1?1:-1};
                 std::string key=f.name+"."+g.name+".";
                 for (auto sign:h) key+=sign>0?'p':'m';
                 const auto x=sew_exchange_pair(sm,f.name,g.name,h);

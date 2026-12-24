@@ -27,19 +27,21 @@ class Scattering:
     def __init__(self, beam, field, energy, cosine, scale):
         self.beam, self.field = beam, field
         self.energy, self.cosine, self.scale = energy, cosine, scale
-        self.mass = m = ch.species64(field)[0]
-        self.initial, self.anti = ref.external(energy/2,0.,1.)
+        m = ch.species64(field)[0]
+        a = ch.species64(beam)[0]
+        self.mass = m+a
+        self.initial, self.anti = ref.external(energy/2,a,1.)
         self.out, self.antiout = ref.external(energy/2,m,cosine)
         E = energy/2
         p = sqrt(E*E-m*m)
-        self.p1 = np.array([E,0.,0.,E])
-        self.p2 = np.array([E,0.,0.,-E])
+        self.p1 = np.array([E,0.,0.,sqrt(E*E-a*a)])
+        self.p2 = self.p1*ww.metric
         self.p3 = np.array([E,p*sqrt(1-cosine*cosine),0.,p*cosine])
         self.p4 = self.p3*ww.metric
         self.P = self.p1-self.p3
         self.t = -self.P@self.P
         self.s = energy**2
-        self.u = 2*m*m-self.s-self.t
+        self.u = 2*(m*m+a*a)-self.s-self.t
 
 
 def integrals(path, scale):
@@ -76,6 +78,16 @@ def integrals(path, scale):
 def exchanges(event):
     # Start at the incoming neutrino and follow its arrow to the
     # outgoing fermion. Direct means k meets the incident antineutrino.
+    if ch.species64(event.beam)[0]:
+        # Follow the charged beam into a neutrino. The two boson
+        # attachments on the line have the opposite order.
+        partner = event.mass
+        for name in ("Z","h","A"):
+            yield name,"W",True,partner,partner
+        yield "Z","W",False,partner,0.
+        yield "W","Z",True,0.,0.
+        yield "W","Z",False,0.,partner
+        return
     partner = ch.species64(ch.partners[event.beam])[0]
     if event.mass:
         for name in ("Z","h","A"):
@@ -93,7 +105,8 @@ def crossed_boxes(tensor,event,reverse=False):
     r = event
     P, p1 = r.P, r.p1
     m,Q,T = ch.species64(r.field)
-    d = m*m
+    n,R,U0 = ch.species64(r.beam)
+    d,h = m*m,n*n
     result = np.zeros((3,2,2,2,2),complex)
 
     def spins(name):
@@ -101,10 +114,10 @@ def crossed_boxes(tensor,event,reverse=False):
 
     for X,Y,near,mi,mf in exchanges(event):
         target, sign = (-r.p2,1) if near else (r.p4,-1)
-        c,f = (d,0.) if near else (0.,d)
+        c,f = (d,h) if near else (h,d)
         x,y = sqrt(ww.masses[X]),sqrt(ww.masses[Y])
         # Reverse k to P-k for a second integral with permuted masses.
-        first,last = 0.,d
+        first,last = h,d
         shift1,shift2,flow = p1,target,-1
         if reverse:
             first,last,c,f = last,first,f,c
@@ -118,9 +131,9 @@ def crossed_boxes(tensor,event,reverse=False):
             tensor([ri,-P,rf],[first,last,c,f,r.t,r.s if near else r.u],[x,mi,y,mf])]
         for (i,a),(j,b) in product(spins(X),spins(Y)):
             U,V = ((X,i),(Y,j)) if near else ((Y,j),(X,i))
-            right = lower.endpoint((X,i),r.initial,p1,-1,0.,mi,0.,0.,.5)
+            right = lower.endpoint((X,i),r.initial,p1,-1,n,mi,n,R,U0)
             left = lower.endpoint((Y,j),r.out,r.p3,-1,m,m,mi,Q,T)
-            row = lower.endpoint(U,r.anti,r.p2,1,0.,0.,mf,0.,.5)
+            row = lower.endpoint(U,r.anti,r.p2,1,n,n,mf,R,U0)
             col = lower.endpoint(V,r.antiout,r.p4,1,m,mf,m,Q,T)
             # Crossing reverses the momentum contracted into a longitudinal
             # endpoint on each of the two crossed external spinors.

@@ -9,6 +9,31 @@ exchange_pair_expression sew_exchange_pair(const model& sm,const std::string& be
                                            const std::string& field,std::array<int,4> h) {
     for (int i:h) if (i!=1 && i!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
+    const auto& incoming=sm.particle(beam);
+    const auto& outgoing=sm.particle(field);
+    if (incoming.mass!="0" && outgoing.mass=="0" &&
+        incoming.color==1 && outgoing.color==1 && incoming.spin2==1 && outgoing.spin2==1 &&
+        incoming.name==beam && outgoing.name==field) {
+        // Reciprocity of the real, diagonal model. Exchange both
+        // spinor rows and both columns before the spin sum. Rotating
+        // the scattering plane back onto +z gives one helicity sign
+        // per external leg. The causal moments retain their i0.
+        const std::array<int,4> reversed{h[2],h[3],h[0],h[1]};
+        const int phase=h[0]*h[1]*h[2]*h[3];
+        Algebra a(&sm.algebra());
+        auto expr=[&](Id id){return amp_expression(a,id,{incoming.mass,incoming.mass,"0","0"});};
+        auto turn=[&](const amp_expression& x){
+            return expr(a.mul({a.integer(phase),validation_detail::import_expression(a,x)}));
+        };
+        if (pair_detail::has_exchange_pairing(sm,incoming,outgoing)) {
+            const auto p=pair_detail::charged_exchange(sm,field,beam,reversed);
+            return {turn(p.direct_born),turn(p.exchange_born),turn(p.born),
+                    turn(p.direct),turn(p.exchange),turn(p.loop)};
+        }
+        const auto p=sew_neutral_pair(sm,field,beam,reversed);
+        const auto b=turn(p.born),v=turn(p.loop),zero=expr(a.integer(0));
+        return {b,zero,b,v,zero,v};
+    }
     if (beam!=field) return pair_detail::charged_exchange(sm,beam,field,h);
     const auto& f=sm.particle(beam);
     if (sm.is_feynman() || sm.has_sewing_flags() || f.name!=beam ||
