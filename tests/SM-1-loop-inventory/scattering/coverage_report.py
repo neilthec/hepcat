@@ -159,6 +159,11 @@ def annihilation_points(items, rows):
 
 
 def transfer_points(items, rows):
+    # Resolve the physical daughters independently of the exported
+    # process manifest. An elastic replay cannot validate a W transfer.
+    sys.path.insert(0, str(BASE/'scattering'/'weak-fks'))
+    from weak_channels import channels as weak_channels
+    weak = set(weak_channels())
     for r in rows:
         k=identity(r['process'])
         d=items[k]
@@ -167,11 +172,16 @@ def transfer_points(items, rows):
         n,f,to,n2,f2=r['process'].split()
         colored=n.lower() in tuple('udscbt') and f.lower() in tuple('udscbt')
         charged=colored or n.lower() in tuple('eml')
-        check((charged or n.lower() in ('ne','nm','nl')) and (n.lower()!=f.lower() or n==f) and
-              f.lower() in tuple('emludscbt') and
-              to=='->' and (n,f)==(n2,f2) and k[0]==k[1], 'Wrong transfer reaction')
-        spins=64 if charged else 16
-        signed=6*spins if colored else spins if charged or n.islower() else 0
+        if (n,f,n2,f2) in weak:
+            check(to=='->' and k[0]!=k[1], 'Wrong charged-current transfer')
+            spins=64 if colored else 32 if f.lower() in tuple('udscbt') else 16
+            signed=6*spins if colored else spins
+        else:
+            check((charged or n.lower() in ('ne','nm','nl')) and (n.lower()!=f.lower() or n==f) and
+                  f.lower() in tuple('emludscbt') and
+                  to=='->' and (n,f)==(n2,f2) and k[0]==k[1], 'Wrong transfer reaction')
+            spins=64 if charged else 16
+            signed=6*spins if colored else spins if charged or n.islower() else 0
         check(r['status']=='compared' and int(r['fixed_spin_count'])==spins and
               int(r['average_count'])==4 and int(r['signed_count'])==signed and
               0<=float(r['max_scaled_error'])<(2e-10 if colored else 1e-8),'Missing fermion transfer evidence')
@@ -273,7 +283,8 @@ def induced_probes(items, rows):
         check(d['category']=='other crossing' and weight(d['family'].split())=='loop squared'
               and d['family'] not in NULLS and 'probe_job' not in d,
               'Unexpected inverse grid')
-        d['probe_job']=r['job']
+        d.update(probe_job=r['job'],probe_status=r['status'],probe_process=r['process'],
+                 probe_prior_point=d['point'])
         if r['status']=='INCOMPLETE':
             continue
         error=float(r['max_point_relative'])
@@ -290,6 +301,45 @@ def induced_probes(items, rows):
             d['point']='review'
         elif d['point']=='pending':
             d['point']='compared'
+
+
+def induced_replay(items, rows, kind):
+    """A separately audited replay can clarify a point flag, never an integral."""
+    check(kind in ('null','beam','precision'),'Invalid induced replay')
+    prefix='probe_'+kind+'_'
+    for r in rows:
+        d=items[identity(r['process'])]
+        check(d.get('probe_process')==r['process'] and prefix+'job' not in d and r['job']
+              and r['job']!=d['probe_job'],'Unmatched or duplicate point replay')
+        d[prefix+'job']=r['job']
+        d[prefix+'status']=r['status']
+        if r['status']=='INCOMPLETE':
+            continue
+        check(d.get('probe_points')==24 and int(r['points'])==24
+              and r['raw_job']==d['probe_job']
+              and math.isclose(float(r['raw_max_point_relative']),d['probe_error'],rel_tol=1.e-12)
+              and int(r['raw_CTModeRun'])==int(d['probe_precision']),
+              'Wrong original grid for replay')
+        pair=int(r['raw_CTModeRun']),int(r['CTModeRun'])
+        check(pair==(-1,4) if kind=='precision' else pair[0]==pair[1],
+              'Wrong precision for replay')
+        codes=[int(code) for code in r['stability_codes'].split(',')]
+        check(all(code>=0 and code//100%10!=4 for code in codes)
+              and all(0<=float(r[k])<math.inf for k in
+                      ('max_point_relative','max_single','max_double'))
+              and 0<=float(r['max_host_change'])<=1.e-10,
+              'Unverified replay grid or changed host')
+        error=float(r['max_point_relative'])
+        check(r['status']==('POINT_REVIEW' if error>1.e-7 else 'REPLAY_AGREES'),
+              'Unverified replay comparison')
+        d[prefix+'error']=error
+        d[prefix+'mode']=r['CTModeRun']
+        d[prefix+'host_change']=r['max_host_change']
+        if error>1.e-7:
+            d['point']='review'
+        elif d['probe_prior_point']!='review':
+            d['point']='compared'
+            d['point_resolution']=kind+' replay'
 
 
 def add_fks(items, rows):
@@ -390,6 +440,8 @@ def main():
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
     p.add_argument('--induced-probes',type=Path)
+    for kind in ('null','beam','precision'):
+        p.add_argument('--induced-'+kind+'-replay',type=Path)
     p.add_argument('--neutral-probes',type=Path)
     p.add_argument('--transfer-points',type=Path,action='append',default=[])
     p.add_argument('--extra',type=Path,action='append',default=[])
@@ -436,6 +488,10 @@ def main():
         neutral_probes(items,table(a.neutral_probes))
     if a.induced_probes:
         induced_probes(items,table(a.induced_probes))
+    for kind in ('null','beam','precision'):
+        path=getattr(a,'induced_'+kind+'_replay')
+        if path:
+            induced_replay(items,table(path),kind)
     for path in a.madfks:
         add_fks(items,table(path))
     for path in a.madfks_repeat:

@@ -445,6 +445,17 @@ Use `--report "$out" --null-replay` to write `inverse-null.tsv`, separate
 from the original `inverse-points.tsv`. A precision replay cannot
 establish that the original input passed.
 
+A second optional control, `--beam-replay`, also preserves the longitudinal
+component when an incident beam momentum is added and then subtracted.
+The nominal angle is rounded by at most one unit in the last place of the
+longitudinal sum before constructing the two transverse components.
+This matters because a small error in the difference of two internal
+momenta can reintroduce a nonzero invariant for an external null leg.
+Use `beamcheck-1/$i` and `--report "$out" --beam-replay` for this check.
+The file `inverse-beam.tsv` records it separately. The replay audit verifies
+the actual momentum components, MadLoop precision and model parameters.
+Keep the computation at the same precision when testing input rounding.
+
 ## Inverse survey checks at higher statistics
 
 Retain an initial outlier and write any higher-statistics survey in a

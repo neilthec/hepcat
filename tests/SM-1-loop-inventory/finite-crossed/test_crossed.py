@@ -17,7 +17,8 @@ from lepton import FIELDS_IN_ORDER, match as lepton_result
 from match import match as neutral_result
 from match_zero import match as zero_result
 from sector import angles
-from probe_inverse import null_event, verify_points, verify_reduction, momenta
+from probe_inverse import (beam_event, momenta, null_event, verify_kinematics,
+                           verify_points, verify_reduction)
 from follow import review
 
 
@@ -223,6 +224,28 @@ class Crossings(unittest.TestCase):
             (ref/"reference.tsv").write_text(table.replace("AZAZ","AAZZ"))
             with self.assertRaisesRegex(ValueError,"region"):
                 neutral_result(root,key,True)
+
+    def test_recover_null_shell_after_beam_sum(self):
+        for masses in ([0,0,0,0],[91.29214308315318]*2+[0,0]):
+            table = []
+            for n,z,_ in angles():
+                p = beam_event(masses,z)
+                self.assertLess(abs(p[11]/p[8]-z),3.e-16)
+                self.assertEqual(p[11],-p[15])
+                for b in (p[3],p[7]):
+                    for offset in (8,12):
+                        e,x,y,q = p[offset:offset+4]
+                        recovered = (b+q)-b
+                        self.assertEqual(recovered,q)
+                        norm = sum(Fraction(v)**2 for v in (x,y,recovered))
+                        self.assertLess(abs(Fraction(e)**2-norm),Fraction(e)**2/Fraction(10**28))
+                row = dict(order=n,cosine=z)
+                row.update({f"p{i+1}_{key}":p[4*i+j] for i in range(4)
+                            for j,key in enumerate("Exyz")})
+                table.append(row)
+            verify_kinematics(table,masses,beam_event)
+            with self.assertRaisesRegex(ValueError,"momentum"):
+                verify_kinematics(table,masses,null_event)
 
     def test_no_implicit_pass(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -122,5 +122,16 @@ grid requires 16 spins at both energies and both scales for every
 reaction. Use `--induced-probes` for the raw 24-angle inverse
 loop-induced report from [the independent point runner](../finite-crossed/).
 It contributes point evidence only. A discrepancy stays under review
-even if the integrated rates agree. Supply independent rate reports
+even if the integrated rates agree. For separate tests of momentum
+rounding and reduction precision, provide the original grid together
+with `--induced-null-replay`, `--induced-beam-replay` or
+`--induced-precision-replay`. These accept the inverse-point runner's
+`inverse-null.tsv`, `inverse-beam.tsv` and `inverse-precision.tsv`
+respectively. Create the precision report with `probe_inverse.py --report
+"$quad" --original "$out"`, where the fixed-quadruple grids in `$quad`
+and the automatic grids in `$out` were evaluated at the original angles.
+The runner checks that the physical reaction, model and SPINAS values
+agree. The summary keeps the original probe status and discrepancy and
+records which replay, if any, resolved a point discrepancy. The integration
+status is independent of this test. Supply independent rate reports
 with `--madfks` in addition to the point grids.

@@ -68,7 +68,25 @@ def verify_reduction(log,model,mode=4):
 
 def null_event(masses,cosine):
     """Retain energy and polar angle while minimizing roundoff in a null shell."""
+    return _null_components(momenta(masses,cosine),masses)
+
+
+def beam_event(masses,cosine):
+    """Keep the null shell after forming and undoing a beam momentum sum."""
     p = momenta(masses,cosine)
+    # Round the longitudinal component to a nearby number that is
+    # exactly recoverable after adding or subtracting either beam.
+    beam = abs(p[3])
+    trial = math.copysign((beam+abs(p[11]))-beam,p[11])
+    if abs(trial-p[11])>math.ulp(beam+abs(p[11])):
+        raise ValueError("Longitudinal roundoff exceeds one beam-sum ulp")
+    if any(Fraction(beam+v)!=Fraction(beam)+Fraction(v) for v in (trial,-trial)):
+        raise ValueError("Inexact sum of longitudinal momenta")
+    p[11],p[15] = trial,-trial
+    return _null_components(p,masses)
+
+
+def _null_components(p,masses):
     if 0 not in masses[2:]:
         raise ValueError("An outgoing massless particle is required")
     k = 8 if masses[2]==0 else 12
@@ -128,11 +146,13 @@ def probe_legs(args,original,legs,method):
         raise ValueError("Unexpected beam transformation")
     shutil.copyfile(folder/"inputs.json","inputs.json")
     event_kinematics = null_event if args.null_replay else momenta
+    if getattr(args,"beam_replay",False):
+        event_kinematics = beam_event
     grid = [event_kinematics(data["masses"],z) for _,z,_ in angles()]
     with open("kinematics.tsv","w") as fp:
         out = csv.writer(fp,delimiter="\t",lineterminator="\n")
         out.writerow(["order","cosine",*(f"p{i}_{k}" for i in range(1,5) for k in "Exyz")])
-        for (n,z,_),p in zip(angles(),grid,strict=True):
+        for (n,z,_),p in zip(angles(),grid):
             out.writerow((n,z,*p))
     reference = build_reference(args,data)
     event = ctypes.CDLL((folder/"provider/build/location").read_text().strip()).hc_event
@@ -142,31 +162,84 @@ def probe_legs(args,original,legs,method):
         out = csv.writer(fp,delimiter="\t",lineterminator="\n")
         out.writerow(("order","cosine","weight","spinas","square","single","double","status",
                       "unpolarized","physical_configs"))
-        for k,x,ref in zip(angles(),grid,sample_madloop(reference,data,grid),strict=True):
+        values = list(sample_madloop(reference,data,grid))
+        if len(values)!=len(grid):
+            raise ValueError("Unexpected number of external probes")
+        for k,x,ref in zip(angles(),grid,values):
             out.writerow((*k,event(x),*ref))
     verify_reduction(Path("probe.log").read_text(),data["model"],4 if args.precision=="quadruple" else -1)
     result = verify_points(rows(Path("points.tsv")))
     print("Direct points only",*legs,"relative error, single pole, double pole, codes",*result)
 
 
-def report(root,replay=False):
+def verify_kinematics(table,masses,expected):
+    """Prevent a replay using one input convention from receiving another label."""
+    grid = list(angles())
+    if len(table)!=len(grid):
+        raise ValueError("Incomplete momentum grid")
+    for row,(n,z,_) in zip(table,grid):
+        p = [float(row[f"p{i}_{k}"]) for i in range(1,5) for k in "Exyz"]
+        if int(row["order"])!=n or float(row["cosine"])!=z or p!=list(expected(masses,z)):
+            raise ValueError("Incorrect momentum grid for requested diagnostic")
+
+
+def pair_grids(raw,data,table,mode,geometry):
+    """Bind a replay to its raw physical process and unchanged SPINAS weights."""
+    if not raw:
+        raise ValueError("No original point grid")
+    original = check_inputs(raw,data["legs"])
+    for k in ("masses","model","finite_order","widths"):
+        if original[k]!=data[k]:
+            raise ValueError("Changed model or beam inputs for replay")
+    base = rows(raw/"points.tsv")
+    raw_error, *_ = verify_points(base,strict=False)
+    if not complete(raw) and raw_error<=1.e-7:
+        raise ValueError("Missing original result")
+    settings = json.loads((raw/"native/inputs.json").read_text())
+    raw_mode = settings["run_card"]["CTModeRun"]
+    verify_reduction((raw/"probe.log").read_text(),data["model"],raw_mode)
+    if geometry is momenta:
+        if (int(raw_mode),int(mode))!=(-1,4):
+            raise ValueError("Expected automatic to quadruple precision replay")
+    elif raw_mode!=mode:
+        raise ValueError("Precision must be unchanged when diagnosing the null shell")
+    max_change = max(abs(float(t["spinas"])/float(b["spinas"])-1) for t,b in zip(table,base))
+    if not max_change<=1.e-10:
+        raise ValueError("Changed SPINAS weight in replay")
+    return raw.parent.name,raw_error,raw_mode,max_change
+
+
+def report(root,replay=False,beam=False,original=None):
     """Report requested point probes separately from MC results."""
-    report_file = "inverse-null.tsv" if replay else "inverse-points.tsv"
+    if beam:
+        report_file,group,geometry = "inverse-beam.tsv","beamcheck",beam_event
+    elif replay:
+        report_file,group,geometry = "inverse-null.tsv","nullcheck",null_event
+    else:
+        report_file,group,geometry = "inverse-points.tsv","point",momenta
+    if original is not None:
+        report_file = "inverse-precision.tsv"
+    paired = replay or beam or original is not None
+    audit_fields = ("raw_job","raw_max_point_relative","raw_CTModeRun","max_host_change") if paired else ()
     with (root/report_file).open("w") as fp:
         out = csv.writer(fp, delimiter="\t", lineterminator="\n")
         out.writerow(("index","process","job","status","points","max_point_relative",
-                      "max_single","max_double","stability_codes","CTModeRun"))
+                      "max_single","max_double","stability_codes","CTModeRun",*audit_fields))
         for index,source in INDUCED.items():
-            folder = latest(root,"nullcheck" if replay else "point",index)
+            folder = latest(root,group,index)
             if not folder:
                 continue
             legs = source[2:] + source[:2]
             label = " ".join(legs[:2])+" -> "+" ".join(legs[2:])
             key = (index,label,folder.parent.name)
             if not (folder/"points.tsv").is_file() or len(rows(folder/"points.tsv"))!=24:
-                out.writerow((*key,"INCOMPLETE","","","","","",""))
+                out.writerow((*key,"INCOMPLETE","","","","","","",*([""]*len(audit_fields))))
                 continue
             data = check_inputs(folder,legs)
+            if data["finite_order"]["method"]!="CPT" or data["finite_order"]["source"]!=source:
+                raise ValueError("Unexpected stored beam transformation")
+            if replay or beam or (folder/"kinematics.tsv").is_file():
+                verify_kinematics(rows(folder/"kinematics.tsv"),data["masses"],geometry)
             reference = json.loads((folder/"native/inputs.json").read_text())
             if any(reference[k]!=data[k] for k in ("masses","model","legs","widths")):
                 raise ValueError("Inconsistent direct inputs")
@@ -177,17 +250,24 @@ def report(root,replay=False):
             if stats[0]>1.e-7:
                 status = "POINT_REVIEW"
             elif complete(folder):
-                status = "REPLAY_AGREES" if replay else "POINTS_AGREE"
+                status = "REPLAY_AGREES" if paired else "POINTS_AGREE"
             else:
                 status = "INCOMPLETE"
-            out.writerow((*key,status,len(table),*stats,mode))
+            evidence = ()
+            if paired:
+                raw = latest(original if original is not None else root,"point",index)
+                evidence = pair_grids(raw,data,table,mode,geometry)
+            out.writerow((*key,status,len(table),*stats,mode,*evidence))
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("index",type=int,nargs="?",choices=sorted(INDUCED))
     p.add_argument("--report",type=Path,help="Summarize completed point-JOB/INDEX folders")
-    p.add_argument("--null-replay",action="store_true",help="Supplemental azimuth-sensitive null-shell test")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--original",type=Path,help="Raw directory for a fixed-precision report")
+    mode.add_argument("--null-replay",action="store_true",help="Supplemental azimuth-sensitive null-shell test")
+    mode.add_argument("--beam-replay",action="store_true",help="Also preserve sums with either incident beam")
     p.add_argument("--precision",choices=("auto","quadruple"),default="auto")
     for key in ("build","spinas","madgraph","ufo"):
         p.add_argument("--"+key,type=Path)
@@ -195,7 +275,9 @@ def main():
     if args.report:
         if args.index is not None:
             p.error("Choose a point probe or --report")
-        return report(args.report,args.null_replay)
+        return report(args.report,args.null_replay,args.beam_replay,args.original)
+    if args.original:
+        p.error("--original requires --report")
     if args.index is None or not all((args.build,args.spinas,args.madgraph,args.ufo)):
         p.error("Provide an index, --build, --spinas, --madgraph and --ufo")
     if any(Path.cwd().iterdir()):

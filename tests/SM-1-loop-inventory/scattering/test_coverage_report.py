@@ -170,6 +170,60 @@ class Evidence(unittest.TestCase):
         record=rows[cov.identity(name)]
         self.assertEqual((record['point'],record['integrated']),('compared','pending'))
 
+    def test_beam_replay_preserves_raw_evidence_and_rates(self):
+        name='A A -> G G'
+        r=dict(process=name,job='point-1',status='POINT_REVIEW',points=24,
+               max_point_relative=3e-7,max_single=0,max_double=0,
+               stability_codes='120',CTModeRun=4)
+        items=item(name,'other crossing')
+        cov.induced_probes(items,[r])
+        d=items[cov.identity(name)]
+        self.assertEqual(d['point'],'review')
+        replay=dict(r,job='nullcheck-3',raw_job=r['job'],raw_CTModeRun=4,
+                    raw_max_point_relative=r['max_point_relative'],max_host_change=1e-14)
+        cov.induced_replay(items,[replay],'null')
+        self.assertEqual(d['point'],'review')
+        final=dict(replay,job='beamcheck-4',status='REPLAY_AGREES',max_point_relative=1e-15)
+        cov.induced_replay(items,[final],'beam')
+        self.assertEqual((d['point'],d['integrated']),('compared','pending'))
+        self.assertEqual((d['probe_error'],d['probe_status']),(3e-7,'POINT_REVIEW'))
+        self.assertEqual(d['probe_null_status'],'POINT_REVIEW')
+        self.assertEqual(d['probe_beam_error'],1e-15)
+        self.assertEqual(d['point_resolution'],'beam replay')
+        with self.assertRaises(ValueError):
+            cov.induced_replay(items,[final],'beam')
+        for change in (dict(raw_job='other'),dict(points=23),dict(max_host_change=1e-6),
+                       dict(max_single='nan'),dict(raw_max_point_relative=0),dict(CTModeRun=-1),
+                       dict(stability_codes='420'),dict(max_point_relative=1e-5)):
+            bad=item(name,'other crossing')
+            cov.induced_probes(bad,[r])
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                cov.induced_replay(bad,[dict(final,**change)],'beam')
+        with self.assertRaises(ValueError):
+            cov.induced_replay(item(name,'other crossing'),[final],'beam')
+
+    def test_precision_replay_does_not_erase_a_separate_review(self):
+        name='Z Z -> A A'
+        raw=dict(process=name,job='point-1',status='POINT_REVIEW',points=24,
+                 max_point_relative=2e-7,max_single=0,max_double=0,
+                 stability_codes='211',CTModeRun=-1)
+        fixed=dict(raw,job='point-2',raw_job='point-1',raw_CTModeRun=-1,CTModeRun=4,
+                   raw_max_point_relative=2e-7,max_host_change=0.,max_point_relative=1e-14,
+                   stability_codes='120',status='REPLAY_AGREES')
+        for prior in ('pending','review'):
+            items=item(name,'other crossing')
+            d=items[cov.identity(name)]
+            d['point']=prior
+            cov.induced_probes(items,[raw])
+            cov.induced_replay(items,[fixed],'precision')
+            self.assertEqual(d['point'],'review' if prior=='review' else 'compared')
+            self.assertEqual(d['probe_precision'],-1)
+            self.assertEqual(d['probe_precision_mode'],4)
+        items=item(name,'other crossing')
+        cov.induced_probes(items,[raw])
+        with self.assertRaises(ValueError):
+            cov.induced_replay(items,[dict(fixed,CTModeRun=-1)],'precision')
+
     def test_charged_transfer_checks_both_spin_pairs(self):
         name='E u -> E u'
         r=dict(process=name,status='compared',fixed_spin_count=64,average_count=4,
@@ -180,6 +234,19 @@ class Evidence(unittest.TestCase):
         rows=item(name,'other crossing')
         cov.transfer_points(rows,[r])
         self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+
+    def test_weak_transfer_counts_the_physical_helicities_and_daughters(self):
+        for name,spins,signed in [('ne m -> e nm',16,16),('ne b -> e t',32,32),
+                                  ('u s -> d c',64,384)]:
+            r=dict(process=name,status='compared',fixed_spin_count=spins,
+                   average_count=4,signed_count=signed,max_scaled_error=1e-12)
+            rows=item(name,'other crossing')
+            cov.transfer_points(rows,[r])
+            self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+            wrong=name.rsplit(' ',1)[0]+' z'
+            for change in [dict(signed_count=signed-1),dict(process=wrong),dict(average_count=1)]:
+                with self.assertRaises(ValueError):
+                    cov.transfer_points(item(change.get('process',name),'other crossing'),[dict(r,**change)])
 
     def test_quark_transfer_needs_both_colors_and_three_signed_orders(self):
         name='u S -> u S'
