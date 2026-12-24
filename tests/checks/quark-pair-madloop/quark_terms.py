@@ -103,13 +103,13 @@ def neutral(q,r,k,a,b,x,y):
     return tree
 
 
-def charged(fields,k,a,b,x,y):
+def charged(fields,k,a,b,x,y,leg=external):
     """The two charged scalar vertices keep the two Yukawas separately."""
     dg,dW = charged_parameters()
     tad = constants()[4]
     e,sw,w = weak.e,weak.sw,weak.w
     tree = Tree()
-    info = [external(q) for q in fields]
+    info = [leg(q) for q in fields]
     common = 2*dg+dW/(k-w)
     value = (e/sw)**2/(2*(k-w))
     W,G = [sum(t[which][0] for t in info)/2 for which in (3,7)]

@@ -24,7 +24,7 @@ def numbers(values):
 
 def build(args, project, data):
     """Link the emitted SPINAS project itself."""
-    target = data['provider']
+    target = 'quark_pair' if data['provider']=='weak_transfer' else data['provider']
     if target not in {'four_gluon', 'boson_pair', 'charged_boson', 'leptonic_current', 'semileptonic_current',
                       'elastic_pair', 'quark_pair', 'gluon_quark', 'gluon_lepton', 'radiative', 'four_higgs', 'neutral_elastic',
                       'gluon_fusion', 'neutral_boson', 'neutrino_boson', 'gluon_current',
@@ -127,7 +127,7 @@ constexpr bool hc_exchange={int(data['transfer_guard'])};
 constexpr bool hc_color_beam={int('G' in data['legs'][:2])};
 constexpr bool hc_inclusive_jets={int(data['tagged_jets'])};
 constexpr bool hc_resolved_jets={int(data.get('resolved_jets',False))};
-constexpr bool hc_quark_beams={int(target=='quark_pair')};
+constexpr bool hc_quark_beams={int(data['provider']=='quark_pair')};
 constexpr bool hc_central_tags={int(data.get('central_tags',False))};
 """)
                 if data['qcd_only']:

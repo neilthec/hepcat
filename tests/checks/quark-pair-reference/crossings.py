@@ -84,7 +84,10 @@ def boxes(tensor,event,t_channel,charged,reverse):
             partner = ch.species64(ch.partners[event.beam])[0]
             yield "W","W",True,partner,partner
 
+    colored=all(ch.colors[f]==3 for f in event.labels)
     for X,Y,near,mi,mf in routings():
+        if charged and not (mi and mf) and 'Z' not in (X,Y):
+            continue
         target,sgn = (r,1) if near else (l,-1)
         x,y = ch.v.mass[X],ch.v.mass[Y]
         first,last = m*m,M*M
@@ -120,7 +123,7 @@ def boxes(tensor,event,t_channel,charged,reverse):
         result[0,0] += piece
         convert = []
         for name,left,right in ((X,a,c if near else d),(Y,b,d if near else c)):
-            if name=="A":
+            if colored and name=="A":
                 convert.append(g*g/(ww.e**2*left[1]*right[1]))
         result[1,1] += sum(convert)*piece
         if len(convert)==2:
@@ -178,17 +181,23 @@ def w_vertex(tensor,event,t_channel,second,scale,rotate,frame=None):
                   for axis in axes.vectors])*ww.gw
     def proper(name):
         return ch.two_fermions(probe,"W",sqrt(abs(t)),name,left,left,pair,axes.vectors,right)
-    A = proper("A")
-    V = A+proper("Z")+proper("h")
-    Q = A*CF*g*g/(ww.e**2*left[1]*right[1])
+    V = proper("Z")
+    Q = np.zeros_like(V)
+    colored = ch.colors[f]==3
+    if left[0] and right[0]:
+        A = proper("A")
+        V += A+proper("h")
+        if colored:
+            Q = A*CF*g*g/(ww.e**2*left[1]*right[1])
     for name in ("A","Z","h"):
         for X,Y in (("W",name),(name,"W")):
             V += s.full.exchange.triangle_bosons(tensor,t,left,right,pair,axes,X,Y)
     _,ct = ch.common(scale)
     de = ct["de_over_e"]-ct["ds_over_s"]+(weak.residue(f,scale,False)+weak.residue(h,scale,False))/2
-    dg = (weak.residue(f,scale,True)+weak.residue(h,scale,True))/2
     V += ch.ct_array(de)[:,None,None,None]*B
-    Q += ch.ct_array(dg)[:,None,None,None]*B
+    if colored:
+        dg = (weak.residue(f,scale,True)+weak.residue(h,scale,True))/2
+        Q += ch.ct_array(dg)[:,None,None,None]*B
     def global_frame(current):
         X = np.einsum("ij,...jab->...iab",boost.T@axes.vectors.T,current)
         return X if second else X.swapaxes(-1,-2)

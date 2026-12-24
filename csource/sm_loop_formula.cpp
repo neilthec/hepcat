@@ -110,7 +110,7 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
         const auto x=sew_neutrino_boson(table,pair,nu,pol[0],pol[1],channel);
         return {kind=="tree"?x.tree:x.loop,true};
     }
-    if (field=="quarkpair" || field=="quarkcurrent" || field=="quarktransfer") {
+    if (field=="quarkpair" || field=="quarkcurrent" || field=="quarktransfer" || field=="weaktransfer") {
         std::istringstream source(part);
         std::string beam,q,spins,kind,color;
         if (!std::getline(source,beam,'.') || !std::getline(source,q,'.') ||
@@ -121,7 +121,8 @@ coefficient sew_coefficient(const model& table, const std::string& what) {
             throw std::invalid_argument("Use quarkpair.u.c.-+-+.qcd.8 or quarkcurrent.u.t.-+-+.mixed.1");
         std::array<int,4> h;
         for (int j=0;j<4;++j) h[j]=spins[j]=='+'?1:-1;
-        const auto mode=field=="quarktransfer"?quark_channel::transfer:
+        const auto mode=field=="weaktransfer"?quark_channel::weak_transfer:
+                        field=="quarktransfer"?quark_channel::transfer:
                         field=="quarkpair"?quark_channel::neutral:quark_channel::charged;
         const auto x=sew_quark_pair(table,beam,q,h,mode);
         const auto& m=kind=="bornEW"?x.electroweak:kind=="bornGG"?x.strong:

@@ -72,8 +72,8 @@ COUNTS = dict(ut=(5,'611(+3)',121),ub=(7,'787(+3)',154),dt=(7,'787(+3)',155),
               tb=(7,'787(+3)',155),bt=(7,'787(+3)',155),udtb=(2,'248',34),dubt=(2,'248',34))
 
 
-def compile_probe(name,slot=None,process=None,symmetry=1):
-    born,loops,rational = COUNTS[slot or name]
+def compile_probe(name,slot=None,process=None,symmetry=1,colors=9,expected=None):
+    born,loops,rational = expected or COUNTS[slot or name]
     counts = f'{born} Born, {loops} loops, {rational} R2, 0 UV'
     if 'Contributing diagrams generated: '+counts not in Path(name+'.log').read_text():
         raise ValueError('Unexpected MadLoop content in '+name)
@@ -81,7 +81,7 @@ def compile_probe(name,slot=None,process=None,symmetry=1):
     source = (folder/'loop_matrix.f').read_text()
     if process and f'Process: {process} ' not in source:
         raise ValueError('Unexpected physical ordering in '+name)
-    if (not re.search(rf'DATA IDEN/\s*{36*symmetry}/',source)
+    if (not re.search(rf'DATA IDEN/\s*{4*colors*symmetry}/',source)
             or not re.search(r'NCOMB\s*=\s*16\b',source)):
         raise ValueError('Unexpected process or spin count in '+name)
     prefix = re.search(r'SUBROUTINE (ML5_\d+_)SLOOPMATRIX_THRES',source)[1]
@@ -97,18 +97,18 @@ def compile_probe(name,slot=None,process=None,symmetry=1):
             subprocess.run(['make','-j1',target],cwd=cwd,check=True,stdout=log,
                            stderr=subprocess.STDOUT)
     dual=None
-    if symmetry!=1:
+    if symmetry!=1 or colors!=9:
         # The extra imaginary projection is captured before averaging.
-        # Match the identical-pair divisor in the two MadLoop results.
+        # Apply the initial colors and any identical-pair divisor.
         dual=(HERE/'complex.f').read_text().replace('@PREFIX@',prefix)
-        for divisor in (36,9):
-            dual=dual.replace(f'/{divisor}.0E0_16',f'/{divisor*symmetry}.0E0_16')
+        for count in (4,1):
+            dual=dual.replace(f'/{count*9}.0E0_16',f'/{count*colors*symmetry}.0E0_16')
     compile_both(name,folder,prefix,dual)
     return folder
 
 
-def read(raw,group,beam,field,scale,split,mode=4,check=True):
-    cfg = parameters(beam,field,scale)
+def read(raw,group,beam,field,scale,split,mode=4,check=True,request=None):
+    cfg = parameters(beam,field,scale) if request is None else request['parameters']
     text = raw.read_text()
     for k,v in [('MLReductionLib',1),('CTModeRun',mode),('ImprovePSPoint',1),
                 ('HelicityFilterLevel',0),('UseLoopFilter','F'),('UseQPIntegrandForCutTools','T')]:
@@ -121,12 +121,17 @@ def read(raw,group,beam,field,scale,split,mode=4,check=True):
     record, = [r for r in lines if r.startswith('INPUT')]
     actual = list(map(float,record.split()[1:]))
     model = physical.inputs()
-    labels = (beam,field)*2 if group=="transfer" else state(beam,field,group)
-    masses = [model[MASS[x]] for x in labels]
+    if request is None:
+        labels = (beam,field)*2 if group=="transfer" else state(beam,field,group)
+    else:
+        labels = request['labels']
+    masses = [0. if x.startswith('n') else model[MASS[x]] for x in labels]
     expected = [*masses,cfg['MZ'],cfg['MW'],cfg['MH'],cfg['MU_R']]
     if actual[:-1]!=expected or abs(actual[-1]-GS)>1.e-14:
         raise ValueError('Wrong masses or scale in '+str(raw))
     ns,nt = (1,2) if group=='charged' else (3,4)
+    if request is not None:
+        ns,nt=request['orders']
     tables,phase = {},{}
     def ordered(data):
         if len(data)!=3*nt or not all(map(isfinite,data)) or any(data[2::3]):

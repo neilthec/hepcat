@@ -16,13 +16,14 @@ ROOT = Path(__file__).resolve().parents[4]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group()
+    group.add_argument('--weak',action='store_true',help='Charge transfer between distinct doublets')
     group.add_argument('--paired',action='store_true',help='Use two quarks of the same doublet')
     group.add_argument('--quarks',action='store_true',help='Use distinct quark beams from different doublets')
     group.add_argument('--identical',action='store_true',help='Use identical charged lepton beams')
     group.add_argument('--charged',action='store_true',help='Use two distinct massive fermions')
     group.add_argument('--partners',action='store_true',help='Use the 12 reactions with charged exchange')
     reactions=list(channels())
-    p.add_argument('--index',required=True,type=int,choices=range(len(reactions)))
+    p.add_argument('--index',required=True,type=int)
     for key in ('project','records','build','madgraph','calchep','spinas'):
         p.add_argument('--'+key,type=Path,required=True)
     p.add_argument('--points',type=int,default=128)
@@ -54,10 +55,16 @@ def main():
         reactions=list(partners())
         if a.index>=len(reactions):
             p.error('Partner index out of range')
-    n,f,_,_=reactions[a.index]
+    if a.weak:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'weak-fks'))
+        from weak_channels import channels as weak
+        reactions=list(weak())
+    if not 0<=a.index<len(reactions):
+        p.error('Transfer index out of range')
+    n,f,u,v=reactions[a.index]
     def reverse(x):
         return x[0].swapcase()+x[1:]
-    incoming=[n,f,reverse(n),reverse(f)]
+    incoming=[n,f,reverse(u),reverse(v)]
     models=ROOT/'models'
     subprocess.run([a.build/'hepcat-loop',models,*incoming,'--require-crossing',
                     '--list','--spinas',a.project],check=True)
@@ -70,6 +77,13 @@ def main():
         expected={'qcd.8','qcd.1','mixed.1','mixed.8','ew.1'}
         if a.paired:
             expected.add('ew.8')
+    if a.weak:
+        provider='weak_transfer'
+        expected={'ew.1'}
+        if data['real_gluon']:
+            expected.add('mixed.1')
+        if n.lower() in 'udscbt':
+            expected.add('mixed.8')
     if (data['provider']!=provider or data['legs']!=list(reactions[a.index])
             or {r['selector'].split('.',4)[-1] for r in rows}!=expected
             or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):

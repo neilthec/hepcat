@@ -43,3 +43,25 @@ rest-frame cut on the absolute cosine below 0.8, and a 10 GeV photon or
 gluon veto in the beam frame. A large negative signed cross section under
 the veto must be retained. Counting the absolute survey integral instead
 would change the observable.
+
+## Interpreting the tight veto
+
+Run `python3 -B veto_check.py --index 0` in this directory for the first
+different-doublet process. Add `--paired` for the first partner process.
+With `--work /path/to/native/JOB/INDEX` the command also audits and
+displays a completed signed MadFKS estimate. It integrates the independent
+Born spin sum twice by composite Simpson quadrature, halving the angular
+step in the second evaluation. The external-leg diagnostic is
+
+\[
+1-\sum_i \frac{C_F\alpha_s+Q_i^2\alpha}{\pi}
+\left(\ln\frac{s}{m_i^2}-1\right)
+\left(\ln\frac{1}{0.04}-\frac34\right).
+\]
+
+This estimates the size of the unresolved-emission contribution. It
+omits angular correlations, finite corrections and multiple emissions.
+If the logarithmic correction exceeds the Born term, a fixed-order
+veto prediction can be negative. This signals a poor fixed-order
+approximation to the observable. The diagnostic is independent of the
+integration and is never used to adjust rates or pass a validation.

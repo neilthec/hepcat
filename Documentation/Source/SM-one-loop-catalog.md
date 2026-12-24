@@ -82,7 +82,31 @@ doublets, `u S U s` gives `u S -> u S` with the
 scattered lines. See also the
 [inverse comparisons](../../tests/SM-1-loop-inventory/scattering/inverse.md).
 
-The C++ equivalent is
+For charge transfer between two different weak doublets both daughters
+change flavor. Give all four labels as incoming. For example, to calculate
+an electron neutrino and a bottom quark going to an electron and a top
+quark, run the following from the checkout with a fresh output directory.
+The three environment variables name the SPINAS, CalcHEP and MadGraph
+installations.
+
+~~~sh
+b=tests/results/sm-ir
+out=tests/results/ne-bottom
+"$b/hepcat-loop" models ne b E T --require-crossing --list --spinas "$out"
+python3 "$out/run_hosts.py" --build "$b" --models models --spinas "$SP" \
+    --calchep "$CH" --madgraph "$MG" --roots 500 --cut .8 --radiation-fraction .04
+~~~
+
+The `weaktransfer` projections are in `process.tsv`. The model fixes the
+partner on each line. Each massless neutrino has only its active helicity.
+For the 72 lepton-quark transfers the color sum cancels the initial color
+average. For the 24 four-quark transfers keep both the singlet and octet
+amplitudes. The remaining 24 transfers are leptonic. The exported
+integrators use the physical initial flux and the new outgoing masses.
+With this veto we integrate a signed fixed-order prediction. A veto
+far below the beam energy can give a large negative correction.
+
+For the earlier inverse muon annihilation example the C++ equivalent is
 `construct_one_loop({"m","M","E","e"}, sm, loop_order::initial_pair)`
 in namespace `hepcat`. This option requires a matching four-point host.
 Inspect `projections()` for the actual momentum order within the pairs.

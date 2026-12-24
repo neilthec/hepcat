@@ -6,6 +6,7 @@
 #include "sm_gluon_cut.hpp"
 #include "sm_pair_ordered_spin.hpp"
 #include "sm_pair_partner_transfer.hpp"
+#include "sm_pair_weak_transfer.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_vertex_projection.hpp"
 #include "sm_pair_weak_vertex_kernel.hpp"
@@ -218,6 +219,23 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
                                       std::array<int,4> h,quark_channel channel) {
     const auto& f=sm.particle(beam);
     const auto& q=sm.particle(field);
+    if (channel==quark_channel::weak_transfer) {
+        if (sm.is_feynman() || sm.has_sewing_flags())
+            throw std::invalid_argument("Expected the elementary constructive model");
+        for (int sign:h) if (sign!=1 && sign!=-1)
+            throw std::invalid_argument("Expected twice-helicities +1 or -1");
+        const charged::weak_scattering w(sm,beam,field);
+        Algebra a(&sm.algebra());
+        const auto r=!w.allowed(h)?terms{}:w.project(sm,a,h,[&](const charged::transfer& x) -> terms {
+            if (f.color==3 && q.color==3) return quark_sewing(a,sm).current(x);
+            const auto ew=x.shifted()+x.vertex(true)+x.vertex(false)+x.boxes();
+            const auto gluon=f.color==3?x.gluon(true):q.color==3?x.gluon(false):S(0);
+            return {{x.tree(),0},{0,0},{ew,0},{gluon,0},{0,0}};
+        });
+        auto expr=[&](S x){return amp_expression(a,x.get(a),{f.mass,q.mass,w.c.mass,w.d.mass});};
+        auto save=[&](color c){return quark_color<amp_expression>{expr(c.singlet),expr(c.octet)};};
+        return {save(r.electroweak),save(r.strong),save(r.ew),save(r.mixed),save(r.qcd)};
+    }
     const bool transfer=channel==quark_channel::transfer;
     if (sm.is_feynman() || sm.has_sewing_flags() || (!transfer && (f.name!=beam || q.name!=field)) ||
         f.color!=3 || q.color!=3 || f.spin2!=1 || q.spin2!=1 || f.mass=="0" || q.mass=="0" ||

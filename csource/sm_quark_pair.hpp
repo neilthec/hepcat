@@ -22,7 +22,9 @@ using quark_pair_expression=quark_pair_terms<amp_expression,amp_expression>;
 // determines the corresponding antiparticle labels.
 // For elastic transfer use the physical particle or antiparticle
 // names. The two color tensors follow the lines (13) and (24).
-enum class quark_channel { neutral, charged, transfer };
+// Weak transfer uses the same two tensors for distinct doublets.
+// A lepton endpoint removes the octet and its color multiplicity.
+enum class quark_channel { neutral, charged, transfer, weak_transfer };
 quark_pair_expression sew_quark_pair(const model&,const std::string& beam,
                                      const std::string& field,std::array<int,4> helicities,
                                      quark_channel=quark_channel::neutral);
@@ -39,6 +41,7 @@ struct quark_pair_result {
     std::array<quark_pair_spin,16> amplitudes{};
     quark_pair_spin helicity(std::array<int,4>) const;
     quark_pair_rates summed(std::array<int,4>) const; // all colors, fixed spin
+    unsigned singlet_norm=9; // product of the two color dimensions
     quark_pair_rates average{}; // initial spin and color average
 };
 

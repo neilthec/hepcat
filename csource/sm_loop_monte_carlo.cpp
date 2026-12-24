@@ -67,6 +67,7 @@ channel describe(const model& sm,const std::vector<std::string>& incoming, loop_
         if (family=="semileptonic") return {"semileptonic_current",pair,physical,true};
         if (family=="leptonic") return {"leptonic_current",pair,physical,true};
         if (family=="elastic") return {"elastic_pair",pair,physical,true};
+        if (family=="weaktransfer") return {"weak_transfer",pair,physical,true};
         if (family=="neutraltransfer") return {"neutral_transfer",pair,physical,true};
         if (family=="exchangepair") return {"exchange_pair",pair,physical,true};
         if (family=="quarkpair" || family=="quarkcurrent" || family=="quarktransfer")
@@ -164,13 +165,13 @@ void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,
     const bool inclusive_qcd=inclusive && sm.particle(c.legs[2]).color==3;
     if (inclusive_qcd && final_radiation && !fs::is_regular_file(dir/"qcd"/"pair_gluon.hpp"))
         throw std::runtime_error("Missing the final-state gluon SPINAS project");
-    const bool resolved=c.project=="neutral_transfer" || c.project=="boson_pair" || c.project=="charged_boson" ||
+    const bool resolved=c.project=="weak_transfer" || c.project=="neutral_transfer" || c.project=="boson_pair" || c.project=="charged_boson" ||
         c.project=="gluon_quark" || c.project=="quark_pair" || c.project=="leptonic_current" ||
         c.project=="semileptonic_current" || c.project=="elastic_pair" ||
         (c.project=="exchange_pair" && (sm.particle(c.legs[0]).mass!="0" ||
                                        sm.particle(c.legs[2]).mass!="0"));
     const bool gluon=resolved && c.project!="charged_boson" &&
-        (sm.particle(c.legs[2]).color==3 || (c.project=="neutral_transfer" && sm.particle(c.legs[1]).color==3) ||
+        (sm.particle(c.legs[2]).color==3 || ((c.project=="neutral_transfer" || c.project=="weak_transfer") && sm.particle(c.legs[1]).color==3) ||
          (c.project=="semileptonic_current" && sm.particle(c.legs[0]).color==3));
     const bool charged=c.project=="charged";
     const bool strong=charged && sm.particle(c.legs[1]).color==3;

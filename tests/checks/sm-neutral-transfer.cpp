@@ -2,6 +2,8 @@
 // Pass a directory with reference.csv, helicity.csv and averaged.csv for
 // the full independent two-energy and two-scale comparison.
 #include "sm_neutral_pair.hpp"
+#include "sm_quark_pair.hpp"
+#include "sm_semileptonic_inputs.hpp"
 #include "model.hpp"
 #include <algorithm>
 #include <array>
@@ -60,8 +62,78 @@ R difference(const values& x,const values& y,R scale) {
     }
     return worst;
 }
+std::string partner(const model& sm,const std::string& beam) {
+    const auto& p=sm.particle(beam);
+    const auto& q=pair_detail::charged::charged_partner(sm,p).partner;
+    return beam==p.name?q.name:q.antiname;
+}
+
+void weak_grids(const model& sm,const std::string& root) {
+    auto fixed=read(root+"helicity.csv",false);
+    auto amplitudes=read(root+"reference.csv",false);
+    const auto rates=read(root+"averaged.csv",true);
+    require(!rates.empty(),"No weak transfer data");
+    std::cout<<"process\tstatus\tmax_scaled_error\tfixed_spin_count\taverage_count\tsigned_count\n";
+    const auto in=model_ew_inputs(sm);
+    for (auto it=rates.begin();it!=rates.end();) {
+        const std::string n=std::get<0>(it->first),f=std::get<1>(it->first);
+        const auto u=partner(sm,n),v=partner(sm,f);
+        const auto p=quark_pair(sm,n,f,in,quark_channel::weak_transfer);
+        std::set<int> points;
+        unsigned count=0;
+        R worst=0;
+        while (it!=rates.end() && std::get<0>(it->first)==n && std::get<1>(it->first)==f) {
+            const auto& [k,avg]=*it++;
+            auto [x,y,e,z,mu,a,b,c,d]=k;
+            const int choice=mu>1.5L*in.mz;
+            require(std::abs(mu-(1+choice)*in.mz)<1e-9L &&
+                    ((e==500 && z==.4L) || (e==800 && z==-.27L)) &&
+                    points.insert(choice+2*(e==800)).second,"Unexpected weak sample");
+            const auto result=p.evaluate(e*e,z,mu);
+            const auto& av=result.average;
+            worst=std::max(worst,difference(pack(av.tree(),av.correction()),avg,avg[0]));
+            auto allowed=[&](const std::string& id,int h) {
+                const auto& field=sm.particle(id);
+                return field.mass!="0" || h==(id==field.name?-1:1);
+            };
+            for (int i:{-1,1}) for (int j:{-1,1}) for (int l:{-1,1}) for (int r:{-1,1}) {
+                const std::array<int,4> spin{i,j,l,r};
+                const auto h=result.helicity(spin);
+                const auto t=h.electroweak.singlet;
+                const auto amp=h.ew.singlet+h.mixed.singlet;
+                require(std::abs(amp.uv)<1e-9L*std::sqrt(avg[0]),"Weak UV pole");
+                if (!allowed(n,i)||!allowed(f,j)||!allowed(u,l)||!allowed(v,r)) {
+                    require(t==0 && amp.ir==ct_value::number{} && amp.finite==ct_value::number{},
+                            "Nonzero wrong-handed neutrino");
+                    continue;
+                }
+                const key line{n,f,e,z,mu,i,j,l,r};
+                const auto sums=result.summed(spin);
+                worst=std::max(worst,difference(pack(t,amp),amplitudes.at(line),std::sqrt(avg[0])));
+                worst=std::max(worst,difference(pack(sums.tree(),sums.correction()),fixed.at(line),avg[0]));
+                amplitudes.erase(line);
+                fixed.erase(line);
+                ++count;
+            }
+            require(worst<1e-8L,"Weak comparison "+n+" "+f+" residual / 1e-8 = "+
+                    std::to_string(double(worst*1e8L)));
+        }
+        require(points.size()==4 && count==(sm.particle(f).color==3?32:16),"Missing weak test");
+        std::cout<<n<<" "<<f<<" -> "<<u<<" "<<v<<"\tcompared\t"<<std::setprecision(16)
+                 <<worst<<"\t"<<count<<"\t4\t"<<count<<std::endl;
+    }
+    require(fixed.empty() && amplitudes.empty(),"Unconsumed weak transfer evidence");
+}
+
 void controls(const model& sm) {
     const auto in=model_ew_inputs(sm);
+    for (std::string b:{"m","b","T"}) {
+        const quark_pair p(sm,"ne",b,in,quark_channel::weak_transfer);
+        const quark_pair cp(sm,"Ne",sm.antiparticle(b),in,quark_channel::weak_transfer);
+        auto x=p.evaluate(250000,.4L).average,y=cp.evaluate(250000,.4L).average;
+        require(difference(pack(x.tree(),x.correction()),pack(y.tree(),y.correction()),x.tree())<1e-8L,
+                "Weak transfer CP mismatch "+b);
+    }
     for (std::string f:{"M","m","u","T","l","L","e","E"}) {
         const neutral_transfer p(sm,"ne",f,in),cp(sm,"Ne",sm.antiparticle(f),in);
         auto higher=in;
@@ -106,7 +178,8 @@ void controls(const model& sm) {
 }
 
 int main(int argc,char** argv) try {
-    require(argc==2 || argc==3,"Usage: test_sm_neutral_transfer models [grids]");
+    require(argc==2 || argc==3 || (argc==4 && std::string(argv[3])=="weak"),
+            "Usage: test_sm_neutral_transfer models [grids [weak]]");
     const model sm(argv[1],1,"SM",4);
     if (argc==2) {
         controls(sm);
@@ -114,6 +187,7 @@ int main(int argc,char** argv) try {
         return 0;
     }
     const std::string root=std::string(argv[2])+"/";
+    if (argc==4) {weak_grids(sm,root);return 0;}
     auto fixed=read(root+"helicity.csv",false);
     auto signed_grid=read(root+"reference.csv",false);
     const auto rates=read(root+"averaged.csv",true);

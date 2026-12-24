@@ -247,10 +247,12 @@ project route(const model& sm, const labels& legs, const labels& selectors) {
             clients::neutrino_boson(dir,x,y);
         }, {x,y}};
     }
-    if (kind == "quarkpair" || kind == "quarkcurrent" || kind == "quarktransfer") {
-        const auto channel = kind == "quarktransfer" ? quark_channel::transfer :
+    if (kind == "quarkpair" || kind == "quarkcurrent" || kind == "quarktransfer" || kind == "weaktransfer") {
+        const auto channel = kind == "weaktransfer" ? quark_channel::weak_transfer :
+                             kind == "quarktransfer" ? quark_channel::transfer :
                              kind == "quarkpair" ? quark_channel::neutral : quark_channel::charged;
-        return {kind == "quarktransfer" ? "quark-transfer" : kind == "quarkpair" ? "quark-pair" : "quark-current",
+        return {kind == "weaktransfer" ? "weak-transfer" :
+                kind == "quarktransfer" ? "quark-transfer" : kind == "quarkpair" ? "quark-pair" : "quark-current",
                 [x,y,channel](const auto& dir) {
                     clients::quark_pair(dir,x,y,channel);
                 }, {x,y}};

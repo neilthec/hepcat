@@ -102,7 +102,8 @@ void write_quark_pair_spinas(const model& sm,const std::filesystem::path& output
     std::filesystem::create_directories(dir);
     auto index=linked::file(output/"helicities.tsv");
     index<<"beam\tfield\tchannel\th1\th2\th3\th4\tfile_prefix\n";
-    const std::string mode=channel==quark_channel::transfer?"transfer":
+    const std::string mode=channel==quark_channel::weak_transfer?"weak_transfer":
+                           channel==quark_channel::transfer?"transfer":
                            channel==quark_channel::neutral?"neutral":"charged";
     for (int i:{-1,1}) for (int j:{-1,1}) for (int k:{-1,1}) for (int l:{-1,1}) {
         const std::array<int,4> h{i,j,k,l};
@@ -127,7 +128,8 @@ void write_quark_pair_spinas(const model& sm,const std::filesystem::path& output
 
 void clients::quark_pair(const std::filesystem::path& output,
                 const std::string& beam,const std::string& field,quark_channel channel) {
-    const std::string mode=channel==quark_channel::transfer?"transfer":
+    const std::string mode=channel==quark_channel::weak_transfer?"weak_transfer":
+                           channel==quark_channel::transfer?"transfer":
                            channel==quark_channel::neutral?"neutral":"charged";
     linked::file(output/"selection.hpp")<<"#pragma once\nnamespace quark_pair_project {\n"
         <<"inline constexpr auto beam=\""<<beam<<"\", field=\""<<field<<"\";\n"

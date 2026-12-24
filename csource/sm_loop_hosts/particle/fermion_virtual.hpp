@@ -38,7 +38,8 @@ inline std::array<long double,6> quark_color_products(const model& sm,const quar
     const auto c12=(-12*ss+oo/3)/36;
     const auto c13=(-4*so-7*oo/3)/36;
     const auto c14=( 4*so-2*oo/3)/36;
-    if (quark_pair_project::channel==quark_channel::transfer) {
+    if (quark_pair_project::channel==quark_channel::transfer ||
+        quark_pair_project::channel==quark_channel::weak_transfer) {
         // Rotate all six dipoles with the external endpoints, after
         // crossing. Equal orientations put the two incident ends on
         // opposite sides of the original singlet/octet contractions.
@@ -83,7 +84,8 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
     const auto& terms=result.average.virt;
     const auto& ew=terms[0];
     const auto strong=terms[1]+terms[2]+terms[3];
-    v.color=quark_color_products(sm,result);
+    if (result.singlet_norm==9) v.color=quark_color_products(sm,result);
+    else if (result.singlet_norm==3) v.color[4]=-4.L/3*v.born;
 #elif defined(HC_NEUTRAL_TRANSFER)
     const auto& ew=result.ew;
     const auto& strong=result.strong;

@@ -70,6 +70,11 @@ int main(int argc, char** argv) try {
             labels{"e","m","E","M"}, "Elastic scattering must keep both incident particles");
     reject([&] { construct_one_loop({"A","e","A","E"}, sm, requested); });
     reject([&] { construct_one_loop({"h","A","A","A"}, sm, requested); });
+    const auto weak=construct_one_loop({"b","ne","T","E"},sm,requested);
+    require(weak.projections().at(0).incoming==labels{"ne","b","E","T"} &&
+            weak.projections().at(0).with_spin("-++-")=="weaktransfer.ne.b.-++-.ew.1" &&
+            weak.projections().size()==2,"Mixed charged transfer must retain physical spin slots");
+    reject([&] {weak.projections().at(0).with_spin("+++-");});
     const labels inverse{"M","m","e","E"};
     const auto selected = construct_one_loop(inverse, sm, requested);
     require(selected.projections().front().incoming == labels{"m","M","E","e"} &&

@@ -339,6 +339,31 @@ struct family {
         const auto* e = antifermions[1];
         if (!is_up(*u)) std::swap(u, d);
         if (!is_up(*v)) std::swap(v, e);
+        // When the two incoming fermions belong to different doublets
+        // each final leg follows its charged partner. Order complete
+        // lines only, first by color dimension and then by generation.
+        if (beams.size()==2) {
+            labels x{u->name,e->antiname},y{v->antiname,d->name};
+            if (std::tie(v->color,v->pdg)<std::tie(u->color,u->pdg)) std::swap(x,y);
+            auto incident=[&](labels& line) {
+                if (std::find(beams.begin(),beams.end(),line[1])!=beams.end())
+                    std::swap(line[0],line[1]);
+                return std::find(beams.begin(),beams.end(),line[0])!=beams.end();
+            };
+            if (incident(x) && incident(y)) {
+                const labels order{x[0],y[0],x[1],y[1]};
+                string spin;
+                for (unsigned i=0;i<4;++i) {
+                    const auto& f=sm.particle(order[i]);
+                    spin+=((f.name==order[i])==(i<2))?'-':'+';
+                }
+                const auto base="weaktransfer."+x[0]+"."+y[0]+"."+spin+".";
+                labels extra;
+                if (u->color==3 || v->color==3) extra.push_back(base+"mixed.1");
+                if (u->color==3 && v->color==3) extra.push_back(base+"mixed.8");
+                return {order,{base+"ew.1"},extra};
+            }
+        }
         // In the conjugate quark channel both charged currents reverse.
         // Repeat the sewing with the actual incident members and masses.
         if (u->color==3 && v->color==3 &&

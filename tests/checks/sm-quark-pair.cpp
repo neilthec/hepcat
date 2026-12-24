@@ -4,6 +4,7 @@
 #endif
 #include "sm_quark_pair.hpp"
 #include "sm_gluon_cut.hpp"
+#include "sm_semileptonic_inputs.hpp"
 #include "model.hpp"
 #include <algorithm>
 #include <cmath>
@@ -106,8 +107,9 @@ struct samples {
         const auto in=model_ew_inputs(sm);
         const auto as=model_alpha_s(sm);
         const bool charged=group=="charged";
-        const bool transfer=group=="transfer";
-        const auto mode=transfer?quark_channel::transfer:
+        const bool weak=group=="weak";
+        const bool transfer=group=="transfer" || weak;
+        const auto mode=weak?quark_channel::weak_transfer:transfer?quark_channel::transfer:
                         charged?quark_channel::charged:quark_channel::neutral;
 #ifdef CHECK_SPINAS_QUARK_PAIR
         quark_pair_project::process p(sm,b,f,in,mode);
@@ -121,6 +123,13 @@ struct samples {
         auto signed_charge=[&](const string& x){return particle(x)?charge(x):-charge(x);};
         std::array<R,4> q{charge(b),-mate(b),-charge(f),mate(f)};
         if (transfer) q={signed_charge(b),signed_charge(f),-signed_charge(b),-signed_charge(f)};
+        if (weak) {
+            for (int j:{0,1}) {
+                const auto& name=j?f:b;
+                const auto& other=pair_detail::charged::transition(sm,sm.particle(name)).partner;
+                q[j+2]=particle(name)?-charge(other.name):charge(other.name);
+            }
+        }
         for (int E:{500,800}) for (int scale:{1,2}) {
             const R mu=scale*in.mz,s=E*E,z=angle(E);
 #ifdef CHECK_SPINAS_QUARK_PAIR
@@ -254,7 +263,7 @@ int main(int argc,char** argv) try {
         {"elastic",{"uu","dd","cc","ss","tt","bb"}},
         {"partners",{"ud","cs","tb"}},
         {"charged",{"uc","ut","cu","ct","tu","tc"}}};
-    if (selection=="transfer") {
+    if (selection=="transfer" || selection=="weak") {
         std::ifstream input(dir+"/averaged.csv");
         string row;
         require(bool(std::getline(input,row)),"Missing transfer grid");
@@ -267,7 +276,7 @@ int main(int argc,char** argv) try {
             pairs.emplace(b,f);
         }
         require(!pairs.empty(),"Empty transfer grid");
-        samples test{sm,"transfer",{}};
+        samples test{sm,selection,{}};
         for (const auto& [b,f]:pairs) {
             std::cout<<"Checking "<<b<<" "<<f<<std::endl;
             test.sample(b,f);
@@ -279,7 +288,13 @@ int main(int argc,char** argv) try {
         for (auto pair:pairs) {
             const auto& [b,f]=pair;
             require(checks.at(pair)==std::array<unsigned,2>{64,4},"Incomplete transfer");
-            std::cout<<b<<" "<<f<<" -> "<<b<<" "<<f<<"\tcompared\t"<<std::setprecision(17)
+            auto outgoing=[&](const string& x) {
+                if (selection=="transfer") return x;
+                const auto& p=sm.particle(x);
+                const auto& other=pair_detail::charged::transition(sm,p).partner;
+                return x==p.name?other.name:other.antiname;
+            };
+            std::cout<<b<<" "<<f<<" -> "<<outgoing(b)<<" "<<outgoing(f)<<"\tcompared\t"<<std::setprecision(17)
                      <<errors.at(pair)<<"\t64\t4\t384\n";
         }
         return 0;

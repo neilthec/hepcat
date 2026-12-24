@@ -55,7 +55,7 @@ std::string loop_projection::with_spin(const std::string& spin) const {
         parts.at(3) = spin.substr(0,2);
         if (family != "neutrinoboson") parts.at(4) = spin.substr(2);
     } else {
-        const bool two_fields = family == "quarkpair" || family == "quarkcurrent" || family == "quarktransfer" ||
+        const bool two_fields = family == "quarkpair" || family == "quarkcurrent" || family == "quarktransfer" || family == "weaktransfer" ||
             family == "leptonic" || family == "semileptonic" || family == "gluonpair" ||
             family == "neutralpair" || family == "neutraltransfer" ||
             family == "exchangepair" || family == "ewpair";
