@@ -158,6 +158,41 @@ def annihilation_points(items, rows):
                  point_notes='CPT of reverse MadLoop grid and direct MadGraph radiation')
 
 
+def direct_annihilation(items, rows):
+    """Recompute the direct residuals without giving the inverse project a second vote."""
+    from annihilation import catalog
+    require_rows = 'Missing direct annihilation probes'
+    check(rows, require_rows)
+    i = int(rows[0]['index'])
+    legs = catalog()[i][2]
+    d = items[key(legs)]
+    check(d.get('point_notes')=='CPT of reverse MadLoop grid and direct MadGraph radiation' and
+          d.get('point')=='compared' and len(rows)==d['virtual_checks'],require_rows)
+    seen=set()
+    worst=0.
+    for r in rows:
+        z=float(r['cosine'])
+        check(int(r['index'])==i and identity(r['process'])==key(legs) and
+              z not in seen and abs(z)<.8,'Wrong direct reaction or duplicate angle')
+        seen.add(z)
+        colored=legs[0].lower() in tuple('udscbt')
+        check(colored == bool(r.get('QCD_code')) and
+              all(int(r[k+'_code'])//10==32 for k in (('QED','QCD') if colored else ('QED',))),
+              'Missing direct order or wrong precision')
+        norm=float(r['native_born'])
+        check(math.isfinite(norm) and norm>0,'Expected positive Born at native point')
+        for k in ('born','pole','virtual'):
+            error=abs(float(r['spinas_'+k])-float(r['native_'+k]))/norm
+            check(math.isfinite(error) and math.isclose(error,float(r[k+'_error']),
+                                                        rel_tol=1e-10,abs_tol=1e-18),
+                  'Wrong direct residual')
+            worst=max(worst,error)
+    d.update(direct_annihilation_points=len(seen),direct_annihilation_max=worst,
+             point_notes='Direct MadLoop, reverse CPT, and real radiation')
+    if worst>=1e-7:
+        d.update(point='review',point_notes='Direct MadLoop needs review')
+
+
 def transfer_points(items, rows):
     # Resolve the physical daughters independently of the exported
     # process manifest. An elastic replay cannot validate a W transfer.
@@ -592,6 +627,7 @@ def main():
                    help='One independently audited finite-scattering/supplemental.py result')
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
+    p.add_argument('--annihilation-direct',type=Path,action='append',default=[])
     p.add_argument('--induced-probes',type=Path)
     for kind in ('null','beam','precision','precision-beam'):
         p.add_argument('--induced-'+kind+'-replay',type=Path)
@@ -639,6 +675,13 @@ def main():
         inverse_points(items,table(path))
     if a.annihilation_points:
         annihilation_points(items,table(a.annihilation_points))
+    for path in a.annihilation_direct:
+        direct_annihilation(items,table(path))
+    if a.annihilation_direct or a.require_complete=='crossings':
+        for d in items.values():
+            if d.get('point_notes')=='CPT of reverse MadLoop grid and direct MadGraph radiation':
+                d['point']='pending'
+                d['point_notes']+='; awaiting direct virtual comparison'
     for path in a.quark_lepton_points:
         quark_lepton_points(items,table(path))
     for path in a.gluon_points:

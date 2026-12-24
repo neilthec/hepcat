@@ -20,21 +20,25 @@ import tempfile
 REFERENCE = Path(__file__).resolve().parents[2]/'checks/neutral-charged-madloop/ew-averaged.csv'
 
 
+def request_quadruple(sub):
+    virt, = sub.glob('V0_*')
+    path = virt/'loop_matrix.f'
+    if path.is_symlink():
+        raise ValueError('Require private MadLoop matrix source')
+    text = path.read_text()
+    # The first test in loop_matrix concerns QP results. Change only
+    # the DP test that switches to the next available reduction tool.
+    gate = 'IF(MAXVAL(ACC).GE.MLSTABTHRES) THEN\n            I_LIB=I_LIB+1'
+    if text.count(gate)!=1:
+        raise ValueError('Unexpected MadLoop DP rescue gate')
+    path.write_text(text.replace(gate,gate.replace('IF(','IF(QP_TOOLS_AVAILABLE.OR.')))
+    subprocess.run(['make','-j1','-C',virt.name],cwd=sub,check=True,
+                   stdout=subprocess.DEVNULL)
+
+
 def build(sub,qp,gs=None):
     if qp:
-        virt, = sub.glob('V0_*')
-        path = virt/'loop_matrix.f'
-        if path.is_symlink():
-            raise ValueError('Require private MadLoop matrix source')
-        text = path.read_text()
-        # The first test in loop_matrix concerns QP results. Change only
-        # the DP test that switches to the next available reduction tool.
-        gate = 'IF(MAXVAL(ACC).GE.MLSTABTHRES) THEN\n            I_LIB=I_LIB+1'
-        if text.count(gate)!=1:
-            raise ValueError('Unexpected MadLoop DP rescue gate')
-        path.write_text(text.replace(gate,gate.replace('IF(','IF(QP_TOOLS_AVAILABLE.OR.')))
-        subprocess.run(['make','-j1','-C',virt.name],cwd=sub,check=True,
-                       stdout=subprocess.DEVNULL)
+        request_quadruple(sub)
 
     source = (sub/'check_poles.f').read_text()
     start = source.index('                  call rambo(0, nexternal-nincoming-1, energy')
