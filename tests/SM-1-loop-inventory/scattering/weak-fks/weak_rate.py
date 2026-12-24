@@ -26,9 +26,10 @@ def ordering(folder,legs):
 
 
 class Request(report.Request):
-    def __init__(self,index):
+    def __init__(self,index,tasks=TASKS,shift=variation):
         self.mode,self.index,self.cut = 'weak-transfer',index,'veto'
-        self.legs,self.order = TASKS[index]
+        self.legs,self.order = tasks[index]
+        self.shift = shift
         self.command = fks.command(self.legs,self.order)
         self.name = ' '.join(self.legs[:2])+' -> '+' '.join(self.legs[2:])
         self.keep_born = self.order=='QED'
@@ -42,7 +43,7 @@ class Request(report.Request):
         slots = ordering(folder,self.legs)
         cut = fks.measurement(self.legs,self.cut,self.order)
         if (folder/'Cards/tagged.f').read_text()!=cut:
-            raise ValueError('Unexpected W transfer cuts')
+            raise ValueError('Unexpected two-fermion-pair cuts')
         fks.check_measurement(folder,cut)
         for k,v in dict(ptl=0.,etal=-1.,etaj=-1.,mll=0.,mll_sf=0.,drll=0.,drll_sf=0.).items():
             if float(setting(k))!=v:
@@ -57,7 +58,7 @@ class Request(report.Request):
             raise ValueError('Missing stable radiation pole')
         if 'function soft_dot(' not in (folder/'SubProcesses/fks_singular.f').read_text():
             raise ValueError('Missing resolved soft terms')
-        if variation(self.legs,self.order,slots[2]) not in (folder/'SubProcesses/BinothLHA.f').read_text():
+        if self.shift(self.legs,self.order,slots[2]) not in (folder/'SubProcesses/BinothLHA.f').read_text():
             raise ValueError('Different local variation')
 
 
@@ -75,7 +76,7 @@ def run(args,req):
     slots = ordering(folder,req.legs)
     fks.native.mg.integration_settings(folder,args.seed,args.points)
     fks.ew.configure_ew(folder,req.legs[2],req.legs[0],req.order,
-                        shift=lambda q,beam:variation(req.legs,req.order,slots[2]))
+                        shift=lambda q,beam:req.shift(req.legs,req.order,slots[2]))
     fks.select_ew(folder,include_born=req.keep_born)
     fks.card_settings(folder,args.grid)
     cut = fks.measurement(req.legs,req.cut,req.order)
@@ -92,8 +93,8 @@ def run(args,req):
     Path('result.json').write_text(json.dumps(row,indent=2)+'\n')
 
 
-if __name__=='__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(cases=CASES,tasks=TASKS,request=Request,seed=864211,description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument('--channels',action='store_true')
     parser.add_argument('--list',action='store_true')
     parser.add_argument('--report',action='store_true')
@@ -101,7 +102,7 @@ if __name__=='__main__':
     parser.add_argument('--hosts',nargs='+',type=Path)
     parser.add_argument('--output',type=Path)
     parser.add_argument('--require-complete',action='store_true')
-    parser.add_argument('--index',type=int,choices=range(len(TASKS)))
+    parser.add_argument('--index',type=int,choices=range(len(tasks)))
     for flag in ('mg','ufo','work'):
         parser.add_argument('--'+flag,type=Path)
     parser.add_argument('--points',type=int,default=32768)
@@ -110,25 +111,29 @@ if __name__=='__main__':
     parser.add_argument('--seed',type=int)
     args = parser.parse_args()
     if args.channels:
-        for i,(a,b,c,d) in enumerate(CASES):
+        for i,(a,b,c,d) in enumerate(cases):
             print(i,a,b,'->',c,d)
     elif args.list:
-        for i in range(len(TASKS)):
-            r = Request(i)
+        for i in range(len(tasks)):
+            r = request(i)
             print(i,r.name,r.order,r.command,sep='\t')
     elif args.report:
         if not args.work or not args.hosts or not args.output:
             parser.error('Supply --work, --hosts, --output')
-        report.run(args,[Request(i) for i in range(len(TASKS))])
+        report.run(args,[request(i) for i in range(len(tasks))])
     elif args.audit:
         if args.index is None or not args.work:
             parser.error('Supply --index and --work')
-        print(json.dumps(report.audit.audit(args.work.resolve(),Request(args.index))))
+        print(json.dumps(report.audit.audit(args.work.resolve(),request(args.index))))
     else:
         if args.index is None or not args.work or not args.mg or not args.ufo:
             parser.error('Supply --index, --work, --mg, --ufo')
         if args.seed is None:
-            args.seed = 864211+args.index
+            args.seed = seed+args.index
         if min(args.grid,args.points,args.seed)<=0:
             parser.error('Settings must be positive')
-        run(args,Request(args.index))
+        run(args,request(args.index))
+
+
+if __name__=='__main__':
+    main()

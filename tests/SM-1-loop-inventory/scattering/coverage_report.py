@@ -235,6 +235,45 @@ def compton_points(items,rows):
                  point_notes='Direct MadLoop complex interference in the physical order')
 
 
+def quark_lepton_points(items,rows):
+    for r in rows:
+        d=items[identity(r['process'])]
+        q,bar,_,f,anti=r['process'].split()
+        check(q in tuple('udscbt') and bar==q.upper() and
+              f in ('e','m','l','ne','nm','nl') and anti==f.capitalize()
+              and d['category']=='other crossing' and d['point']=='pending',
+              'Repeated or invalid quark annihilation')
+        fixed=16 if f.startswith('n') else 64
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==fixed and
+              int(r['average_count'])==4 and 0<=float(r['max_scaled_error'])<1e-8,
+              'Incomplete lepton helicity evidence')
+        d.update(point='compared',fixed_spin_count=fixed,average_count=4,
+                 max_scaled_error=r['max_scaled_error'],
+                 point_notes='Direct quark-beam MadLoop interferences with physical initial color average')
+
+
+def gluon_points(items,rows):
+    # Require the double pole for the external gluon on either side of
+    # the reaction and each physical polarization of both bosons.
+    states={'G':2,'A':2,'Z':3,'W+':3,'W-':3,'h':1}
+    for r in rows:
+        k=identity(r['process'])
+        d=items[k]
+        legs=r['process'].replace(' -> ',' ').split()
+        bosons=[b for b in legs if b in states]
+        quarks=[q for q in legs if q.lower() in tuple('udcsbt')]
+        check('G' in bosons and len(bosons)==len(quarks)==2
+              and d['category']=='other crossing' and d['point']=='pending',
+              'Repeated or invalid quark-gluon crossing')
+        fixed=16*states[bosons[0]]*states[bosons[1]]
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==fixed and
+              int(r['average_count'])==4 and 0<=float(r['max_scaled_error'])<1e-8,
+              'Missing quark-gluon helicity evidence')
+        d.update(point='compared',fixed_spin_count=fixed,average_count=4,
+                 max_scaled_error=r['max_scaled_error'],
+                 point_notes='MadLoop Born, complex QCD double pole, EW and QCD single poles and finite interferences')
+
+
 def rates(d, r, left, right):
     for source,label in ((left,'CH'), (right,'ME')):
         val = r.get(source+'_pb')
@@ -488,6 +527,8 @@ def main():
     for kind in ('null','beam','precision'):
         p.add_argument('--induced-'+kind+'-replay',type=Path)
     p.add_argument('--neutral-probes',type=Path)
+    p.add_argument('--quark-lepton-points',type=Path,action='append',default=[])
+    p.add_argument('--gluon-points',type=Path,action='append',default=[])
     p.add_argument('--compton-points',type=Path,action='append',default=[])
     p.add_argument('--w-points',type=Path)
     p.add_argument('--transfer-points',type=Path,action='append',default=[])
@@ -529,6 +570,10 @@ def main():
         inverse_points(items,table(path))
     if a.annihilation_points:
         annihilation_points(items,table(a.annihilation_points))
+    for path in a.quark_lepton_points:
+        quark_lepton_points(items,table(path))
+    for path in a.gluon_points:
+        gluon_points(items,table(path))
     for path in a.compton_points:
         compton_points(items,table(path))
     for path in a.transfer_points:

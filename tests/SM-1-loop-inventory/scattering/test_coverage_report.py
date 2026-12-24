@@ -252,6 +252,34 @@ class Evidence(unittest.TestCase):
         cov.transfer_points(rows,[r])
         self.assertEqual(rows[cov.identity(name)]['point'],'compared')
 
+    def test_quark_lepton_counts_both_beam_spins_and_active_neutrinos(self):
+        for name,spins in [('u U -> e E',64),('b B -> nl Nl',16)]:
+            r=dict(process=name,status='compared',fixed_spin_count=spins,average_count=4,
+                   max_scaled_error=1e-14)
+            for change in [dict(fixed_spin_count=spins//2),dict(average_count=1),
+                           dict(max_scaled_error='inf')]:
+                with self.assertRaises(ValueError):
+                    cov.quark_lepton_points(item(name,'other crossing'),[dict(r,**change)])
+            rows=item(name,'other crossing')
+            cov.quark_lepton_points(rows,[r])
+            self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+            with self.assertRaises(ValueError):
+                cov.quark_lepton_points(rows,[r])
+
+    def test_quark_gluon_transfers_require_full_polarizations(self):
+        for name,spins in [('G b -> W- t',96),('h U -> G U',32),('u U -> G G',64)]:
+            r=dict(process=name,status='compared',fixed_spin_count=spins,average_count=4,
+                   max_scaled_error=1e-14)
+            for change in [dict(fixed_spin_count=spins-1),dict(average_count=0),
+                           dict(max_scaled_error='nan')]:
+                with self.assertRaises(ValueError):
+                    cov.gluon_points(item(name,'other crossing'),[dict(r,**change)])
+            rows=item(name,'other crossing')
+            cov.gluon_points(rows,[r])
+            self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+            with self.assertRaises(ValueError):
+                cov.gluon_points(rows,[r])
+
     def test_compton_requires_longitudinal_states_and_each_beam(self):
         for name,spins in [('A e -> Z e',96),('h U -> h U',16),('Z t -> Z t',144),
                            ('W+ e -> A ne',48), ('A ne -> W+ e',48),

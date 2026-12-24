@@ -53,6 +53,16 @@ def variation(name,field,energy,c,spin,sector,scheme='physical',ward=False):
     y = spinor(h4 if sign>0 else h3,True,C,S,*v)
     eps = tuple(Q[i] if ward and p[i]=='G' and i==p.index('G') else pols[i][spin[i]]
                 for i in range(2))
+    return open_line(p,f,b,Q,eps,x,y,sector,scheme)
+
+
+def open_line(p,f,b,Q,eps,x,y,sector,scheme='physical'):
+    """Evaluate local terms with directed momenta and external spinors.
+
+    Q holds the two incoming vector or scalar momenta followed by
+    outgoing quark and antiquark momenta. Crossed legs carry negative
+    energy in these labels. Retain both generator orders in GG.
+    """
     _,_,_,dv,_,dg,wave,mix,_,_,_,_,de,ds,dgz = couplings(sector)
     wave0 = (GLEG if sector=='qcd' else ZERO)*p.count('G')
     for key in p:
@@ -94,11 +104,12 @@ def variation(name,field,energy,c,spin,sector,scheme='physical',ward=False):
                 delta[index] += B*(wave0+(L[i]+R[j])/2+dmi*(int(flip)+2*mi**2/den))
                 delta[index] += w*(da*d+dd*a)
 
-    if name!='GG':
+    if p!='GG':
         return (sum(born),),(delta[0]+delta[1],),0
     # s channel commutator in the two ordered-generator basis.
     J = triple(*eps,*Q[:2])
-    s = mp.mpf(energy)**2
+    total = add(Q[0],Q[1])
+    s = dot(total,total)
     commutator = 0
     for i in (0,1):
         B = -GS**2*sandwich(x[i],act(block(J,i),y[i]))/s
