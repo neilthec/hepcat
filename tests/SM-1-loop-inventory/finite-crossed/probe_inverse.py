@@ -112,6 +112,11 @@ def verify_points(table,strict=True):
 def probe(args):
     original = INDUCED[args.index]
     legs = original[2:] + original[:2]
+    probe_legs(args,original,legs,"CPT")
+
+
+def probe_legs(args,original,legs,method):
+    """Build the exported callback and an independent native probe for this crossing."""
     project = Path("project").resolve()
     subprocess.run([args.build/"hepcat-loop",ROOT/"models",*original,"--spinas",project],check=True)
     subprocess.run([sys.executable,"-B",project/"run_hosts.py","--build-only",
@@ -119,7 +124,7 @@ def probe(args):
                     "--spinas",args.spinas,"--roots",str(ENERGY),"--cut",str(LIMIT)],check=True)
     folder = project/"integration"
     data = check_inputs(folder,legs)
-    if data["finite_order"]["method"]!="CPT" or data["finite_order"]["source"]!=original:
+    if data["finite_order"]["method"]!=method or data["finite_order"]["source"]!=original:
         raise ValueError("Unexpected beam transformation")
     shutil.copyfile(folder/"inputs.json","inputs.json")
     event_kinematics = null_event if args.null_replay else momenta
