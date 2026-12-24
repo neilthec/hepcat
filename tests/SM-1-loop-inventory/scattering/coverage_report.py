@@ -389,20 +389,30 @@ def induced_probes(items, rows):
 
 def induced_replay(items, rows, kind):
     """A separately audited replay can clarify a point flag, never an integral."""
-    check(kind in ('null','beam','precision'),'Invalid induced replay')
+    check(kind in ('null','beam','precision','precision_beam'),'Invalid induced replay')
     prefix='probe_'+kind+'_'
     for r in rows:
         d=items[identity(r['process'])]
         check(d.get('probe_process')==r['process'] and prefix+'job' not in d and r['job']
               and r['job']!=d['probe_job'],'Unmatched or duplicate point replay')
+        if kind=='precision_beam':
+            # The variant of the null shell must be paired to the actual
+            # fixed-precision grid. Preserve both earlier discrepancies.
+            check(d.get('probe_precision_status')=='POINT_REVIEW'
+                  and int(d['probe_precision_mode'])==4
+                  and r['job'] not in (d['probe_precision_job'], d.get('probe_beam_job')),
+                  'A combined replay needs the unresolved fixed-precision grid')
+            parent=d['probe_precision_job'],d['probe_precision_error'],4
+        else:
+            parent=d['probe_job'],d.get('probe_error'),d.get('probe_precision')
         d[prefix+'job']=r['job']
         d[prefix+'status']=r['status']
         if r['status']=='INCOMPLETE':
             continue
         check(d.get('probe_points')==24 and int(r['points'])==24
-              and r['raw_job']==d['probe_job']
-              and math.isclose(float(r['raw_max_point_relative']),d['probe_error'],rel_tol=1.e-12)
-              and int(r['raw_CTModeRun'])==int(d['probe_precision']),
+              and r['raw_job']==parent[0]
+              and math.isclose(float(r['raw_max_point_relative']),parent[1],rel_tol=1.e-12)
+              and int(r['raw_CTModeRun'])==int(parent[2]),
               'Wrong original grid for replay')
         pair=int(r['raw_CTModeRun']),int(r['CTModeRun'])
         check(pair==(-1,4) if kind=='precision' else pair[0]==pair[1],
@@ -423,7 +433,7 @@ def induced_replay(items, rows, kind):
             d['point']='review'
         elif d['probe_prior_point']!='review':
             d['point']='compared'
-            d['point_resolution']=kind+' replay'
+            d['point_resolution']=kind.replace('_',' ')+' replay'
 
 
 def add_fks(items, rows):
@@ -524,7 +534,7 @@ def main():
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
     p.add_argument('--induced-probes',type=Path)
-    for kind in ('null','beam','precision'):
+    for kind in ('null','beam','precision','precision-beam'):
         p.add_argument('--induced-'+kind+'-replay',type=Path)
     p.add_argument('--neutral-probes',type=Path)
     p.add_argument('--quark-lepton-points',type=Path,action='append',default=[])
@@ -584,7 +594,7 @@ def main():
         neutral_probes(items,table(a.neutral_probes))
     if a.induced_probes:
         induced_probes(items,table(a.induced_probes))
-    for kind in ('null','beam','precision'):
+    for kind in ('null','beam','precision','precision_beam'):
         path=getattr(a,'induced_'+kind+'_replay')
         if path:
             induced_replay(items,table(path),kind)

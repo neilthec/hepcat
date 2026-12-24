@@ -241,6 +241,32 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             cov.induced_replay(items,[dict(fixed,CTModeRun=-1)],'precision')
 
+    def test_beam_repeat_follows_fixed_precision(self):
+        name='A Z -> G G'
+        raw=dict(process=name,job='point-1',status='POINT_REVIEW',points=24,
+                 max_point_relative=5e-6,max_single=0,max_double=0,
+                 stability_codes='211',CTModeRun=-1)
+        fixed=dict(raw,job='point-2',raw_job='point-1',raw_CTModeRun=-1,CTModeRun=4,
+                   raw_max_point_relative=5e-6,max_host_change=0.,max_point_relative=4e-7,
+                   stability_codes='120')
+        beam=dict(fixed,job='beamcheck-3',raw_job='point-2',raw_CTModeRun=4,
+                  raw_max_point_relative=4e-7,max_point_relative=4e-10,status='REPLAY_AGREES')
+        def audited():
+            rows=item(name,'other crossing')
+            cov.induced_probes(rows,[raw])
+            cov.induced_replay(rows,[fixed],'precision')
+            return rows
+        rows=audited()
+        cov.induced_replay(rows,[beam],'precision_beam')
+        d=rows[cov.identity(name)]
+        self.assertEqual((d['point'],d['integrated']),('compared','pending'))
+        self.assertEqual((d['probe_error'],d['probe_precision_error'],
+                          d['probe_precision_beam_error']),(5e-6,4e-7,4e-10))
+        for change in (dict(raw_job='point-1'),dict(raw_max_point_relative=5e-6),
+                       dict(raw_CTModeRun=-1),dict(CTModeRun=-1),dict(max_host_change=9e-9)):
+            with self.assertRaises(ValueError):
+                cov.induced_replay(audited(),[dict(beam,**change)],'precision_beam')
+
     def test_charged_transfer_checks_both_spin_pairs(self):
         name='E u -> E u'
         r=dict(process=name,status='compared',fixed_spin_count=64,average_count=4,

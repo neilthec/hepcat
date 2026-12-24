@@ -475,3 +475,25 @@ python3 -B csource/sm_loop_hosts/native_mg.py "$out/inverse-1/$i/inputs.json" \
     --points 600 --iterations 5 --output "$out/follow-1/$i" && touch "$out/follow-1/$i/passed"
 python3 -B tests/SM-1-loop-inventory/finite-crossed/follow.py "$out"
 ```
+
+## Repeat a fixed-precision review with beam-preserving momenta
+
+Keep a failed automatic grid in `$out/point-1/$i` and the fixed-precision
+repeat in `$out/quad/point-2/$i`. If the latter still shows a discrepancy,
+a separate `--beam-replay --precision quadruple` run can diagnose rounding
+of the momentum components without changing the reduction precision.
+Write that run to `$out/quad/beamcheck-3/$i` with the same grid settings
+and set its `passed` marker only on success. Regenerate the two independent
+audit files with
+
+```bash
+probe=tests/SM-1-loop-inventory/finite-crossed/probe_inverse.py
+python3 -B "$probe" --report "$out/quad" --original "$out"
+python3 -B "$probe" --report "$out/quad" --beam-replay
+```
+
+Pass both `--induced-precision-replay "$out/quad/inverse-precision.tsv"`
+and `--induced-precision-beam-replay "$out/quad/inverse-beam.tsv"` to
+`coverage_report.py` alongside the original `--induced-probes` grid.
+The audit checks both steps, retains all three errors and leaves the
+integrated rate untouched.
