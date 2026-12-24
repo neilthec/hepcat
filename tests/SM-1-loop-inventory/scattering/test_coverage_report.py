@@ -208,6 +208,18 @@ class Evidence(unittest.TestCase):
         self.assertEqual((rec['native_pb'],rec['confirm_pb']),('.5','1'))
         self.assertEqual(rec['integrated'],'compared')
 
+    def test_antineutrino_transfer_needs_every_signed_spin(self):
+        for name in ('Ne m -> Ne m', 'Ne E -> Ne E', 'Nm b -> Nm b'):
+            row=dict(process=name,status='compared',fixed_spin_count=16,average_count=4,
+                     max_scaled_error=4e-14)
+            for count in (0,15,17):
+                with self.subTest(name=name,count=count),self.assertRaises(ValueError):
+                    cov.transfer_points(item(name,'other crossing'),[dict(row,signed_count=count)])
+            rows=item(name,'other crossing')
+            cov.transfer_points(rows,[dict(row,signed_count=16)])
+            record=rows[cov.identity(name)]
+            self.assertEqual((record['signed_count'],record['integrated']),(16,'pending'))
+
     def test_require_both_transfer_beams_and_spins(self):
         name='ne m -> ne m'
         row=dict(process=name,status='compared',fixed_spin_count=16,average_count=4,

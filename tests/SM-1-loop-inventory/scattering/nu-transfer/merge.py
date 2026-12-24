@@ -75,7 +75,7 @@ def merge(args):
         raise ValueError('CP residual')
     if args.signed:
         ref=read(args.signed)
-        expected={k for k in spin if len(k)==9 and k[0].islower()}
+        expected={k for k in spin if len(k)==9}
         if ref.keys()!=expected:
             raise ValueError('Missing signed rows')
         worst=0.

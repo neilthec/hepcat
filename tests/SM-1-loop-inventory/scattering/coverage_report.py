@@ -216,13 +216,13 @@ def transfer_points(items, rows):
                   f.lower() in tuple('emludscbt') and
                   to=='->' and (n,f)==(n2,f2) and k[0]==k[1], 'Wrong transfer reaction')
             spins=64 if charged else 16
-            signed=6*spins if colored else spins if charged or n.islower() else 0
+            signed=6*spins if colored else spins
         check(r['status']=='compared' and int(r['fixed_spin_count'])==spins and
               int(r['average_count'])==4 and int(r['signed_count'])==signed and
               0<=float(r['max_scaled_error'])<(2e-10 if colored else 1e-8),'Missing fermion transfer evidence')
         d.update(point='compared',fixed_spin_count=spins,average_count=4,signed_count=signed,
                  max_scaled_error=r['max_scaled_error'],
-                 point_notes='MadLoop and signed amplitudes' if signed else 'Direct MadLoop')
+                 point_notes='MadLoop and signed amplitudes')
 
 
 def w_points(items,rows):

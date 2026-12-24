@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Signed Feynman validation of spacelike nonpartner neutrino currents.
+"""Signed Feynman validation of spacelike neutrino and antineutrino currents.
 
 Use independent Feynman rules and binary128 COLLIER only in this test.
 The two transfer channels are evaluated at their own physical momenta.
@@ -27,6 +27,8 @@ class Event:
         self.beam,self.field,self.energy,self.cosine=beam,field,E,z
         self.ext=ch.species64(field.lower())
         self.anti=field.isupper()
+        self.reverse_i=beam[0].isupper()
+        self.reverse_f=not self.anti
         m=self.m=self.ext[0]
         k=self.k=(E*E-m*m)/(2*E)
         self.t=-2*k*k*(1-z)
@@ -35,7 +37,15 @@ class Event:
         self.P=self.p1-self.p3
         total=np.array([E,0.,0.,0.])
         p2,p4=total-self.p1,total-self.p3
-        a,c=(ref.external(k,0.,u)[0] for u in (1.,z))
+        J=np.array([[0.,-1.],[1.,0.]])
+        # Reverse the neutrino line for an incident antineutrino. Rotate
+        # the external antiparticle spinors from -z to +z and reverse the
+        # momentum flow, so the outgoing state becomes the column.
+        if self.reverse_i:
+            a,c=(tuple(J@h for h in ref.external(k,0.,u)[1]) for u in (z,1.))
+            self.p1,self.p3=-self.p3,-self.p1
+        else:
+            a,c=(ref.external(k,0.,u)[0] for u in (1.,z))
         if self.anti:
             b,d=(ref.external(E-k,m,u)[1] for u in (1.,z))
             self.p2,self.p4=p2,p4
@@ -44,10 +54,11 @@ class Event:
             # The first state on an open line is the row. With a charged
             # particle it is the outgoing state and with an antiparticle
             # it is the incoming state. Reverse the momenta with the row.
-            J=np.array([[0.,-1.],[1.,0.]])
             b,d=(tuple(J@h for h in ref.external(E-k,m,u)[0]) for u in (z,1.))
             self.p2,self.p4=-p4,-p2
             self.s,self.u=2*m*m-E*E-self.t,E*E
+        if self.reverse_i:
+            self.s,self.u=self.u,self.s
         self.states=a,b,c,d
 
 
@@ -59,7 +70,7 @@ def boxes(tensor,r,reverse):
     result=np.zeros((3,2,2,2,2),complex)
     for X in ("Z","W"):
         mi,mf=(0.,m) if X=="Z" else (ch.species64(ch.partners[a])[0]
-                                    for a in (r.beam,r.field.lower()))
+                                    for a in (r.beam.lower(),r.field.lower()))
         for near in ([T>0] if X=="W" else [True,False]):
             target,sign=(-r.p2,1) if near else (r.p4,-1)
             x=ch.v.mass[X]
@@ -72,13 +83,16 @@ def boxes(tensor,r,reverse):
                 tensor([ri,-r.P,rf],[0.,0.,d,d,r.t,r.s if near else r.u],[x,mi,x,mf])]
             for (i,w),(j,z) in product(lower.polarizations(X),repeat=2):
                 U,V=((X,i),(X,j)) if near else ((X,j),(X,i))
-                tail=lower.endpoint((X,i),initial,r.p1,-1,0.,mi,0.,0.,.5)
-                head=lower.endpoint((X,j),out,r.p3,-1,0.,0.,mi,0.,.5)
+                sign_n=-1 if r.reverse_i else 1
+                tail=lower.endpoint((X,i),initial,sign_n*r.p1,-sign_n,0.,mi,0.,0.,.5)
+                head=lower.endpoint((X,j),out,sign_n*r.p3,-sign_n,0.,0.,mi,0.,.5)
                 sign_f=1 if r.anti else -1
                 row=lower.endpoint(U,row_state,sign_f*r.p2,sign_f,m,m,mf,Q,T)
                 col=lower.endpoint(V,col_state,sign_f*r.p4,sign_f,m,mf,m,Q,T)
+                if i=="q":
+                    tail*=sign_n
                 if j=="q":
-                    head*=-1
+                    head*=-sign_n
                 if U[1]=="q":
                     row*=-sign_f
                 if V[1]=="q":
@@ -92,7 +106,7 @@ def boxes(tensor,r,reverse):
 
 def currents(tensor,r,scale,charged,rotate):
     """Both Weyl currents at spacelike transfer, including the induced photon."""
-    field=r.field.lower() if charged else r.beam
+    field=r.field.lower() if charged else r.beam.lower()
     ext=ch.species64(field)
     partner=ch.species64(ch.partners[field])
     m,Q,_=ext
@@ -176,7 +190,13 @@ def evaluate(folder,output,probes,partners=False):
                 return neutral
             base=terms(False)
             rotation=max(abs(a-b).max() for a,b in zip(base,terms(True)))
-            B,proper,local=(a if r.anti else a.swapaxes(-1,-3) for a in base)
+            def physical(a):
+                if r.reverse_i:
+                    a=a.swapaxes(-4,-2)
+                if r.reverse_f:
+                    a=a.swapaxes(-3,-1)
+                return a
+            B,proper,local=map(physical,base)
             uv,finite,ir=proper+local
             norm=np.linalg.norm(B)
             if not norm or not np.isfinite([B,uv,finite,ir]).all():
@@ -195,7 +215,8 @@ def evaluate(folder,output,probes,partners=False):
             maximum=max(maximum,max(errors))
             print(*key,scale,'avg',norm**2/2,np.sum(B*finite),'errors',*errors,flush=True)
             for h2,h4 in product(range(2),repeat=2):
-                idx=0,h2,0,h4
+                h=int(r.reverse_i)
+                idx=h,h2,h,h4
                 rows.append([*key,scale*sqrt(ww.z),*(2*i-1 for i in idx),
                              B[idx].real,ir[idx].real,ir[idx].imag,finite[idx].real,finite[idx].imag])
     if not np.isfinite(maximum) or maximum>1.e-9:
@@ -218,4 +239,5 @@ if __name__=='__main__':
         ('ne','nm','nl'),'emludcsbtEMLUDCSBT') if 'n'+f.lower()!=n]
     if args.partners:
         probes=[('n'+f,g) for f in 'eml' for g in (f,f.upper())]
+    probes+=[(n.capitalize(),f) for n,f in probes]
     evaluate(args.folder,args.output,probes,args.partners)

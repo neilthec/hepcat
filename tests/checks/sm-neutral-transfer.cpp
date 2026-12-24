@@ -190,6 +190,9 @@ int main(int argc,char** argv) try {
     if (argc==4) {weak_grids(sm,root);return 0;}
     auto fixed=read(root+"helicity.csv",false);
     auto signed_grid=read(root+"reference.csv",false);
+    require(signed_grid.size()==fixed.size(),
+            "Expected an independent signed amplitude for every helicity. "
+            "Regenerate reference.csv for both beam charges with signed.py");
     const auto rates=read(root+"averaged.csv",true);
     std::map<std::pair<std::string,std::string>,std::pair<std::set<int>,R>> cases;
     // Lexicographic order keeps a single beam pair live. Reuse its
@@ -224,10 +227,8 @@ int main(int argc,char** argv) try {
             const auto sq=pack(spin.born*spin.born,(2*spin.born)*v);
             worst=std::max(worst,difference(sq,fixed.at(line),avg[0]));
             fixed.erase(line);
-            if (charged || h<0) {
-                worst=std::max(worst,difference(pack(spin.born,v),signed_grid.at(line),std::sqrt(avg[0])));
-                signed_grid.erase(line);
-            }
+            worst=std::max(worst,difference(pack(spin.born,v),signed_grid.at(line),std::sqrt(avg[0])));
+            signed_grid.erase(line);
         }
         require(worst<1e-8L,"Failed grid "+n+" "+f+" at "+std::to_string(double(e))+
                 " GeV, discrepancy / 1e-8 = "+std::to_string(double(worst*1e8L)));
@@ -239,6 +240,6 @@ int main(int argc,char** argv) try {
         require(outcome.first.size()==4,"Missing angle or scale");
         std::cout<<n<<" "<<f<<" -> "<<n<<" "<<f<<"\tcompared\t"<<std::setprecision(16)
                  <<outcome.second<<(sm.particle(n).mass=="0"?"\t16\t4\t":"\t64\t4\t")
-                 <<(sm.particle(n).mass!="0"?64:sm.particle(n).name==n?16:0)<<"\n";
+                 <<(sm.particle(n).mass!="0"?64:16)<<"\n";
     }
 } catch(const std::exception& e) {std::cerr<<e.what()<<"\n";return 1;}
