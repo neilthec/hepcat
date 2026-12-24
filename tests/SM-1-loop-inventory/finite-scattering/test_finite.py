@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import reference
 import full_grid
+import host_repeat
 import supplemental
 
 from audit import calchep_common_pb, check, check_jacobian, complete, latest, verify_grid, weight
@@ -46,6 +47,43 @@ Running Configuration Number: 1
                            (source,log+"No points passed cuts!")):
             with self.assertRaises(RuntimeError):
                 full_grid.verify_driver(matrix,run,1)
+
+    def test_primary_jobs_ignore_nested_study_labels(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for name in ('host-100','host-92','host-repeat-200','host-extra-300'):
+                (root/name/'4').mkdir(parents=True)
+            self.assertEqual(latest(root,'host',4),root/'host-100/4')
+            self.assertEqual(latest(root,'host-repeat',4),root/'host-repeat-200/4')
+
+    def test_virtual_repeat_requires_matching_observable_and_independent_seed(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            a,b = root/'primary',root/'repeat'
+            data = dict(legs=['h']*4,weight=weight(['h']*4),status='available',
+                        masses=[125]*4,energy_GeV=ENERGY,abs_cos_max=LIMIT,
+                        widths=0,pdf=False,incoming_count=2,sampling='coherent-minus-loop')
+            for folder,seed,calls in [(a,77,40),(b,89,400)]:
+                folder.mkdir()
+                inputs = dict(data,seed=seed,points=calls,iterations=4)
+                (folder/'inputs.json').write_text(json.dumps(inputs))
+                (folder/'rates.tsv').write_text(
+                    'process\thost\tvalue_pb\terror_pb\tcalls\n'+''.join(
+                        f'h h -> h h\t{host}\t25\t2\t{calls}\n'
+                        for host in ('n_calchep','MadEvent')))
+            table = 'order\tcosine\tweight\tsquare\n'+''.join(
+                f'{n}\t{z}\t{w}\t1\n' for n,z,w in angles())
+            (a/'finite.tsv').write_text(table)
+            grid = root/'reference.tsv'
+            grid.write_text(table)
+            report = host_repeat.validate(b,a,grid)
+            self.assertEqual(report['status'],'REPEAT_AGREES')
+            self.assertEqual(report['initial_me_calls'],40)
+            self.assertEqual(report['me_calls'],400)
+            for bad in (dict(seed=77), dict(seed=15117), dict(points=40), dict(masses=[124]*4)):
+                (b/'inputs.json').write_text(json.dumps(dict(inputs,**bad)))
+                with self.assertRaises(ValueError):
+                    host_repeat.validate(b,a,grid)
 
     def test_simple_space_like_map(self):
         config = """      DATA MAPCONFIG(1)/1/

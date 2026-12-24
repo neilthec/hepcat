@@ -238,3 +238,35 @@ conversion for the pulls. `SUPPLEMENT_AGREES` applies only to this
 repeat. For a loop-induced channel the comparison is to MadEvent
 integrating a MadLoop square. There is no Born interference or MadFKS
 subtraction at this order.
+
+## Higher-statistics repeats of finite virtual observables
+
+When a host has a large uncertainty, keep both original estimates and
+their direct MadLoop angular table. From an empty scratch directory use
+[host_repeat.py](host_repeat.py) with absolute paths. For instance, on
+a finite four-neutrino crossing with the original 40 proposals per
+iteration and three iterations we ran
+
+```bash
+python3 -B "$d/host_repeat.py" --initial "$old" --grid "$ml/direct.tsv" \
+    --build "$build" --models "$models" --spinas "$SPINAS" \
+    --madgraph "$MG" --calchep "$CH" --points 240 --iterations 4 --seed 28448
+```
+
+The script exports a fresh SPINAS project and invokes its ordinary
+`run_hosts.py` with the same beams, cut and energy. It requires the
+physical inputs to match, a distinct seed for each component, more calls
+in each host and agreement between the original HEPCAT and MadLoop
+points. For these channels there is no resolved radiation. The reference
+is the integral of the independent MadLoop virtual contribution with its
+Born term. Both host estimates and their pulls relative to this integral
+appear in `repeat.tsv`, together with the initial values. A change between
+the two quadrature orders exceeding a new sampling error is flagged.
+Keep the records in a separate directory such as `host-repeat-2/4`.
+Primary folders such as `host-1/4` are read independently by the audit.
+
+After retaining `project/integration/{inputs.json,rates.tsv}` in the
+repeat directory, recompute this report without sampling by running
+`host_repeat.py --initial "$old" --grid "$ml/direct.tsv" --inspect "$repeat" --output "$repeat/review.tsv"`.
+For canonical processes such as $h h \to h h$, use the corresponding
+`reference.tsv` as the grid.

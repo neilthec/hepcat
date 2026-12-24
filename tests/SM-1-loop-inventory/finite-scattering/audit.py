@@ -35,7 +35,7 @@ def rows(path):
 
 def latest(path, kind, i):
     cases = [p/str(i) for p in path.glob(kind+"-*")
-             if p.name.split("-")[-1].isdecimal() and (p/str(i)).is_dir()]
+             if p.name[len(kind)+1:].isdecimal() and (p/str(i)).is_dir()]
     if cases:
         return max(cases,key=lambda t:int(t.parent.name.split("-")[-1]))
     return None
