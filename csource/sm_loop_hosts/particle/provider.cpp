@@ -206,10 +206,17 @@ long double event(const double* p, int part, bool map_cut) {
     // production cosine. Integrate directly over the accepted interval
     // to avoid a step at the boundary of a VEGAS cell. This is a change
     // of variable in the total integral only.
-    if (map_cut)
-        return hc_cut*averaged(hc_cut*std::clamp(z,-1.,1.),part)/hc_symmetry;
-    if (std::abs(z)>=hc_cut) return 0;
-    return averaged(z,part)/hc_symmetry;
+    if (!map_cut && std::abs(z)>=hc_cut) return 0;
+    const auto cosine=map_cut ? hc_cut*std::clamp(z,-1.,1.) : z;
+    const auto jacobian=map_cut ? hc_cut : 1.;
+#ifdef HC_FINITE_ORDER
+    // averaged() still uses the original incoming spin and color average.
+    // The phase space and daughter divisor already refer to the new order.
+    const auto square=hc_beam_ratio*averaged(hc_cosine_sign*cosine,part);
+#else
+    const auto square=averaged(cosine,part);
+#endif
+    return jacobian*square/hc_symmetry;
 }
 #endif
 } // namespace

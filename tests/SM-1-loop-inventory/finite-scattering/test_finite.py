@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from audit import check, check_jacobian, complete, latest, verify_grid, weight
+from audit import calchep_common_pb, check, check_jacobian, complete, latest, verify_grid, weight
 from sector import angles, channels, LIMIT, ZERO, ENERGY
 
 
@@ -18,6 +18,11 @@ class AuditChecks(unittest.TestCase):
         self.assertEqual(set(physical[49:]), ZERO)
         self.assertNotIn("A A A h", physical[:49])
         self.assertEqual(sum(weight(t.split())=="loop squared" for t in physical[:49]),34)
+
+    def test_inverse(self):
+        for p in channels()[:49]:
+            legs = p.split()
+            self.assertEqual(weight(legs),weight(legs[2:]+legs[:2]))
 
     def test_grid(self):
         pts = [dict(order=n, cosine=z, weight=w, square=1.) for n,z,w in angles()]
@@ -82,6 +87,15 @@ class AuditChecks(unittest.TestCase):
             (follow/"inputs.json").write_text((native/"inputs.json").read_text())
             with self.assertRaisesRegex(ValueError,"Correlated"):
                 check(Path(temp),0,label)
+
+    def test_constant_unit_conversion(self):
+        # A tiny MC error on an isotropic integrand must not amplify the
+        # conversion convention into an apparent dynamics discrepancy.
+        raw = (389379660., 3.89379660, 200)
+        value, error = calchep_common_pb(raw)
+        self.assertAlmostEqual(value/389379338., 1.)
+        self.assertAlmostEqual(error/value, 1.e-8, places=16)
+        self.assertEqual(raw, (389379660., 3.89379660, 200))
 
     def test_missing_and_stale(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -30,7 +30,7 @@ cat "$d/integration/rates.tsv"
 
 The same files are written by
 `construct_one_loop({"e","G","G","E"}, sm).write_spinas(d)`.
-The physical crossing is **G G to e E**, even when the first input
+The default physical crossing is **G G to e E**, even when the first input
 label is `e`. Read the ordered legs, pole masses and observable from
 `integration.json`. To use another energy, cut or random seed, give
 `--roots` in GeV, `--cut` and `--seed`, together with a new `--output`
@@ -56,6 +56,45 @@ by two for identical daughters. The hosts integrate the labeled phase
 space. A survey reports the number of evaluations the host actually used.
 MadEvent can increase it between iterations. Use these outputs for integrated
 rates, not event generation.
+
+### Choosing the beams of a finite two-body process
+
+Give `--physical-order` **physical** labels, with the two incoming
+particles first. For the example above, integrate electron-positron
+annihilation to two gluons with
+
+```sh
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --calchep "$CH" --madgraph "$MG" \
+  --physical-order e E G G --output "$d/annihilation" --roots 500 --cut 0.8
+cat "$d/annihilation/rates.tsv"
+```
+
+The input to `hepcat-loop` still uses all-incoming labels.
+`integration.json` records the default crossing of the project.
+The run's `inputs.json` records the physical order, masses and any
+transformation used. The cut applies to the cosine of the angle between
+beam 1 and daughter 1 in the center-of-mass frame. An independent
+native loop-induced survey requested with `--native-ufo` generates the
+requested physical process.
+
+For a finite, unpolarized two-body rate one can swap a pair of beams
+or daughters. Each swap reverses the cosine. CPT also allows the inverse
+process with all charges conjugated. In that case the spin and color
+sum is unchanged at the corresponding angle. HEPCAT removes the old
+beam average and applies the new one. In this example those state counts
+are $16^2$ and $2^2$. The identical gluons require a factor $1/2$.
+The new event weight is therefore 32 times the original at corresponding
+angles. Each host evaluates the phase space and flux for the new masses.
+
+A single exchange between an incoming and an outgoing particle generally
+changes the physical region of the loop integrals. For a loop-induced
+channel made entirely of photons, Z bosons and Higgs bosons,
+HEPCAT can sew directly in that region. For example, an export of
+`A A h h` accepts `--physical-order A h A h`. Other single exchanges
+are rejected when no suitable provider is available.
+This option excludes decays and rates requiring real radiation or
+subtraction. The same restriction applies to an explicit request for
+their default order. Omit the flag to run them in the supported order.
 
 ### Matching the observable
 

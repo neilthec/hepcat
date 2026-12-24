@@ -450,8 +450,11 @@ const std::vector<std::string>& neutral_channels() {
 
 std::array<std::string,4> neutral_axes(const std::string& k) {
     const auto& keys=neutral_channels();
-    if (std::find(keys.begin(),keys.end(),k)==keys.end())
-        throw std::invalid_argument("Expected a sorted loop-induced neutral channel");
+    // Validate the multiset while keeping the physical beams in slots 1 and 2.
+    auto family=k;
+    std::sort(family.begin(),family.end());
+    if (std::find(keys.begin(),keys.end(),family)==keys.end())
+        throw std::invalid_argument("Expected a loop-induced neutral channel");
     std::array<std::string,4> v;
     for (int j=0;j<4;++j)
         v[j]=k[j]=='h'?"h":std::string(j<2?"xy":"ty")+(k[j]=='Z'?"L":"");

@@ -33,6 +33,8 @@ def build(args, project, data):
     core = target if target in {'gluon_lepton', 'radiative', 'four_higgs', 'neutral', 'charged'} else 'pair'
     dst = args.output/'provider'
     dst.mkdir()
+    mapping = data.get('finite_order', {})
+    source = mapping.get('source', data['legs'])
     params = data['model']
     inputs = [params[k] for k in ('mz', 'mw', 'mh', 'alpha', 'alpha_s', 'scale')]
     (dst/'inputs.hpp').write_text(f"""
@@ -41,8 +43,8 @@ def build(args, project, data):
 #define HC_{target.upper()}
 constexpr char hc_models[]={json.dumps(str(args.models))};
 constexpr char hc_key[]={json.dumps(data["channel"])};
-constexpr char hc_field[]={json.dumps(data["legs"][-2])};
-constexpr char hc_last[]={json.dumps(data["legs"][-1])};
+constexpr char hc_field[]={json.dumps(source[-2])};
+constexpr char hc_last[]={json.dumps(source[-1])};
 constexpr double hc_min_pair={data.get("minimum_pair_mass_GeV", 0.)};
 constexpr double hc_parameters[]={{{numbers(inputs)}}};
 constexpr double hc_fermions[]={{{numbers(params['fermions'])}}};
@@ -50,6 +52,13 @@ constexpr double hc_m[]={{{numbers(data['masses'])}}};
 constexpr double hc_energy={args.roots},hc_cut={args.cut};
 constexpr int hc_symmetry={2 if data['legs'][-1]==data['legs'][-2] else 1};
 constexpr bool hc_born={int(data['weight'].startswith('Born'))};
+""")
+    if "cosine_sign" in mapping:
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write(f"""
+#define HC_FINITE_ORDER
+constexpr int hc_cosine_sign={mapping['cosine_sign']};
+constexpr long double hc_beam_ratio={mapping['source_states']}.L/{mapping['beam_states']};
 """)
     (dst/'CMakeLists.txt').write_text("""cmake_minimum_required(VERSION 3.18)
 project(hepcat_host LANGUAGES CXX)
@@ -283,6 +292,8 @@ def main(project):
                        help='Map the two-body angular integral to the accepted range')
     p.add_argument('--native-ufo', type=Path,
                    help='Also generate and integrate independent MadLoop dynamics using loop_qcd_qed_sm')
+    p.add_argument('--physical-order', nargs=4, metavar=('IN1','IN2','OUT1','OUT2'),
+                   help='Choose physical beams and daughters for a supported finite two-body rate')
     p.add_argument('--output', type=Path, default=project/'integration')
     decay = data['incoming_count'] == 1
     if ((data['provider']=='boson_pair' and data.get('real_gluon')) or
@@ -336,6 +347,12 @@ def main(project):
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
     args = p.parse_args()
+    if args.physical_order:
+        from finite_order import reorder
+        try:
+            data = reorder(data, args.physical_order)
+        except ValueError as e:
+            p.error(str(e))
     if getattr(args,'yukawa_scale',None) is not None:
         if not math.isfinite(args.yukawa_scale) or args.yukawa_scale<1:
             p.error('Expected a finite Yukawa scale of at least 1 GeV')

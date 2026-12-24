@@ -63,7 +63,18 @@ flags differences larger than the smaller sampling error of the two
 HEPCAT integrations. It checks the flux factor independently and reports
 each difference from the 16-node integral in units of that survey's
 sampling error. Between two independent surveys it uses their errors in
-quadrature. Four sampling errors trigger review. Pointwise differences
+quadrature. Four sampling errors trigger review.
+
+CalcHEP 3.9.2 uses $389379660$ pb per $\mathrm{GeV}^{-2}$ in
+`c_source/num/q_kin.c`. The angular quadrature uses $389379338$.
+The conversion alone shifts a rate by about $8.27\times10^{-7}$
+relative. This matters when the angular distribution is constant and
+the Monte Carlo error is nearly zero. `n_calchep_pb`, `ch_error_pb`
+and `ch_vs_ml` retain the original report and pull. For the comparison
+with quadrature, `ch_common_vs_ml` uses both the rate and its error
+multiplied by $389379338/389379660$. This common-unit pull determines
+whether the CalcHEP rate needs review against quadrature.
+Pointwise differences
 above $10^{-7}$ relative also trigger review. Only the six nulls have
 an absolute check of $2\times10^{-30}$ on the averaged square.
 

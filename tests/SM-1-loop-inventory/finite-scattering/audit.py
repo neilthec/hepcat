@@ -18,7 +18,8 @@ FIELDS = ("index process host_job madloop_job madevent_job status "
           "ch_vs_ml me_vs_ml native_pb native_error_pb native_calls "
           "ch_vs_native me_vs_native native_vs_ml "
           "confirm_job confirm_pb confirm_error_pb confirm_calls "
-          "ch_vs_confirm me_vs_confirm confirm_vs_ml").split()
+          "ch_vs_confirm me_vs_confirm confirm_vs_ml "
+          "ch_common_pb ch_common_error_pb ch_common_vs_ml").split()
 POINTS = ("index process order cosine weight spinas madloop").split()
 
 
@@ -54,9 +55,10 @@ def verify_grid(table):
 
 
 def weight(legs):
-    a,b,c,d = legs
-    interference = ("".join(legs) in {"ZZZZ","ZZhh","hhhh"} or a in NEUTRINOS or
-                    (c in NEUTRINOS and a+b in ("ZZ","Zh")))
+    # Inverting the process must not change its perturbative order.
+    others = sorted(x for x in legs if x.lower() not in NEUTRINOS)
+    interference = (not others or others in (["Z","Z"],["Z","h"]) or
+                    "".join(others) in {"ZZZZ","ZZhh","hhhh"})
     return "Born + 2 Re(Born* virtual)" if interference else "loop squared"
 
 
@@ -78,6 +80,14 @@ def check_jacobian(rows, masses):
     for r in rows:
         require(math.isclose(float(r["pb"]),factor*float(r["weight"])*float(r["square"]),
                              rel_tol=2.e-14), "MadLoop flux or quadrature weight mismatch")
+
+
+def calchep_common_pb(rate):
+    # CalcHEP 3.9.2 c_source/num/q_kin.c uses 389379660 pb per GeV^-2.
+    # Keep the unmodified reported result. Convert both rate and error to
+    # the quadrature convention only for the precision comparison.
+    scale = 389379338./389379660.
+    return rate[0]*scale, rate[1]*scale
 
 
 def pull(a,b):
@@ -138,10 +148,13 @@ def check(path, i, label):
             result["max_relative_diff"] = max(x for _,x in diffs)
             if result["max_relative_diff"]>1.e-7:
                 status.append("POINT_REVIEW")
-            result.update(ch_vs_ml=pull(ch,(fine,0.)),me_vs_ml=pull(me,(fine,0.)))
+            common = calchep_common_pb(ch)
+            result.update(ch_vs_ml=pull(ch,(fine,0.)),me_vs_ml=pull(me,(fine,0.)),
+                          ch_common_pb=common[0], ch_common_error_pb=common[1],
+                          ch_common_vs_ml=pull(common,(fine,0.)))
             if abs(fine-coarse)>min(ch[1],me[1]):
                 status.append("QUADRATURE_REVIEW")
-            if max(abs(result[k]) for k in ("ch_vs_ml","me_vs_ml"))>4:
+            if max(abs(result[k]) for k in ("ch_common_vs_ml","me_vs_ml"))>4:
                 status.append("HOST_REVIEW")
     if not zero and weight(legs)=="loop squared":
         follow = latest(path,"confirm",i)
