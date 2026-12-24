@@ -133,3 +133,31 @@ exp(y) = 2 sqrt(s) (E_rec + |p_rec|) / (s + r - j + sqrt(lambda(s,r,j)))
 The original subtraction and this ratio have the same analytic limit.
 The replay uses private copies and keeps the original failures and
 momenta in `baseline.fort.77` and `baseline.fort.78` when present.
+
+## Keeping soft diagnostics separate from cross sections
+
+Use the native audit table and original run directories to select
+every flagged summed soft test. The replay works outside the saved
+project and never substitutes a different sample for a failed trial.
+
+```sh
+python3 -B soft_replay.py --orders "$audit/orders.tsv" "$runs" \
+    --archive "$diagnostics" --run > "$diagnostics.tsv"
+```
+
+Repeat `--orders` with more pairs of paths in the same invocation.
+Use the same paths without `--run` to verify the archives only. The
+script refuses to overwrite stored evidence. It verifies the saved
+seed, the original failure counts by order and sector, the requested
+100 trials per limit, and the corrected counts including collinear
+checks where present. Missing or altered diagnostics remain
+unverified. An entry marked `resolved` is a limit check alone. Its
+reported cross section still comes from the original integral until
+a new integration is performed.
+
+For two representative checks, the original and stabilized calculations
+were integrated separately with matched seeds. For the e U elastic QED
+coefficient the change was 0.0000105 pb with a 0.0253 pb integration
+error. For the first weak-partner quark transfer the full mixed-order
+change was 0.0719 pb with a 12.369 pb error. These are numerical controls
+on those two calculations, with no assumption about the others.
