@@ -30,6 +30,7 @@ def main():
     p.add_argument("directory", type=Path)
     for k in ("build", "calchep", "madgraph", "spinas"):
         p.add_argument("--"+k, type=Path, required=True)
+    p.add_argument("--points-only",action="store_true",help="Build the public callback and run its grid without MC")
     p.add_argument("--points", type=int, default=64)
     p.add_argument("--iterations", type=int, default=4)
     p.add_argument("--seed", type=int, default=16801)
@@ -42,13 +43,15 @@ def main():
     data = json.loads((d/"integration.json").read_text())
     if data["legs"] != legs or data.get("radiation") or data["status"] != "available":
         raise ValueError(data)
-    subprocess.run([sys.executable,"-B",d/"run_hosts.py","--build",args.build,
+    command = [sys.executable,"-B",d/"run_hosts.py","--build",args.build,
                     "--models",ROOT/"models","--spinas",args.spinas,
                     "--calchep",args.calchep,"--madgraph",args.madgraph,
                     "--points",str(args.points),"--iterations",str(args.iterations),
-                    "--seed",str(args.seed+args.index),"--cut",str(LIMIT),"--roots",str(ENERGY)],
-                   check=True)
-    # Evaluate extra phase-space points in the compiled callback after both surveys.
+                    "--seed",str(args.seed+args.index),"--cut",str(LIMIT),"--roots",str(ENERGY)]
+    if args.points_only:
+        command.append("--build-only")
+    subprocess.run(command,check=True)
+    # Probe the same compiled callback that the two surveys load.
     folder = d/"integration"
     lib = ctypes.CDLL((folder/"provider/build/location").read_text())
     event = lib.hc_event

@@ -132,3 +132,14 @@ For any larger discrepancy use a separate survey, for example
 over four iterations with seed $6711+i$ using the same native driver.
 The audit keeps the original estimate and any review flags in place.
 It lists the new estimate and pulls in separate columns.
+
+
+## Point checks during long integrations
+
+The same host command with `--points-only` passes `--build-only` to
+the generated `run_hosts.py` and evaluates the 24 angles in the exported
+callback. Save `finite.tsv` and `inputs.json` under `probe-RUN/INDEX`
+and mark success with `passed` only after the program exits successfully.
+The audit keeps `HOST_MISSING` until the actual integrations finish.
+When both runs exist the model inputs and the angular weights must agree.
+This is optional. The complete host run checks those same angles.

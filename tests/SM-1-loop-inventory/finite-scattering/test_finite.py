@@ -99,6 +99,16 @@ class AuditChecks(unittest.TestCase):
             self.assertEqual(report["status"],"NATIVE_REVIEW")
             self.assertAlmostEqual(report["confirm_vs_ml"],0.)
             self.assertAlmostEqual(report["native_vs_ml"],5.)
+            # A model grid from --build-only may establish point
+            # agreement while an integrated survey remains unavailable.
+            probe = Path(temp)/"probe-2"
+            host.parent.rename(probe)
+            partial,points = check(Path(temp),0,label)
+            self.assertEqual(len(points),24)
+            self.assertEqual(partial["max_relative_diff"],0.)
+            self.assertIn("HOST_MISSING",partial["status"])
+            self.assertNotIn("n_calchep_pb",partial)
+            probe.rename(host.parent)
             (follow/"inputs.json").write_text((native/"inputs.json").read_text())
             with self.assertRaisesRegex(ValueError,"Correlated"):
                 check(Path(temp),0,label)

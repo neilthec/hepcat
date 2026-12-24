@@ -12,7 +12,7 @@ from sector import channels, ENERGY, HERE, LIMIT, ZERO, angles, NEUTRINOS, weigh
 sys.path.insert(0, str(HERE.parents[2]/"csource/sm_loop_hosts"))
 import compare
 
-FIELDS = ("index process host_job madloop_job madevent_job status "
+FIELDS = ("index process host_job madloop_job madevent_job status probe_job "
           "n_calchep_pb ch_error_pb ch_calls madevent_pb me_error_pb me_calls "
           "madloop_8_pb madloop_16_pb max_square_diff max_relative_diff "
           "ch_vs_ml me_vs_ml native_pb native_error_pb native_calls "
@@ -114,6 +114,19 @@ def check(path, i, label):
                 require(r[1]>0,"Zero host sampling error")
     else:
         status.append("HOST_MISSING")
+    probe = latest(path,"probe",i) if not zero else None
+    if complete(probe):
+        result["probe_job"] = probe.parent.name
+        test = rows(probe/"finite.tsv")
+        verify_grid(test)
+        inputs = check_inputs(probe,legs)
+        if complete(host):
+            require(data["masses"]==inputs["masses"] and data["model"]==inputs["model"],
+                    "Different probe and host inputs")
+            require(all(math.isclose(float(t["square"]),float(r["square"]),rel_tol=1e-7)
+                        for t,r in zip(test,h)), "Grid changed in the full survey")
+        else:
+            data,h = inputs,test
     if complete(ml):
         m = rows(ml/"reference.tsv")
         verify_grid(m)
@@ -127,7 +140,7 @@ def check(path, i, label):
             result.update(madloop_8_pb=coarse,madloop_16_pb=fine)
     else:
         status.append("MADLOOP_MISSING")
-    if complete(host) and complete(ml):
+    if (complete(host) or complete(probe)) and complete(ml):
         if not zero:
             check_jacobian(m, data["masses"])
         diffs = []
@@ -140,6 +153,7 @@ def check(path, i, label):
             result["max_relative_diff"] = max(x for _,x in diffs)
             if result["max_relative_diff"]>1.e-7:
                 status.append("POINT_REVIEW")
+        if not zero and complete(host):
             common = calchep_common_pb(ch)
             result.update(ch_vs_ml=pull(ch,(fine,0.)),me_vs_ml=pull(me,(fine,0.)),
                           ch_common_pb=common[0], ch_common_error_pb=common[1],
