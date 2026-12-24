@@ -10,6 +10,7 @@
 #include <iostream>
 #include <iomanip>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -78,6 +79,16 @@ void controls(const model& sm) {
             }
         }
     }
+    // Distinct, massive lines. Check CP and the complete average even
+    // when the two masses are far apart.
+    for (std::string f:{"M","t"}) {
+        const neutral_transfer p(sm,"e",f,in),cp(sm,"E",sm.antiparticle(f),in);
+        auto a=p.evaluate(250000,.4L),b=cp.evaluate(250000,.4L);
+        require(a.amplitudes.size()==16 && b.amplitudes.size()==16,"Wrong massive spin count");
+        for (auto part:{&neutral_transfer_result::ew,&neutral_transfer_result::strong})
+            require(difference(pack(a.born,a.*part),pack(b.born,b.*part),a.born)<1e-8L,
+                    "Massive CP disagreement "+f);
+    }
     bool refused=false;
     try {neutral_transfer p(sm,"ne","nm",in);}
     catch(const std::invalid_argument&) {refused=true;}
@@ -98,6 +109,10 @@ int main(int argc,char** argv) try {
     auto signed_grid=read(root+"reference.csv",false);
     const auto rates=read(root+"averaged.csv",true);
     std::map<std::pair<std::string,std::string>,std::pair<std::set<int>,R>> cases;
+    // Lexicographic order keeps a single beam pair live. Reuse its
+    // two scale-specific kernels across the angles and energies.
+    std::pair<std::string,std::string> previous;
+    std::array<std::unique_ptr<neutral_transfer>,2> kernels;
     for (const auto& [k,avg]:rates) {
         auto [n,f,e,z,mu,a,b,c,d]=k;
         auto& [samples,worst]=cases[{n,f}];
@@ -108,22 +123,31 @@ int main(int argc,char** argv) try {
                 ((e==500 && z==.4L) || (e==800 && z==-.27L)) &&
                 samples.insert(choice+2*(e==800)).second,"Unexpected sample");
         in.scale=mu;
-        const auto x=neutral_transfer(sm,n,f,in).evaluate(e*e,z);
+        if (previous!=std::make_pair(n,f)) {
+            kernels={};
+            previous={n,f};
+        }
+        auto& kernel=kernels.at(choice);
+        if (!kernel) kernel=std::make_unique<neutral_transfer>(sm,n,f,in);
+        const auto x=kernel->evaluate(e*e,z);
         worst=std::max(worst,difference(pack(x.born,x.ew+x.strong),avg,avg[0]));
-        for (int i:{-1,1}) for (int j:{-1,1}) {
-            const auto& spin=x.amplitudes[2*(i>0)+(j>0)];
+        const bool charged=sm.particle(n).mass!="0";
+        for (int l:{-1,1}) for (int i:{-1,1}) for (int r:{-1,1}) for (int j:{-1,1}) {
+            if (!charged && (l!=h || r!=h)) continue;
+            const auto index=charged?8*(l>0)+4*(i>0)+2*(r>0)+(j>0):2*(i>0)+(j>0);
+            const auto& spin=x.amplitudes.at(index);
             const auto v=spin.ew+spin.strong;
-            const key line{n,f,e,z,mu,h,i,h,j};
+            const key line{n,f,e,z,mu,l,i,r,j};
             const auto sq=pack(spin.born*spin.born,(2*spin.born)*v);
             worst=std::max(worst,difference(sq,fixed.at(line),avg[0]));
             fixed.erase(line);
-            if (h<0) {
+            if (charged || h<0) {
                 worst=std::max(worst,difference(pack(spin.born,v),signed_grid.at(line),std::sqrt(avg[0])));
                 signed_grid.erase(line);
             }
         }
         require(worst<1e-8L,"Failed grid "+n+" "+f+" at "+std::to_string(double(e))+
-                " GeV, discrepancy "+std::to_string(double(worst)));
+                " GeV, discrepancy / 1e-8 = "+std::to_string(double(worst*1e8L)));
     }
     require(!cases.empty() && fixed.empty() && signed_grid.empty(),"Incomplete spin comparison");
     std::cout<<"process\tstatus\tmax_scaled_error\tfixed_spin_count\taverage_count\tsigned_count\n";
@@ -131,6 +155,7 @@ int main(int argc,char** argv) try {
         const auto& [n,f]=legs;
         require(outcome.first.size()==4,"Missing angle or scale");
         std::cout<<n<<" "<<f<<" -> "<<n<<" "<<f<<"\tcompared\t"<<std::setprecision(16)
-                 <<outcome.second<<"\t16\t4\t"<<(sm.particle(n).name==n?16:0)<<"\n";
+                 <<outcome.second<<(sm.particle(n).mass=="0"?"\t16\t4\t":"\t64\t4\t")
+                 <<(sm.particle(n).mass!="0"?64:sm.particle(n).name==n?16:0)<<"\n";
     }
 } catch(const std::exception& e) {std::cerr<<e.what()<<"\n";return 1;}

@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[4]
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--partners',action='store_true',help='Use the 12 reactions with charged exchange')
+    group=p.add_mutually_exclusive_group()
+    group.add_argument('--charged',action='store_true',help='Use two distinct massive fermions')
+    group.add_argument('--partners',action='store_true',help='Use the 12 reactions with charged exchange')
     reactions=list(channels())
     p.add_argument('--index',required=True,type=int,choices=range(len(reactions)))
     for key in ('project','records','build','madgraph','calchep','spinas'):
@@ -25,6 +27,12 @@ def main():
     p.add_argument('--radiation-samples',type=int,default=32)
     p.add_argument('--seed',type=int)
     a=p.parse_args()
+    if a.charged:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'charged-fks'))
+        from charged_channels import channels as massive
+        reactions=list(massive())
+        if a.index>=len(reactions):
+            p.error('Charged index out of range')
     if a.partners:
         from partner_channels import channels as partners
         reactions=list(partners())

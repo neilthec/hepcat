@@ -17,6 +17,8 @@ struct pairing {
     // assignment of the two outgoing spinors for identical fermions.
     bool reverse_second=false;
     bool swap_daughters=false;
+    // Physical elastic order for two distinct massive fermions.
+    bool antiparticle_beam=false;
 
     pair_virtual_expression photons() const;
 

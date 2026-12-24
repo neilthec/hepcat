@@ -163,15 +163,18 @@ def transfer_points(items, rows):
         k=identity(r['process'])
         d=items[k]
         check(d['category']=='other crossing' and d['point']=='pending',
-              'Repeated or primary neutrino transfer')
+              'Repeated or primary fermion transfer')
         n,f,to,n2,f2=r['process'].split()
-        check(n.lower() in ('ne','nm','nl') and f.lower() in tuple('emludscbt') and
+        charged=n.lower() in tuple('eml')
+        check((charged or n.lower() in ('ne','nm','nl')) and n.lower()!=f.lower() and
+              f.lower() in tuple('emludscbt') and
               to=='->' and (n,f)==(n2,f2) and k[0]==k[1], 'Wrong transfer reaction')
-        signed=16 if n.islower() else 0
-        check(r['status']=='compared' and int(r['fixed_spin_count'])==16 and
+        spins=64 if charged else 16
+        signed=spins if charged or n.islower() else 0
+        check(r['status']=='compared' and int(r['fixed_spin_count'])==spins and
               int(r['average_count'])==4 and int(r['signed_count'])==signed and
-              0<=float(r['max_scaled_error'])<1e-8,'Missing neutrino transfer evidence')
-        d.update(point='compared',fixed_spin_count=16,average_count=4,signed_count=signed,
+              0<=float(r['max_scaled_error'])<1e-8,'Missing fermion transfer evidence')
+        d.update(point='compared',fixed_spin_count=spins,average_count=4,signed_count=signed,
                  max_scaled_error=r['max_scaled_error'],
                  point_notes='MadLoop and signed amplitudes' if signed else 'Direct MadLoop')
 
@@ -237,6 +240,32 @@ def add_finite(items, rows, extra=False):
             d['integrated']='compared'
         elif 'REVIEW' in mark:
             d['integrated']='review'
+
+
+def induced_probes(items, rows):
+    """An independent point grid cannot supply an event integration."""
+    for r in rows:
+        d=items[identity(r['process'])]
+        check(d['category']=='other crossing' and weight(d['family'].split())=='loop squared'
+              and d['family'] not in NULLS and 'probe_job' not in d,
+              'Unexpected inverse grid')
+        d['probe_job']=r['job']
+        if r['status']=='INCOMPLETE':
+            continue
+        error=float(r['max_point_relative'])
+        codes=[int(code) for code in r['stability_codes'].split(',')]
+        check(int(r['points'])==24 and int(r['CTModeRun']) in (-1,4)
+              and all(code>=0 and code//100%10!=4 for code in codes)
+              and all(0<=float(r[key])<math.inf for key in
+                      ('max_point_relative','max_single','max_double')),
+              'Invalid direct grid')
+        check(r['status']==('POINT_REVIEW' if error>1e-7 else 'POINTS_AGREE'),
+              'Unverified direct comparison')
+        d.update(probe_error=error,probe_points=24,probe_precision=r['CTModeRun'])
+        if error>1e-7:
+            d['point']='review'
+        elif d['point']=='pending':
+            d['point']='compared'
 
 
 def add_fks(items, rows):
@@ -336,6 +365,7 @@ def main():
     p.add_argument('--finite',type=Path)
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
     p.add_argument('--annihilation-points',type=Path)
+    p.add_argument('--induced-probes',type=Path)
     p.add_argument('--transfer-points',type=Path,action='append',default=[])
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
@@ -377,6 +407,8 @@ def main():
         annihilation_points(items,table(a.annihilation_points))
     for path in a.transfer_points:
         transfer_points(items,table(path))
+    if a.induced_probes:
+        induced_probes(items,table(a.induced_probes))
     for path in a.madfks:
         add_fks(items,table(path))
     for path in a.madfks_repeat:

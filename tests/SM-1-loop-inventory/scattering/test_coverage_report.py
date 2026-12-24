@@ -158,6 +158,29 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             cov.transfer_points(rows,[row])
 
+    def test_induced_grid_is_not_an_integral(self):
+        name='A A -> G G'
+        r=dict(process=name,job=17,status='POINTS_AGREE',points=24,max_point_relative=1e-11,
+               max_single=0,max_double=0,stability_codes='2123,3877',CTModeRun=4)
+        for change in [dict(points=23),dict(max_point_relative=1e-6),dict(stability_codes='2423')]:
+            with self.assertRaises(ValueError):
+                cov.induced_probes(item(name,'other crossing'),[dict(r,**change)])
+        rows=item(name,'other crossing')
+        cov.induced_probes(rows,[r])
+        record=rows[cov.identity(name)]
+        self.assertEqual((record['point'],record['integrated']),('compared','pending'))
+
+    def test_charged_transfer_checks_both_spin_pairs(self):
+        name='E u -> E u'
+        r=dict(process=name,status='compared',fixed_spin_count=64,average_count=4,
+               signed_count=64,max_scaled_error=1e-10)
+        for change in [dict(signed_count=16),dict(fixed_spin_count=16)]:
+            with self.assertRaises(ValueError):
+                cov.transfer_points(item(name,'other crossing'),[dict(r,**change)])
+        rows=item(name,'other crossing')
+        cov.transfer_points(rows,[r])
+        self.assertEqual(rows[cov.identity(name)]['point'],'compared')
+
     def test_zero_has_no_rate(self):
         name='A A -> A h'
         probe=dict(process=name,status='ZERO_CHECK',max_square_diff='1e-37')

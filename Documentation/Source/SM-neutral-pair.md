@@ -374,3 +374,33 @@ $s$. For a neutrino and an electron it carries $u$. The host squares
 the coherent sum. The `weak` field in this case includes all the
 attachments to the charged exchange, including those with photons.
 Use `loop` for the full electroweak correction in either case.
+
+## Two massive fermions
+
+Use the same interface when the first fermion is a charged lepton
+and the second is another lepton species or a quark. For example,
+to scatter a positron on a positive tau, request the two physical
+beams followed by the conjugates of the scattered particles.
+
+~~~sh
+out=tests/results/positron-tau
+"$b/hepcat-loop" models E L e l --require-crossing --list --spinas "$out"
+python3 "$out/run_hosts.py" --models models --build "$b" --spinas "$SP" \
+  --calchep "$CH" --madgraph "$MG" --roots 500 --cut .8 --radiation-fraction .04
+~~~
+
+With incident masses $n,m$ the center-of-mass momentum satisfies
+$4s k^2=[s-(n+m)^2][s-(n-m)^2]$. The exchanged invariant is
+$t=-2k^2(1-\cos\theta)$ and the other invariant is
+$u=(n^2-m^2)^2/s-2k^2(1+\cos\theta)$. The constructor uses both
+masses in the external spinors. Photons can now attach to either line
+or join the two lines. For a quark, real and virtual gluons also
+contribute. Use the same cuts for both orders.
+
+For the analytic expression call
+`sew_neutral_transfer(sm,"E","L",{-1,-1,-1,-1})`. The numerical
+`amplitudes` array contains 16 entries in lexicographic order from
+`----` to `++++`, with the last spin changing fastest. The
+unpolarized rate averages over all four incoming spin assignments.
+The [independent MadFKS check](../../tests/SM-1-loop-inventory/scattering/charged-fks/README.md)
+has separate matrix elements and integration.

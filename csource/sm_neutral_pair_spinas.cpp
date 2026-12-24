@@ -157,12 +157,14 @@ namespace neutral_transfer_project {
 class process final : public spinas::process {
     hepcat::sm_loop::neutral_transfer kernel_;
     std::optional<hepcat::sm_loop::neutral_transfer_result> point_;
-    ldouble mass_;
+    ldouble beam_mass_,mass_;
     int helicity_;
 public:
     process(const hepcat::model& sm,const std::string& beam,const std::string& field,
             hepcat::sm_loop::ew_inputs in)
         :kernel_(sm,beam,field,in),
+         beam_mass_(sm.particle(beam).mass=="0"?0:
+                    hepcat::sm_loop::symbolic::bindings(sm,in).at(sm.particle(beam).mass)),
          mass_(hepcat::sm_loop::symbolic::bindings(sm,in).at(sm.particle(field).mass)),
          helicity_(sm.particle(beam).name==beam?-1:1) {}
     process(const hepcat::model& sm,const std::string& beam,const std::string& field)
@@ -177,10 +179,11 @@ public:
         for (unsigned i=0;i<4;++i)
             if (!(std::abs(a[i]+b[i]-q[i]-r[i])<=1.e-10L*(a[0]+b[0])))
                 throw std::invalid_argument("Momentum mismatch");
-        const spinas::particle p1(a,0),p2(b,mass_),p3(q,0),p4(r,mass_);
-        const auto k=2*p1.dot(p2),s=k+mass_*mass_;
-        if (!(k>0)) throw std::invalid_argument("Scattering at threshold");
-        set_kinematics(s,1-4*s*p1.dot(p3)/(k*k));
+        const spinas::particle p1(a,beam_mass_),p2(b,mass_),p3(q,beam_mass_),p4(r,mass_);
+        const auto n2=beam_mass_*beam_mass_,m2=mass_*mass_;
+        const auto k=2*p1.dot(p2),s=k+m2+n2,lambda=k*k-4*n2*m2;
+        if (!(k>0 && lambda>0)) throw std::invalid_argument("Scattering at threshold");
+        set_kinematics(s,1-4*s*(p1.dot(p3)-n2)/lambda);
     }
     const auto& result() const {
         if (!point_) throw std::logic_error("Set the kinematics first");
@@ -188,6 +191,8 @@ public:
     }
     hepcat::sm_loop::neutral_transfer_result::spin amp(std::array<int,4> h) const {
         for (int x:h) if (x!=1 && x!=-1) throw std::invalid_argument("Invalid helicity");
+        if (beam_mass_>0)
+            return result().amplitudes[8*(h[0]>0)+4*(h[1]>0)+2*(h[2]>0)+(h[3]>0)];
         if (h[0]!=helicity_ || h[2]!=helicity_) return {};
         return result().amplitudes[2*(h[1]>0)+(h[3]>0)];
     }
@@ -200,7 +205,7 @@ public:
 #include <iostream>
 
 int main(int argc,char** argv) try {
-    if (argc!=6) throw std::invalid_argument("Usage: pair-run models neutrino partner energy_GeV cosine");
+    if (argc!=6) throw std::invalid_argument("Usage: pair-run models lepton partner energy_GeV cosine");
     const hepcat::model sm(argv[1],1,"SM",4);
     const ldouble e=std::stold(argv[4]);
     if (!(e>0)) throw std::invalid_argument("Expected positive energy");

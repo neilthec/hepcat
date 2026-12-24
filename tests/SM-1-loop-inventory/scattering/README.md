@@ -115,3 +115,12 @@ Use `--require-complete families` for the 297 primary reactions or
 `--require-complete crossings` for all 1,553 physical beam choices.
 Either option returns an error for incomplete coverage after saving
 the report. To produce an empty checklist, omit all numerical inputs.
+
+Use `--transfer-points` once per distinct elastic grid, including
+[neutrino beams](nu-transfer/) and two massive beams. Each massive
+grid requires 16 spins at both energies and both scales for every
+reaction. Use `--induced-probes` for the raw 24-angle inverse
+loop-induced report from [the independent point runner](../finite-crossed/).
+It contributes point evidence only. A discrepancy stays under review
+even if the integrated rates agree. Supply independent rate reports
+with `--madfks` in addition to the point grids.

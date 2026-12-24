@@ -16,7 +16,7 @@ struct ordered_spin {
                        [&](Id i){return S(a,i);},x.isolate)),
          spin(k,S(a,a.atom("LoopCosTheta")),x.helicity) {
         if (!x.exchange_rows) return;
-        if (x.isolate && x.sm.particle(x.beam).mass=="0" && x.sm.particle(x.field).mass!="0") {
+        if (x.isolate && x.beam!=x.field && x.sm.particle(x.field).mass!="0") {
             neutral_transfer(x);
             return;
         }
@@ -53,7 +53,7 @@ struct ordered_spin {
     ordered_spin(const ordered_spin&)=delete;
 
 private:
-    // nu(p) f(k) -> nu(q) f(r), or an antiparticle on the massive line.
+    // a(p) f(k) -> a(q) f(r), either line may carry an antiparticle.
     // Use the physical CM momenta directly. The exchanged invariant is
     // spacelike even though the total invariant for the box remains s.
     void neutral_transfer(const pairing& x) {
@@ -62,14 +62,26 @@ private:
         const auto& h=x.helicity;
         const auto s=k.s,m=k.m,z=spin.z,r=spin.root;
         const auto c=sqrt((1+z)/2),d=sqrt((1-z)/2);
-        const auto K=(s-m*m)/(2*r);
-        const S w=sqrt(2*K),t=sqrt(r);
+        const S n=k.beam_mass;
+        const bool chiral=x.sm.particle(x.beam).mass=="0";
+        const auto K=chiral?(s-m*m)/(2*r):sqrt((s-(m+n)*(m+n))*(s-(m-n)*(m-n)))/(2*r);
+        const S e=chiral?K:(s+n*n-m*m)/(2*r);
+        const S w=sqrt(e+K),t=chiral?sqrt(r):sqrt((s+m*m-n*n)/(2*r)+K);
         spin.ki=spin.kf=K;
-        spin.p={2*K,0,0,0};
-        const typename virtual_spin<S>::matrix q{K*(1+z),2*K*c*d,2*K*c*d,K*(1-z)};
+        spin.p={e+K,0,0,n*n/(e+K)};
+        const typename virtual_spin<S>::matrix q{e+K*z,2*K*c*d,2*K*c*d,e-K*z};
         const auto total=spin.L;
         spin.L=spin.p-q;
-        spin.initial={0,{w,0},{w,0},{-d,c},{0,1}};
+        const bool anti=chiral?h[0]>0:x.antiparticle_beam;
+        if (anti) {
+            auto g=[&](int j){return j>0?pair{w,-n/w}:pair{n/w,-w};};
+            spin.initial={n,g(h[0]),g(h[2]),h[0]>0?pair{0,1}:pair{-1,0},
+                          h[2]>0?pair{-d,c}:pair{-c,-d}};
+        } else {
+            auto f=[&](int j){return j>0?pair{n/w,w}:pair{w,n/w};};
+            spin.initial={n,f(h[2]),f(h[0]),h[2]>0?pair{c,d}:pair{-d,c},
+                          h[0]>0?pair{1,0}:pair{0,1}};
+        }
         if (x.reverse_second) {
             // Incoming particle column, outgoing particle row.
             auto f=[&](int j){return j>0?pair{m/t,t}:pair{t,m/t};};
@@ -86,13 +98,8 @@ private:
                         h[3]>0?pair{c,d}:pair{-d,c}};
         }
         spin.spacelike_pair=true;
-        // For an antineutrino the incoming state supplies the row,
-        // not the column. The left-chiral coupling does not change.
-        const bool anti=h[0]>0;
-        if (anti) {
-            std::swap(spin.initial.row,spin.initial.col);
-            spin.p=S(-1)*q;
-        }
+        // Momentum is oriented with the fermion column.
+        if (anti) spin.p=S(-1)*q;
         spin.reverse_second=x.reverse_second!=anti;
         spin.incident_s=s;
         k.s=-2*K*K*(1-z);

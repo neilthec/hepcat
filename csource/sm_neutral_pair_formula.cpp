@@ -49,16 +49,18 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
     const auto& nu=sm.particle(beam);
     const auto& f=sm.particle(field);
     if (sm.is_feynman() || sm.has_sewing_flags() ||
-        nu.spin2!=1 || nu.color!=1 || nu.mass!="0" || f.spin2!=1 || f.mass=="0" ||
+        nu.spin2!=1 || nu.color!=1 || nu.name==f.name || f.spin2!=1 || f.mass=="0" ||
         (f.color!=1 && f.color!=3))
-        throw std::invalid_argument("Expected one massless neutral and one massive current");
+        throw std::invalid_argument("Expected a lepton and a distinct massive fermion");
     for (int j:h) if (j!=1 && j!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
-    auto expr=[&](Id id){return amp_expression(a,id,{"0",f.mass,"0",f.mass});};
+    auto expr=[&](Id id){return amp_expression(a,id,{nu.mass,f.mass,nu.mass,f.mass});};
     const auto zero=expr(a.integer(0));
-    if (h[0]!=(beam==nu.name?-1:1) || h[2]!=h[0]) return {zero,zero,zero,zero,zero};
-    const pairing channel{sm,nu.name,f.name,h,true,true,field==f.name};
+    const bool chiral=nu.mass=="0";
+    if (chiral && (h[0]!=(beam==nu.name?-1:1) || h[2]!=h[0]))
+        return {zero,zero,zero,zero,zero};
+    const pairing channel{sm,nu.name,f.name,h,true,true,field==f.name,false,beam!=nu.name};
     const ordered_spin lines(channel,a);
     const auto& k=lines.k;
     const auto p=lines.spin.vertices();
@@ -69,7 +71,10 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
         throw std::logic_error("Weak and photonic transfer projections disagree");
     const S pi(a,a.atom("Pi"));
     const auto dressing=photon_detail::attach_moments(a,sew_pair_vertex(),p.second_moments,k.m,k.s);
-    const auto photon=(k.final_charge*k.final_charge*dressing/(16*pi*pi)).get(a);
+    // Two charged lines require both open ends and the connected
+    // photon products. A neutrino has only the opposite end.
+    const auto photon=chiral?(k.final_charge*k.final_charge*dressing/(16*pi*pi)).get(a):
+        validation_detail::import_expression(a,channel.photons().loop);
     const auto strong=f.color==3?expr(a.mul({dressing.get(a),validation_detail::import_expression(a,
         sew_open_line(sm,f.name,"Z",fermion_sector::qcd).loop_factor)})):zero;
     neutral_transfer_expression result{expr(b),expr(photon),expr(v),expr(a.add({v,photon})),strong};
