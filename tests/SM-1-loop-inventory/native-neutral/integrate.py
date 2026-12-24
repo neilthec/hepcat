@@ -86,7 +86,11 @@ def check_measurement(folder, cut):
     # MG rewrites fixed-form Fortran with different indentation and case.
     # A run card mentioning the file is insufficient. Verify the code.
     def normalized(text):
-        return ''.join(text.lower().split())
+        # MG wraps long comments into extra C lines. Ignore only comment
+        # cards in column one, never continuations or executable lines.
+        code = '\n'.join(line for line in text.splitlines()
+                        if not line.startswith(('C','c','*','!')))
+        return ''.join(code.lower().split())
     linked = (folder/'SubProcesses/dummy_fct.f').read_text()
     signature = 'logicalfunctiondummy_cuts('
     check(normalized(linked).count(signature) == 1 and

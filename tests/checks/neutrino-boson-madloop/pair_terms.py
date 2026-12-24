@@ -91,9 +91,7 @@ def varied_inputs(sector):
 @lru_cache(None)
 def amplitude(process,field,energy,cosine,spin,sector,scheme="physical"):
     """Return the Born term and its one-loop variation, at fixed kinematics."""
-    m,Q,A,residue,dm,chi = external_data(field,sector,scheme)
-    dz,dh,dt,dv,dg,base,extra,wave_h,za = varied_inputs(sector)
-    wave_z = base-dg
+    m = external_data(field,sector,scheme)[0]
     s = mp.mpf(energy)**2
     h1,h2,h3,h4 = spin
     E,E1,k,c,r,eps = frame(process,energy,cosine,h1,h2)
@@ -102,6 +100,21 @@ def amplitude(process,field,energy,cosine,spin,sector,scheme="physical"):
     C,S = mp.sqrt((1+c)/2),mp.sqrt((1-c)/2)
     x = spinor(h3,False,C,S,big,m/big)
     y = spinor(h4,True,C,S,big,m/big)
+    current = E,0,0,0
+    momenta = ((E/2-E1,p*r,0,p*c-k),(E1-E/2,p*r,0,p*c+k))
+    return variation(process,field,sector,scheme,current,eps,x,y,momenta)
+
+
+def variation(process,field,sector,scheme,current,eps,x,y,momenta):
+    """Vary the two neutral external insertions for any physical crossing.
+
+    current is the sum of the two incoming boson momenta. momenta is
+    ordered by the insertion adjacent to the row spinor x.
+    """
+    m,Q,A,residue,dm,chi = external_data(field,sector,scheme)
+    dz,dh,dt,dv,dg,base,extra,wave_h,za = varied_inputs(sector)
+    wave_z = base-dg
+    s = contract(current,current)
     born,var = 0,ZERO
 
     def vertex(a,i):
@@ -115,7 +128,7 @@ def amplitude(process,field,energy,cosine,spin,sector,scheme="physical"):
 
     # Both orders of the two neutral fields along the open line.
     for a in (0,1):
-        P = (E/2-E1 if not a else E1-E/2,p*r,0,p*c+(k if a else -k))
+        P = momenta[a]
         den = contract(P,P)-m*m
         for i,j in product((0,1),repeat=2):
             u,ea,ca,da = vertex(a,i)
@@ -131,7 +144,7 @@ def amplitude(process,field,energy,cosine,spin,sector,scheme="physical"):
 
     # Use the metric and its scalar complement in the same linear gauge
     # as MadLoop. Differentiate them separately before adding the two.
-    if process in ('ZZ','AZ','hh'):
+    if process in ('ZZ','AZ','ZA','hh'):
         scalar = dot(x[0],y[1])+dot(x[1],y[0])
         weight = scalar*m/(V**2*(s-H))
         corr = dm-2*dv+(residue[0]+residue[1])/2+dh/(s-H)
@@ -141,15 +154,16 @@ def amplitude(process,field,energy,cosine,spin,sector,scheme="physical"):
             var += b*(corr+(dh+dt)/H+2*wave_h)
         else:
             b = 2*Z*contract(*eps)*weight
-            if process=='AZ':
+            if process in ('AZ','ZA'):
                 var += b*za
             else:
                 born += b
                 var += b*(corr+dz/Z+2*wave_z)
-    if process in ('Zh','Ah'):
+    if process in ('Zh','Ah','hZ','hA'):
+        vector = eps[int(process[0]=='h')]
         for i in (0,1):
-            b = -2*Z*g*A[i]*dot(x[i],act(block(eps[0],i),y[i]))/(V*(s-Z))
-            if process=='Ah':
+            b = -2*Z*g*A[i]*dot(x[i],act(block(vector,i),y[i]))/(V*(s-Z))
+            if 'A' in process:
                 var += b*za
             else:
                 born += b
@@ -157,8 +171,8 @@ def amplitude(process,field,energy,cosine,spin,sector,scheme="physical"):
                 if sector=='ew' and A[i]:
                     var -= b*Q*constants()[1]/A[i]
         odd = dot(x[1],y[0])-dot(x[0],y[1])
-        b = 2*g*(A[0]-A[1])*m*E*eps[0][0]*odd/(V*(s-Z))
-        if process=='Ah':
+        b = 2*g*(A[0]-A[1])*m*contract(current,vector)*odd/(V*(s-Z))
+        if 'A' in process:
             var += b*za
         else:
             born += b
