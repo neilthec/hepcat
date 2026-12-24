@@ -32,6 +32,13 @@ use the momentum order in the export for both programs.
 | Without a tree | 146 | 34 | 92 | 20 |
 | Separate single-adjoint controls | 198 | 0 | 0 | 198 |
 
+These counts use the unflagged export. The `--check-guard` scan also
+records the `initial_pair` status after requesting `--require-crossing`.
+This adds 18 massive [inverse annihilation](inverse.md) reactions,
+bringing the direct exports to 309, with 1,224 still giving a different
+crossing. Runtime `--physical-order` choices for already generated
+infrared-finite hosts are separate from these direct exports.
+
 The 20 unavailable reactions are the crossings of `A A A h`, `A h h h`,
 `A G G h` and the three neutrino pairs with two gluons. The exporter
 reports a charge-reversal zero or a vanishing massless projection. The
@@ -56,7 +63,8 @@ the common host export uses W beams.
   are populated only for matching exports. Read the weight to distinguish
   squared loop amplitudes, finite interference and radiation calculations.
 * `--require-complete` returns nonzero after writing the table if any
-  candidate lacks a matching host. This includes the reported zeros.
+  candidate lacks a matching host, including the reported zeros.
+  When `--check-guard` is present, it uses the `initial_pair` status.
 
 No row certifies a numerical comparison with MadLoop or a native MadFKS
 integration. In particular, never assign the integral for one reaction

@@ -66,6 +66,22 @@ before it writes a project. Without this option the CLI warns about
 different beams and still exports the family. The [crossing inventory](../../tests/SM-1-loop-inventory/scattering/)
 checks every model-1 beam pair independently.
 
+For two distinct charged-lepton pairs or two distinct quark pairs,
+`--require-crossing` selects the incident pair **before** symbolic sewing
+and SPINAS generation. For example, `m M E e` with this option gives
+`m M -> e E`. The unflagged family representative has an electron beam.
+The inverse calculation uses the muon mass on the incident legs and
+constructs the corresponding spin projections, flux and radiation.
+A mixed incident pair such as `m e` needs different kernels. The guard
+rejects that choice for this family. See the
+[inverse comparisons](../../tests/SM-1-loop-inventory/scattering/inverse.md).
+
+The C++ equivalent is
+`construct_one_loop({"m","M","E","e"}, sm, loop_order::initial_pair)`
+in namespace `hepcat`. This option requires a matching four-point host.
+Inspect `projections()` for the actual momentum order within the pairs.
+The default `loop_order::canonical` preserves the family convention.
+
 ## Construct a family in C++
 
 Use the [one-loop interface](../../csource/one_loop.hpp) and link your

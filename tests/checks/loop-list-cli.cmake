@@ -39,4 +39,32 @@ execute_process(COMMAND "${CLI}" "${MODELS}" h Z G G --spin LLth --list RESULT_V
 if(status EQUAL 0)
     message(FATAL_ERROR "A longitudinal gluon was accepted")
 endif()
+# Family defaults stay canonical. Requiring the beams must reselect
+# the model-1 pair before writing either the formulas or the host.
+check_run(default "${CLI}" "${MODELS}" m M E e --list)
+if(NOT default MATCHES "ewpair[.]e[.]m[.]")
+    message(FATAL_ERROR "Changed the canonical beam for the family")
+endif()
+function(check_inverse beam anti out1 out2 selector)
+    set(dest "${out}/${beam}-${out1}")
+    check_run(inverse "${CLI}" "${MODELS}" "${anti}" "${beam}" "${out1}" "${out2}"
+        --list --spinas "${dest}" --require-crossing)
+    file(READ "${dest}/integration.json" data)
+    file(READ "${dest}/process.tsv" projects)
+    if(NOT inverse MATCHES "${selector}" OR NOT projects MATCHES "${selector}" OR
+       NOT projects MATCHES "${beam} ${anti} ${out2} ${out1}" OR
+       NOT data MATCHES "\"${beam}\", *\"${anti}\", *\"${out1}\", *\"${out2}\"")
+        message(FATAL_ERROR "Mismatched inverse projection or host for ${selector}")
+    endif()
+endfunction()
+check_inverse(m M e E "ewpair[.]m[.]e[.]")
+check_inverse(c C u U "quarkpair[.]c[.]u[.]")
+check_inverse(b B t T "quarkpair[.]b[.]t[.]")
+
+# One particle from each pair is a different physical channel.
+execute_process(COMMAND "${CLI}" "${MODELS}" e m E M --require-crossing --spinas "${out}/wrong"
+    RESULT_VARIABLE status)
+if(status EQUAL 0 OR EXISTS "${out}/wrong")
+    message(FATAL_ERROR "Spacelike reaction routed through pair annihilation")
+endif()
 file(REMOVE_RECURSE "${out}")

@@ -38,7 +38,7 @@ bool charged(const string& x) { return x == "W+" || x == "W-"; }
 
 struct family {
     const model& sm;
-    labels legs, bosons;
+    labels legs, bosons, beams;
     std::vector<const particle*> fermions, antifermions;
     // Identify partners from the elementary charged currents. The symbolic
     // kernels assume the diagonal doublets of model 1.
@@ -47,7 +47,7 @@ struct family {
     const particle& up(const particle& f) const { return *upper.at(f.name); }
     bool is_up(const particle& f) const { return up(f).name == f.name; }
 
-    family(const model& table, labels incoming) : sm(table), legs(std::move(incoming)) {
+    family(const model& table, labels incoming, loop_order mode) : sm(table), legs(std::move(incoming)) {
         if (legs.size() < 2 || legs.size() > 4 || sm.is_feynman() || sm.has_sewing_flags())
             throw std::invalid_argument("Use two to four all-incoming species and the elementary SM model");
         // An elementary QED model has many of the same neutral families,
@@ -55,6 +55,8 @@ struct family {
         if (sm.particle("W+").pdg != 24 || sm.particle("G.+").pdg != 21 ||
             sm.particle("h").pdg != 25 || sm.particle("e").pdg != 11)
             throw std::invalid_argument("Expected the elementary SM particle content");
+        if (mode == loop_order::initial_pair && legs.size() == 4)
+            beams.assign(legs.begin(), legs.begin()+2);
         std::sort(legs.begin(), legs.end());
         for (const auto& x : legs) {
             if (x.find('.') != string::npos)
@@ -279,6 +281,12 @@ struct family {
         const auto* a = fermions[0];
         const auto* b = fermions[1];
         if (rank(b) < rank(a)) std::swap(a, b);
+        // Both massive-pair providers sew again in the requested region.
+        // They accept distinct charged-lepton pairs or two quark pairs.
+        // Swapping only a single particle would move to a different cut.
+        if (a != b && a->color == b->color && a->mass != "0" && b->mass != "0" &&
+            (beams == labels{b->name, b->antiname} || beams == labels{b->antiname, b->name}))
+            std::swap(a,b);
         const labels order{a->name, a->antiname, b->antiname, b->name};
         const auto pair = a->name + "." + b->name + ".-+-+";
         if (a->color == 3) {
@@ -338,17 +346,19 @@ struct family {
 };
 } // namespace
 
-std::vector<std::string> sm_loop_selectors(const model& sm, const std::vector<std::string>& incoming) {
-    return family(sm, incoming).resolve().selectors;
+std::vector<std::string> sm_loop_selectors(const model& sm, const std::vector<std::string>& incoming,
+                                           loop_order mode) {
+    return family(sm, incoming, mode).resolve().selectors;
 }
 
-std::vector<std::string> sm_loop_all_projections(const model& sm, const std::vector<std::string>& incoming) {
-    return family(sm, incoming).resolve().all();
+std::vector<std::string> sm_loop_all_projections(const model& sm, const std::vector<std::string>& incoming,
+                                                loop_order mode) {
+    return family(sm, incoming, mode).resolve().all();
 }
 
 std::vector<std::string> sm_loop_formula_legs(const model& sm, const std::vector<std::string>& incoming,
-                                             const std::string& selector) {
-    auto p = family(sm, incoming).resolve();
+                                             const std::string& selector, loop_order mode) {
+    auto p = family(sm, incoming, mode).resolve();
     const auto keys = p.all();
     if (std::find(keys.begin(), keys.end(), selector) == keys.end())
         throw std::invalid_argument("Selector does not belong to the requested SM family: " + selector);

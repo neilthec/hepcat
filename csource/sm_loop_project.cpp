@@ -283,16 +283,16 @@ void check_client(const fs::path& dir) {
 
 } // namespace
 
-std::string sm_loop_project_key(const model& sm, const labels& legs) {
-    return route(sm,legs,sm_loop_selectors(sm,legs)).key;
+std::string sm_loop_project_key(const model& sm, const labels& legs, loop_order mode) {
+    return route(sm,legs,sm_loop_selectors(sm,legs,mode)).key;
 }
 
-std::string sm_loop_project_group(const model& sm, const labels& legs) {
-    return route(sm,legs,sm_loop_selectors(sm,legs)).group;
+std::string sm_loop_project_group(const model& sm, const labels& legs, loop_order mode) {
+    return route(sm,legs,sm_loop_selectors(sm,legs,mode)).group;
 }
 
-void write_sm_loop_project(const model& sm, const labels& legs, const fs::path& dir) {
-    const auto selectors = sm_loop_selectors(sm,legs);
+void write_sm_loop_project(const model& sm, const labels& legs, const fs::path& dir, loop_order mode) {
+    const auto selectors = sm_loop_selectors(sm,legs,mode);
     const auto p = route(sm,legs,selectors);
     if (dir.empty() || (fs::exists(dir) && (!fs::is_directory(dir) || !fs::is_empty(dir))))
         throw std::invalid_argument("Choose an empty directory for a new SPINAS project");
@@ -313,8 +313,8 @@ void write_sm_loop_project(const model& sm, const labels& legs, const fs::path& 
                  << '\t' << key << '\t' << folder << '\n';
     };
     if (selectors.empty()) row(legs,"single-adjoint-color-exclusion",p.key,".");
-    for (const auto& selector : sm_loop_all_projections(sm,legs)) {
-        const auto canonical = sm_loop_formula_legs(sm,legs,selector);
+    for (const auto& selector : sm_loop_all_projections(sm,legs,mode)) {
+        const auto canonical = sm_loop_formula_legs(sm,legs,selector,mode);
         if (p.supplement == "pair-gluon" && selector.rfind("gluonpair.",0) == 0)
             row(canonical,selector,p.supplement,p.subdirectory);
         else

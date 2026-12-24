@@ -23,12 +23,12 @@ channel unavailable(std::string reason) {
     return {"","",{},false,std::move(reason)};
 }
 
-channel describe(const model& sm,const std::vector<std::string>& incoming) {
+channel describe(const model& sm,const std::vector<std::string>& incoming, loop_order mode) {
     if (incoming.size()==2)
         return unavailable("A two-point insertion alone has no decay or scattering phase space.");
     if (std::any_of(incoming.begin(),incoming.end(),[](auto& l){return l.find('.')!=l.npos;}))
         return unavailable("The integration hosts sum external helicities. Request the unpolarized family.");
-    const auto selectors=sm_loop_selectors(sm,incoming);
+    const auto selectors=sm_loop_selectors(sm,incoming,mode);
     if (selectors.empty())
         return unavailable("There is no nonzero physical matrix element for integration.");
     std::istringstream key(selectors.front());
@@ -57,7 +57,7 @@ channel describe(const model& sm,const std::vector<std::string>& incoming) {
     // The selector already records the independent crossing in
     // all-incoming order. Restore just the two outgoing labels.
     if (incoming.size()==4) {
-        auto physical=sm_loop_formula_legs(sm,incoming,selectors.front());
+        auto physical=sm_loop_formula_legs(sm,incoming,selectors.front(),mode);
         for (unsigned i:{2u,3u})
             if (physical[i]!="G" && physical[i]!="A")
                 physical[i]=sm.antiparticle(physical[i]);
@@ -140,12 +140,13 @@ long double mass(const model& sm,const ew_inputs& x,const std::string& field) {
 }
 }
 
-std::vector<std::string> integration_legs(const model& sm, const std::vector<std::string>& incoming) {
-    return describe(sm, incoming).legs;
+std::vector<std::string> integration_legs(const model& sm, const std::vector<std::string>& incoming, loop_order mode) {
+    return describe(sm, incoming, mode).legs;
 }
 
-void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,const fs::path& dir) {
-    const auto c=describe(sm,incoming);
+void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,const fs::path& dir,
+                       loop_order mode) {
+    const auto c=describe(sm,incoming,mode);
     auto info=linked::file(dir/"integration.json");
     info<<std::setprecision(17);
     if (!c.reason.empty()) {

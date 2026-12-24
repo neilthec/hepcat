@@ -65,13 +65,22 @@ std::string loop_projection::with_spin(const std::string& spin) const {
     return result;
 }
 
-one_loop_amplitude construct_one_loop(const std::vector<std::string>& particles, const model& sm) {
-    return one_loop_amplitude(particles, sm);
+one_loop_amplitude construct_one_loop(const std::vector<std::string>& particles, const model& sm, loop_order mode) {
+    if (mode == loop_order::initial_pair) {
+        if (particles.size() != 4)
+            throw std::invalid_argument("The initial-pair option requires four all-incoming species.");
+        const auto physical = sm_loop::integration_legs(sm, particles, mode);
+        if (physical.empty())
+            throw std::invalid_argument("No default integration host is available for this family.");
+        if (!std::is_permutation(particles.begin(), particles.begin()+2, physical.begin()))
+            throw std::invalid_argument("The integration beams differ from the first two labels.");
+    }
+    return one_loop_amplitude(particles, sm, mode);
 }
 
-one_loop_amplitude::one_loop_amplitude(const std::vector<std::string>& legs, const model& sm)
-    : model_(sm), particles_(legs) {
-    const auto selectors = sm_loop_all_projections(sm, legs);
+one_loop_amplitude::one_loop_amplitude(const std::vector<std::string>& legs, const model& sm, loop_order mode)
+    : order_(mode), model_(sm), particles_(legs) {
+    const auto selectors = sm_loop_all_projections(sm, legs, mode);
     loop_sewing::species fields;
     unsigned adjoints = 0, colored = 0;
     for (const auto& leg : legs) {
@@ -93,7 +102,7 @@ one_loop_amplitude::one_loop_amplitude(const std::vector<std::string>& legs, con
         throw std::invalid_argument("No amputated one-loop family for these model particles");
 
     for (const auto& key : selectors) {
-        auto order = sm_loop_formula_legs(sm, legs, key);
+        auto order = sm_loop_formula_legs(sm, legs, key, mode);
         if (!std::is_permutation(order.begin(), order.end(), legs.begin(), legs.end()))
             throw std::logic_error("Inconsistent external particles for " + key);
         projections_.push_back({key, order, basis(sm, order, key)});
@@ -147,7 +156,7 @@ void one_loop_amplitude::write_formulas(const std::filesystem::path& dir) const 
 }
 
 void one_loop_amplitude::write_spinas(const std::filesystem::path& dir) const {
-    write_sm_loop_project(model_, particles_, dir);
-    sm_loop::write_monte_carlo(model_, particles_, dir);
+    write_sm_loop_project(model_, particles_, dir, order_);
+    sm_loop::write_monte_carlo(model_, particles_, dir, order_);
 }
 } // namespace hepcat

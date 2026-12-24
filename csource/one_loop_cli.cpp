@@ -96,19 +96,15 @@ int main(int argc, char** argv) try {
     if (!format.empty() && format != "plain" && format != "latex" && format != "mathematica")
         throw std::invalid_argument(usage);
     const hepcat::model sm(argv[1], 1, "SM", 4);
-    const auto loop = hepcat::construct_one_loop(legs, sm);
+    const auto mode = require_crossing ? hepcat::loop_order::initial_pair : hepcat::loop_order::canonical;
+    const auto loop = hepcat::construct_one_loop(legs, sm, mode);
     if (!project.empty() && legs.size() == 4) {
-        const auto physical = hepcat::sm_loop::integration_legs(sm, legs);
-        if (physical.empty()) {
-            if (require_crossing)
-                throw std::invalid_argument("No default integration host is available for this family.");
-        } else {
+        const auto physical = hepcat::sm_loop::integration_legs(sm, legs, mode);
+        if (!physical.empty()) {
             const bool match = std::is_permutation(legs.begin(), legs.begin()+2, physical.begin());
             std::cerr << "Default integration process " << physical[0] << ' ' << physical[1]
                       << " -> " << physical[2] << ' ' << physical[3] << ".\n";
             if (!match) {
-                if (require_crossing)
-                    throw std::invalid_argument("The default integration beams differ from the first two labels.");
                 std::cerr << "Warning: the first two labels differ from the integration beams. "
                              "This family export uses a different crossing.\n";
             }

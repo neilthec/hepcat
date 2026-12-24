@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sm_loop_formula.hpp"
+#include "sm_loop_selectors.hpp"
 #include <filesystem>
 
 namespace hepcat {
@@ -35,8 +36,9 @@ class one_loop_amplitude {
     void write_spinas(const std::filesystem::path&) const;
 
   private:
-    friend one_loop_amplitude construct_one_loop(const std::vector<std::string>&, const model&);
-    one_loop_amplitude(const std::vector<std::string>&, const model&);
+    friend one_loop_amplitude construct_one_loop(const std::vector<std::string>&, const model&, loop_order);
+    one_loop_amplitude(const std::vector<std::string>&, const model&, loop_order);
+    loop_order order_;
     model model_;
     std::vector<std::string> particles_;
     std::vector<loop_projection> projections_;
@@ -46,6 +48,9 @@ class one_loop_amplitude {
 // Elementary SM (model 1), two through four all-incoming particle labels.
 // Use A and G for the massless vectors. The result states which spin,
 // tensor and coupling projections are available, with their own leg order.
-one_loop_amplitude construct_one_loop(const std::vector<std::string>&, const model&);
+// initial_pair requires a two-body host with the first two incident species.
+// An unavailable crossing throws before writing any project.
+one_loop_amplitude construct_one_loop(const std::vector<std::string>&, const model&,
+                                      loop_order = loop_order::canonical);
 
 } // namespace hepcat

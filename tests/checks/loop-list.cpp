@@ -64,6 +64,16 @@ int main(int argc, char** argv) try {
             labels{"G","G","W-","W+"}, "Crossed W charges");
     require(construct_one_loop({"B","Ne","e","t"}, sm).projections().front().incoming ==
             labels{"Ne","e","t","B"}, "Conjugate charged current");
+    constexpr auto requested = loop_order::initial_pair;
+    reject([&] { construct_one_loop({"e","E"}, sm, requested); });
+    reject([&] { construct_one_loop({"m","e","M","E"}, sm, requested); });
+    reject([&] { construct_one_loop({"h","A","A","A"}, sm, requested); });
+    const labels inverse{"M","m","e","E"};
+    const auto selected = construct_one_loop(inverse, sm, requested);
+    require(selected.projections().front().incoming == labels{"m","M","E","e"} &&
+            selected.projections().front().key == "ewpair.m.e.-+-+.loop" &&
+            sm_loop_project_group(sm,inverse,requested) != sm_loop_project_group(sm,inverse),
+            "Inverse massive pair must regenerate its own numerical client");
     const auto process = construct_one_loop({"G","G","Z","h"}, sm);
     require(process.projections().at(0).with_spin("xyth") == "gluonfusion.Zh.xyth.loop",
             "Gluon fusion polarization");

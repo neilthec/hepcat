@@ -144,6 +144,7 @@ def audit(build, models, work, check_guard=False):
                                  json.loads((path / 'integration.json').read_text())))
             if check_guard:
                 actual = rows[-1]
+                actual['initial_pair'] = actual['host_status']
                 guarded = path / 'strict'
                 result = subprocess.run([*cmd[:-1], guarded, '--require-crossing'],
                                         text=True, capture_output=True, timeout=120)
@@ -153,6 +154,14 @@ def audit(build, models, work, check_guard=False):
                     for file in ('process.tsv', 'integration.json'):
                         check((guarded / file).read_bytes() == (path / file).read_bytes(),
                               'Guard changed project for '+request['process'])
+                elif result.returncode == 0:
+                    check(actual['host_status']=='different-crossing' and
+                          (guarded / 'run_hosts.py').is_file(), 'Unexpected matching host')
+                    alternate = describe(request,table(guarded/'process.tsv'),
+                                         json.loads((guarded/'integration.json').read_text()))
+                    check(alternate['host_status']=='available',
+                          'Guard did not select requested beams for '+request['process'])
+                    actual['initial_pair'] = alternate['host_status']
                 else:
                     reason = ('different' if actual['host_status'] == 'different-crossing'
                               else 'unavailable')
@@ -185,8 +194,11 @@ def main():
     for role in ('tree-present', 'no-tree', 'one-adjoint'):
         counts = Counter(r['host_status'] for r in rows if r['role'] == role)
         print(role, dict(counts), file=sys.stderr)
+    if args.check_guard:
+        counts = Counter(r['initial_pair'] for r in rows)
+        print('With --require-crossing', dict(counts), file=sys.stderr)
     print('Export availability only. No point or integral was tested.', file=sys.stderr)
-    missing = sum(r['host_status'] not in {'available', 'color-control'} for r in rows)
+    missing = sum(r.get('initial_pair', r['host_status']) not in {'available', 'color-control'} for r in rows)
     if missing and args.require_complete:
         raise SystemExit(f'{missing} requested reactions lack a matching integration host')
 
