@@ -61,6 +61,15 @@ def check_inputs(folder, legs):
     require(data["legs"]==legs and data["widths"]==0 and data["pdf"] is False and
             data["energy_GeV"]==ENERGY and data["abs_cos_max"]==LIMIT and
             not data.get("radiation"),"Wrong observable or parameters")
+    # The native survey records the actual MG5 seed offset and the random
+    # state after integration. A changed manifest seed alone cannot establish
+    # independent sampling, even when it passes the pairwise seed check.
+    if (folder/"madloop_status.tsv").is_file() or "run_card" in data:
+        card = data.get("run_card", {})
+        seed = card.get("iseed")
+        require(type(seed) is int and 1 <= seed <= 30080 and seed == data.get("seed"),
+                "Native run card and manifest seed disagree")
+        require(type(card.get("survey_randinit")) is int,"Missing native random state")
     return data
 
 

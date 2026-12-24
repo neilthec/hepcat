@@ -78,7 +78,10 @@ class AuditChecks(unittest.TestCase):
                         legs=label.split(), widths=0, pdf=False, energy_GeV=ENERGY,
                         abs_cos_max=LIMIT, masses=[0.]*4)
             for i,folder in enumerate((host,native,follow)):
-                (folder/"inputs.json").write_text(json.dumps(dict(data,seed=25+i)))
+                inputs = dict(data,seed=25+i)
+                if folder != host:
+                    inputs["run_card"] = dict(iseed=25+i,survey_randinit=28+i)
+                (folder/"inputs.json").write_text(json.dumps(inputs))
                 hosts = ("n_calchep","MadEvent") if folder==host else ("MG5_aMC",)
                 value = cross + (5. if folder==native else 0.)
                 (folder/"rates.tsv").write_text(
@@ -109,7 +112,13 @@ class AuditChecks(unittest.TestCase):
             self.assertIn("HOST_MISSING",partial["status"])
             self.assertNotIn("n_calchep_pb",partial)
             probe.rename(host.parent)
-            (follow/"inputs.json").write_text((native/"inputs.json").read_text())
+            # Give the first native run a new label, but keep its original
+            # MadEvent card. This is still a replay of the first survey.
+            replay = json.loads((native/"inputs.json").read_text())
+            (follow/"inputs.json").write_text(json.dumps(dict(replay,seed=27)))
+            with self.assertRaisesRegex(ValueError,"run card"):
+                check(Path(temp),0,label)
+            (follow/"inputs.json").write_text(json.dumps(replay))
             with self.assertRaisesRegex(ValueError,"Correlated"):
                 check(Path(temp),0,label)
 
