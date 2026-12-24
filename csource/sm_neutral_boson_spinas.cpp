@@ -12,7 +12,13 @@ constexpr auto header=R"cpp(#pragma once
 #include <stdexcept>
 
 namespace neutral_boson_project {
+#define HC_PREPARED_NEUTRAL_BOSON 1
+struct channel : hepcat::sm_loop::neutral_boson_kernel {
+    channel(const hepcat::model& sm,const std::string& key)
+        :neutral_boson_kernel(sm,key,hepcat::sm_loop::model_ew_inputs(sm)) {}
+};
 struct process {
+    process(const channel& prepared,ldouble e,ldouble z):point(prepared.evaluate(e,z)) {}
     hepcat::sm_loop::neutral_point point;
     process(const hepcat::model& sm,const std::string& daughters,ldouble e,ldouble z)
         :point(hepcat::sm_loop::evaluate_neutral_bosons(sm,daughters,e,z,

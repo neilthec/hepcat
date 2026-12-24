@@ -229,9 +229,19 @@ long double averaged(long double z, int part) {
     return x.amp2();
 #endif
 #elif defined(HC_NEUTRAL_BOSON)
+#ifdef HC_PREPARED_NEUTRAL_BOSON
+    static const neutral_boson_project::channel prepared(sm,hc_key);
+    return neutral_boson_project::process(prepared,e,z).amp2();
+#else
     return neutral_boson_project::process(sm,hc_key,e,z).amp2();
+#endif
 #elif defined(HC_NEUTRAL_ELASTIC)
+#ifdef HC_PREPARED_NEUTRAL_ELASTIC
+    static const neutral_elastic_project::channel prepared(sm,hc_key);
+    const auto x=neutral_elastic_project::process(prepared,e,z).average();
+#else
     const auto x=neutral_elastic_project::process(sm,hc_key,e,z).average();
+#endif
     return x.born+x.interference.real();
 #elif defined(HC_NEUTRINO_BOSON)
     using namespace neutrino_boson_project;

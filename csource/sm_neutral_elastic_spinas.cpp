@@ -28,7 +28,13 @@ void clients::neutral_elastic(const model&,const std::filesystem::path& output) 
 
 namespace neutral_elastic_project {
 using namespace hepcat::sm_loop;
+#define HC_PREPARED_NEUTRAL_ELASTIC 1
+struct channel : hepcat::sm_loop::neutral_elastic_kernel {
+    channel(const hepcat::model& sm,const std::string& key)
+        :neutral_elastic_kernel(sm,key,hepcat::sm_loop::model_ew_inputs(sm)) {}
+};
 struct process {
+    process(const channel& prepared,ldouble e,ldouble z):point(prepared.evaluate(e,z)) {}
     neutral_elastic_point point;
     process(const hepcat::model& sm,const std::string& key,ldouble e,ldouble z)
         :point(evaluate_neutral_elastic(sm,key,e,z,model_ew_inputs(sm))) {}
@@ -68,7 +74,7 @@ int main(int argc,char** argv) {
     const auto e=argc==2?300.L:std::stold(argv[3]),z=argc==2?.3L:std::stold(argv[4]);
     const neutral_elastic_project::process p(sm,key,e,z);
     const auto result=p.average();
-    std::cout<<std::setprecision(15)<<"ZZ -> "<<key.substr(2)<<" at "<<e<<" GeV, cos(theta) "<<z
+    std::cout<<std::setprecision(15)<<key.substr(0,2)<<" -> "<<key.substr(2)<<" at "<<e<<" GeV, cos(theta) "<<z
              <<"\nSpin averaged Born square = "<<result.born
              <<"\nSpin averaged 2 Re(B* V) = "<<result.interference.real()<<'\n';
 }

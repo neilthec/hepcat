@@ -161,6 +161,26 @@ This option excludes decays and rates requiring real radiation or
 subtraction. The same restriction applies to an explicit request for
 their default order. Omit the flag to run them in the supported order.
 
+### Reusing neutral scattering expressions
+
+For repeated evaluations of a single four-boson reaction the generated
+CalcHEP and MadEvent callbacks prepare the symbolic spin coefficients
+once, in the requested physical order. Tensor integrals are evaluated
+again at each new point. To use the same interface directly in C++,
+keep the elementary model alive and prepare one channel per process.
+
+```cpp
+const neutral_boson_project::channel channel(sm,"AAZh");
+const neutral_boson_project::process p(channel,500.L,0.3L);
+auto average = p.amp2();
+```
+
+For a reaction with a Born term use `neutral_elastic_project`, for
+example with `"ZZhh"`, and read `p.average()` for the Born contribution
+and interference. Use the constructor taking `sm,key,energy,cosine`
+to evaluate a single point with only one symbolic spin projection in
+memory at a time. Keep the library and exported headers together.
+
 ### Matching the observable
 
 * Use fixed-energy partonic beams, no PDFs, zero widths, diagonal quark

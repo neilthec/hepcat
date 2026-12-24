@@ -93,6 +93,10 @@ int main(int argc,char** argv) {
     const auto all=read(argv[2],in.mz);
     check(all.size()==6,"Missing ZZ scattering points");
     R linear=0,circular=0,mad=0,averaged=0,pole=0;
+#ifdef CHECK_SPINAS_NEUTRAL_ELASTIC
+    std::string previous;
+    std::unique_ptr<neutral_elastic_project::channel> prepared;
+#endif
     for (const auto& [k,r]:all) {
         const auto& process=std::get<0>(k);
         const R e=std::get<1>(k),z=std::get<2>(k);
@@ -101,7 +105,12 @@ int main(int argc,char** argv) {
         const R norm=r.diagram.born;
         check(norm>0,"Zero Born norm");
 #ifdef CHECK_SPINAS_NEUTRAL_ELASTIC
-        const neutral_elastic_project::process client(sm,process,e,z);
+        if (previous!=process) {
+            prepared.reset();
+            prepared=std::make_unique<neutral_elastic_project::channel>(sm,process);
+            previous=process;
+        }
+        const neutral_elastic_project::process client(*prepared,e,z);
         const auto& point=client.point;
 #else
         const auto point=evaluate_neutral_elastic(sm,process,e,z,in);

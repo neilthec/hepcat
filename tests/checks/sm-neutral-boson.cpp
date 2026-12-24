@@ -86,6 +86,10 @@ int main(int argc,char** argv) {
     check(all.size()==36,"Mismatched neutral points");
     R linear=0,circular=0,mad=0,square=0,average=0,zero=0,ward=0,poles=0;
     unsigned n=0,nw=0;
+#ifdef CHECK_SPINAS_NEUTRAL_BOSON
+    std::string previous;
+    std::unique_ptr<neutral_boson_project::channel> prepared;
+#endif
     for (const auto& [key,ref]:all) {
         const auto& pair=std::get<0>(key);
         const R e=std::get<1>(key),z=std::get<2>(key);
@@ -95,7 +99,12 @@ int main(int argc,char** argv) {
         check(ref.average>=0 && ref.signed_terms.size()==slots && ref.helicities.size()==slots,
               "Incomplete "+pair);
 #ifdef CHECK_SPINAS_NEUTRAL_BOSON
-        const neutral_boson_project::process sp(sm,pair,e,z);
+        if (previous!=pair) {
+            prepared.reset();
+            prepared=std::make_unique<neutral_boson_project::channel>(sm,pair);
+            previous=pair;
+        }
+        const neutral_boson_project::process sp(*prepared,e,z);
         const auto& pt=sp.point;
 #else
         neutral_point pt;
