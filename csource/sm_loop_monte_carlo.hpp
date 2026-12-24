@@ -6,6 +6,9 @@
 namespace hepcat {
 class model;
 namespace sm_loop {
+// Physical order used by the default host. Empty if unavailable.
+std::vector<std::string> integration_legs(const model&, const std::vector<std::string>& incoming);
+
 // Call after writing the associated particle-list SPINAS project.
 // A finite observable gets a host launcher. An unavailable observable
 // gets a machine-readable explanation, never an unregulated cross section.

@@ -121,7 +121,7 @@ def describe(request, projections, host):
     return {**request, **info}
 
 
-def audit(build, models, work):
+def audit(build, models, work, check_guard=False):
     census = work / 'census'
     subprocess.run([build / 'hepcat-sm-loop-inventory', models, census],
                    check=True, stdout=sys.stderr)
@@ -142,6 +142,27 @@ def audit(build, models, work):
             check(done.returncode == 0, request['process'] + ': ' + done.stderr)
             rows.append(describe(request, table(path / 'process.tsv'),
                                  json.loads((path / 'integration.json').read_text())))
+            if check_guard:
+                actual = rows[-1]
+                guarded = path / 'strict'
+                result = subprocess.run([*cmd[:-1], guarded, '--require-crossing'],
+                                        text=True, capture_output=True, timeout=120)
+                if actual['host_status'] == 'available':
+                    check(result.returncode == 0 and (guarded / 'run_hosts.py').is_file(),
+                          'Missing matched host for '+request['process'])
+                    for file in ('process.tsv', 'integration.json'):
+                        check((guarded / file).read_bytes() == (path / file).read_bytes(),
+                              'Guard changed project for '+request['process'])
+                else:
+                    reason = ('different' if actual['host_status'] == 'different-crossing'
+                              else 'unavailable')
+                    message = ('beams differ' if reason == 'different'
+                               else 'No default integration host')
+                    check(result.returncode != 0 and not guarded.exists() and message in result.stderr,
+                          'Unexpected guard result for '+request['process']+' '+result.stderr)
+                    if reason == 'different':
+                        check('different crossing' in done.stderr,
+                              'Missing beam warning for '+request['process'])
     return rows
 
 
@@ -150,12 +171,14 @@ def main():
     parser.add_argument('--build', type=Path, required=True, help='HEPCAT CMake build directory')
     parser.add_argument('--models', type=Path, default=ROOT / 'models')
     parser.add_argument('--scratch', type=Path, default=ROOT / 'tests/results')
+    parser.add_argument('--check-guard', action='store_true',
+                        help='Also test the public --require-crossing option for every request')
     parser.add_argument('--require-complete', action='store_true',
                         help='Fail for a missing host or different crossing outside the color controls')
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.scratch) as work:
-        rows = audit(args.build.resolve(), args.models.resolve(), Path(work))
+        rows = audit(args.build.resolve(), args.models.resolve(), Path(work), args.check_guard)
     out = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), delimiter='\t', lineterminator='\n')
     out.writeheader()
     out.writerows(rows)

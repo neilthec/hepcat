@@ -15,7 +15,7 @@ b=tests/results/sm-ir
 d=tests/SM-1-loop-inventory/scattering
 cmake --build "$b" --target hepcat-loop hepcat-sm-loop-inventory
 python3 -B "$d/test_inventory.py"
-python3 -B "$d/inventory.py" --build "$b" > tests/results/scattering.tsv
+python3 -B "$d/inventory.py" --build "$b" --check-guard > tests/results/scattering.tsv
 ~~~
 
 The [audit](inventory.py) asks the C++ inventory for the physical

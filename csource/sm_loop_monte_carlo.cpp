@@ -140,6 +140,10 @@ long double mass(const model& sm,const ew_inputs& x,const std::string& field) {
 }
 }
 
+std::vector<std::string> integration_legs(const model& sm, const std::vector<std::string>& incoming) {
+    return describe(sm, incoming).legs;
+}
+
 void write_monte_carlo(const model& sm,const std::vector<std::string>& incoming,const fs::path& dir) {
     const auto c=describe(sm,incoming);
     auto info=linked::file(dir/"integration.json");

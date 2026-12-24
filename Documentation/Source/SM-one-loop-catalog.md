@@ -46,6 +46,26 @@ families again and checks for missing regression inputs. To repeat the
 numerical comparisons, build the corresponding test executables and run
 the commands below.
 
+## Select the beams for a comparison
+
+The family label alone leaves the choice of incident particles open.
+For example, photon fusion into a charged pair and Compton scattering
+belong to the same family. Their flux, phase space and radiation differ.
+The CLI prints the physical reaction for the default integration when
+writing a four-point project. To require the first two all-incoming labels
+as the two beams, run
+
+~~~sh
+"$b/hepcat-loop" models A A E e --spinas tests/results/photon-pair --require-crossing
+~~~
+
+The order within each pair can change. Use the physical order in
+`integration.json` for the scattering angle. With `--require-crossing` a
+missing host or a different pair of incident particles stops the command
+before it writes a project. Without this option the CLI warns about
+different beams and still exports the family. The [crossing inventory](../../tests/SM-1-loop-inventory/scattering/)
+checks every model-1 beam pair independently.
+
 ## Construct a family in C++
 
 Use the [one-loop interface](../../csource/one_loop.hpp) and link your
