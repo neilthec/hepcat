@@ -14,7 +14,8 @@ def integrated(data, row, E, p, ref):
     scale = data['model']['scale']
     gs = data['model']['alpha_s']/pi
     m = data['masses']
-    cut = data['energy_GeV']*data['maximum_radiated_fraction']
+    jets = data.get('final_gluon',False)
+    cut = data['energy_GeV']*data['soft_slicing' if jets else 'maximum_radiated_fraction']
     L = log(cut/scale)
     norm = float(row['born'])
     ir = ir2 = finite = 0.
@@ -26,8 +27,14 @@ def integrated(data, row, E, p, ref):
             finite += b
         elif m[i]==0 and m[j]==0:
             ir2 += w
-            ir -= 2*w*L
-            finite += w*(2*L**2-pi**2/6)
+            # The angle matters for a beam-jet pair. Integrate the
+            # dilogarithm directly so this reference needs no SciPy.
+            r = (1-p[i]@p[j]/(E[i]*E[j]))/2 if jets else 1.
+            ang = 2*L+log(r)
+            t = (ref.nodes+1)/2
+            li2 = -.5*(ref.gw@(np.log1p(-(1-r)*t)/t)) if r!=1 else 0.
+            ir -= w*ang
+            finite += w*(.5*ang**2+li2-pi**2/6)
         else:
             if m[i]>0:
                 i,j=j,i
@@ -46,6 +53,17 @@ def integrated(data, row, E, p, ref):
             if cut>=2*E[i]:
                 raise ValueError('Real fraction exceeds initial gluon energy')
             ir += gs*norm*(11/4+3*log(cut/(2*E[i])))
+    if jets:
+        # The collinear pair carries the energy of the parent gluon.
+        # The soft boundary relative to that leg differs from the CM
+        # energy fraction for massive recoil.
+        lc = log(data['collinear_slicing']*(data['energy_GeV']/scale)**2)
+        for i in (2,3):
+            if data['legs'][i]=='G':
+                ld = log(cut/(2*E[i]))
+                endpoint = 11/4+3*ld
+                ir += gs*norm*endpoint
+                finite += gs*norm*(1.5*(67/18-pi**2/3-ld**2)-lc*endpoint)
     if not abs(ir2+float(row['qcd_double']))<1.e-7*norm:
         raise ValueError('Independent double pole cancellation failed')
     return ir,finite
@@ -135,6 +153,9 @@ def remainder(data, row, E, p, hard, born, rng, n, ref):
 
 
 def integrate(data, rows, work, samples, seed, output, ref):
+    if data.get('final_gluon'):
+        import sm_gluon_jets_reference
+        return sm_gluon_jets_reference.integrate(data,rows,work,samples,seed,output,ref)
     tree = ref.build_tree(data,'')
     rng = np.random.default_rng(seed)
     m = data['masses']

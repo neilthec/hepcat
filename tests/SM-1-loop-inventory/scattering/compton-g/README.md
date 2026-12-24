@@ -54,3 +54,50 @@ $L=\log(\mu^2/M_Z^2)$, each power of $g_s$ in the tree adds
 $7g_s^2 L |B|^2/(16\pi^2)$ to the QCD finite interference
 in addition to the single-pole term and half the double pole
 times $L^2$. The point checks alone do not determine a jet rate.
+
+## Independent matrix elements for the exported rate
+
+The optional `--native-ufo` check generates each MadLoop process in
+its physical direction, including quark beams. The [virtual survey](virtual.py)
+supplies the two poles, finite terms and six color correlations.
+The [real checker](../../../checks/sm-radiation-reference.py)
+generates the actual two-to-three tree in MadGraph. With an incoming
+gluon and a colorless outgoing boson, the [beam integral](../../../checks/sm_gluon_reference.py)
+uses the massive beam leg and outgoing quark as the two massive
+radiators.
+
+With one or two outgoing gluons the [jet calculation](../../../checks/sm_gluon_jets_reference.py)
+uses separate soft and collinear slicing, with default boundaries
+$2E_g/\sqrt{s}=10^{-3}$ and $2p_i\cdot p_j/s=10^{-6}$.
+The initial gluon convolution uses the MadGraph Born square at
+$s'=m_q^2+z(s-m_q^2)$. For final gluons the endpoint depends on
+the actual parent energy. Both real poles must cancel the virtual
+poles at every sampled Born angle.
+
+For the hard term the sampler integrates over the full sphere,
+clusters the three-body momenta and then applies the cuts. It uses
+each possible emitted gluon to compute the sampling density. This
+includes the additional identical-particle divisor. The common Born
+phase space includes another factor $1/2$ for two tagged gluons.
+The statistical uncertainty does not include the finite slicing error.
+
+Use anti-$k_T$ with true rapidity, radius $0.4$, four-momentum
+addition, and $p_T>10$ GeV. Require two jets for a tagged quark
+and gluon or two gluons, and one jet when the other tag is colorless.
+The tagged quark must be in a retained jet. Keep $|\cos\theta|<0.8$
+in the rest frame of the two tags. At 500 GeV veto additional photons
+above 10 GeV. A tagged photon must be above that threshold.
+
+For a massive electroweak boson and a quark on opposite sides of
+the reaction, impose $(p_V-p_q)^2<0$ **before clustering**. For
+example $Zu\to Gug$ can put the exchanged quark on shell inside
+a merged jet. The [tests](test_jets.py) construct this configuration,
+check the Born and photon-veto region, and exercise the reduced flux
+and the three-gluon symmetry factor.
+
+~~~sh
+python3 -B -m unittest discover -s tests/SM-1-loop-inventory/scattering/compton-g
+~~~
+
+This direct survey has its own hard-event sampler. It is separate
+from the native MadFKS comparison.

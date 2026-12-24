@@ -65,3 +65,25 @@ If the logarithmic correction exceeds the Born term, a fixed-order
 veto prediction can be negative. This signals a poor fixed-order
 approximation to the observable. The diagnostic is independent of the
 integration and is never used to adjust rates or pass a validation.
+
+## Mixed-order soft-limit check
+
+In a four-quark process the real QED soft term multiplies every Born
+coupling order by the same signed charge radiator. Computing the sum and
+each separate order after multiplying individual eikonals can lose
+precision in nearly cancelling events. The private native export checks
+the generated `sborn_sf.f` charge formula, then accumulates this common
+radiator once in extended precision. MadFKS still computes its total
+`ANS_CNT` and coupling projections `AMP_SPLIT_CNT` separately. The
+color-linked contribution is unchanged. Virtual precision flags control
+MadLoop and do not change this real-radiation diagnostic.
+
+Use `python3 charge_soft.py ORIGINAL_REF NEW_LOG_DIRECTORY` to reproduce a
+recorded charge-sum failure on a private copy. This repeats the saved
+100-trial seed for all eight sectors before and after the correction,
+including the rationalized recoil boost for older exports. It keeps the
+original 1e-12 relative split check, the native soft-convergence criteria,
+and logs the two independently evaluated values at the mismatch. For
+a new process run `rates.py` or `paired.py` from the start. The rate
+audit reconstructs the native source modifications and also accepts
+older unmodified charge sums only if their original checks passed.

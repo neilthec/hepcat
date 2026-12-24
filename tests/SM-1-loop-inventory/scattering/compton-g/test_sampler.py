@@ -7,7 +7,7 @@ import sys
 import unittest
 
 import numpy as np
-from order import TASKS,spins
+from order import TASKS,spins,annihilation
 from terms import variations,coordinates
 
 HERE=Path(__file__).resolve().parent
@@ -32,7 +32,15 @@ def inputs(legs):
             return 0
         return (2 if q.lower() in 'uct' else -1)*(-1 if q.isupper() else 1)
     charges=[charge(q)*(-1 if i<2 else 1) for i,q in enumerate(legs)]
-    return dict(outgoing_charge_thirds=charges,provider='gluon_quark',channel=legs[0]+'_'+legs[2],real_gluon=True,
+    meta={}
+    channel=legs[0]+'_'+legs[2]
+    if annihilation(legs):
+        src=[{'W+':'W-','W-':'W+'}.get(t,t) for t in legs[2:]]
+        channel=''.join(src)
+        meta['boson_inverse']=dict(source=src+[t.swapcase() for t in legs[:2]],indices=[2,3,0,1])
+    return dict(**meta,outgoing_charge_thirds=charges,provider='gluon_quark',channel=channel,real_gluon=True,
+                final_gluon='G' in legs[2:],soft_slicing=.001,collinear_slicing=1.e-6,
+                tag_pt_GeV=10.,jet_radius=.4,abs_cos_max=.8,
                 legs=list(legs),energy_GeV=500.,maximum_radiated_fraction=.04,
                 masses=list(map(float,m)),model=params,incoming_count=2,widths=0,pdf=False)
 
@@ -43,37 +51,55 @@ class BeamSurvey(unittest.TestCase):
         for i,group in enumerate(TASKS):
             for legs in group:
                 data=inputs(legs)
-                if legs[0]=='G' and legs[2]!='G':
-                    accepted+=1
-                    self.assertEqual(callback['project'](data),(i,legs))
-                    callback['direct_sampler'].model(data,v)
-                    with self.assertRaises(ValueError):
-                        callback['project'](dict(data,channel='GG'))
-                else:
-                    with self.assertRaises(ValueError):
-                        callback['project'](data)
-        self.assertEqual(accepted,48)
+                accepted+=1
+                self.assertEqual(callback['project'](data),(i,legs))
+                callback['direct_sampler'].model(data,v)
+                with self.assertRaises(ValueError):
+                    callback['project'](dict(data,channel='invalid'))
+                with self.assertRaises(ValueError):
+                    callback['project'](dict(data,final_gluon=not data['final_gluon']))
+        self.assertEqual(accepted,138)
+
+    def test_requested_annihilation_order(self):
+        for slot in range(36,46):
+            original=TASKS[slot][0]
+            for a,b in ((0,1),(1,0),(1,1)):
+                data=inputs(original)
+                axes=(a,1-a,2+b,3-b)
+                data['legs']=[original[i] for i in axes]
+                data['boson_inverse']['indices']=[2+a,3-a,b,1-b]
+                i,legs=callback['project'](data)
+                self.assertEqual(i,slot)
+                j,ordered,back,sign=callback['ordering'](legs)
+                self.assertEqual((j,ordered),(slot,original))
+                self.assertEqual(tuple(legs[k] for k in back),original)
+                if original[2]!=original[3]:
+                    self.assertEqual(sign,(-1)**(a+b))
 
     def test_unresolved_poles(self):
-        for slot in (0,5,8,29,31,33,35):
-            for legs in TASKS[slot]:
-                if legs[0]!='G':
-                    continue
+        for group in TASKS:
+            for legs in group:
                 data=inputs(legs)
                 E,p=real.born(data,.4)
-                h=next(spins(legs))
-                B,_,(ew,qcd),_,_=variations(legs,500.,.4,h)
+                values=[variations(legs,500.,.4,h) for h in spins(legs)]
+                count=len({h[:2] for h in spins(legs)})
+                B=sum(x[0] for x in values)/count
+                ew=sum(x[2][0][1].real for x in values)/count
+                double=sum(x[2][1][0] for x in values)/count
+                single=sum(x[2][1][1].real for x in values)/count
                 self.assertGreater(B,0.)
-                vals=callback['projection']([B,0,0,0,0,qcd[1].real,0,0,0,qcd[0],0])
+                vals=callback['projection'](legs,(500.,.4),[B,0,0,0,0,single,0,0,0,double,0])
                 keys='born ew_single ew_finite qcd_single qcd_finite qcd_double'.split()
                 keys.extend('color12 color13 color14 color23 color24 color34'.split())
                 row=dict(zip(keys,vals))
                 self.assertEqual(sum(data['outgoing_charge_thirds']),0)
                 soft,_=real.massive_soft(data,list(real.weights(data,row,'A')),E,p)
-                self.assertLess(abs(soft+ew[1].real),1.e-10*B)
+                self.assertLess(abs(soft+ew),1.e-10*B)
                 ir,finite=subtraction.integrated(data,row,E,p,real)
-                self.assertLess(abs(ir+qcd[1].real),1.e-10*B)
+                self.assertLess(abs(ir+single),1.e-10*B)
                 self.assertTrue(math.isfinite(finite))
+                if data['final_gluon']:
+                    continue
                 # Stub matrix elements only to exercise all sampling axes.
                 mock=SimpleNamespace(sample_mg=lambda proj,P:np.full(len(P),B),
                                      weights=real.weights)

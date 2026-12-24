@@ -9,6 +9,7 @@ from quark_channels import channels
 from spacelike import routine, NEUTRAL
 import massive as fks
 import report
+import charge_soft
 
 NATIVE = runpy.run_path(str(NEUTRAL/'four-fks.py'))
 TASKS = list(channels())
@@ -68,6 +69,12 @@ class Request(report.Request):
                 raise ValueError('Missing radiation poles')
         if 'function soft_dot(' not in (folder/'SubProcesses/fks_singular.f').read_text():
             raise ValueError('Missing stable soft contractions')
+        if charge_soft.MARKER in (folder/'SubProcesses/fks_singular.f').read_text():
+            charge_soft.check_formula(folder)
+            def stable(root):
+                fks.ew_isr.stable_soft(root)
+                charge_soft.patch(root)
+            self.stable_soft = stable
         if local(folder,self.legs) not in (folder/'SubProcesses/BinothLHA.f').read_text():
             raise ValueError('Different local variations')
 
@@ -76,6 +83,8 @@ def run(args,tasks):
     req = Request(args.index,tasks)
     def install(folder):
         NATIVE['insert_shift'](folder,4,local(folder,req.legs))
+        charge_soft.check_formula(folder)
+        charge_soft.patch(folder)
     NATIVE['integrate'](args,req.command,install)
     return report.audit.audit(Path.cwd(),req)
 
