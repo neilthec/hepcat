@@ -81,9 +81,14 @@ void controls(const model& sm) {
     }
     // Distinct, massive lines. Check CP and the complete average even
     // when the two masses are far apart.
-    for (std::string f:{"M","t"}) {
+    for (std::string f:{"M","t","e"}) {
         const neutral_transfer p(sm,"e",f,in),cp(sm,"E",sm.antiparticle(f),in);
         auto a=p.evaluate(250000,.4L),b=cp.evaluate(250000,.4L);
+        if (f=="e") {
+            auto exchanged=p.evaluate(250000,-.4L);
+            require(difference(pack(a.born,a.ew),pack(exchanged.born,exchanged.ew),a.born)<1e-8L,
+                    "Identical lepton rate changes upon exchanging final particles");
+        }
         require(a.amplitudes.size()==16 && b.amplitudes.size()==16,"Wrong massive spin count");
         for (auto part:{&neutral_transfer_result::ew,&neutral_transfer_result::strong})
             require(difference(pack(a.born,a.*part),pack(b.born,b.*part),a.born)<1e-8L,
@@ -93,6 +98,10 @@ void controls(const model& sm) {
     try {neutral_transfer p(sm,"ne","nm",in);}
     catch(const std::invalid_argument&) {refused=true;}
     require(refused,"Massless charged partner was accepted");
+    refused=false;
+    try {neutral_transfer p(sm,"e","E",in);}
+    catch(const std::invalid_argument&) {refused=true;}
+    require(refused,"Incomplete Bhabha scattering without annihilation");
 }
 }
 

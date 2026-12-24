@@ -17,8 +17,10 @@ struct pairing {
     // assignment of the two outgoing spinors for identical fermions.
     bool reverse_second=false;
     bool swap_daughters=false;
-    // Physical elastic order for two distinct massive fermions.
-    bool antiparticle_beam=false;
+    // Unlike an exchange contribution to annihilation, these
+    // orderings have two physical elastic beams from the start.
+    enum class incident { pair, particle, antiparticle };
+    incident beam_order=incident::pair;
 
     pair_virtual_expression photons() const;
 

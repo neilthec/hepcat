@@ -106,7 +106,9 @@ struct samples {
         const auto in=model_ew_inputs(sm);
         const auto as=model_alpha_s(sm);
         const bool charged=group=="charged";
-        const auto mode=charged?quark_channel::charged:quark_channel::neutral;
+        const bool transfer=group=="transfer";
+        const auto mode=transfer?quark_channel::transfer:
+                        charged?quark_channel::charged:quark_channel::neutral;
 #ifdef CHECK_SPINAS_QUARK_PAIR
         quark_pair_project::process p(sm,b,f,in,mode);
 #else
@@ -115,7 +117,10 @@ struct samples {
         const auto m=p.masses();
         auto charge=[&](const string& x){return sm.particle(x).pdg%2?-1.L/3:2.L/3;};
         auto mate=[&](const string& x){return charged?(charge(x)>0?-1.L/3:2.L/3):charge(x);};
-        const std::array<R,4> q{charge(b),-mate(b),-charge(f),mate(f)};
+        auto particle=[&](const string& x){return sm.particle(x).name==x;};
+        auto signed_charge=[&](const string& x){return particle(x)?charge(x):-charge(x);};
+        std::array<R,4> q{charge(b),-mate(b),-charge(f),mate(f)};
+        if (transfer) q={signed_charge(b),signed_charge(f),-signed_charge(b),-signed_charge(f)};
         for (int E:{500,800}) for (int scale:{1,2}) {
             const R mu=scale*in.mz,s=E*E,z=angle(E);
 #ifdef CHECK_SPINAS_QUARK_PAIR
@@ -132,7 +137,13 @@ struct samples {
             const auto result=p.evaluate(s,z,mu);
 #endif
             events.emplace(point{b,f,E,scale},result);
-            const soft expected(m,q,s,z,in.alpha,as);
+            soft expected(m,q,s,z,in.alpha,as);
+            if (transfer) {
+                // Current endpoints carry the (13)(24) basis. The cusp
+                // phases follow the physical momenta before recoupling.
+                std::swap(expected.direct,expected.t);
+                if (particle(b)==particle(f)) std::swap(expected.t,expected.u);
+            }
             const R norm=std::sqrt(result.average.tree());
             all_spins([&](spin h) {
 #ifdef CHECK_SPINAS_QUARK_PAIR
@@ -234,6 +245,7 @@ int main(int argc,char** argv) try {
     rejected([&]{sew_pair_weak(sm,"u","c",{-1,1,-1,1});});
     rejected([&]{sew_pair_virtual(sm,"u","c",{-1,1,-1,1});});
     rejected([&]{sew_quark_pair(sm,"u","u",{-1,1,-1,1},quark_channel::charged);});
+    rejected([&]{sew_quark_pair(sm,"u","U",{-1,1,-1,1},quark_channel::transfer);});
     rejected([&]{sew_quark_pair(sm,"u","s",{-1,1,-1,1},quark_channel::charged);});
     rejected([&]{sew_quark_pair(sm,"e","m",{-1,1,-1,1});});
     rejected([&]{sew_quark_pair(sm,"u","c",{-1,0,-1,1});});
@@ -242,6 +254,36 @@ int main(int argc,char** argv) try {
         {"elastic",{"uu","dd","cc","ss","tt","bb"}},
         {"partners",{"ud","cs","tb"}},
         {"charged",{"uc","ut","cu","ct","tu","tc"}}};
+    if (selection=="transfer") {
+        std::ifstream input(dir+"/averaged.csv");
+        string row;
+        require(bool(std::getline(input,row)),"Missing transfer grid");
+        std::set<std::pair<string,string>> pairs;
+        while (std::getline(input,row)) {
+            std::replace(row.begin(),row.end(),',',' ');
+            std::istringstream r(row);
+            string b,f;
+            require(bool(r>>b>>f),"Invalid beam names");
+            pairs.emplace(b,f);
+        }
+        require(!pairs.empty(),"Empty transfer grid");
+        samples test{sm,"transfer",{}};
+        for (const auto& [b,f]:pairs) {
+            std::cout<<"Checking "<<b<<" "<<f<<std::endl;
+            test.sample(b,f);
+        }
+        test.check(dir+"/reference.csv",false,false,false);
+        test.check(dir+"/helicity.csv",true,false,false);
+        test.check(dir+"/averaged.csv",true,true,false);
+        std::cout<<"process\tstatus\tmax_scaled_error\tfixed_spin_count\taverage_count\tsigned_count\n";
+        for (auto pair:pairs) {
+            const auto& [b,f]=pair;
+            require(checks.at(pair)==std::array<unsigned,2>{64,4},"Incomplete transfer");
+            std::cout<<b<<" "<<f<<" -> "<<b<<" "<<f<<"\tcompared\t"<<std::setprecision(17)
+                     <<errors.at(pair)<<"\t64\t4\t384\n";
+        }
+        return 0;
+    }
     const bool inverse=selection=="inverse" || selection=="inverse-direct" || selection=="inverse-partners" || selection=="inverse-charged";
     require(quick || inverse || selection=="all" || groups.count(selection),"Unknown fixture group");
     for (const auto& [group,pairs]:groups) {

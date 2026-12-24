@@ -5,6 +5,7 @@
 #include "sm_gluon_coupling.hpp"
 #include "sm_gluon_cut.hpp"
 #include "sm_pair_ordered_spin.hpp"
+#include "sm_pair_partner_transfer.hpp"
 #include "sm_pair_dressing.hpp"
 #include "sm_pair_vertex_projection.hpp"
 #include "sm_pair_weak_vertex_kernel.hpp"
@@ -217,7 +218,8 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
                                       std::array<int,4> h,quark_channel channel) {
     const auto& f=sm.particle(beam);
     const auto& q=sm.particle(field);
-    if (sm.is_feynman() || sm.has_sewing_flags() || f.name!=beam || q.name!=field ||
+    const bool transfer=channel==quark_channel::transfer;
+    if (sm.is_feynman() || sm.has_sewing_flags() || (!transfer && (f.name!=beam || q.name!=field)) ||
         f.color!=3 || q.color!=3 || f.spin2!=1 || q.spin2!=1 || f.mass=="0" || q.mass=="0" ||
         (channel==quark_channel::charged && beam==field))
         throw std::invalid_argument("Expected two massive quark pairs with a unique charged assignment");
@@ -225,6 +227,8 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
     const quark_sewing solver(a,sm);
+    if (transfer && f.name==q.name && beam!=field)
+        throw std::invalid_argument("Use the annihilation channel for a quark and its antiparticle");
     const bool current=channel==quark_channel::charged;
     const auto pair=[&](const model_particle& p) {
         return current?charged::transition(sm,p):charged::quark_doublet{p,{}};
@@ -234,14 +238,29 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
         throw std::invalid_argument("Quark currents must transfer the same charge");
     const auto& g=first.partner;
     const auto& v=last.partner;
-    auto r=current?solver.direct(f,g,q,v,h):solver.neutral({sm,beam,field,h,true});
+    const pairing elastic{sm,f.name,q.name,h,true,true,field==q.name,false,
+                          beam==f.name?pairing::incident::particle:pairing::incident::antiparticle};
+    auto r=transfer?solver.neutral(elastic):
+           current?solver.direct(f,g,q,v,h):solver.neutral({sm,beam,field,h,true});
     if (!current && has_exchange_pairing(sm,f,q)) {
         const bool same=beam==field;
         // The charged transfer reads and verifies its own orientation.
         // Either member can be the incident particle in annihilation.
-        const auto x=same?solver.neutral({sm,beam,field,h,true,true}):solver.crossed(f,q,h);
+        const auto x=[&]() {
+            if (!transfer)
+                return same?solver.neutral({sm,beam,field,h,true,true}):solver.crossed(f,q,h);
+            if (same) {
+                auto other=elastic;
+                other.swap_daughters=true;
+                return solver.neutral(other);
+            }
+            const ordered_spin lines(elastic,a);
+            return project_partner_transfer(elastic,a,lines,[&](const auto& c) {
+                return solver.current(c);
+            });
+        }();
         // Change delta_31 delta_24 and T^a_31 T^a_24 to the same
-        // annihilation basis. The W transfer includes the exchange
+        // basis for this region. The W transfer includes the exchange
         // sign already. The neutral pairing needs a minus here.
         auto subtract=[&](color& y,color t) {
             const int sign=same?-1:1;
@@ -254,7 +273,10 @@ quark_pair_expression sew_quark_pair(const model& sm,const std::string& beam,con
         subtract(r.mixed,x.mixed);
         subtract(r.qcd,x.qcd);
     }
-    auto expr=[&](S x){return amp_expression(a,x.get(a),{f.mass,g.mass,q.mass,v.mass});};
+    auto expr=[&](S x){
+        if (transfer) return amp_expression(a,x.get(a),{f.mass,q.mass,f.mass,q.mass});
+        return amp_expression(a,x.get(a),{f.mass,g.mass,q.mass,v.mass});
+    };
     auto save=[&](color c){return quark_color<amp_expression>{expr(c.singlet),expr(c.octet)};};
     return {save(r.electroweak),save(r.strong),save(r.ew),save(r.mixed),save(r.qcd)};
 }

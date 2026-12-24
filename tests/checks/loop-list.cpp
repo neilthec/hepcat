@@ -66,7 +66,9 @@ int main(int argc, char** argv) try {
             labels{"Ne","e","t","B"}, "Conjugate charged current");
     constexpr auto requested = loop_order::initial_pair;
     reject([&] { construct_one_loop({"e","E"}, sm, requested); });
-    reject([&] { construct_one_loop({"m","e","M","E"}, sm, requested); });
+    require(construct_one_loop({"m","e","M","E"}, sm, requested).projections().front().incoming ==
+            labels{"e","m","E","M"}, "Elastic scattering must keep both incident particles");
+    reject([&] { construct_one_loop({"A","e","A","E"}, sm, requested); });
     reject([&] { construct_one_loop({"h","A","A","A"}, sm, requested); });
     const labels inverse{"M","m","e","E"};
     const auto selected = construct_one_loop(inverse, sm, requested);
@@ -80,6 +82,18 @@ int main(int argc, char** argv) try {
     reject([&] { process.symbolic(0, "LyLh"); });
     require(construct_one_loop({"s","S","b","B"}, sm).projections().at(0).with_spin("++--") ==
             "quarkpair.s.b.++--.qcd.8", "Color or beam changed with spin");
+    require(construct_one_loop({"ne","M","Ne","m"},sm,loop_order::initial_pair)
+                .projections().at(0).with_spin("-+-+")=="neutraltransfer.ne.M.-+-+.ew",
+            "Transfer helicities changed a species");
+    require(construct_one_loop({"u","S","U","s"},sm,loop_order::initial_pair)
+                .projections().at(0).with_spin("++--")=="quarktransfer.u.S.++--.qcd.8",
+            "Quark transfer helicities changed the color or the physical charge");
+    for (const auto& process : {labels{"u","d","U","D"},labels{"u","u","U","U"}}) {
+        const auto elastic=construct_one_loop(process,sm,requested);
+        require(elastic.projections().size()==6 &&
+                elastic.projections().back().key.find(".ew.8")!=std::string::npos,
+                "Missing crossed weak octet");
+    }
     std::set<std::string> groups;
     unsigned spin_count = 0, rates[5] = {};
     unsigned rows = 0, products = 0, samples = 0, extra = 0, exclusions = 0, exports = 0;

@@ -25,7 +25,7 @@ namespace hepcat::sm_loop {
 // column follows from hermiticity and the same two eigenvalues.
 // Color conservation then fixes T1.T4. Include the Born interference
 // between the two coupling orders before inserting these operators.
-inline std::array<long double,6> quark_color_products(const quark_pair_result& event) {
+inline std::array<long double,6> quark_color_products(const model& sm,const quark_pair_result& event) {
     long double ss=0,so=0,oo=0;
     for (const auto& h:event.amplitudes) {
         const auto s=h.electroweak.singlet+h.strong.singlet;
@@ -38,6 +38,15 @@ inline std::array<long double,6> quark_color_products(const quark_pair_result& e
     const auto c12=(-12*ss+oo/3)/36;
     const auto c13=(-4*so-7*oo/3)/36;
     const auto c14=( 4*so-2*oo/3)/36;
+    if (quark_pair_project::channel==quark_channel::transfer) {
+        // Rotate all six dipoles with the external endpoints, after
+        // crossing. Equal orientations put the two incident ends on
+        // opposite sides of the original singlet/octet contractions.
+        auto particle=[&](const std::string& x){return sm.particle(x).name==x;};
+        const bool like=particle(quark_pair_project::beam)==particle(quark_pair_project::field);
+        return like?std::array<long double,6>{c14,c12,c13,c13,c12,c14}:
+                    std::array<long double,6>{c13,c12,c14,c14,c12,c13};
+    }
     return {c12,c13,c14,c14,c13,c12};
 }
 #endif
@@ -74,7 +83,7 @@ inline host_virtual fermion_virtual(const hepcat::model& sm,long double roots,lo
     const auto& terms=result.average.virt;
     const auto& ew=terms[0];
     const auto strong=terms[1]+terms[2]+terms[3];
-    v.color=quark_color_products(result);
+    v.color=quark_color_products(sm,result);
 #elif defined(HC_NEUTRAL_TRANSFER)
     const auto& ew=result.ew;
     const auto& strong=result.strong;

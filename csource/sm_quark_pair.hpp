@@ -20,7 +20,9 @@ using quark_pair_expression=quark_pair_terms<amp_expression,amp_expression>;
 // doublet incident. For charged pairs give both particle labels,
 // either both upper members or both lower members. The model
 // determines the corresponding antiparticle labels.
-enum class quark_channel { neutral, charged };
+// For elastic transfer use the physical particle or antiparticle
+// names. The two color tensors follow the lines (13) and (24).
+enum class quark_channel { neutral, charged, transfer };
 quark_pair_expression sew_quark_pair(const model&,const std::string& beam,
                                      const std::string& field,std::array<int,4> helicities,
                                      quark_channel=quark_channel::neutral);

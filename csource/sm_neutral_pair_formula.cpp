@@ -49,9 +49,9 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
     const auto& nu=sm.particle(beam);
     const auto& f=sm.particle(field);
     if (sm.is_feynman() || sm.has_sewing_flags() ||
-        nu.spin2!=1 || nu.color!=1 || nu.name==f.name || f.spin2!=1 || f.mass=="0" ||
+        nu.spin2!=1 || nu.color!=1 || (nu.name==f.name && beam!=field) || f.spin2!=1 || f.mass=="0" ||
         (f.color!=1 && f.color!=3))
-        throw std::invalid_argument("Expected a lepton and a distinct massive fermion");
+        throw std::invalid_argument("Expected elastic fermions without an annihilation pairing");
     for (int j:h) if (j!=1 && j!=-1)
         throw std::invalid_argument("Expected twice-helicities +1 or -1");
     Algebra a(&sm.algebra());
@@ -60,7 +60,8 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
     const bool chiral=nu.mass=="0";
     if (chiral && (h[0]!=(beam==nu.name?-1:1) || h[2]!=h[0]))
         return {zero,zero,zero,zero,zero};
-    const pairing channel{sm,nu.name,f.name,h,true,true,field==f.name,false,beam!=nu.name};
+    const pairing channel{sm,nu.name,f.name,h,true,true,field==f.name,false,
+                          beam==nu.name?pairing::incident::particle:pairing::incident::antiparticle};
     const ordered_spin lines(channel,a);
     const auto& k=lines.k;
     const auto p=lines.spin.vertices();
@@ -78,6 +79,18 @@ neutral_transfer_expression sew_neutral_transfer(const model& sm,const std::stri
     const auto strong=f.color==3?expr(a.mul({dressing.get(a),validation_detail::import_expression(a,
         sew_open_line(sm,f.name,"Z",fermion_sector::qcd).loop_factor)})):zero;
     neutral_transfer_expression result{expr(b),expr(photon),expr(v),expr(a.add({v,photon})),strong};
+    if (beam==field) {
+        auto other=channel;
+        other.swap_daughters=true;
+        const auto w=other.weak();
+        const auto g=other.photons();
+        auto subtract=[&](Id direct,const amp_expression& exchanged) {
+            return a.add({direct,a.mul({a.integer(-1),validation_detail::import_expression(a,exchanged)})});
+        };
+        const Id ew=subtract(v,w.loop);
+        const Id em=subtract(photon,g.loop);
+        return {expr(subtract(b,w.born)),expr(em),expr(ew),expr(a.add({ew,em})),zero};
+    }
     if (has_exchange_pairing(sm,nu,f))
         return with_partner_transfer(sm,a,channel,lines,std::move(result));
     return result;

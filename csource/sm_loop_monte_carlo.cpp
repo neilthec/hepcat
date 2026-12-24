@@ -69,7 +69,7 @@ channel describe(const model& sm,const std::vector<std::string>& incoming, loop_
         if (family=="elastic") return {"elastic_pair",pair,physical,true};
         if (family=="neutraltransfer") return {"neutral_transfer",pair,physical,true};
         if (family=="exchangepair") return {"exchange_pair",pair,physical,true};
-        if (family=="quarkpair" || family=="quarkcurrent")
+        if (family=="quarkpair" || family=="quarkcurrent" || family=="quarktransfer")
             return {"quark_pair",pair,physical,true};
         if (family=="gluonquark") return {"gluon_quark",pair.substr(0,pair.size()-1),physical,true};
     }

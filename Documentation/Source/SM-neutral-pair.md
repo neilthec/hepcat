@@ -404,3 +404,11 @@ For the analytic expression call
 unpolarized rate averages over all four incoming spin assignments.
 The [independent MadFKS check](../../tests/SM-1-loop-inventory/scattering/charged-fks/README.md)
 has separate matrix elements and integration.
+
+For two identical charged leptons give the same beam name twice,
+for instance `e e E E` in the particle-list constructor. We exchange
+both outgoing wave functions, keeping their phases in the same frame,
+and subtract the second pairing before forming the interference.
+The exported rate divides the final phase space by $2!$ once.
+Opposite charges of the same flavor also admit annihilation. Use
+the [elastic pair](SM-elastic-pair.md) for that case.

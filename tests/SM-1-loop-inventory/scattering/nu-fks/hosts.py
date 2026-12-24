@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[4]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group()
+    group.add_argument('--paired',action='store_true',help='Use two quarks of the same doublet')
+    group.add_argument('--quarks',action='store_true',help='Use distinct quark beams from different doublets')
+    group.add_argument('--identical',action='store_true',help='Use identical charged lepton beams')
     group.add_argument('--charged',action='store_true',help='Use two distinct massive fermions')
     group.add_argument('--partners',action='store_true',help='Use the 12 reactions with charged exchange')
     reactions=list(channels())
@@ -27,6 +30,19 @@ def main():
     p.add_argument('--radiation-samples',type=int,default=32)
     p.add_argument('--seed',type=int)
     a=p.parse_args()
+    if a.quarks or a.paired:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'quark-fks'))
+        if a.paired:
+            from paired_channels import channels as quarks
+        else:
+            from quark_channels import channels as quarks
+        reactions=list(quarks())
+        if a.index>=len(reactions):
+            p.error('Quark transfer index out of range')
+    if a.identical:
+        reactions=[(a,)*4 for a in 'eEmMlL']
+        if a.index>=len(reactions):
+            p.error('Identical lepton index out of range')
     if a.charged:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'charged-fks'))
         from charged_channels import channels as massive
@@ -49,8 +65,13 @@ def main():
     with (a.project/'process.tsv').open() as stream:
         rows=list(csv.DictReader(stream,delimiter='\t'))
     expected={'ew','qcd'} if data['real_gluon'] else {'ew'}
-    if (data['provider']!='neutral_transfer' or data['legs']!=list(reactions[a.index])
-            or {r['selector'].split('.')[-1] for r in rows}!=expected
+    provider='quark_pair' if a.quarks or a.paired else 'neutral_transfer'
+    if a.quarks or a.paired:
+        expected={'qcd.8','qcd.1','mixed.1','mixed.8','ew.1'}
+        if a.paired:
+            expected.add('ew.8')
+    if (data['provider']!=provider or data['legs']!=list(reactions[a.index])
+            or {r['selector'].split('.',4)[-1] for r in rows}!=expected
             or any(r['canonical_all_incoming'].split()!=incoming for r in rows)):
         raise ValueError('Wrong transfer, charge assignment or corrections')
     seed=a.seed if a.seed is not None else 19131+a.index

@@ -188,3 +188,46 @@ sets and the native smoke test replays one neutral process.
 ctest --test-dir tests/results/build -R '^sm_quark_' --output-on-failure
 tests/results/build/test_sm_quark_pair models tests/checks partners
 ~~~
+
+## Elastic beams from different doublets
+
+For $u\bar s\to u\bar s$ use the incoming labels `u S U s`.
+As in the annihilation example, set `b` to the build directory.
+
+~~~sh
+out=tests/results/u-S-elastic
+"$b/hepcat-loop" models u S U s --require-crossing --list --spinas "$out"
+python3 "$out/run_hosts.py" --models models --build "$b" --spinas "$SP" \
+  --calchep "$CH" --madgraph "$MG" --roots 500 --cut .8 --radiation-fraction .04
+~~~
+
+The helicity order is that of the two incident quarks or antiquarks
+followed by their corresponding outgoing particles. A C++ example is
+
+~~~cpp
+auto a=sew_quark_pair(sm,"u","S",{-1,1,-1,1},quark_channel::transfer);
+auto mixed_singlet=a.mixed.singlet.latex_compact();
+auto mixed_octet=a.mixed.octet.mathematica();
+~~~
+
+The color tensors connect legs 1 and 3 and legs 2 and 4.
+The two squared norms are still 9 and 2. For the integrated
+subtraction the soft correlations must also follow the crossed
+lines. In particular, the singlet is now diagonal under the pair
+operator on legs 1 and 3. For a quark and an antiquark the
+charge flow on the second line is reversed relative to the case
+of two quarks. Both the symbolic and numerical calculations use
+the same orientation. For weak partners
+HEPCAT exchanges the rows, inserts the charged current and brings
+both color components back to the original basis. For equal charges
+of the same flavor it exchanges the outgoing spinors and subtracts
+this second neutral pairing. The new basis coefficients are
+$(S/3+4O/9,2S-O/3)$ for an exchanged singlet and octet $(S,O)$.
+The signed sum precedes the interference at each order. The
+two-particle symmetry factor belongs in the integration.
+
+Use `u d U D` for an up and a down quark, or `u u U U` for
+two up quarks. The first two labels again specify the beams with
+`--require-crossing`. For a quark and its antiparticle of the same
+flavor select the annihilation calculation, which includes the
+neutral exchange.

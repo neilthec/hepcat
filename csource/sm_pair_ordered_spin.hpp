@@ -16,7 +16,7 @@ struct ordered_spin {
                        [&](Id i){return S(a,i);},x.isolate)),
          spin(k,S(a,a.atom("LoopCosTheta")),x.helicity) {
         if (!x.exchange_rows) return;
-        if (x.isolate && x.beam!=x.field && x.sm.particle(x.field).mass!="0") {
+        if (x.isolate && x.beam_order!=pairing::incident::pair) {
             neutral_transfer(x);
             return;
         }
@@ -72,7 +72,7 @@ private:
         const typename virtual_spin<S>::matrix q{e+K*z,2*K*c*d,2*K*c*d,e-K*z};
         const auto total=spin.L;
         spin.L=spin.p-q;
-        const bool anti=chiral?h[0]>0:x.antiparticle_beam;
+        const bool anti=x.beam_order==pairing::incident::antiparticle;
         if (anti) {
             auto g=[&](int j){return j>0?pair{w,-n/w}:pair{n/w,-w};};
             spin.initial={n,g(h[0]),g(h[2]),h[0]>0?pair{0,1}:pair{-1,0},
@@ -102,7 +102,26 @@ private:
         if (anti) spin.p=S(-1)*q;
         spin.reverse_second=x.reverse_second!=anti;
         spin.incident_s=s;
-        k.s=-2*K*K*(1-z);
+        if (x.swap_daughters) {
+            // Exchange both outgoing wave functions, retaining their
+            // phases in the original frame. The two incoming spinors
+            // and their angle convention are unchanged.
+            if (x.beam!=x.field || anti==x.reverse_second)
+                throw std::invalid_argument("Expected identical elastic fermions");
+            if (anti) {
+                std::swap(spin.initial.right,spin.final.right);
+                std::swap(spin.initial.col,spin.final.col);
+                std::swap(spin.p,spin.P);
+                spin.L=spin.p-spin.P+spin.L;
+            } else {
+                std::swap(spin.initial.left,spin.final.left);
+                std::swap(spin.initial.row,spin.final.row);
+                spin.L=spin.p-spin.Q;
+                spin.Q=q;
+            }
+            spin.z=-spin.z;
+        }
+        k.s=-2*K*K*(1-spin.z);
     }
     ordered_spin& operator=(const ordered_spin&)=delete;
 };

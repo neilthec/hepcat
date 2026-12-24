@@ -74,8 +74,12 @@ The inverse calculation uses the muon mass on the incident legs and
 constructs the corresponding spin projections, flux and radiation.
 For two charged quark currents, the same option selects the direction
 of the charge transfer. For example, `d U S c` selects `d U -> s C`.
-A mixed incident pair such as `m e` needs different kernels. The guard
-rejects that choice for this family. See the
+For elastic scattering of two leptons or a lepton and a quark,
+`--require-crossing` selects the [physical transfer](SM-neutral-pair.md).
+For example, `m e M E` gives `e m -> e m`. With distinct quark
+doublets, `u S U s` gives `u S -> u S` with the
+[singlet and octet projections](SM-quark-pair.md) on the two
+scattered lines. See also the
 [inverse comparisons](../../tests/SM-1-loop-inventory/scattering/inverse.md).
 
 The C++ equivalent is

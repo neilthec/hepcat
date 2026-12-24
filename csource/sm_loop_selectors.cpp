@@ -286,11 +286,17 @@ struct family {
         if (a != b && a->color == b->color && b->mass != "0" &&
             (beams == labels{b->name, b->antiname} || beams == labels{b->antiname, b->name}))
             std::swap(a,b);
-        if (a!=b && a->color==1 && b->mass!="0" && beams.size()==2) {
+        if (b->mass!="0" && beams.size()==2 && (a!=b || beams[0]==beams[1])) {
             const bool first=sm.particle(beams.front()).name==a->name;
             const auto& n=beams[first?0:1];
             const auto& f=beams[first?1:0];
             if (sm.particle(n).name==a->name && sm.particle(f).name==b->name) {
+                if (a->color==3) {
+                    const auto base="quarktransfer."+n+"."+f+".-+-+.";
+                    labels others{base+"qcd.1",base+"mixed.1",base+"mixed.8",base+"ew.1"};
+                    if (up(*a).name==up(*b).name) others.push_back(base+"ew.8");
+                    return {{n,f,sm.antiparticle(n),sm.antiparticle(f)},{base+"qcd.8"},others};
+                }
                 const auto sign=n==a->name?"-":"+";
                 const auto base="neutraltransfer."+n+"."+f+"."+sign+"-"+sign+"-.";
                 return {{n,f,sm.antiparticle(n),sm.antiparticle(f)},{base+"ew"},

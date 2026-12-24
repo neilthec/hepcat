@@ -49,11 +49,12 @@ struct quark_pair::data {
         const auto values=symbolic::bindings(sm,in,alpha_s);
         const auto u=values.at(sm.particle(beam).mass),v=values.at(sm.particle(field).mass);
         auto second=[&](const std::string& name,R value) {
-            if (channel==quark_channel::neutral) return value;
+            if (channel!=quark_channel::charged) return value;
             const auto& q=pair_detail::charged::transition(sm,sm.particle(name)).partner;
             return values.at(q.mass);
         };
-        m={u,second(beam,u),v,second(field,v)};
+        if (channel==quark_channel::transfer) m={u,v,u,v};
+        else m={u,second(beam,u),v,second(field,v)};
         for (auto x:m) if (!(x>0 && std::isfinite(x)))
             throw std::invalid_argument("Expected positive finite quark masses");
         f.reserve(16);
