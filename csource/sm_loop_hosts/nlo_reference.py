@@ -101,7 +101,10 @@ def run(args, data, out, seed):
     with tempfile.TemporaryDirectory(prefix='virtual-', dir=out.parent) as tmp:
         virtual = Path(tmp)/'reference'
         provider = data['provider']
-        if provider in ('boson_pair', 'charged_boson', 'gluon_quark'):
+        if provider == 'neutral_transfer':
+            script = CHECKS.parent/'SM-1-loop-inventory/scattering/nu-transfer/virtual.py'
+            options = [*mg, '--inputs', inputs]
+        elif provider in ('boson_pair', 'charged_boson', 'gluon_quark'):
             kind = 'gluon' if provider == 'gluon_quark' else 'boson'
             script = CHECKS/f'sm-{kind}-madloop-mc.py'
             source = data.get('boson_inverse',{}).get('source',data['legs'])

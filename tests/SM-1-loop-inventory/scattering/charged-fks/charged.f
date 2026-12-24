@@ -6,7 +6,7 @@ c     directions are independent of the direction along each open line.
       real*16 r(0:3),s,t,ea,eb,k,co,sn,born,tree,total(2),v(2)
       real*16 a(2,2),b(2,2),c(2,2),d(2,2),fa(2,2),fb(2,2)
       integer i,j,h,l
-@INPUTS@
+@DECLARATIONS@@INPUTS@
       r=real(p(:,1),16)+real(p(:,2),16)
       s=r(0)**2-sum(r(1:3)**2)
       r=real(p(:,1),16)-real(p(:,3),16)
@@ -34,7 +34,7 @@ c     directions are independent of the direction along each open line.
           d=spin(l,sb,-sn,co,eb,mb)
           call exchange(merge(c,a,sa.gt.0),merge(a,c,sa.gt.0),
      &                  merge(d,b,sb.gt.0),merge(b,d,sb.gt.0))
-          tree=tree+born**2
+@EXCHANGE@          tree=tree+born**2
           total=total+2*born*v
          enddo
         enddo
@@ -42,8 +42,8 @@ c     directions are independent of the direction along each open line.
       enddo
 c     Color multiplicity of the outgoing quark cancels the incoming one.
       total(1)=total(1)+total(2)*log(real(mu2,16)/mz2)
-      bt=real(tree/4,8)
-      ct=real(total/4,8)
+      bt=real(tree/@DIVISOR@,8)
+      ct=real(total/@DIVISOR@,8)
       contains
       function spin(helicity,sg,cs,ss,e,m)
       integer helicity,sg

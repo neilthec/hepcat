@@ -7,10 +7,12 @@ sys.path.insert(0,str(HERE.parent))
 from inclusive_ct import line, terms
 
 
-def shift(beam, field, order):
+def shift(beam, field, order, *, identical=False):
     a,b = beam.lower(), field.lower()
-    if a not in ('e','m','l') or b not in tuple('emludcstb') or a==b:
-        raise ValueError('Expected distinct charged fermions and a lepton beam')
+    if a not in ('e','m','l') or b not in tuple('emludcstb'):
+        raise ValueError('Expected charged fermions and a lepton beam')
+    if (a==b)!=identical or (identical and beam!=field):
+        raise ValueError('Select identical exchange only for same-charge identical leptons')
     if order not in ('QED','QCD') or (order=='QCD' and b in 'eml'):
         raise ValueError('Unexpected correction order')
     ma,qa,az,(la,ra),da,_ = terms.external_data(a,'ew','physical')
@@ -32,4 +34,8 @@ def shift(beam, field, order):
     for name,x in dict(la=la,ra=ra,lb=lb,rb=rb,common=common,
                        de=de,ds2=ds2,dz=dz,dh=dh,dt=dt,pref=pref).items():
         constants.append(line(name+'(2)',(x.finite,x.uv+x.ir)))
-    return (HERE/'charged.f').read_text().replace('@INPUTS@','\n'.join(constants))
+    declaration = '      real*16 direct,variation(2),transfer\n' if identical else ''
+    extra = (HERE/'exchange.f').read_text() if identical else ''
+    return ((HERE/'charged.f').read_text().replace('@INPUTS@','\n'.join(constants))
+            .replace('@DECLARATIONS@',declaration).replace('@EXCHANGE@',extra)
+            .replace('@DIVISOR@','8' if identical else '4'))

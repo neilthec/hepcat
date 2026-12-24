@@ -67,6 +67,7 @@ class ChargedElastic(unittest.TestCase):
             calls.append(f"       call {label}(p,3d0,bt,ct)\n       print *,bt,ct\n")
             inputs = decl+f'      integer, parameter::sa={a},sb={b}'
             src = (HERE/'charged.f').read_text().replace('@INPUTS@',inputs)
+            src = src.replace('@DECLARATIONS@','').replace('@EXCHANGE@','').replace('@DIVISOR@','4')
             routines.append(src.replace('os_ew_shift',label).replace('*16','*8').replace('_16','_8'))
         text = main+''.join(calls)+'      enddo\n      end\n'+''.join(routines)
         rows,expected = [],[]

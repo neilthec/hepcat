@@ -344,6 +344,47 @@ crossing is in `native/source-virtual.csv`. This comparison shares the
 two-body crossing assumption. A [separate MadFKS driver](../../tests/SM-1-loop-inventory/scattering/annihilation.md)
 generates the inverse physical process directly.
 
+### Elastic neutrino scattering
+
+For $\nu_e\mu^+\to\nu_e\mu^+$ keep the neutrino first in both
+the initial and final state. The constructor arguments use the
+all-ingoing labels. From the repository root run
+
+~~~sh
+b="$PWD/tests/results/sm-ir"
+d="$PWD/tests/results/neutrino-muon"
+"$b/hepcat-loop" models ne M Ne m --require-crossing --list --spinas "$d"
+python3 -B "$d/run_hosts.py" --build "$b" --models models --spinas "$SPINAS" \
+    --calchep "$CH" --madgraph "$MG" --native-ufo "$UFO" \
+    --points 64 --iterations 3 --seed 7813 --radiation-samples 16 \
+    --reference-points 32 --reference-samples 256
+~~~
+
+This is a small integration check. Increase the statistics to measure
+a rate. `--reference-points` sets the even number of independent
+MadLoop angles. `--reference-samples` sets the number of real MadGraph
+events per angle. Use `--reference-seed` and `--reference-real-seed`
+to vary the two draws. The comparison uses the model-1 masses, couplings
+and scale with zero widths and the same energy veto and angular cut
+for all three surveys. The reference stratifies the inverse transfer
+$1/(M^2-t)$ with $M=M_Z$ for neutrino beams and $M=0$ for charged
+beams. With identical fermions the two half intervals resolve the
+forward and backward enhancements separately. The Jacobian enters
+only the integral, leaving each fixed-angle test unchanged.
+
+The [virtual reference](../../tests/SM-1-loop-inventory/scattering/nu-transfer/)
+regenerates the requested crossing with a single physical neutrino
+helicity. The charged partner has an additional charged-current
+contribution. For [two massive lines](../../tests/SM-1-loop-inventory/scattering/charged-transfer/)
+use the same flags and put the charged lepton first. For a quark or
+antiquark the color correlation joins
+legs 2 and 4. The QCD and electroweak virtual terms share one Born
+contribution. `integration/native/points.tsv` records the checks of
+the SPINAS callback at the virtual and real points. This independent
+matrix-element test uses the veto subtraction. The separate
+[MadFKS runs](../../tests/SM-1-loop-inventory/scattering/nu-fks/)
+also test the integration and subtraction independently.
+
 ### Checking transfers after radiation
 
 With zero widths a cut on the two-body angle does not by itself exclude

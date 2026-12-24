@@ -301,13 +301,19 @@ def integrate(data,rows,work,samples,seed,output):
     if data['legs'][2]==data['legs'][3]:
         phase/=2
     results=[]
+    maps={row.get('angle_map','') for row in rows}
+    if maps!={''}:
+        import sm_transfer_sampling as transfer
+        if maps!={transfer.NAME}:
+            raise ValueError('Unknown or inconsistent reference angular sampling')
     with (output/'integrand.csv').open('x') as stream:
         writer=csv.writer(stream,lineterminator='\n')
         writer.writerow('cosine born virtual pole soft integrated_pole remainder weight'.split())
         for i,row in enumerate(rows):
             z=float(row['cosine'])
+            x,jacobian=(transfer.measure(data,z) if row.get('angle_map') else ((1+z/cut)/2,1.))
             if not (math.isclose(float(row['energy']),q) and math.isclose(float(row['mu']),data['model']['scale'])
-                    and (i//2)<=len(rows)*(1+z/cut)/4<(i//2)+1):
+                    and (i//2)<=len(rows)*x/2<(i//2)+1):
                 raise ValueError('Mismatched scale, energy or angular stratum')
             E,p=born(data,z)
             tree=float(row['born'])
@@ -322,7 +328,7 @@ def integrate(data,rows,work,samples,seed,output):
                 hard+=remainder(data,pairs,E,p,folder,rng,samples)
             if abs(single+pole)>1e-7*tree:
                 raise ValueError('Reference pole cancellation failed at '+str(z))
-            value=tree+virt+finite+hard
+            value=jacobian*(tree+virt+finite+hard)
             writer.writerow([z,tree,virt,pole,finite,single,hard,value])
             results.append(value*phase)
             stream.flush()
