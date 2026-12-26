@@ -67,6 +67,10 @@ class model {
     // Return the stored factor times expression, with legs numbered in process order.
     // An absent row gives the zero amplitude for these external particles. An ambiguous table or a Feynman model is an error.
     amp_expression retrieve_amplitude(const std::vector<std::string>& process) const;
+    // Append a complete lower amplitude in its original external slot order.
+    // The returned table shares the source and does not change it.
+    model with_factorization_amplitude(const std::vector<std::string>& legs,
+                                       const amp_expression& complete) const;
     // Audit the displayed pole locations against the lower amplitudes in this model.
     std::vector<std::string> nonphysical_denominators(const std::vector<std::string>& particles,
                                                      const amp_expression& candidate) const;

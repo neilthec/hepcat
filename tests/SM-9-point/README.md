@@ -34,7 +34,7 @@ work="$root/tests/results/sm-nine"
 workers=1
 cmake -S "$src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$work/build" --parallel "$workers"
-(cd "$work/build" && ctest -R "^zero_color_factor$" --output-on-failure)
+(cd "$work/build" && ctest -R "^(zero_color_factor|ordered_fermion_factor)$" --output-on-failure)
 driver="$work/build/hepcat-sm-nine-point"
 residues="$work/build/hepcat-sm-nine-residues"
 python3 -B "$src/sample_check.py"
@@ -51,6 +51,10 @@ MadGraph. These probes do not count toward the study. The color regression
 checks that a lower amplitude calculated to be exactly zero contributes zero
 even when several color tensors are possible. A missing lower amplitude
 remains unavailable, and an ambiguous nonzero color factor still fails.
+The fermion regression sews a pair of identical neutrinos and the conjugate
+case. It checks that storing and retrieving each complete lower amplitude
+preserves its signed expression. The residue check uses the same
+`with_factorization_amplitude` operation to retain the original leg order.
 
 ## Reproduce one family
 

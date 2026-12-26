@@ -140,9 +140,7 @@ bool check(const fs::path& dir, const fs::path& frozen, unsigned state, const ge
         std::size_t trees = 0;
         const auto sub = generation::sew_matched_trees(blocks, parent, trees);
         if (!trees) throw std::runtime_error("No trees for required factor " + join(parent));
-        const auto size = lower.vertices().size();
-        lower = add_local_remainder(lower, parent, sub);
-        if (lower.vertices().size() != size + 1) throw std::runtime_error("Duplicate lower amplitude");
+        lower = lower.with_factorization_amplitude(parent, sub);
         const auto& root = lower.algebra().node(lower.vertices().back().expression);
         const bool zero = !root.compound && root.head == "0";
         if (zero) zeros.insert(parent);

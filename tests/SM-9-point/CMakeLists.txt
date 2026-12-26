@@ -14,3 +14,7 @@ add_executable(hepcat-sm-nine-zero-color zero-color.cpp)
 target_link_libraries(hepcat-sm-nine-zero-color PRIVATE hepcat_reduce)
 add_test(NAME zero_color_factor COMMAND hepcat-sm-nine-zero-color
          "${CMAKE_CURRENT_SOURCE_DIR}/../../models")
+add_executable(hepcat-sm-nine-ordered-factor ordered-factor.cpp)
+target_link_libraries(hepcat-sm-nine-ordered-factor PRIVATE hepcat_reduce)
+add_test(NAME ordered_fermion_factor COMMAND hepcat-sm-nine-ordered-factor
+         "${CMAKE_CURRENT_SOURCE_DIR}/../../models")

@@ -547,6 +547,28 @@ std::string model::antiparticle(const std::string& name) const {
     const auto& p = particle(name);
     return p.name == name ? p.antiname : p.name;
 }
+model model::with_factorization_amplitude(const std::vector<std::string>& legs,
+                                           const amp_expression& complete) const {
+    if (is_feynman() || legs.size() < 4 || legs.size() != complete.particle_count())
+        throw std::invalid_argument("Expected a complete higher-point amplitude with one mass per leg");
+    for (const auto& row : vertices())
+        if (row.legs.size() == legs.size() && std::is_permutation(legs.begin(), legs.end(), row.legs.begin()))
+            throw std::invalid_argument("A factorization amplitude already exists for these particles");
+
+    auto table = std::make_shared<model::data>(data_);
+    auto& arena = table->arena;
+    const auto masses = complete.import_masses(arena);
+    for (std::size_t i = 0; i < legs.size(); ++i)
+        if (masses.at(i) != arena.parse(particle(legs[i]).mass))
+            throw std::invalid_argument("Factorization amplitude mass mismatch at leg " + std::to_string(i + 1));
+
+    // The external slots already include identical-fermion antisymmetry.
+    // Only a fitted contact needs to undo the diagram's vertex placement.
+    table->vertices.push_back({legs, arena.integer(1), complete.import_into(arena)});
+    table->maximum_multiplicity = std::max(table->maximum_multiplicity, legs.size());
+    return model(std::move(table));
+}
+
 model add_local_remainder(const model& source, const std::vector<std::string>& legs, const amp_expression& local) {
     auto data = std::make_shared<model::data>(source.data_);
     auto& a = data->arena;

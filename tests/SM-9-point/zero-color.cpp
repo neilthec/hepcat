@@ -14,7 +14,7 @@ int main(int argc, char** argv) try {
     const std::vector<std::string> lower{"G.+", "G.+", "G.+", "G.-"};
     const std::vector<std::string> legs{"G.+", "G.+", "G.+", "u", "U"};
     auto with_factor = [&](const char* value) {
-        return add_local_remainder(elementary, lower, amp_expression(value, {"0", "0", "0", "0"}));
+        return elementary.with_factorization_amplitude(lower, amp_expression(value, {"0", "0", "0", "0"}));
     };
     const auto zero = with_factor("0");
     if (generation::channel_plans(zero, legs).size() != 1 ||

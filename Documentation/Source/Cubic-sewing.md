@@ -24,6 +24,22 @@ shared across copies of the model. To inspect it explicitly, call
 quartic vertices. In QED, model 3 contains the two photon helicity entries
 and needs no quartic vertex.
 
+## Checking residues with freshly sewn factors
+
+Save the amplitude to be tested first. Start the check with the cubic rows
+alone, for example `hepcat::model lower("models", 1, "SM", 3);`. For each
+missing factor, sew the complete lower amplitude in the order given by
+`legs` and use `lower = lower.with_factorization_amplitude(legs, factor);`.
+The returned table keeps the original labels and checks the external masses.
+It rejects duplicate particle lists, including permutations. A zero factor
+can be supplied explicitly.
+
+The order matters even when two legs have identical names. Interchanging
+two identical neutrinos reverses the sign of the amplitude. The channel
+builder accounts for the permutation when it joins the two factors.
+The [nine-point check](../../tests/SM-9-point/check-residues.cpp) uses
+these tables only after construction and leaves the model files untouched.
+
 ## What determines the local term?
 
 Take two real scalar couplings to the same massive conjugate vector pair.
