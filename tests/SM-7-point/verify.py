@@ -25,7 +25,7 @@ legacy_four_point = seed_catalog["LEGACY_FOUR_POINT_INPUTS"]
 
 def members(legs, *, leg_count=7):
     """The driver numbers the first vector with the low bit. Join by signs."""
-    if leg_count not in (7, 8) or len(legs) != leg_count:
+    if leg_count not in (7, 8, 9) or len(legs) != leg_count:
         raise ValueError(f"Expected {leg_count} all-incoming particle names")
     if any(name.endswith((".+", ".-")) for name in legs):
         raise ValueError("Give the whole family with unlabeled photons and gluons")
@@ -228,6 +228,8 @@ def verify(signed: list[Path], mg: Path, legs: list[str], points: int, seed: int
     # A new run reads only model 1. Archive both paired workflows
     # separately and require identical signed and MadGraph manifests.
     schema = inputs["schema"]
+    if leg_count == 9 and schema != 3:
+        raise ValueError("Nine-point checks require elementary sewing inputs")
     if schema == 3:
         primary = [r["legs"] for r in rows["amps1.mdl"]]
         cubics = [tuple(sorted(p)) for p in primary if len(p) == 3]

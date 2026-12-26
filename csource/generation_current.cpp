@@ -253,6 +253,10 @@ Id relabel_color(Algebra& a, const model& m, const term& t, std::size_t vi, Id e
 Id vertex_color(Algebra& a, const model& m, const term& t, std::size_t vi, const std::vector<std::string>& p) {
     const auto& v = t.vertices.at(vi);
     const auto& row = m.vertices().at(v.row);
+    // A calculated zero has no color tensor to infer. Keep the intermediate
+    // state in the channel inventory, including when a different state on
+    // the same pole contributes. Missing amplitudes are handled separately.
+    if (row.expression == a.integer(0) || row.factor == a.integer(0)) return a.integer(0);
     if (std::all_of(row.legs.begin(), row.legs.end(),
                     [&](const auto& name) { return m.particle(name).color == 1; }))
         return a.integer(1);
