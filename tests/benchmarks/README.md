@@ -621,7 +621,9 @@ relative tolerance is 1e-7 with zero absolute tolerance.
 `JampSplit` controls the internal MadGraph reference build. Omit it for
 automatic selection. At eight or nine legs, a single color sum with at least
 4096 terms and coefficients of +1 or -1 qualifies even with external quarks.
-At ten or more legs all sums qualify. When supported, the helper asks
+With at least 32,768 terms across color sums, the memory cost of optimizing
+the sums together can dominate the build. These sums qualify regardless of
+their coefficients. At ten or more legs all sums qualify. When supported, the helper asks
 MadGraph's `get_JAMP_lines` to write groups of 128 terms and disables color
 reoptimization for the selected sums. This keeps the native diagrams,
 coefficients and helicity states. Set `JampSplit` to zero or null to leave

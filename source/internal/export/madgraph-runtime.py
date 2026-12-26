@@ -744,17 +744,26 @@ def bounded_jamp(self, *args, **kwargs):
     if not minimum:
         return original(*bound.args, **bound.kwargs)
 
-    # Only ordinary signed, single-color sums qualify. Leave smaller sums,
-    # nontrivial color weights and unknown exporter interfaces untouched.
     rows = bound.arguments.get("col_amps")
     if hasattr(rows, "get_color_amplitudes"):
         rows = rows.get_color_amplitudes()
     options = getattr(self, "cmd_options", None)
-    if (not isinstance(options, dict) or not isinstance(rows, list) or len(rows) != 1
-            or not isinstance(rows[0], list) or len(rows[0]) < minimum
-            or any(not isinstance(term, (tuple, list)) or len(term) != 2
-                   or term[0] not in ((1, 1, False, 0), (-1, 1, False, 0))
-                   for term in rows[0])):
+    if (not isinstance(options, dict) or not isinstance(rows, list)
+            or not all(isinstance(row, list) for row in rows)):
+        return original(self, *args, **kwargs)
+    # A long signed sum is expensive to compile. Independently, the native
+    # color optimizer can exhaust memory while searching across many rows.
+    # Let MadGraph emit the original rows in blocks in either case. It still
+    # handles every color coefficient, including fractions and phases.
+    terms = sum(map(len, rows))
+    if terms < minimum or any(
+            not isinstance(term, (tuple, list)) or len(term) != 2
+            or not isinstance(term[0], (tuple, list)) or len(term[0]) != 4
+            for row in rows for term in row):
+        return original(self, *args, **kwargs)
+    if terms < 32768 and (len(rows) != 1 or any(
+            weight not in ((1, 1, False, 0), (-1, 1, False, 0))
+            for weight, _ in rows[0])):
         return original(self, *args, **kwargs)
     # The native color optimizer would merge the partial sums again.
     # Scope the option to this call, even if export raises an exception.
@@ -764,7 +773,7 @@ def bounded_jamp(self, *args, **kwargs):
     finally:
         self.cmd_options = options
     with Path(__file__).with_suffix(".terms").open("a") as receipt:
-        print(len(rows[0]), file=receipt)
+        print(terms, file=receipt)
     return result
 
 export_v4.ProcessExporterFortran.get_JAMP_lines = bounded_jamp
