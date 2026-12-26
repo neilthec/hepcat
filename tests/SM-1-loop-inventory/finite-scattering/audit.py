@@ -97,6 +97,11 @@ def pull(a,b):
     return (x-y)/math.hypot(dx,dy)
 
 
+def resolved_native_rate(rate, fine):
+    """A large Monte Carlo error can hide even an order-of-magnitude discrepancy."""
+    return math.isfinite(fine) and 0 < rate[1] < abs(fine)
+
+
 def check(path, i, label):
     a,b,c,d = legs = label.split()
     reaction = f"{a} {b} -> {c} {d}"
@@ -196,7 +201,8 @@ def check(path, i, label):
             if complete(ml):
                 result[key+"_vs_ml"] = pull(r,(fine,0.))
             comparisons = ("ch_vs_"+key, "me_vs_"+key, key+"_vs_ml")
-            if max(abs(result.get(k,0.)) for k in comparisons)>4:
+            if ((complete(ml) and not resolved_native_rate(r,fine)) or
+                    max(abs(result.get(k,0.)) for k in comparisons)>4):
                 status.append(key.upper()+"_REVIEW")
     result["status"] = ",".join(status) if status else ("ZERO_CHECK" if zero else "PASS")
     return result,point_rows

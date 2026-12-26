@@ -75,14 +75,14 @@ def host(args):
     folder = project/"integration"
     command = [sys.executable, "-B", "-u", project/"run_hosts.py", "--build", args.build,
                "--models", ROOT/"models", "--spinas", args.spinas, "--physical-order", *key,
-               "--roots", str(ENERGY), "--cut", str(LIMIT), "--points", "40", "--iterations", "3",
+               "--roots", str(ENERGY), "--cut", str(LIMIT), "--points", str(args.points), "--iterations", str(args.iterations),
                "--seed", str(6841+REGIONS.index(key))]
     if args.points_only:
         command.append("--build-only")
     else:
         command.extend(["--calchep",args.calchep,"--madgraph",args.madgraph])
         if args.ufo and weight(key)=="loop squared":
-            command.extend(["--native-ufo", args.ufo])
+            command.extend(["--native-ufo", args.ufo, "--precision", args.precision])
     run = subprocess.run(command)
     for name in ("inputs.json", "rates.tsv", "native/inputs.json", "native/rates.tsv",
                  "native/madloop_status.tsv", "native/comparison.tsv"):
@@ -108,7 +108,16 @@ def main():
     p.add_argument("--points-only",action="store_true",help="Probe the public callback without MC")
     for key in ("build", "ufo", "spinas", "calchep", "madgraph"):
         p.add_argument("--"+key, type=Path)
+    p.add_argument("--points", type=int, default=40)
+    p.add_argument("--iterations", type=int, default=3)
+    p.add_argument("--precision", choices=("auto", "double", "quadruple"), default="auto",
+                   help="MadLoop precision for the independent loop-induced survey")
     args = p.parse_args()
+    if args.points < 10 or args.iterations < 3:
+        p.error("Supply at least ten proposals and three iterations")
+    if args.precision != "auto" and (args.mode != "host" or args.points_only or
+                                      not args.ufo or weight(args.process) != "loop squared"):
+        p.error("The precision choice requires a native loop-induced survey")
     if any(Path.cwd().iterdir()):
         p.error("Run from an empty, disposable work directory")
     if args.mode=="host":

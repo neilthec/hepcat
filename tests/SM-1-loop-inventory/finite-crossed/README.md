@@ -458,6 +458,14 @@ Keep the computation at the same precision when testing input rounding.
 
 ## Inverse survey checks at higher statistics
 
+The host runs in `inverse.py` and `neutral.py host` accept `--points`
+and `--iterations` to control the initial survey size. With
+`--precision quadruple` the independent loop-induced survey uses
+quadruple precision in MadLoop. The scripts forward these options to
+the exported `run_hosts.py` command. They do not adjust the model, cuts
+or beam selections to obtain agreement. A native error as large as the
+16-point angular integral requires review even when the pulls are small.
+
 Retain an initial outlier and write any higher-statistics survey in a
 new folder. The following example uses an inverse process originally
 in `$out/inverse-1`, with a different seed in the reference survey.

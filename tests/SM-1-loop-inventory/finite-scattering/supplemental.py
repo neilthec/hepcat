@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 
 from audit import (ENERGY, calchep_common_pb, check_inputs, compare, pull, require,
-                   rows, verify_grid)
+                   resolved_native_rate, rows, verify_grid)
 from native_mg import beam_polarizations
 
 
@@ -126,7 +126,8 @@ def summary(host, grid, native, full):
         out[prefix+'_pull'] = pull(rate,(fine,0.))
         if source != 'native':
             out[prefix+'_native_pull'] = pull(rate,rates['native'])
-    if max(abs(v) for k,v in out.items() if k.endswith('_pull')) > 4:
+    if (not resolved_native_rate(rates['native'],fine) or
+            max(abs(v) for k,v in out.items() if k.endswith('_pull')) > 4):
         flags.append('RATE_REVIEW')
     out['status'] = ','.join(flags) if flags else 'SUPPLEMENT_AGREES'
     return out

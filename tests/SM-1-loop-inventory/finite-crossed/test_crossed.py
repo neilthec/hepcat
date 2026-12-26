@@ -11,7 +11,7 @@ from native_mg import beam_polarizations
 from neutral import REGIONS
 from fusion import PAIRS, scattering, match as fusion_result
 from finite_order import CONJUGATE, reorder
-from match_inverse import match as inverse_result
+from match_inverse import match as inverse_result, check_rates
 from fournu import CASES, match as nu_pair_result
 from lepton import FIELDS_IN_ORDER, match as lepton_result
 from match import match as neutral_result
@@ -261,6 +261,41 @@ class Crossings(unittest.TestCase):
             verify_kinematics(table,masses,beam_event)
             with self.assertRaisesRegex(ValueError,"momentum"):
                 verify_kinematics(table,masses,null_event)
+
+    def test_unresolved_native_survey(self):
+        import contextlib
+        import io
+        import math
+        from sector import ENERGY, LIMIT
+
+        # Constant weight on the physical grid. A small pull alone is insufficient.
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            h = Path(tmp)
+            native = h/"native"
+            native.mkdir()
+            legs = ["A"]*4
+            process = "A A -> A A"
+            data = dict(weight="loop squared", incoming_count=2, status="available",
+                        legs=legs, widths=0, pdf=False, energy_GeV=ENERGY,
+                        abs_cos_max=LIMIT, masses=[0.]*4, seed=26)
+            cross = 2*LIMIT*389379338./(32*math.pi*ENERGY**2)
+            (h/"inputs.json").write_text(json.dumps(data))
+            (native/"inputs.json").write_text(json.dumps(dict(
+                data, seed=27, run_card=dict(iseed=27, survey_randinit=30))))
+            (native/"madloop_status.tsv").write_text(
+                "madloop_calls\tstable\trescued\tstability_unknown\texceptional\n64\t63\t1\t0\t0\n")
+            header = "process\thost\tvalue_pb\terror_pb\tcalls\n"
+            (h/"rates.tsv").write_text(header+"".join(
+                f"{process}\t{name}\t{cross}\t1\t256\n" for name in ("MadEvent","n_calchep")))
+            table = "process\torder\tcosine\tweight\tsquare\n"+"".join(
+                f"AAAA\t{n}\t{z}\t{w}\t1\n" for n,z,w in angles())
+            for filename in ("host.tsv","reference.tsv"):
+                (h/filename).write_text(table)
+            for err,status in ((cross*2,"RATE_REVIEW"), (1.,"PASS")):
+                (native/"rates.tsv").write_text(
+                    header+f"{process}\tMG5_aMC\t{cross}\t{err}\t256\n")
+                checked = check_rates(dict(process=process),h,legs,data,h/"reference.tsv",True)
+                self.assertEqual(checked["status"],status)
 
     def test_no_implicit_pass(self):
         with tempfile.TemporaryDirectory() as tmp:

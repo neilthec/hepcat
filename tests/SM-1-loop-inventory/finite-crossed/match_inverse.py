@@ -7,7 +7,7 @@ from pathlib import Path
 
 from inverse import ENERGY, SOURCES, weight
 from native_mg import beam_polarizations
-from audit import calchep_common_pb, check_inputs, compare, complete, latest, pull, rows, verify_grid
+from audit import calchep_common_pb, check_inputs, compare, complete, latest, pull, resolved_native_rate, rows, verify_grid
 
 FIELDS = ("index process status host_job grid_job max_point_relative "
           "madloop_8_pb madloop_16_pb ch_pb ch_error_pb ch_calls me_pb me_error_pb me_calls "
@@ -100,7 +100,8 @@ def check_rates(out,h,legs,data,grid,native):
         if native and source!="MG5_aMC":
             out[prefix+"_native_pull"] = pull(r,rates["MG5_aMC"])
     out["ch_common_pull"] = pull(calchep_common_pb(rates["n_calchep"]),(fine,0.))
-    if max(abs(out[k]) for k in out if k.endswith("_pull") and k!="ch_pull")>4:
+    if ((native and not resolved_native_rate(rates["MG5_aMC"],fine)) or
+            max(abs(out[k]) for k in out if k.endswith("_pull") and k!="ch_pull")>4):
         flags.append("RATE_REVIEW")
     out["status"] = ",".join(flags) if flags else "PASS"
     return out

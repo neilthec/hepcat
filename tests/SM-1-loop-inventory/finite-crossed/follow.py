@@ -8,7 +8,7 @@ from match_inverse import match, SOURCES
 from neutrino import cases as nu_cases, match as nu_match
 from match import REGIONS, match as region_match
 from lepton import FIELDS_IN_ORDER, match as lepton_match, scattering
-from audit import complete,compare,latest,check_inputs,pull,weight
+from audit import complete,compare,latest,check_inputs,pull,resolved_native_rate,weight
 
 FIELDS = ("index process host_job initial_status initial_pb initial_error_pb "
           "initial_calls initial_pull follow_job status follow_pb follow_error_pb "
@@ -60,7 +60,8 @@ def review(root,i,region=False,transfer=False,lepton=False):
                me_pull=pull(rates["MadEvent"],r))
     if abs(fine-initial["madloop_8_pb"])>=r[1]:
         out["status"] = "GRID_REVIEW"
-    elif max(abs(out[key]) for key in ("follow_pull","ch_pull","me_pull"))>4:
+    elif (not resolved_native_rate(r,fine) or
+          max(abs(out[key]) for key in ("follow_pull","ch_pull","me_pull"))>4):
         out["status"] = "RATE_REVIEW"
     else:
         out["status"] = "FOLLOWUP_AGREES"

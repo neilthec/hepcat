@@ -17,7 +17,9 @@ sys.path.insert(0, str(HERE.parent/"finite-scattering"))
 from sector import angles, channels, ENERGY, LIMIT, ZERO
 from host import momenta
 from audit import weight
-from native_mg import NAMES
+# Import the native beam convention before starting either integration.
+# A mixed-version checkout must fail before it launches costly surveys.
+from native_mg import NAMES, beam_polarizations
 from itertools import product
 
 # Display charge-conjugate pairs with the original order within each pair.
@@ -27,7 +29,6 @@ SOURCES = {i:label.split() for i,label in enumerate(channels())
 
 def physical_beams(legs, source, helicities, run_card, compiled):
     """Audit the native beam denominator and find active MadLoop helicities."""
-    from native_mg import beam_polarizations
     card = beam_polarizations(legs)
     if not card:
         return []
@@ -107,7 +108,6 @@ def sample_madloop(folder, data, grid):
                         int(code)//100%10==4 or not all(math.isfinite(float(x)) for x in (v,q,r))):
                     raise ValueError("Invalid fixed-helicity MadLoop result")
             square,single,double = (math.fsum(float(t[i]) for t in pieces) for i in (3,4,5))
-            from native_mg import beam_polarizations
             active = 2**len(beam_polarizations(data["legs"]))
             average = math.prod({"A":2,"Z":3,"h":1}.get(x,1) for x in data["legs"][:2])
             square,single,double = square/average,single/average,double/average
@@ -121,7 +121,15 @@ def main():
     p.add_argument("index",type=int,choices=sorted(SOURCES))
     for key in ("build","spinas","madgraph","calchep","ufo"):
         p.add_argument("--"+key,type=Path,required=True)
+    p.add_argument("--precision", choices=("auto","double","quadruple"),default="auto",
+                   help="MadLoop precision for the independent loop-induced survey")
+    p.add_argument("--points",type=int,default=40)
+    p.add_argument("--iterations",type=int,default=3)
     args = p.parse_args()
+    if args.points<10 or args.iterations<3:
+        p.error("Supply at least ten proposals and three iterations")
+    if args.precision!="auto" and weight(SOURCES[args.index])!="loop squared":
+        p.error("The precision choice requires a native loop-induced survey")
     if any(Path.cwd().iterdir()):
         p.error("Run in a fresh empty directory")
     original = SOURCES[args.index]

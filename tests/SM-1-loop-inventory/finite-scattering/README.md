@@ -239,6 +239,14 @@ repeat. For a loop-induced channel the comparison is to MadEvent
 integrating a MadLoop square. There is no Born interference or MadFKS
 subtraction at this order.
 
+The native survey must resolve the scale of the independent 16-point
+integral. We flag an error bar as large as that integral even when
+the pulls happen to be small. For example, an estimate of 3 pb with a
+2 pb error against a reference of 1 pb has a pull of only one. It
+cannot establish agreement. This check also applies to repeats. Keep
+the original survey and use fresh seeds and, where appropriate,
+`--precision quadruple` for the next survey.
+
 ## Higher-statistics repeats of finite virtual observables
 
 When a host has a large uncertainty, keep both original estimates and

@@ -239,6 +239,16 @@ Running Configuration Number: 1
             self.assertEqual(report["status"],"NATIVE_REVIEW")
             self.assertAlmostEqual(report["confirm_vs_ml"],0.)
             self.assertAlmostEqual(report["native_vs_ml"],5.)
+            # An arbitrarily imprecise survey can have a small pull even
+            # when its central value seriously disagrees with the grid.
+            previous = (native/"rates.tsv").read_text()
+            (native/"rates.tsv").write_text(
+                "process\thost\tvalue_pb\terror_pb\tcalls\n"
+                f"{process}\tMG5_aMC\t{3*cross}\t{2*cross}\t256\n")
+            unresolved,_ = check(Path(temp),0,label)
+            self.assertEqual(unresolved["status"], "NATIVE_REVIEW")
+            self.assertAlmostEqual(unresolved["native_vs_ml"], 1.)
+            (native/"rates.tsv").write_text(previous)
             # A model grid from --build-only may establish point
             # agreement while an integrated survey remains unavailable.
             probe = Path(temp)/"probe-2"
