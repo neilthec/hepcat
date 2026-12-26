@@ -686,9 +686,11 @@ def jamp_split_setting(value):
     return value
 
 
-def reference_jamp_split(data, external_count, *, colorless=False):
+def reference_jamp_split(data, external_count):
     """Bound large Fortran accumulations if the native exporter supports it."""
-    if "JampSplit" in data or external_count < (8 if colorless else 10):
+    # Colored external legs can still give one signed sum, for example a
+    # single quark line. Inspect the actual color rows in the exporter.
+    if "JampSplit" in data or external_count < 8:
         return jamp_split_setting(data.get("JampSplit"))
     # The selected MadGraph installation has already been loaded by read_model.
     try:
@@ -704,7 +706,7 @@ def reference_jamp_split(data, external_count, *, colorless=False):
 def madgraph_generation_command(root, output, command_file, split=0, *, large_sums_only=False):
     """Use native MG unchanged unless bounded JAMP statements were requested.
 
-    For eight and nine colorless legs inspect the actual sum before choosing
+    For eight and nine external legs inspect the actual sum before choosing
     formatting. All graph, coefficient and helicity definitions remain native.
     Neither the installed files nor the generated matrix is rewritten.
     """
@@ -859,14 +861,12 @@ def build_reference(data, output):
     compiler = find_compiler(data.get("FortranCompiler"))
     with (output / "model.log").open("w") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         model, model_path, restriction, model_reader, card_module = read_model(root, data["MadGraphModel"])
-        colorless = True
         names = []
         for slot, pdg in enumerate(pdgs):
             if pdg not in model["particle_dict"]:
                 raise ValidationSetupError("The MadGraph model has no particle with PDG " + str(pdg))
             particle = model["particle_dict"][pdg]
             if abs(particle.get("color")) != 1:
-                colorless = False
                 representations = data.get("ColorRepresentations", [])
                 if not data.get("FullColor") or len(representations) != len(pdgs):
                     raise ValidationSetupError("Colored external particles require a certified coherent HEPCAT color amplitude.")
@@ -876,7 +876,7 @@ def build_reference(data, output):
             if not re.fullmatch(r"[A-Za-z0-9_~+.\-]+", name):
                 raise ValidationSetupError("Unsupported MadGraph command particle name: " + name)
             names.append(name)
-        jamp_split = reference_jamp_split(data, len(pdgs), colorless=colorless)
+        jamp_split = reference_jamp_split(data, len(pdgs))
         large_sums_only = bool(jamp_split and len(pdgs) < 10 and "JampSplit" not in data)
         allowed = allowed_particle_types(data.get("AllowedParticlePDGs", []), pdgs)
         excluded = reference_particle_exclusions(model, allowed)

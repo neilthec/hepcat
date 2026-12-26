@@ -618,14 +618,15 @@ mass units. The default seed comes from the time and is printed and saved;
 comparison, without retrying or discarding an inconvenient point. The default
 relative tolerance is 1e-7 with zero absolute tolerance.
 
-`JampSplit` is an optional internal reference-build setting, not a
-`ConstructAmplitude` option. It invokes MadGraph's own `get_JAMP_lines` split
-argument and disables its color-code reoptimization for that export. This
-keeps the native diagrams, coefficients and helicity states while writing
-bounded final-sum statements. A private bootstrap starts in MadGraph's normal
-optimized Python mode so its startup cannot bypass that setting. Installed
-MadGraph files are unchanged. Omit the setting, or use zero/null, to keep the
-ordinary reference generation unchanged. It does not alter MadEvent defaults.
+`JampSplit` controls the internal MadGraph reference build. Omit it for
+automatic selection. At eight or nine legs, a single color sum with at least
+4096 terms and coefficients of +1 or -1 qualifies even with external quarks.
+At ten or more legs all sums qualify. When supported, the helper asks
+MadGraph's `get_JAMP_lines` to write groups of 128 terms and disables color
+reoptimization for the selected sums. This keeps the native diagrams,
+coefficients and helicity states. Set `JampSplit` to zero or null to leave
+the native settings alone, or specify a positive group size to request it
+explicitly. The installed files and MadEvent defaults are unchanged.
 The helper records this policy and the bootstrap's source/hash in `result.json`.
 
 
