@@ -88,6 +88,25 @@ Retain both logs. The first q qbar to gg QCD audit expected four sectors
 before the identical final-sister reduction was accounted for. Check
 the exact resulting three-sector map and the full color-linked lists.
 
+## Sampling a small spacelike transfer
+
+When an incident boson of mass $M$ can decay to the two quark flavors,
+a hard gluon almost parallel to the quark beam can leave the other two
+particles with invariant mass close to $M$. In that narrow band, the
+accepted contribution can concentrate just above the cut on
+$T=-(p_{\rm boson}-p_{\rm quark,out})^2$. A survey with too few events
+there can underestimate both the rate and its statistical error.
+
+The public host keeps the broad proposal for 70% of the draws in these
+channels. For the rest it samples the beam angle logarithmically and
+concentrates the gluon energy fraction near $1-M^2/s$. In the rest frame
+of the recoiling pair, $T$ is linear in the cosine of the outgoing quark
+angle relative to the boosted boson. This lets us sample $T$ directly
+with density proportional to $1/(T+m_{\rm quark,in}^2)^2$ over its
+allowed interval above the cut. We evaluate the sum of the two weighted
+densities for every accepted event. An empty interval contributes zero.
+The measured jets, transfer cut and matrix elements are unchanged.
+
 ## Running and auditing
 
 Run from this directory. Supply a private output location for each
@@ -134,15 +153,22 @@ done
 ~~~
 
 The driver calls `hepcat-loop` and the generated `run_hosts.py`,
-checks the physical beam order and archives their reports. For a
+checks the physical beam order and archives their reports. To repeat a
+survey at higher statistics with an independent seed, use a fresh output
+directory and append `--seed "$((25711+i))" --points 192 --iterations 4
+--radiation-samples 64` to the host command.
+
+The sampling test checks the boost, inverse transfer map and density
+for either beam and daughter ordering, including unequal masses. For a
 separate check of the two infrared poles use the generated gluon
 client, the same color correlations and the analytic unresolved terms.
-This check does not run or validate either integration.
+These checks do not run or validate either integration.
 
 ~~~sh
 "$b/hepcat-loop" models G G U u --list --spinas "$out/source"
 cmake -S "$s/gluon-jets" -B "$out/build" -DHC_PROJECT="$out/source" \
     -DSPINAS_ROOT="$SP" -DHEPCAT_BUILD="$b" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out/build"
+"$out/build/jet-sampling"
 python3 -B "$s/gluon-jets/poles.py" "$out/build" models
 ~~~

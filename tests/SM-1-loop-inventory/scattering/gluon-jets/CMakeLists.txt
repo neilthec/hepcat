@@ -9,3 +9,6 @@ foreach(mode IN ITEMS transfer annihilation)
     target_link_libraries(jet-${mode} PRIVATE pair-core)
 endforeach()
 target_compile_definitions(jet-annihilation PRIVATE TEST_ANNIHILATION)
+
+add_executable(jet-sampling sampling.cpp)
+target_link_libraries(jet-sampling PRIVATE pair-core)

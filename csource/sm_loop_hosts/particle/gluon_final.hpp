@@ -82,6 +82,99 @@ inline integrated pair_term(const leg& a,const leg& b,R L,R& second) {
     second=1;
     return {-2*L-l,2*L*L+2*L*l+square(l)/2+gluon_jets::dilog(1-r)-pi*pi/6};
 }
+// A hard gluon close to a quark beam can return the invariant mass
+// of the recoiling pair to the mass of the opposite boson. The accepted
+// strip in -t then starts at pT_min^2 and can be extremely narrow.
+// Add a proposal for this strip. The ordinary proposal keeps its full
+// support, including hard events away from the beam and both soft edges.
+struct transfer_map {
+    const born_point& born;
+    R start, end, floor, center=0, cone=0, regulator=0, slope=0;
+    unsigned boson=0, incoming=1, outgoing=3;
+    R share=0;
+
+    transfer_map(const born_point& b,const cuts& c,R xmax)
+        :born(b),start(c.soft),end(xmax),floor(square(c.pt)) {
+        boson=c.quark[0]?1:0;
+        incoming=1-boson;
+        outgoing=c.quark[2]?2:3;
+        if (!c.quark[incoming] || c.quark[boson] || !c.quark[outgoing] ||
+            !c.gluon[5-outgoing]) return;
+        const auto& beam=b.p[incoming];
+        const R Q=b.c.roots,M=b.p[boson].mass;
+        if (beam.mass<=0 || M<=beam.mass+b.p[outgoing].mass || floor<=0) return;
+        center=1-square(M/Q);
+        if (!(start<center && center<end)) return;
+        // y = (1 - cos(theta_beam,g))/2. At x=center the unresolved
+        // gluon pT is Q x sqrt(y(1-y)). Allow twice the nominal angle.
+        cone=std::min(1.L,4*floor/square(Q*center));
+        regulator=beam.lower()/(2*beam.k);
+        slope=std::log1p(cone/regulator);
+        share=.3L;
+    }
+
+    R width(R y) const {
+        return 2*(floor/square(born.c.roots)+std::sqrt((1-center)*y));
+    }
+    R energy_fraction(R y,R u) const {
+        const R w=width(y),lo=std::atan((start-center)/w),hi=std::atan((end-center)/w);
+        return center+w*std::tan(lo+u*(hi-lo));
+    }
+
+    // Boost the incoming boson to the 34 rest frame. In that frame
+    // T = -(p_boson - p_quark)^2 = offset - span cos(theta*).
+    struct interval {
+        R vx,vz,k,offset,span,lo,hi;
+    };
+    interval limits(R x,R y,R momentum34) const {
+        const auto& a=born.p[boson];
+        const R sign=a.n[2],m=born.p[outgoing].mass;
+        const R sh=x/(2*std::sqrt(1-x)),ch=std::hypot(1.L,sh);
+        const R sn=2*std::sqrt(y*(1-y)),cs=2*y-1;
+        const R delta=sh*(a.e+cs*a.k*sh/(1+ch));
+        const R vx=sn*delta,vz=sign*(a.k+cs*delta),k=std::hypot(vx,vz);
+        const R energy=ch*a.e+sh*a.k*cs;
+        const R offset=2*energy*std::hypot(momentum34,m)-square(a.mass)-square(m);
+        const R span=2*k*momentum34;
+        return {vx,vz,k,offset,span,std::max(floor,offset-span),offset+span};
+    }
+    // Draw T with density proportional to 1/(T + m_in^2)^2. An
+    // empty interval contributes zero. Never renormalize after a cut.
+    bool orient(R x,R y,R momentum34,R u,R phi,R& z,direction& dir) const {
+        const auto a=limits(x,y,momentum34);
+        if (!(a.lo<a.hi)) return false;
+        const R m2=square(born.p[incoming].mass);
+        const R f=u*(a.hi-a.lo)/(a.hi+m2);
+        const R T=a.lo+(a.lo+m2)*f/(1-f);
+        const R ct=std::clamp((a.offset-T)/a.span,-1.L,1.L),st=std::sqrt(1-ct*ct);
+        // Rotate both directions so the first final tag lies in the
+        // positive x-z half-plane, as required by born_point::recoil.
+        const R sign=outgoing==2?1:-1;
+        const R tx=sign*(ct*a.vx+st*std::cos(phi)*a.vz)/a.k,ty=sign*st*std::sin(phi);
+        z=sign*(ct*a.vz-st*std::cos(phi)*a.vx)/a.k;
+        const R norm=std::hypot(tx,ty);
+        if (!(norm>0 && std::abs(z)<1)) return false;
+        const R sn=2*std::sqrt(y*(1-y));
+        dir={sn*tx/norm,-sn*ty/norm,born.p[boson].n[2]*(2*y-1)};
+        return true;
+    }
+    // Joint density relative to dx times two normalized solid angles.
+    // The two-body angular Jacobian is 2*span. Evaluate this density
+    // for events from either proposal, including the ordinary one.
+    R density(R x,R momentum34,direction dir,const R lab[5][4]) const {
+        const R y=(square(dir[0])+square(dir[1])+square(dir[2]-born.p[incoming].n[2]))/4;
+        if (y>=cone) return 0;
+        const auto a=limits(x,y,momentum34);
+        if (!(a.lo<a.hi)) return 0;
+        const R w=width(y),angle=std::atan((end-center)/w)-std::atan((start-center)/w);
+        const R pdf=w/((square(x-center)+square(w))*angle*(regulator+y)*slope);
+        const R T=invariant(lab[boson],lab[outgoing])-square(born.p[boson].mass)
+                   -square(born.p[outgoing].mass);
+        const R m2=square(born.p[incoming].mass);
+        return pdf*2*a.span*(a.lo+m2)*(a.hi+m2)/((a.hi-a.lo)*square(T+m2));
+    }
+};
+
 } // namespace final_jets
 
 class gluon_final {
@@ -172,10 +265,26 @@ public:
         const R start=std::log(c.soft/(1-c.soft)),length=std::log(end/(1-end))-start;
         R total=0;
         const R shift=u();
+        const final_jets::transfer_map transfer(b,c,end);
+        const R beam_shift=transfer.share?u():0;
         for (unsigned j=0;j<draws;++j) {
             const R t=std::fmod(shift+(j+.5L)/draws,1.L);
-            const R x=1/(1+std::exp(-start-t*length)),energy=x*Q/2;
-            const R z=2*u()-1;
+            const bool focus=t<transfer.share;
+            R x,z;
+            direction dir{};
+            if (focus) {
+                const R v=std::fmod(beam_shift+.75487766624669276005L*j,1.L);
+                const R y=transfer.regulator*std::expm1(transfer.slope*v);
+                x=transfer.energy_fraction(y,t/transfer.share);
+                const R p=momentum(Q*std::sqrt(1-x),b.p[2].mass,b.p[3].mass);
+                const R w=u(),phi=2*pi*u();
+                if (!transfer.orient(x,y,p,w,phi,z,dir)) continue;
+            } else {
+                const R w=(t-transfer.share)/(1-transfer.share);
+                x=1/(1+std::exp(-start-w*length));
+                z=2*u()-1;
+            }
+            const R energy=x*Q/2;
             const born_point k(b.c,z);
             const R q=Q*std::sqrt(1-x),p=momentum(q,k.p[2].mass,k.p[3].mass);
             R reg[4]{},slope[4]{};
@@ -187,12 +296,14 @@ public:
                 slope[i]=std::log1p(1/reg[i]);
                 axis[count++]=i;
             }
-            const auto choice=unsigned(count*u()),i=axis[choice];
-            const auto y=choice?reg[i]*std::expm1(slope[i]*u()):u();
-            const auto phi=2*pi*u(),a=2*std::sqrt(y*(1-y))*std::cos(phi);
-            const auto& n=k.p[i].n;
-            const direction dir{(1-2*y)*n[0]+a*n[2],2*std::sqrt(y*(1-y))*std::sin(phi),
-                                (1-2*y)*n[2]-a*n[0]};
+            if (!focus) {
+                const auto choice=unsigned(count*u()),i=axis[choice];
+                const auto y=choice?reg[i]*std::expm1(slope[i]*u()):u();
+                const auto phi=2*pi*u(),a=2*std::sqrt(y*(1-y))*std::cos(phi);
+                const auto& n=k.p[i].n;
+                dir={(1-2*y)*n[0]+a*n[2],2*std::sqrt(y*(1-y))*std::sin(phi),
+                                    (1-2*y)*n[2]-a*n[0]};
+            }
             R lab[5][4];
             const auto jac=k.recoil(energy,dir,lab);
             if (!final_jets::accepts(c,b.c,lab)) continue;
@@ -206,7 +317,11 @@ public:
             const R matrix=real(lab);
             if (!(matrix>=0 && std::isfinite(matrix)))
                 throw std::domain_error("Invalid hard radiation weight");
-            total+=matrix*jac*square(energy/(2*pi))*length*(1-x)*count/(density*c.cosine);
+            // d logit(x) = dx / (x (1-x)); the energy measure is dx/x.
+            const R ordinary=density/(count*length*x*(1-x));
+            const R pdf=(1-transfer.share)*ordinary+
+                        transfer.share*transfer.density(x,p,dir,lab);
+            total+=matrix*jac*square(energy/(2*pi))/(pdf*x*c.cosine);
         }
         return total/draws+beam_convolution();
     }
