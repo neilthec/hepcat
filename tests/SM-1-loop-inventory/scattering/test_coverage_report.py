@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import tempfile
+import tarfile
 import unittest
 
 import coverage_report as cov
@@ -156,6 +157,75 @@ class Evidence(unittest.TestCase):
         d = items[cov.identity(name)]
         self.assertEqual((d['original_max_point_relative'],d['max_point_relative']),(.001,2e-9))
         self.assertEqual((d['integrated'],d['point']),('compared','compared'))
+        # A bad native integral must leave the original rates in review, even when
+        # a separate precision replay has verified the direct point comparison.
+        failed = dict(replay, status='RATE_REVIEW')
+        items = point_flag()
+        cov.add_supplement(items, [failed])
+        d = items[cov.identity(name)]
+        self.assertEqual((d['point'], d['integrated']), ('compared','review'))
+        self.assertEqual((d['original_madloop_16_pb'],d['madloop_16_pb']), (2.02,2.))
+        for change in (dict(max_point_relative=1.1e-7),dict(max_double=1),
+                       dict(native_error_pb=.5),dict(me_calls=200)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                cov.add_supplement(point_flag(),[dict(failed, **change)])
+
+        with tempfile.TemporaryDirectory() as temp:
+            old, new = Path(temp)/'old', Path(temp)/'new'
+            before = dict(failed, method='MG5_aMC_stock', reduction=-1, randinit=7003,
+                          native_dir=old, host_dir='exported', native_pb=7., native_pull=125.,
+                          ch_native_pull=-100.,me_native_pull=-100.)
+            after = dict(before, reduction=4, native_dir=new, status='SUPPLEMENT_AGREES',
+                         native_pb=2.04,native_pull=1.,ch_native_pull=-.8,me_native_pull=-.8)
+            def pair(**overrides):
+                items = point_flag()
+                items[cov.identity(name)]['native_pb'] = 7.
+                cov.add_supplement(items,[before],[dict(after, **overrides)])
+                return items[cov.identity(name)]
+            for r in (before,after):
+                folder = r['native_dir']
+                folder.mkdir()
+                data = dict(legs=name.replace(' -> ',' ').split(),seed=7000,energy=500.,
+                            run_card=dict(iseed=7000,survey_randinit=7003,CTModeRun=r['reduction']))
+                (folder/'inputs.json').write_text(json.dumps(data))
+                (folder/'rates.tsv').write_text(
+                    'process\thost\tvalue_pb\terror_pb\tcalls\n'
+                    f"{name}\tMG5_aMC\t{r['native_pb']}\t0.04\t160\n")
+            (new/'madloop_status.tsv').write_text(
+                'grid\tsamples\titerations\tmadloop_calls\tstability_unknown\tstable\trescued\texceptional\n'
+                'P1/G1\t160\t4\t171\t0\t169\t2\t0\n')
+            result = new/'process/SubProcesses/P1/G1/results.dat'
+            result.parent.mkdir(parents=True)
+            record = ('0 0 0 160 0 4\n<n_evals>171</n_evals>'
+                      '<h_return_code>0,0,169,2,0</h_return_code>'
+                      '<t_return_code>0,0,21,0,150</t_return_code>')
+            result.write_text(record)
+            d = pair()
+            self.assertEqual((d['integrated'],d['original_native_pb'],d['native_pb']),
+                             ('compared',7.,2.04))
+            self.assertEqual(pair(status='RATE_REVIEW')['integrated'], 'review')
+            for change in (dict(seed=7001),dict(reference_grid='other'),dict(native_pb=2.07),
+                           dict(reduction=-1),dict(native_pull=2.),dict(ch_error_pb=.5)):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    pair(**change)
+            (new/'inputs.json').write_text(json.dumps(dict(data,energy=600.)))
+            with self.assertRaisesRegex(ValueError,'physics'):
+                pair()
+            (new/'inputs.json').write_text(json.dumps(data))
+            for bad in (record.replace('0,0,21','0,1,20'),record.replace('169,2,0','169,1,1'),
+                        record.replace('160 0 4','160 0 2')):
+                result.write_text(bad)
+                with self.assertRaises(ValueError):
+                    pair()
+            result.write_text(record)
+            with tarfile.open(new/'log.tgz','w:gz') as arc:
+                arc.add(result,arcname='./native/process/SubProcesses/P1/G1/results.dat')
+            (new/'process').rename(new/'archived')
+            self.assertEqual(pair()['integrated'],'compared')
+            with tarfile.open(new/'log.tgz','w:gz'):
+                pass
+            with self.assertRaisesRegex(ValueError,'Missing native grid'):
+                pair()
         for change in (dict(seed=41), dict(samples=123), dict(me_native_pull=0),
                        dict(ch_error_pb=0.), dict(exceptional=1), dict(max_point_relative=1e-5),
                        dict(flows=0), dict(madloop_8_pb=2.4)):

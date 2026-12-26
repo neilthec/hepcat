@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent/"finite-scattering"))
 from sector import angles, channels, ENERGY, LIMIT, ZERO
-from host import momenta
+from host import copy_integration_records, momenta
 from audit import weight
 # Import the native beam convention before starting either integration.
 # A mixed-version checkout must fail before it launches costly surveys.
@@ -153,11 +153,7 @@ def run_export(args, original, legs, method, seed):
             command.extend(["--precision",args.precision])
     status = subprocess.run(command)
     folder = project/"integration"
-    for name in ("inputs.json","rates.tsv","native/inputs.json","native/rates.tsv",
-                 "native/madloop_status.tsv","native/comparison.tsv","native/generate.mg5"):
-        if (folder/name).is_file():
-            Path(name).parent.mkdir(exist_ok=True)
-            shutil.copyfile(folder/name,name)
+    copy_integration_records(folder)
     data = json.loads(Path("inputs.json").read_text())
     if data["legs"]!=legs or data["finite_order"]["method"]!=method:
         raise ValueError("Wrong physical crossing")

@@ -6,12 +6,24 @@ import ctypes
 import json
 import math
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 from sector import channels, ENERGY, HERE, LIMIT, angles
 
 ROOT = HERE.parents[2]
+
+
+def copy_integration_records(folder, destination=Path(".")):
+    """Retain the small records produced by run_hosts.py, even on a partial run."""
+    for name in ("inputs.json", "rates.tsv", "native/inputs.json", "native/rates.tsv",
+                 "native/madloop_status.tsv", "native/comparison.tsv", "native/generate.mg5"):
+        source = folder/name
+        if source.is_file():
+            target = destination/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
 
 
 def momenta(masses, cosine):

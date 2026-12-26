@@ -10,6 +10,7 @@ from math import isfinite
 from pathlib import Path
 import re
 import sys
+import tarfile
 
 from inventory import table, key, crossed, check
 from inclusive import cases, check_signed_components
@@ -421,7 +422,76 @@ def checked_replay(d, row):
     raise ValueError('No matching independent beam or precision replay')
 
 
-def add_supplement(items, rows):
+def verify_quadruple_grids(folder, row):
+    """Check the arithmetic used for every native call, including initialization."""
+    grids = table(folder/'madloop_status.tsv')
+    check(grids and len({g['grid'] for g in grids}) == len(grids), 'Missing or duplicate grids')
+    fields = ('stability_unknown', 'stable', 'rescued', 'exceptional')
+    for k in (*fields, 'madloop_calls', 'samples', 'iterations'):
+        check(sum(int(g[k]) for g in grids) == int(row[k]), 'Changed survey counters')
+    expected = {g['grid']: g for g in grids}
+    def verify(grid, data):
+        check(grid in expected, 'Unexpected or repeated MadLoop grid')
+        g = expected.pop(grid)
+        def counts(tag):
+            match = re.findall(r'<'+tag+'>(.*?)</'+tag+'>', data, re.S)
+            check(len(match) == 1, 'Missing or ambiguous MadLoop counters')
+            values = [int(x) for x in match[0].split(',')]
+            check(min(values) >= 0, 'Negative MadLoop counter')
+            return values
+        t, h = counts('t_return_code'), counts('h_return_code')
+        n = counts('n_evals')[0]
+        # The tens digit gives precision. The units digit identifies the
+        # reduction library and does not count all fixed-precision calls.
+        survey = data.splitlines()[0].split()
+        check(len(survey) >= 6 and int(survey[3]) == int(g['samples']) > 0 and
+              int(survey[5]) == int(g['iterations']) >= 3 and len(t) >= 5 and
+              n == int(g['madloop_calls']) == sum(h) == sum(t) == t[2]+t[4] > 0 and
+              h[1:5] == [int(g[k]) for k in fields] and h[4] == 0,
+              'Unverified native quadruple-precision calls')
+    root = folder/'process/SubProcesses'
+    if root.is_dir():
+        for f in root.glob('P*/G*/results.dat'):
+            verify(str(f.parent.relative_to(root)), f.read_text())
+    else:
+        with tarfile.open(folder/'log.tgz') as archive:
+            for member in archive:
+                parts = Path(member.name).parts
+                if (member.isfile() and len(parts) >= 5 and
+                        parts[-5:-3] == ('process','SubProcesses') and parts[-1]=='results.dat'
+                        and parts[-3].startswith('P') and parts[-2].startswith('G')):
+                    verify('/'.join(parts[-3:-1]), archive.extractfile(member).read().decode())
+    check(not expected, 'Missing native grid results')
+
+
+def check_native_precision(old, new):
+    """Permit a change of native precision alone on a flagged stock survey."""
+    same = ('process','method','host_seed','seed','randinit','host_dir','reference_grid',
+            'max_point_relative','max_single','max_double','madloop_8_pb','madloop_16_pb',
+            'ch_calls','ch_pb','ch_error_pb','me_calls','me_pb','me_error_pb')
+    check(old['status']=='RATE_REVIEW' and old['method']=='MG5_aMC_stock' and
+          all(old[k] == new[k] for k in same), 'Changed hosts, reference grid or seeds')
+    inputs = []
+    for row, mode in ((old,-1),(new,4)):
+        folder = Path(row['native_dir'])
+        data = json.loads((folder/'inputs.json').read_text())
+        card = data['run_card']
+        check(card.pop('CTModeRun') == mode == int(row['reduction']) and
+              data['seed'] == card['iseed'] == int(row['seed']) and
+              card['survey_randinit'] == int(row['randinit']) and
+              data['legs'] == row['process'].replace(' -> ',' ').split(),
+              'Wrong native precision, process or seed')
+        inputs.append(data)
+        rate, = table(folder/'rates.tsv')
+        check(rate['host']=='MG5_aMC' and rate['process']==row['process'] and
+              float(rate['value_pb']) == float(row['native_pb']) and
+              float(rate['error_pb']) == float(row['native_error_pb']) and
+              int(rate['calls']) == int(row['native_calls']), 'Changed native measurement')
+    check(inputs[0] == inputs[1], 'Changed native physics or survey settings')
+    verify_quadruple_grids(Path(new['native_dir']), new)
+
+
+def add_supplement(items, rows, precision=None):
     """Keep the unavailable original survey and the independent retry distinct."""
     check(len(rows) == 1, 'Expected one audited finite survey')
     r = rows[0]
@@ -439,6 +509,31 @@ def add_supplement(items, rows):
     check(r['method'] in ('MG5_aMC_full_weight', 'MG5_aMC_stock') and
           0 < int(r['seed']) <= 30080 and int(r['host_seed']) != int(r['seed']),
           'Unexpected reference method or seed')
+    if replay and r['status'] in ('RATE_REVIEW', 'SUPPLEMENT_AGREES'):
+        kind = checked_replay(d, r)
+        check(0 <= float(r['max_point_relative']) <= 1e-7 and
+              0 < float(r['madloop_16_pb']) < math.inf, 'Invalid replay grid')
+        for prefix, name in (('native','native'),('CH','ch'),('ME','me')):
+            check(all(float(d[prefix+k]) == float(r[name+k])
+                      for k in ('_pb','_error_pb','_calls')),
+                  'Point replay cannot replace integrated samples')
+        d.update(original_max_point_relative=d['max_point_relative'],
+                 original_madloop_16_pb=d['madloop_16_pb'],
+                 point_resolution=kind.replace('_',' ')+' replay with original integrals',
+                 point='compared', max_point_relative=r['max_point_relative'],
+                 madloop_16_pb=r['madloop_16_pb'])
+    if precision is not None:
+        check(replay and len(precision)==1 and r['status']=='RATE_REVIEW',
+              'Expected a failed survey with a verified point replay')
+        check_native_precision(r, precision[0])
+        d.update(automatic_native=r['native_dir'], automatic_status=r['status'],
+                 automatic_native_pull=r['native_pull'], automatic_CH_pull=r['ch_native_pull'],
+                 automatic_ME_pull=r['me_native_pull'], native_precision='quadruple',
+                 native_precision_calls=precision[0]['madloop_calls'],
+                 native_precision_pb=precision[0]['native_pb'],
+                 native_precision_error_pb=precision[0]['native_error_pb'],
+                 native_precision_pull=precision[0]['native_pull'])
+        r = precision[0]
     if r['method'] == 'MG5_aMC_full_weight':
         check(all(int(r[k]) > 0 for k in ('config','amplitudes','flows','spins','divisor')) and
               int(r['samples']) == int(r['native_calls']), 'Missing full-weight data')
@@ -460,17 +555,7 @@ def add_supplement(items, rows):
     check(isfinite(fine) and fine > 0, 'Invalid angular reference')
     native, uncertainty = float(r['native_pb']), float(r['native_error_pb'])
     check(0 < uncertainty < fine, 'Unresolved native statistical error')
-    if replay:
-        kind = checked_replay(d, r)
-        for prefix, name in (('native','native'),('CH','ch'),('ME','me')):
-            check(all(float(d[prefix+k]) == float(r[name+k])
-                      for k in ('_pb','_error_pb','_calls')),
-                  'Point replay cannot replace integrated samples')
-        d.update(original_max_point_relative=d['max_point_relative'],
-                 original_madloop_16_pb=d['madloop_16_pb'],
-                 point_resolution=kind.replace('_',' ')+' replay with original integrals',
-                 max_point_relative=r['max_point_relative'])
-    elif 'madloop_16_pb' in d:
+    if 'madloop_16_pb' in d:
         check(math.isclose(float(d['madloop_16_pb']), fine, rel_tol=1e-9),
               'Changed angular reference')
     if 'native_pb' in d:
@@ -1062,6 +1147,9 @@ def main():
     p.add_argument('--radiation',type=Path)
     p.add_argument('--inclusive-points',type=Path,nargs=4,metavar=('EW','NU','QCD','NU_QCD'))
     p.add_argument('--finite',type=Path)
+    p.add_argument('--finite-native-precision',type=Path,nargs=2,action='append',default=[],
+                   metavar=('ORIGINAL','FIXED'),
+                   help='Pair a flagged --finite-supplement with its native precision replay')
     p.add_argument('--finite-supplement',type=Path,action='append',default=[],
                    help='One independently audited finite-scattering/supplemental.py result')
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
@@ -1160,8 +1248,12 @@ def main():
         repeat_interference(items,table(path))
     for path in a.native_repeat:
         review_repeat(items,table(path),native=True)
+    fixed = {old.resolve(): new for old,new in a.finite_native_precision}
+    check(len(fixed)==len(a.finite_native_precision), 'Duplicate native precision replay')
     for path in a.finite_supplement:
-        add_supplement(items,table(path))
+        new = fixed.pop(path.resolve(), None)
+        add_supplement(items,table(path),table(new) if new else None)
+    check(not fixed, 'Unmatched native precision replay')
     for path in a.precision_repeat:
         finite_precision_repeat(items,table(path))
     for d in items.values():

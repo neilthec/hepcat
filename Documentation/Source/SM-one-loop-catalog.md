@@ -189,6 +189,14 @@ error from its components. For a native MadFKS confirmation, supply the
 initial and repeat integration directories with `--madfks-hosts` on the
 coverage command.
 
+For a loop-induced process, check the MadLoop angular values and the
+independent native integration separately. If only the integrated
+comparison still fails after verifying the points, repeat the native
+survey with `--precision quadruple` and preserve the original files.
+The scattering audit's `--finite-native-precision` option checks the
+matched surveys, including the actual precision of each grid. A
+successful point comparison alone leaves the integrated test open.
+
 For the earlier inverse muon annihilation example the C++ equivalent is
 `construct_one_loop({"m","M","E","e"}, sm, loop_order::initial_pair)`
 in namespace `hepcat`. This option requires a matching four-point host.

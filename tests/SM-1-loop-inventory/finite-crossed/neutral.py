@@ -6,7 +6,6 @@ import ctypes
 import json
 import math
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -14,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent/"finite-scattering"))
 from sector import angles, ENERGY, LIMIT, weight
-from host import momenta
+from host import copy_integration_records, momenta
 
 # The independent MadLoop export takes this exact physical order.
 REGIONS = "AZAZ AZAh AhAZ AhAh AhZZ ZZAh AhZh ZhAh ZhZh".split()
@@ -84,11 +83,7 @@ def host(args):
         if args.ufo and weight(key)=="loop squared":
             command.extend(["--native-ufo", args.ufo, "--precision", args.precision])
     run = subprocess.run(command)
-    for name in ("inputs.json", "rates.tsv", "native/inputs.json", "native/rates.tsv",
-                 "native/madloop_status.tsv", "native/comparison.tsv"):
-        if (folder/name).is_file():
-            Path(name).parent.mkdir(exist_ok=True)
-            shutil.copyfile(folder/name, name)
+    copy_integration_records(folder)
     data = json.loads(Path("inputs.json").read_text())
     if (data["legs"] != list(key) or data["channel"] != key
             or data["finite_order"]["method"] != "reconstruct"):

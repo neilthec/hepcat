@@ -145,6 +145,26 @@ three original Monte Carlo measurements. The report preserves the first
 point discrepancy and angular integral. A replay of the points by itself
 does not validate a rate.
 
+If this comparison gives `RATE_REVIEW` alone, keep the verified point
+result and leave the integral open. To test for loss of precision, rerun
+the independent native survey with `--precision quadruple` in a new
+directory. Keep the seed, statistics, cuts, masses, two public host runs
+and verified grid fixed. Run `finite-scattering/supplemental.py` again
+with the new native directory. Pass both reports to the coverage check.
+
+```sh
+--finite-supplement original/combined.tsv \
+--finite-native-precision original/combined.tsv fixed/combined.tsv
+```
+
+Keep each native directory with its `inputs.json` and `rates.tsv`. The
+fixed survey must retain `madloop_status.tsv` and each grid's `results.dat`
+under `process/SubProcesses` or in the compact `log.tgz` archive. The
+audit checks that the precision counters cover every recorded call,
+including initialization, and that no rescue failed. The native and
+host comparisons must pass the same angular and statistical tests as
+before. The original automatic result and its pulls remain in the report.
+
 A verified zero needs a point check only. One-adjoint color controls
 remain visible and are outside the physical reaction count.
 

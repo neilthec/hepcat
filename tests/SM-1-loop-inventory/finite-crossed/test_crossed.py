@@ -9,6 +9,7 @@ import unittest
 from inverse import SOURCES, channels, ZERO, weight, physical_beams
 from native_mg import beam_polarizations
 from neutral import REGIONS
+from host import copy_integration_records
 from fusion import PAIRS, scattering, match as fusion_result
 from finite_order import CONJUGATE, reorder
 from match_inverse import match as inverse_result, check_rates
@@ -27,6 +28,29 @@ def label(legs):
 
 
 class Crossings(unittest.TestCase):
+    def test_compact_native_records_preserve_madgraph_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, saved = Path(tmp)/"integration", Path(tmp)/"saved"
+            (folder/"native").mkdir(parents=True)
+            records = ("inputs.json", "rates.tsv", "native/inputs.json", "native/rates.tsv",
+                       "native/madloop_status.tsv", "native/comparison.tsv", "native/generate.mg5")
+            for name in records:
+                (folder/name).write_text(name)
+            (folder/"native/generate.mg5").write_bytes(b"generate a z > a z [noborn=QED]\r\n")
+            (folder/"native/generate.log").write_text("temporary log")
+            copy_integration_records(folder, saved)
+            for name in records:
+                self.assertEqual((saved/name).read_bytes(), (folder/name).read_bytes())
+            self.assertFalse((saved/"native/generate.log").exists())
+
+    def test_points_only_records_do_not_imply_a_survey(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, saved = Path(tmp)/"integration", Path(tmp)/"saved"
+            folder.mkdir()
+            (folder/"inputs.json").write_text("{}")
+            copy_integration_records(folder, saved)
+            self.assertEqual(list(saved.iterdir()), [saved/"inputs.json"])
+
     def test_finite_inventory(self):
         original, inverse, neutral, available, possible = (set() for _ in range(5))
         for i,s in enumerate(channels()):

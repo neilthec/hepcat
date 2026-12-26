@@ -72,8 +72,11 @@ Run individual commands in fresh directories. Use increasing run numbers
 in place of `-1` for retries. The highest one takes precedence. Only
 mark a directory with `passed` after a successful exit. This marks the
 end of a run, independently of the physics comparison. Keep the small
-TSV files, `inputs.json`, `passed` and `native/` comparison tables for
-the audit. The generated project and MG build directories are disposable.
+TSV files, `inputs.json`, `passed` and the compact `native/` records for
+the audit. For a native survey both the neutral and inverse tests save
+`native/generate.mg5` so you can check the actual beam order and coupling
+order requested from MadGraph. The generated project and MG build
+directories are disposable.
 
 The host command requests 40 points over three iterations per survey
 with seed 6841 plus the zero-based index in this list. It invokes
