@@ -37,7 +37,11 @@ def main():
     p.add_argument('--iterations',type=int,default=4)
     p.add_argument('--radiation-samples',type=int,default=32)
     p.add_argument('--seed',type=int)
+    p.add_argument('--survey-workers',type=int,choices=(1,2,3,4),default=1)
+    p.add_argument('--resume-from',type=Path,help='Earlier public integration output for this crossing')
     a=p.parse_args()
+    if a.export_only and (a.resume_from or a.survey_workers!=1):
+        p.error('Survey options require an integration')
     if not a.export_only and not all((a.records,a.madgraph,a.calchep,a.spinas)):
         p.error('Integration requires --records, --madgraph, --calchep and --spinas')
     if a.quarks or a.paired:
@@ -147,7 +151,10 @@ def main():
         print('EXPORT_ONLY',a.index,n,f,'->',u,v)
         return
     seed=a.seed if a.seed is not None else 19131+a.index
-    subprocess.run([sys.executable,'-B',a.project/'run_hosts.py',*crossing,
+    options = ['--survey-workers',str(a.survey_workers)] if a.survey_workers!=1 else []
+    if a.resume_from:
+        options.extend(['--resume-from',a.resume_from])
+    subprocess.run([sys.executable,'-B',a.project/'run_hosts.py',*crossing,*options,
                     '--build',a.build,'--models',models,'--spinas',a.spinas,
                     '--calchep',a.calchep,'--madgraph',a.madgraph,
                     '--points',str(a.points),'--iterations',str(a.iterations),
@@ -159,6 +166,8 @@ def main():
     dest.mkdir(parents=True,exist_ok=False)
     for name in ('inputs.json','rates.tsv','components.tsv'):
         shutil.copy2(a.project/'integration'/name,dest/name)
+    if a.resume_from:
+        shutil.copy2(a.project/'integration/resume.json',dest)
     shutil.copy2(a.project/'process.tsv',dest)
 
 

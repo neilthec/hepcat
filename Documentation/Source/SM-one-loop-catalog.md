@@ -148,6 +148,22 @@ physical order. Compare the signed total and its sampling error with
 the [independent MadFKS run](../../tests/SM-1-loop-inventory/scattering/compton-fks/README.md)
 at the same energy, cuts and masses.
 
+### Run signed surveys on several CPUs
+
+For a two-body scattering integral with two signed components, add
+`--survey-workers 4` to the exported `run_hosts.py` command when you
+have four CPUs available. Each host can integrate each component independently.
+With both CalcHEP and MadEvent there are four tasks. With one host there are
+two. The default runs one at a time. The option changes only the scheduling.
+Each component uses the same random stream, cuts and sampling settings as
+in the serial run.
+
+Each live task needs memory and a working directory. If you also specify
+`--spin-workers` for a supported process, allow for the product of the
+two worker counts. A single unfinished component can use only one survey
+worker. Increasing the worker count leaves the independent native reference
+integration unchanged.
+
 ### Continue an interrupted integration
 
 Some scattering weights are integrated as the difference of two positive
@@ -162,7 +178,8 @@ The program checks the model inputs, beam order, cuts, seed and sampling
 settings in inputs.json and reads complete surveys from components.tsv.
 It records the reused contributions in resume.json, runs the missing ones
 and recomputes the signed rates and errors. An unfinished survey starts
-over. To make an independent statistical check, start a fresh run with a
+over. You can change `--survey-workers` on a resumed run. Only the missing
+components are scheduled. To make an independent statistical check, start a fresh run with a
 new seed and omit the resume option.
 
 For the earlier inverse muon annihilation example the C++ equivalent is

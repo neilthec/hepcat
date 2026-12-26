@@ -329,55 +329,101 @@ def saved_components(args, data):
     return saved
 
 
-def component_surveys(sub, data, label, saved):
-    """Use the same output order for a fresh run and a resumed one."""
-    for host,option in (('n_calchep','calchep'),('MadEvent','madgraph')):
-        if not getattr(sub,option):
-            continue
-        if (host,label) in saved:
-            print(f'Reusing {host} {label} from {sub.resume_from}',flush=True)
-            yield host,saved[host,label],None
-        else:
-            one = copy(sub)
+def survey_tasks(args, labels):
+    """One independent host invocation per sign, in the public report order."""
+    tasks = {}
+    for part, label in enumerate(labels, start=1):
+        folder = args.output / label
+        folder.mkdir()
+        for host, option in (('n_calchep','calchep'), ('MadEvent','madgraph')):
+            if not getattr(args,option):
+                continue
+            sub = copy(args)
+            sub.seed = survey_seed(args.seed,part)
+            sub.component = part
+            sub.output = folder
+            # CalcHEP uses ch-scattering. MadEvent has its own MG and me-scattering.
             if option=='calchep':
-                one.madgraph = None
+                sub.madgraph = None
             else:
-                one.calchep = None
-            yield from integrate(one,data)
+                sub.calchep = None
+            tasks[host,label] = sub
+    return tasks
+
+
+def single_survey(host, sub, data):
+    (name, result, _), = integrate(sub,data)
+    value, error, calls = result
+    if (name != host or not (0 <= value < math.inf and 0 <= error < math.inf and calls > 0)):
+        raise ValueError(f'Invalid {host} component survey')
+    return result
+
+
+def checkpoint(folder, tasks, results):
+    # A worker may finish either sign first. Publish complete rows in canonical
+    # order, with no partially written table if Slurm interrupts the parent.
+    path = folder/'components.tsv'
+    temporary = path.with_suffix('.tmp')
+    with temporary.open('w') as output:
+        writer = csv.writer(output, delimiter='\t', lineterminator='\n')
+        writer.writerow(['host','square','seed','pb','error_pb','calls'])
+        for key,sub in tasks.items():
+            if key in results:
+                writer.writerow([*key,sub.seed,*results[key]])
+    temporary.replace(path)
+
+
+def survey_results(tasks, data, saved, workers):
+    for key,result in saved.items():
+        yield key,result
+    missing = [key for key in tasks if key not in saved]
+    if workers==1 or len(missing)<2:
+        for key in missing:
+            yield key, single_survey(key[0],tasks[key],data)
+        return
+    # The expensive work is in external executables. Only the calling thread
+    # updates the result files. Keep successful siblings if one host fails.
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    with ThreadPoolExecutor(max_workers=min(workers,len(missing))) as pool:
+        jobs = {pool.submit(single_survey,key[0],tasks[key],data):key for key in missing}
+        failed = None
+        for future in as_completed(jobs):
+            if future.exception() is None:
+                yield jobs[future],future.result()
+            elif failed is None:
+                failed = future.exception()
+        if failed is not None:
+            raise failed
 
 
 def surveys(args, data, saved=None):
-    """Some interference weights change sign even within the angular cut."""
+    """Combine each host's independent nonnegative surveys exactly once."""
     labels = survey_labels(data)
     if not labels:
         yield from integrate(args, data)
         return
-    # |B+V|^2 - |V|^2 = |B|^2 + 2 Re(B*V). Both hosts can train on
-    # nonnegative functions. Separate seeds allow errors to add in quadrature.
+    # For the coherent subtraction, |B+V|^2 - |V|^2 = |B|^2 + 2 Re(B*V).
+    # Both components are nonnegative. Independent seeds let us add the
+    # integration errors in quadrature, as for the positive/negative split.
+    tasks = survey_tasks(args,labels)
+    saved = saved or {}
     results = {}
-    with (args.output/'components.tsv').open('w') as f:
-        writer = csv.writer(f, delimiter='\t', lineterminator='\n')
-        writer.writerow(['host', 'square', 'seed', 'pb', 'error_pb', 'calls'])
-        for part, label in enumerate(labels, start=1):
-            sub = copy(args)
-            sub.component = part
-            sub.output = args.output / label
-            sub.output.mkdir()
-            sub.seed = survey_seed(args.seed,part)
-            work = component_surveys(sub,data,label,saved) if saved else integrate(sub,data)
-            for host, (value, error, calls), _ in work:
-                if not (math.isfinite(value) and value >= 0 and math.isfinite(error)
-                        and error >= 0 and calls > 0):
-                    raise ValueError(f'Invalid positive component for {host}')
-                writer.writerow([host, label, sub.seed, value, error, calls])
-                f.flush()
-                if part == 1:
-                    results[host] = value, error, calls
-                else:
-                    a, b, n = results.pop(host)
-                    yield host, (a-value, math.hypot(b,error), n+calls), None
-    if results:
-        raise ValueError('Missing loop-square survey')
+    hosts = [name for name,label in tasks if label==labels[0]]
+    workers = getattr(args,'survey_workers',1)
+    for key,result in survey_results(tasks,data,saved,workers):
+        if key in saved:
+            print(f'Reusing {key[0]} {key[1]} from {args.resume_from}',flush=True)
+        results[key] = result
+        checkpoint(args.output,tasks,results)
+        # Return the hosts in the same order for every worker count.
+        while hosts and all((hosts[0],part) in results for part in labels):
+            name = hosts.pop(0)
+            a,b,n = results[name,labels[0]]
+            c,d,m = results[name,labels[1]]
+            yield name,(a-c,math.hypot(b,d),n+m),None
+    if hosts:
+        raise ValueError('Missing signed survey')
+
 
 def main(project):
     data = json.loads((project/'integration.json').read_text())
@@ -401,6 +447,8 @@ def main(project):
     p.add_argument('--physical-order', nargs=4, metavar=('IN1','IN2','OUT1','OUT2'),
                    help='Choose a supported two-body order, including fermion beams for electroweak boson pairs')
     p.add_argument('--output', type=Path, default=project/'integration')
+    p.add_argument('--survey-workers',type=int,choices=(1,2,3,4),default=1,
+                   help='Run independent signed surveys concurrently, at most one per host and sign.')
     p.add_argument('--resume-from', type=Path, metavar='OLD_OUTPUT',
                    help='Reuse completed signed surveys from a matching run. Write to a new --output.')
     decay = data['incoming_count'] == 1
@@ -637,6 +685,8 @@ def main(project):
                     iterations=args.iterations, seed=args.seed)
     if data.get('yukawa_scale_GeV'):
         data['weight'] += f", MSbar Yukawas at {args.yukawa_scale:g} GeV in Born and QCD"
+    if args.survey_workers>1 and (args.build_only or decay or not survey_labels(data)):
+        p.error('--survey-workers requires a two-component scattering integration')
     saved = saved_components(args,data)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)

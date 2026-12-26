@@ -79,6 +79,13 @@ python3 -B tests/SM-1-loop-inventory/scattering/nu-fks/hosts.py \
   --project "$out/project-0" --records "$out/hosts"
 ~~~
 
+For a signed integral, add `--survey-workers 4` when four CPUs are available.
+The wrapper passes this option to the exported launcher. It runs the two
+parts for both hosts concurrently. The default uses one worker. To reuse
+finished parts of an interrupted run, specify `--resume-from` with the directory
+that contains its inputs.json and components.tsv. Use fresh project and
+records directories and keep the same physics inputs and sampling settings.
+
 ## The charged member of the same doublet
 
 Use `partner.py` in place of `transfer.py` and the `--partners` flag on
