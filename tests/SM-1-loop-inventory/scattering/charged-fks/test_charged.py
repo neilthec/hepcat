@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
@@ -15,6 +16,24 @@ import elastic_rate as driver
 
 
 class ChargedElastic(unittest.TestCase):
+    def test_native_sampling_follows_order_and_respects_overrides(self):
+        def settings(index,*extra):
+            argv=['elastic_rate.py','--index',str(index),'--mg','mg','--ufo','model',
+                  '--work','work',*extra]
+            with patch.object(sys,'argv',argv), patch.object(driver,'run') as run:
+                driver.execute(driver.TASKS,driver.channels,driver.shift,driver.denominator,100,'Test')
+                args,req=run.call_args.args
+                return req.order,args.points,args.grid,args.seed
+        qcd=next(i for i,(_,order) in enumerate(driver.TASKS) if order=='QCD')
+        qed=next(i for i,(legs,order) in enumerate(driver.TASKS)
+                 if order=='QED' and legs==driver.TASKS[qcd][0])
+        self.assertEqual(settings(qcd),('QCD',262144,8192,100+qcd))
+        self.assertEqual(settings(qed),('QED',32768,2048,100+qed))
+        self.assertEqual(settings(qcd,'--points','109','--seed','53'),('QCD',109,8192,53))
+        self.assertEqual(settings(qed,'--grid','1024'),('QED',32768,1024,100+qed))
+        with patch.object(sys,'stderr'), self.assertRaises(SystemExit):
+            settings(qcd,'--grid','0')
+
     def test_orders_and_species(self):
         reqs = [driver.Request(i) for i in range(len(driver.TASKS))]
         self.assertEqual(len(reqs),156)

@@ -18,11 +18,20 @@ python3 -B "$driver" --list
 for i in 0 1 14 15
 do
   python3 -B "$driver" --index "$i" --mg "$MG" --ufo "$UFO" \
-    --work "$out/native/1/$i" --grid 2048 --points 32768 --exponent 13
+    --work "$out/native/1/$i" --exponent 13
 done
 python3 -B "$driver" --report --work "$out/native" --hosts "$hosts" \
   --output "$out/report"
 ~~~
+
+Use a larger adaptive grid for the separate strong correction. With
+a radiation veto its signed contribution can be large and sensitive to
+the sampling of the collinear region. By default each QCD integration
+uses 8,192 grid points and 262,144 production points per iteration.
+The electroweak integration uses 2,048 and 32,768, respectively.
+Use `--grid` or `--points` to override either value independently.
+For an independent repeat choose a fresh `--seed` for each order. Keep
+the cuts, masses and the assignment of the Born term unchanged.
 
 The two lists give physical and native indices, respectively. The four
 native indices in this example run both muon charges against an electron

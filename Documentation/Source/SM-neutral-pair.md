@@ -403,7 +403,12 @@ For the analytic expression call
 `----` to `++++`, with the last spin changing fastest. The
 unpolarized rate averages over all four incoming spin assignments.
 The [independent MadFKS check](../../tests/SM-1-loop-inventory/scattering/charged-fks/README.md)
-has separate matrix elements and integration.
+has separate matrix elements and integration. For charged lepton
+scattering on quarks, the native validation driver uses a larger
+integration grid for the separate QCD correction. Its default grid and
+production counts are 8,192 and 262,144 per iteration for QCD and 2,048
+and 32,768 for the electroweak contribution. The exported host settings
+and the event selection are unchanged.
 
 For two identical charged leptons give the same beam name twice,
 for instance `e e E E` in the particle-list constructor. We exchange

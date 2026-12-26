@@ -15,6 +15,7 @@ from charged_channels import channels
 
 sys.path.insert(0, str(HERE.parent/'nu-fks'))
 from transfer import audit, denominator, fks, report
+from integrate import sampling_settings
 
 
 TASKS = [(legs,order) for legs in channels() for order in
@@ -115,8 +116,8 @@ def execute(tasks,processes,variation,validate,seed,description):
     p.add_argument('--mg',type=Path)
     p.add_argument('--ufo',type=Path)
     p.add_argument('--work',type=Path)
-    p.add_argument('--points',type=int,default=32768)
-    p.add_argument('--grid',type=int,default=2048)
+    p.add_argument('--points',type=int,help='Production points per iteration (QCD 262144, EW 32768)')
+    p.add_argument('--grid',type=int,help='Grid points (QCD 8192, EW 2048)')
     p.add_argument('--seed',type=int)
     p.add_argument('--exponent',type=int,choices=(12,13,14),default=13)
     args=p.parse_args()
@@ -137,9 +138,11 @@ def execute(tasks,processes,variation,validate,seed,description):
             p.error('Supply --index, --work, --mg, --ufo')
         if args.seed is None:
             args.seed=seed+args.index
+        req=request(args.index)
+        args.points,args.grid=sampling_settings(req.order,args.points,args.grid)
         if min(args.grid,args.points,args.seed)<=0:
             p.error('Provide positive settings')
-        run(args,request(args.index))
+        run(args,req)
 
 
 if __name__=='__main__':

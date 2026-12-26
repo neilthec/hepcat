@@ -98,6 +98,16 @@ def check_measurement(folder, cut):
           normalized(cut) in normalized(linked), 'MadFKS did not link the requested cuts')
 
 
+def sampling_settings(order, points=None, grid=None):
+    """Numerical defaults for independent MadFKS runs with a separate QCD correction."""
+    strong = order == 'QCD'
+    if points is None:
+        points = 262144 if strong else 32768
+    if grid is None:
+        grid = 8192 if strong else 2048
+    return points, grid
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--list', action='store_true')
@@ -119,8 +129,7 @@ def main():
     case, order = TASKS[args.index]
     beam, q = case[:2], case[2]
     strong = order == 'QCD'
-    samples = args.points if args.points is not None else (262144 if strong else 32768)
-    grid = args.grid if args.grid is not None else (8192 if strong else 2048)
+    samples, grid = sampling_settings(order, args.points, args.grid)
     seed = args.seed if args.seed is not None else 240101 + args.index
     if min(samples, grid, seed) <= 0:
         parser.error('All sampling settings must be positive')
