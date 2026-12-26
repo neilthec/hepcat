@@ -279,9 +279,77 @@ def integrate(args, data):
                                          beams=beams), None
 
 
-def surveys(args, data):
+def survey_labels(data):
+    if data.get('sampling') == 'signed smooth':
+        return ('positive','negative')
+    if data.get('sampling') == 'coherent-minus-loop':
+        return ('born_plus_virtual','virtual')
+    return ()
+
+
+def survey_seed(seed, part):
+    return seed if part==1 else (seed+15039)%30080+1
+
+
+def saved_components(args, data):
+    """Recover only completed host surveys from an explicitly named previous run."""
+    path = getattr(args,'resume_from',None)
+    if path is None:
+        return {}
+    labels = survey_labels(data)
+    if not labels or args.build_only or data['incoming_count']!=2:
+        raise ValueError('Resume requires a two-component scattering integration')
+    prior = json.loads((path/'inputs.json').read_text())
+    if prior != data:
+        raise ValueError('Resume requires identical inputs, including the beams, cuts, seed and sampling')
+    requested = {name for name,location in (('n_calchep',args.calchep),('MadEvent',args.madgraph))
+                 if location}
+    saved = {}
+    record = path/'components.tsv'
+    if not record.read_bytes().endswith(b'\n'):
+        raise ValueError('Truncated saved survey')
+    with record.open() as stream:
+        rows = csv.DictReader(stream,delimiter='\t')
+        if rows.fieldnames != ['host','square','seed','pb','error_pb','calls']:
+            raise ValueError('Unexpected saved component format')
+        for row in rows:
+            name,label = row['host'],row['square']
+            if (None in row or None in row.values() or name not in ('n_calchep','MadEvent')
+                    or label not in labels or (name,label) in saved):
+                raise ValueError('Unknown, duplicate or truncated component')
+            if int(row['seed'])!=survey_seed(args.seed,1+labels.index(label)):
+                raise ValueError('Saved component has a different random stream')
+            value,error,calls = float(row['pb']),float(row['error_pb']),int(row['calls'])
+            if not (0<=value<math.inf and 0<=error<math.inf and calls>0):
+                raise ValueError('Invalid saved survey')
+            saved[name,label] = (value,error,calls)
+    saved = {k:v for k,v in saved.items() if k[0] in requested}
+    if not saved:
+        raise ValueError('No completed components for the requested host programs')
+    return saved
+
+
+def component_surveys(sub, data, label, saved):
+    """Use the same output order for a fresh run and a resumed one."""
+    for host,option in (('n_calchep','calchep'),('MadEvent','madgraph')):
+        if not getattr(sub,option):
+            continue
+        if (host,label) in saved:
+            print(f'Reusing {host} {label} from {sub.resume_from}',flush=True)
+            yield host,saved[host,label],None
+        else:
+            one = copy(sub)
+            if option=='calchep':
+                one.madgraph = None
+            else:
+                one.calchep = None
+            yield from integrate(one,data)
+
+
+def surveys(args, data, saved=None):
     """Some interference weights change sign even within the angular cut."""
-    if data.get('sampling') not in ('coherent-minus-loop', 'signed smooth'):
+    labels = survey_labels(data)
+    if not labels:
         yield from integrate(args, data)
         return
     # |B+V|^2 - |V|^2 = |B|^2 + 2 Re(B*V). Both hosts can train on
@@ -290,16 +358,14 @@ def surveys(args, data):
     with (args.output/'components.tsv').open('w') as f:
         writer = csv.writer(f, delimiter='\t', lineterminator='\n')
         writer.writerow(['host', 'square', 'seed', 'pb', 'error_pb', 'calls'])
-        labels = (('born_plus_virtual', 'virtual') if data['sampling']=='coherent-minus-loop'
-                  else ('positive', 'negative'))
         for part, label in enumerate(labels, start=1):
             sub = copy(args)
             sub.component = part
             sub.output = args.output / label
             sub.output.mkdir()
-            if part == 2:
-                sub.seed = (args.seed + 15039) % 30080 + 1
-            for host, (value, error, calls), _ in integrate(sub, data):
+            sub.seed = survey_seed(args.seed,part)
+            work = component_surveys(sub,data,label,saved) if saved else integrate(sub,data)
+            for host, (value, error, calls), _ in work:
                 if not (math.isfinite(value) and value >= 0 and math.isfinite(error)
                         and error >= 0 and calls > 0):
                     raise ValueError(f'Invalid positive component for {host}')
@@ -335,6 +401,8 @@ def main(project):
     p.add_argument('--physical-order', nargs=4, metavar=('IN1','IN2','OUT1','OUT2'),
                    help='Choose a supported two-body order, including fermion beams for electroweak boson pairs')
     p.add_argument('--output', type=Path, default=project/'integration')
+    p.add_argument('--resume-from', type=Path, metavar='OLD_OUTPUT',
+                   help='Reuse completed signed surveys from a matching run. Write to a new --output.')
     decay = data['incoming_count'] == 1
     if ((data['provider']=='boson_pair' and data.get('real_gluon')) or
         (decay and data['provider']=='charged' and data['channel']=='h' and
@@ -567,10 +635,15 @@ def main(project):
             p.error('Expected 0 < cut < 1, seed 1 to 30080, at least 10 points and 3 iterations')
         data.update(energy_GeV=args.roots, abs_cos_max=args.cut, points=args.points,
                     iterations=args.iterations, seed=args.seed)
-    args.output = args.output.resolve()
-    args.output.mkdir(parents=True, exist_ok=False)
     if data.get('yukawa_scale_GeV'):
         data['weight'] += f", MSbar Yukawas at {args.yukawa_scale:g} GeV in Born and QCD"
+    saved = saved_components(args,data)
+    args.output = args.output.resolve()
+    args.output.mkdir(parents=True, exist_ok=False)
+    if saved:
+        record = dict(previous=str(args.resume_from.resolve()),reused=[
+            dict(host=h,square=s) for h,s in sorted(saved)])
+        (args.output/'resume.json').write_text(json.dumps(record,indent=2)+'\n')
     (args.output/'inputs.json').write_text(json.dumps(data, indent=2)+'\n')
     os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
     i = data['incoming_count']
@@ -597,7 +670,7 @@ def main(project):
     with (args.output/report).open('w') as f:
         writer = csv.writer(f, delimiter='\t', lineterminator='\n')
         writer.writerow(['process', 'host', label+unit, 'error_'+unit, 'calls'])
-        for name, (value, error, calls), exact in surveys(args, data):
+        for name, (value, error, calls), exact in surveys(args, data, saved):
             if not (math.isfinite(value) and math.isfinite(error) and (value>0 or data.get('sampling') in ('coherent-minus-loop','signed smooth')) and error>=0 and calls>0):
                 raise ValueError(f'Invalid survey in {name}')
             error=math.hypot(error, shared_error)

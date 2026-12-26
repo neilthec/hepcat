@@ -148,6 +148,23 @@ physical order. Compare the signed total and its sampling error with
 the [independent MadFKS run](../../tests/SM-1-loop-inventory/scattering/compton-fks/README.md)
 at the same energy, cuts and masses.
 
+### Continue an interrupted integration
+
+Some scattering weights are integrated as the difference of two positive
+contributions. If the run stops between surveys, the exported program can
+reuse completed contributions. Keep the original project and the same
+HEPCAT build and host versions. The saved inputs do not identify the binaries.
+Repeat the original command with two additional options, for example
+`--resume-from "$out/integration" --output "$out/continued"`.
+Use a fresh output directory. The old one stays intact.
+
+The program checks the model inputs, beam order, cuts, seed and sampling
+settings in inputs.json and reads complete surveys from components.tsv.
+It records the reused contributions in resume.json, runs the missing ones
+and recomputes the signed rates and errors. An unfinished survey starts
+over. To make an independent statistical check, start a fresh run with a
+new seed and omit the resume option.
+
 For the earlier inverse muon annihilation example the C++ equivalent is
 `construct_one_loop({"m","M","E","e"}, sm, loop_order::initial_pair)`
 in namespace `hepcat`. This option requires a matching four-point host.
