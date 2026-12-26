@@ -155,6 +155,28 @@ Use `--precision-repeat review.tsv` for each additional
 `host_repeat.py`. This preserves the original host results, checks
 the independent seed and requires more calls for both hosts.
 
+For a MadFKS rate outside three combined standard errors, run both
+exported hosts with more calls and a fresh seed. Use the sector reporter
+with the original MadFKS calculation and pass the new comparison to
+`--madfks-repeat host-repeat/comparison.tsv`. If a discrepancy persists,
+run every native correction order again in a separate work directory,
+with independent seeds and more points. Use the same measurement,
+model, spin average and cuts. Run the sector reporter again against
+the **same** higher-statistics host outputs. Keep both reports, including
+their `orders.tsv` files, and add
+`--madfks-confirm host-repeat native-repeat` to the coverage command.
+The second directory should contain only the new native calculations
+for the disputed reactions.
+
+The audit reconstructs the two signed native sums, checks that each
+contains the Born contribution exactly once and requires a smaller
+combined native uncertainty. The initial estimates stay in the table.
+The `CH_repeat_pull` and `ME_repeat_pull` columns compare the new host
+runs with the first native estimate. The `CH_confirm_pull` and
+`ME_confirm_pull` columns use the independent native repeat. Either
+absolute pull above three leaves the reaction under review. A rate
+comparison cannot clear an unresolved point check.
+
 The `CH_error_over_reference` and `ME_error_over_reference` columns
 give the reported one-standard-error uncertainty divided by the
 absolute reference rate. A value of 0.2 means a 20% uncertainty on

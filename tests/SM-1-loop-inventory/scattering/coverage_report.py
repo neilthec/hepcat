@@ -696,6 +696,101 @@ def review_repeat(items, rows, native=False):
         d.update(integrated='compared',notes='Initial rate flagged. Higher statistics agree.')
 
 
+def confirm_madfks(items, first_summary, first_orders, second_summary, second_orders):
+    """Check a second native integration against the same two repeated host surveys."""
+    name = first_summary['process']
+    key = identity(name)
+    d = items[key]
+    check(d['reference']=='MadFKS' and d['integrated']=='review' and d['point']=='compared'
+          and 'confirm_pb' not in d and first_summary['status']=='review',
+          'Expected a flagged rate with a verified point and a flagged host repeat')
+    check(first_summary['spin_factor']==second_summary['spin_factor']
+          and all(float(d[k])==float(first_summary[k]) for k in ('native_pb','native_error_pb')),
+          'Changed spin factor or original MadFKS rate')
+    factor = float(first_summary['spin_factor'])
+    seeds = set()
+
+    def evaluate(summary, orders):
+        parts = {o['order']:o for o in orders}
+        check(summary['process']==name and not summary.get('notes') and
+              summary['status'] in ('review','compared') and
+              len(orders)==len(parts) and '+'.join(sorted(parts))==summary['corrections']
+              ==d['corrections'] and sum(o['born']=='True' for o in orders)==1,
+              'Missing, duplicate or mismatched correction order')
+        for o in orders:
+            seed = int(o['seed'])
+            check(o['process']==name and o['born'] in ('True','False') and
+                  seed > 0 and seed not in seeds and int(o['iterations'])==4 and
+                  int(o['points'])>0 and int(o['grid'])>0 and int(o['pole_pass'])==20 and
+                  int(o['soft_pass'])>0 and 0<=int(o['mint_rejected'])<2 and
+                  int(o['exceptional'])==0 and int(o['madloop_calls'])>0 and
+                  0<=int(o['rescued'])<=int(o['madloop_calls']) and
+                  isfinite(float(o['signed_pb'])) and 0<float(o['error_pb'])<math.inf,
+                  'Unverified MadFKS contribution or repeated random seed')
+            seeds.add(seed)
+        value = factor*math.fsum(float(o['signed_pb']) for o in orders)
+        error = factor*math.hypot(*(float(o['error_pb']) for o in orders))
+        check(0<factor<math.inf and math.isclose(value,float(summary['native_pb']),rel_tol=1e-13)
+              and math.isclose(error,float(summary['native_error_pb']),rel_tol=1e-13),
+              'Inconsistent signed MadFKS sum')
+        row = dict(category=d['category'],reference='')
+        add_fks({key:row},[summary])
+        # Also recompute the pulls of the unsuccessful comparison.
+        for source,h in [('n_calchep','CH'),('MadEvent','ME')]:
+            pull = (float(row[h+'_pb'])-value)/math.hypot(float(row[h+'_error_pb']),error)
+            check(math.isclose(pull,float(summary[source+'_pull']),rel_tol=1e-9,abs_tol=1e-10),
+                  'Inconsistent host pull')
+            row[h+'_pull'] = pull
+        check((max(abs(row[h+'_pull']) for h in ('CH','ME'))<=3)==(summary['status']=='compared'),
+              'Incorrect comparison status')
+        return parts,row
+
+    original,before = evaluate(first_summary,first_orders)
+    repeat,after = evaluate(second_summary,second_orders)
+    check(original.keys()==repeat.keys() and
+          0<float(after['native_error_pb'])<float(before['native_error_pb']),
+          'Missing orders or no improvement in native precision')
+    changes = {}
+    for order,old in original.items():
+        new = repeat[order]
+        check(all(old[k]==new[k] for k in ('index','born','angular_exponent','soft_pass'))
+              and int(new['points'])>int(old['points']) and int(new['grid'])>=int(old['grid']),
+              'Changed native integration or insufficient statistics')
+        changes['confirm_'+order+'_shift'] = ((float(new['signed_pb'])-float(old['signed_pb'])) /
+                                             math.hypot(float(new['error_pb']),float(old['error_pb'])))
+    for h in ('CH','ME'):
+        check(before[h+'_calls']>d[h+'_calls'] and
+              all(float(before[h+k])==float(after[h+k]) for k in ('_pb','_error_pb','_calls')),
+              'Need the same higher-statistics host runs for both native comparisons')
+        for k in ('_pb','_error_pb','_calls','_pull'):
+            changes[h+'_repeat'+k] = before[h+k]
+        changes[h+'_confirm_pull'] = after[h+'_pull']
+    d.update(changes, confirm_pb=after['native_pb'], confirm_error_pb=after['native_error_pb'],
+             confirm_seeds=','.join(repeat[k]['seed'] for k in sorted(repeat)),
+             confirm_points=sum(int(o['points']) for o in second_orders),
+             integrated=second_summary['status'],
+             notes='Both host and native surveys repeated. See the original and confirmation pulls.')
+
+
+def madfks_confirmations(items, first, second):
+    """Both folders must come from the sector reporter, each with its own native work tree."""
+    def reports(folder):
+        rows = table(folder/'comparison.tsv')
+        by_name = {r['process']:r for r in rows}
+        check(len(rows)==len(by_name),'Duplicate MadFKS process')
+        parts = {}
+        for o in table(folder/'orders.tsv'):
+            parts.setdefault(o['process'],[]).append(o)
+        return by_name,parts
+    old,initial = reports(first)
+    new,follow = reports(second)
+    check(follow and set(follow)=={k for k,v in new.items() if v['status'] in ('review','compared')},
+          'Need a complete independent MadFKS report for every repeated order')
+    for name,orders in follow.items():
+        check(name in old and name in initial,'No matching original native survey')
+        confirm_madfks(items,old[name],initial[name],new[name],orders)
+
+
 def finite_precision_repeat(items, rows):
     """Record a higher-statistics host check without silently replacing the survey."""
     check(len(rows)==1, 'Expected one host precision repeat')
@@ -823,6 +918,9 @@ def main():
     p.add_argument('--extra',type=Path,action='append',default=[])
     p.add_argument('--madfks',type=Path,action='append',default=[])
     p.add_argument('--madfks-repeat',type=Path,action='append',default=[])
+    p.add_argument('--madfks-confirm',type=Path,nargs=2,action='append',default=[],
+                   metavar=('HOST_REPEAT','NATIVE_REPEAT'),
+                   help='Compare two sector reports with the same exports and independent native surveys')
     p.add_argument('--interference-repeat',type=Path,action='append',default=[])
     p.add_argument('--native-repeat',type=Path,action='append',default=[])
     p.add_argument('--precision-repeat',type=Path,action='append',default=[],
@@ -886,6 +984,8 @@ def main():
         add_fks(items,table(path))
     for path in a.madfks_repeat:
         review_repeat(items,table(path))
+    for first,second in a.madfks_confirm:
+        madfks_confirmations(items,first,second)
     for path in a.interference_repeat:
         repeat_interference(items,table(path))
     for path in a.native_repeat:

@@ -1,4 +1,5 @@
 """A public export is neither a point comparison nor an integrated rate."""
+import math
 import unittest
 
 import coverage_report as cov
@@ -275,6 +276,88 @@ class Evidence(unittest.TestCase):
         self.assertEqual(d['integrated'],'compared')
         self.assertEqual(d['CH_pb'],10)
         self.assertEqual(d['CH_repeat_pb'],'8')
+
+    def madfks_confirmation(self, discrepant=False):
+        # Both exports were rerun before independently increasing the statistics
+        # of the native QCD and QED integrations. The latter includes the Born.
+        name = 'e d -> e d'
+        def orders(repeat):
+            values = (-2.125, -8.1875)
+            if repeat:
+                values = (-2.0625, -8.1875) if discrepant else (-2., -8.)
+            return [dict(process=name, run='102' if repeat else '101', index=str(22+i),
+                         order=order, born=str(order=='QED'), seed=str((400 if repeat else 200)+i),
+                         points='131072' if repeat else '32768', grid='4096' if repeat else '2048',
+                         iterations='4', mint_rejected='0', angular_exponent='13', pole_pass='20',
+                         soft_pass=str(2+2*i), soft_failure_fractions=','.join(['0.0']*(2+2*i)),
+                         madloop_calls='32000' if repeat else '8000', rescued='0', exceptional='0',
+                         signed_pb=str(values[i]), error_pb=str((.06,.08)[i]/(2 if repeat else 1)))
+                    for i,order in enumerate(('QCD','QED'))]
+
+        def summary(rows, initial=False):
+            native = math.fsum(float(r['signed_pb']) for r in rows)
+            error = math.hypot(*(float(r['error_pb']) for r in rows))
+            row = dict(process=name, corrections='QCD+QED', spin_factor='1', notes='',
+                       native_pb=str(native), native_error_pb=str(error), status='compared')
+            for host, value, sigma, calls in [('n_calchep', -10., .015, 4096),
+                                              ('MadEvent', -10.03125, .03125, 15360)]:
+                if initial:
+                    value, sigma, calls = value+.015625, 2*sigma, calls//4
+                pull = (value-native)/math.hypot(sigma,error)
+                if abs(pull)>3:
+                    row['status']='review'
+                row[host+'_pb'],row[host+'_error_pb']=str(value),str(sigma)
+                row[host+'_calls'],row[host+'_pull']=str(calls),str(pull)
+            return row
+
+        old,new=orders(False),orders(True)
+        items=item(name,'other crossing')
+        cov.add_fks(items,[summary(old,initial=True)])
+        items[cov.identity(name)]['point']='compared'
+        return items,summary(old),old,summary(new),new
+
+    def test_madfks_confirmation_preserves_the_original_surveys(self):
+        args=self.madfks_confirmation()
+        cov.confirm_madfks(*args)
+        d=args[0][cov.identity('d e -> d e')]
+        self.assertEqual(d['integrated'],'compared')
+        self.assertEqual(float(d['native_pb']),-10.3125)
+        self.assertEqual(float(d['CH_pb']),-9.984375)
+        self.assertEqual(float(d['ME_pb']),-10.015625)
+        self.assertEqual(float(d['confirm_pb']),-10.)
+        self.assertEqual(float(d['CH_repeat_pb']),-10.)
+        self.assertEqual(float(d['ME_repeat_pb']),-10.03125)
+
+    def test_madfks_confirmation_keeps_a_discrepancy_open(self):
+        args=self.madfks_confirmation(discrepant=True)
+        self.assertEqual(args[3]['status'],'review')
+        cov.confirm_madfks(*args)
+        self.assertEqual(args[0][cov.identity('e d -> e d')]['integrated'],'review')
+
+    def test_madfks_confirmation_rejects_invalid_evidence(self):
+        for changes in (dict(seed='201'),dict(seed='401'),dict(points='32768'),
+                        dict(process='e s -> e s'),dict(order='QED'),dict(born='True'),
+                        dict(signed_pb='2'),dict(error_pb='.02'),dict(exceptional='1'),
+                        dict(pole_pass='19')):
+            with self.subTest(order=changes),self.assertRaises(ValueError):
+                args=self.madfks_confirmation()
+                args[4][0].update(changes)
+                cov.confirm_madfks(*args)
+        for changes in (dict(n_calchep_pull='1'),dict(MadEvent_calls='15361'),
+                        dict(corrections='QED'),dict(spin_factor='2')):
+            with self.subTest(summary=changes),self.assertRaises(ValueError):
+                args=self.madfks_confirmation()
+                args[3].update(changes)
+                cov.confirm_madfks(*args)
+        for which in (2,4):
+            with self.subTest(missing_order=which),self.assertRaises(ValueError):
+                args=self.madfks_confirmation()
+                args[which].pop()
+                cov.confirm_madfks(*args)
+        args=self.madfks_confirmation()
+        args[0][cov.identity('e d -> e d')]['point']='review'
+        with self.assertRaises(ValueError):
+            cov.confirm_madfks(*args)
 
     def test_interference_resampling(self):
         name='h Ne -> Z Ne'
