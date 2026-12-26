@@ -96,6 +96,17 @@ The identical-particle divisor applies to fully integrated rates.
 With a hard photon in the final state its energy distinguishes it from
 a vetoed photon, independent of the ordering in the real event.
 
+For two identical outgoing charged particles, MadFKS integrates a
+single final-state photon sector including its multiplicity. The two
+incident legs remain distinct. For example, $W^+W^+\to W^+W^+$ has
+three sectors. One represents each beam and the third represents
+either outgoing $W^+$. All three photon partner lists must still contain
+all four charged legs. The audit checks these lists, the sector
+representatives, the native soft tests and the Born and virtual
+divisor $3\times3\times2!=18$. The identical-state factor already
+enters the native calculation. Do not multiply the result by two.
+Run `python3 -B "$program/test_sectors.py"` to test those checks.
+
 MadFKS performs its own phase-space sampling, subtraction and
 integration. The reference uses the same model-1 input conversion
 as the seven production reactions. The [conversion test](test_shift.py)

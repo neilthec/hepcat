@@ -54,9 +54,44 @@ def shift(legs,ordering):
     return source
 
 
+def emitter_groups(legs, radiates):
+    """Keep the beams distinct and group identical final-state emitters."""
+    groups={}
+    for j,particle in enumerate(legs,1):
+        if radiates(particle):
+            groups.setdefault(j if j<=2 else particle,set()).add(j)
+    return list(groups.values())
+
+
+def verify_sectors(info,groups):
+    """Each FKS representative must retain the full list of photon partners."""
+    def numbers(text):
+        return [int(value) for value in text.split(',')]
+
+    sectors=len(groups)
+    emitted=numbers(report.audit.match(r'DATA FKS_I_D\s*/([^/]+)/',info))
+    sisters=numbers(report.audit.match(r'DATA FKS_J_D\s*/([^/]+)/',info))
+    if (emitted!=[5]*sectors or len(sisters)!=sectors or
+            any(sum(j in group for j in sisters)!=1 for group in groups)):
+        raise ValueError('Missing or extraneous photon emission sector')
+
+    # A representative for a pair of identical final particles can be
+    # either member. Its radiation partition must still see both.
+    emitters=sorted(j for group in groups for j in group)
+    records=re.findall(r'DATA\s*\(FKS_J_FROM_I_D\(\s*(\d+),\s*5,\s*JPOS\),'
+                       r'\s*JPOS\s*=\s*0,\s*(\d+)\)\s*/([^/]+)/',info,re.I)
+    if sorted(int(k) for k,_,_ in records)!=list(range(1,sectors+1)):
+        raise ValueError('Missing or duplicate photon partner record')
+    for _,upper,text in records:
+        count,*partners=numbers(text)
+        if int(upper)!=len(emitters) or count!=len(emitters) or sorted(partners)!=emitters:
+            raise ValueError('Incorrect photon partners in the radiation partition')
+
+
 class Request(report.Request):
     def __init__(self,index):
         super().__init__('massive',index,(TASKS[index],'veto','QED'))
+        self.sectors=len(emitter_groups(self.legs,self.radiates))
         if any(self.radiates(x) for x in self.legs[:2]):
             self.beam_map=fks.ew_isr.patch
 
@@ -74,11 +109,12 @@ class Request(report.Request):
                 if setting(key).lower() not in ('false','.false.'):
                     raise ValueError('Unexpected recombination '+key)
         info=(proc/'fks_info.inc').read_text()
-        emit=[i+1 for i,k in enumerate(slots) if self.radiates(self.legs[k-1])]
-        for name,expected in [('I',[5]*self.sectors),('J',emit)]:
-            values=report.audit.match('DATA FKS_'+name+r'_D\s*/([^/]+)/',info)
-            if sorted(map(int,values.split(',')))!=expected:
-                raise ValueError('Missing or extraneous W photon sector')
+        ordered=tuple(self.legs[k-1] for k in slots)
+        verify_sectors(info,emitter_groups(ordered,self.radiates))
+        configs=report.audit.match(r'PARAMETER\s*\(FKS_CONFIGS\s*=\s*(\d+)\)',
+                                   (proc/'nFKSconfigs.inc').read_text())
+        if int(configs)!=self.sectors:
+            raise ValueError('Incorrect photon sector count')
         if shift(self.legs,slots) not in (folder/'SubProcesses/BinothLHA.f').read_text():
             raise ValueError('Wrong W variation in independent reference')
 
