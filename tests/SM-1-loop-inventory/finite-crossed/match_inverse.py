@@ -7,13 +7,13 @@ from pathlib import Path
 
 from inverse import ENERGY, SOURCES, weight
 from native_mg import beam_polarizations
-from audit import calchep_common_pb, check_inputs, compare, complete, latest, pull, resolved_native_rate, rows, verify_grid
+from audit import check_constant_rate, calchep_common_pb, check_inputs, compare, complete, latest, pull, resolved_native_rate, rows, verify_grid
 
 FIELDS = ("index process status host_job grid_job max_point_relative "
           "madloop_8_pb madloop_16_pb ch_pb ch_error_pb ch_calls me_pb me_error_pb me_calls "
           "native_pb native_error_pb native_calls ch_pull ch_common_pull me_pull native_pull "
           "ch_native_pull me_native_pull max_single max_double stability_codes "
-          "native_unpolarized_16_pb active_configs").split()
+          "native_unpolarized_16_pb active_configs constant_pb constant_points constant_max_relative").split()
 
 
 def match(root, i):
@@ -89,19 +89,24 @@ def check_rates(out,h,legs,data,grid,native):
     fine = out["madloop_16_pb"]
     if out["max_point_relative"]>1.e-7:
         flags.append("POINT_REVIEW")
-    if abs(fine-out["madloop_8_pb"])>min(r[1] for r in rates.values()):
+    if any(0 < r[1] < abs(fine-out["madloop_8_pb"]) for r in rates.values()):
         flags.append("GRID_REVIEW")
     for source,r in rates.items():
         prefix = {"n_calchep":"ch","MadEvent":"me","MG5_aMC":"native"}[source]
-        if r[1]<=0:
-            raise ValueError("Expected positive finite MC uncertainty")
         out[prefix+"_pb"], out[prefix+"_error_pb"], out[prefix+"_calls"] = r
-        out[prefix+"_pull"] = pull(r,(fine,0.))
+        if r[1]>0:
+            out[prefix+"_pull"] = pull(r,(fine,0.))
+        elif source=="MG5_aMC":
+            raise ValueError("Expected positive native MC uncertainty")
+        else:
+            common = calchep_common_pb(r) if source=="n_calchep" else r
+            check_constant_rate(out,common,measured,reference,masses)
         if native and source!="MG5_aMC":
             out[prefix+"_native_pull"] = pull(r,rates["MG5_aMC"])
-    out["ch_common_pull"] = pull(calchep_common_pb(rates["n_calchep"]),(fine,0.))
+    if rates["n_calchep"][1]:
+        out["ch_common_pull"] = pull(calchep_common_pb(rates["n_calchep"]),(fine,0.))
     if ((native and not resolved_native_rate(rates["MG5_aMC"],fine)) or
-            max(abs(out[k]) for k in out if k.endswith("_pull") and k!="ch_pull")>4):
+            any(abs(out[k])>4 for k in out if k.endswith("_pull") and k!="ch_pull")):
         flags.append("RATE_REVIEW")
     out["status"] = ",".join(flags) if flags else "PASS"
     return out

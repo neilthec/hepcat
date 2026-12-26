@@ -312,7 +312,19 @@ def gluon_points(items,rows):
                  point_notes='MadLoop Born, complex QCD double pole, EW and QCD single poles and finite interferences')
 
 
-def rates(d, r, left, right):
+def constant_survey(r, label, value, calls):
+    # Only the finite two-body audit can issue this evidence. A zero error
+    # from a signed, real-radiation or independent native run stays invalid.
+    expected = float(r.get('constant_pb') or 0)
+    common = value * (389379338./389379660. if label=='CH' else 1.)
+    return (int(calls or 0)>0 and int(r.get('constant_points') or 0)==24 and
+            str(r.get('constant_max_relative','')) != '' and
+            0 <= float(r['constant_max_relative']) <= 1.e-12 and
+            0 < expected < math.inf and all(math.isclose(expected,v,rel_tol=1.e-12)
+                for v in (common,float(r['madloop_8_pb']),float(r['madloop_16_pb']))))
+
+
+def rates(d, r, left, right, finite=False):
     for source,label in ((left,'CH'), (right,'ME')):
         val = r.get(source+'_pb')
         if not val:
@@ -321,10 +333,16 @@ def rates(d, r, left, right):
         err = r.get(source+'_error_pb')
         if not err:
             err = r[('ch' if label=='CH' else 'me')+'_error_pb']
-        check(isfinite(float(val)) and 0 < float(err) < float('inf'), 'Invalid host estimate')
+        calls=r.get(source+'_calls') or r.get(label.lower()+'_calls')
+        if finite and float(err)==0:
+            check(constant_survey(r,label,float(val),calls),'Unverified zero host uncertainty')
+            for key in ('constant_pb','constant_points','constant_max_relative'):
+                d[key]=r[key]
+        else:
+            check(isfinite(float(val)) and 0 < float(err) < math.inf, 'Invalid host estimate')
         d[label+'_error_pb'] = err
-        if r.get(source+'_calls'):
-            d[label+'_calls']=int(r[source+'_calls'])
+        if calls:
+            d[label+'_calls']=int(calls)
     for col in ('native_pb','native_error_pb','madloop_16_pb','confirm_pb','confirm_error_pb'):
         if r.get(col):
             check(isfinite(float(r[col])), 'Invalid reference estimate')
@@ -354,7 +372,7 @@ def add_finite(items, rows, extra=False):
             d.update(point='compared', integrated='inapplicable', reference='MadLoop zero')
             continue
         check(d['integrated']=='pending', 'Duplicate finite comparison')
-        rates(d,r,*(['ch','me'] if extra else ['n_calchep','madevent']))
+        rates(d,r,*(['ch','me'] if extra else ['n_calchep','madevent']),finite=True)
         error = r.get('max_point_relative' if extra else 'max_relative_diff')
         if error:
             d['max_point_relative']=error
@@ -463,15 +481,16 @@ def add_supplement(items, rows):
                 d['original_'+field] = d[field]
     for name, prefix in (('native','native'), ('ch','CH'), ('me','ME')):
         value, error = float(r[name+'_pb']), float(r[name+'_error_pb'])
-        check(isfinite(value) and value > 0 and 0 < error < math.inf and
-              int(r[name+'_calls']) > 0 and abs(fine - float(r['madloop_8_pb'])) <= error,
+        constant=(name!='native' and error==0 and constant_survey(r,prefix,value,r[name+'_calls']))
+        check(isfinite(value) and value > 0 and int(r[name+'_calls']) > 0 and
+              (constant or (0 < error < math.inf and abs(fine - float(r['madloop_8_pb'])) <= error)),
               'Invalid finite survey or unconverged grid')
         for suffix, v in (('_pb', value), ('_error_pb', error)):
             check(name=='native' or prefix+suffix not in d or
                   math.isclose(float(d[prefix+suffix]), v, rel_tol=1e-12),
                   'Repeat changed the original host')
         scale = 389379338./389379660. if name == 'ch' else 1.
-        tests = [('_pull', (scale*value-fine)/(scale*error))]
+        tests = [] if constant else [('_pull', (scale*value-fine)/(scale*error))]
         if name != 'native':
             tests.append(('_native_pull', (scale*value-native)/math.hypot(scale*error, uncertainty)))
         for suffix, pull in tests:
@@ -480,7 +499,7 @@ def add_supplement(items, rows):
                   'Finite survey pull changed or exceeds tolerance')
         if name != 'native':
             d[prefix+'_pull'] = r[name+'_native_pull']
-    rates(d,r,'ch','me')
+    rates(d,r,'ch','me',finite=True)
     d.update(point='compared', integrated='compared', reference='MG5 loop squared',
              native_calls=int(r['native_calls']), supplement_max_point=r['max_point_relative'],
              original_status=d['notes'], notes=r['status'])

@@ -234,6 +234,25 @@ class Evidence(unittest.TestCase):
         cov.add_finite(items,[dict(sample,native_pb='17',native_error_pb='12',native_calls='800')])
         self.assertEqual(items[cov.identity(label)]['integrated'],'review')
 
+    def test_zero_error_requires_independent_angular_evidence(self):
+        label='A A -> A A'
+        flat=dict(process=label,status='PASS',n_calchep_pb=389379660./389379338.,
+                  ch_error_pb='0', ch_calls=120, madevent_pb=1.,me_error_pb=.02,
+                  madloop_8_pb=1.,madloop_16_pb=1., max_relative_diff=4e-14,
+                  native_pb=1.,native_error_pb=.04,native_calls=720,
+                  constant_pb=1.,constant_max_relative=4e-14,constant_points=24)
+        items=item(label,'finite')
+        cov.add_finite(items,[flat])
+        d=items[cov.identity(label)]
+        self.assertEqual((d['integrated'],d['CH_error_pb'],d['CH_calls']),('compared','0',120))
+        for change in (dict(n_calchep_pb=1.),dict(constant_points=23),dict(constant_pb=''),
+                       dict(constant_max_relative=1e-7),dict(ch_calls=0),dict(madloop_8_pb=1.1),
+                       dict(native_error_pb=0.)):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                cov.add_finite(item(label,'finite'),[dict(flat,**change)])
+        with self.assertRaises(ValueError):
+            cov.rates({},flat,'n_calchep','madevent')
+
     def test_chiral_spins(self):
         name='Ne e -> Nm m'
         items=item(name,'other crossing')

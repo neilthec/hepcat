@@ -7,7 +7,7 @@ import json
 import math
 from pathlib import Path
 
-from audit import (ENERGY, calchep_common_pb, check_inputs, compare, pull, require,
+from audit import (ENERGY, check_constant_rate, calchep_common_pb, check_inputs, compare, pull, require,
                    resolved_native_rate, rows, verify_grid)
 from native_mg import beam_polarizations
 
@@ -115,15 +115,18 @@ def summary(host, grid, native, full):
     measured = rows(host/('host.tsv' if (host/'host.tsv').exists() else 'finite.tsv'))
     flags = grid_tests(out,grid,measured,data)
     fine = out['madloop_16_pb']
-    if abs(fine-out['madloop_8_pb']) > min(r[1] for r in rates.values()):
+    if any(0 < r[1] < abs(fine-out['madloop_8_pb']) for r in rates.values()):
         flags.append('GRID_REVIEW')
     for source,rate in rates.items():
         prefix = {'n_calchep':'ch','MadEvent':'me','native':'native'}[source]
-        require(rate[1] > 0, 'Invalid survey uncertainty')
+        require(source != 'native' or rate[1] > 0, 'Invalid native survey uncertainty')
         out[prefix+'_pb'],out[prefix+'_error_pb'],out[prefix+'_calls'] = rate
         if source == 'n_calchep':
             rate = calchep_common_pb(rate)
-        out[prefix+'_pull'] = pull(rate,(fine,0.))
+        if rate[1]:
+            out[prefix+'_pull'] = pull(rate,(fine,0.))
+        else:
+            check_constant_rate(out,rate,measured,rows(grid),data['masses'])
         if source != 'native':
             out[prefix+'_native_pull'] = pull(rate,rates['native'])
     if (not resolved_native_rate(rates['native'],fine) or

@@ -297,6 +297,27 @@ class Crossings(unittest.TestCase):
                 checked = check_rates(dict(process=process),h,legs,data,h/"reference.tsv",True)
                 self.assertEqual(checked["status"],status)
 
+            # An isotropic mapped integral can give zero observed variance.
+            raw = cross*389379660./389379338.
+            def survey(value):
+                (h/"rates.tsv").write_text(
+                    header+f"{process}\tn_calchep\t{value}\t0\t256\n"
+                    f"{process}\tMadEvent\t{cross}\t1\t256\n")
+                return check_rates(dict(process=process),h,legs,data,h/"reference.tsv",True)
+            flat = survey(raw)
+            self.assertEqual((flat["status"],flat["ch_error_pb"],flat["constant_points"]),
+                             ("PASS",0.,24))
+            self.assertNotIn("ch_common_pull",flat)
+            self.assertNotIn("ch_pull",flat)
+            self.assertIn("ch_native_pull",flat)
+            with self.assertRaisesRegex(ValueError,"constant integral"):
+                survey(cross)
+            for filename in ("host.tsv","reference.tsv"):
+                (h/filename).write_text(table.replace("\t1\n","\t1.00000001\n",1))
+                with self.assertRaisesRegex(ValueError,"constant"):
+                    survey(raw)
+                (h/filename).write_text(table)
+
     def test_no_implicit_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             for f,keys in ((inverse_result,SOURCES),(neutral_result,REGIONS),

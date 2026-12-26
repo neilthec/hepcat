@@ -278,3 +278,22 @@ repeat directory, recompute this report without sampling by running
 `host_repeat.py --initial "$old" --grid "$ml/direct.tsv" --inspect "$repeat" --output "$repeat/review.tsv"`.
 For canonical processes such as $h h \to h h$, use the corresponding
 `reference.tsv` as the grid.
+
+### Constant angular integrands
+
+A finite two-body host run can return zero observed sampling error for
+a nonzero rate. In this case keep the measured value, error and number
+of calls. The audit checks that the spin-averaged weight is identical
+at all 24 sampled angles. For a constant weight it multiplies the weight
+by the width of the accepted cosine interval and the two-body flux,
+including the ratio of outgoing to incoming momentum. The weights already
+include any final-state symmetry factor.
+
+The rate in common units, all independent MadLoop weights and both the
+8- and 16-node angular integrals must agree with the corresponding constant
+prediction to one part in a trillion. The report stores the predicted
+rate, grid count and largest relative residual. A pull against the angular
+integral is undefined in this case and stays blank. The native event
+integration still requires a positive uncertainty, a resolved rate and
+the usual independent comparisons. A finite grid alone cannot establish
+that the exact amplitude is isotropic.

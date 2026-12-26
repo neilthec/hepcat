@@ -19,7 +19,7 @@ FIELDS = ("index process host_job madloop_job madevent_job status probe_job "
           "ch_vs_native me_vs_native native_vs_ml "
           "confirm_job confirm_pb confirm_error_pb confirm_calls "
           "ch_vs_confirm me_vs_confirm confirm_vs_ml "
-          "ch_common_pb ch_common_error_pb ch_common_vs_ml").split()
+          "ch_common_pb ch_common_error_pb ch_common_vs_ml constant_pb constant_points constant_max_relative").split()
 POINTS = ("index process order cosine weight spinas madloop").split()
 
 
@@ -97,6 +97,32 @@ def pull(a,b):
     return (x-y)/math.hypot(dx,dy)
 
 
+def check_constant_rate(out, rate, measured, reference, masses):
+    """Check a zero-variance two-body host survey without inventing a pull.
+
+    The angular grids contain the spin-averaged square with the identical
+    particle factor already applied. The host rate must use the grid's units.
+    """
+    verify_grid(measured)
+    verify_grid(reference)
+    square = float(measured[0]["square"])
+    require(rate[1] == 0 and square > 0 and
+            all(float(row["square"]) == square for row in measured),
+            "Zero error requires a nonzero constant host grid")
+    a,b,c,d = masses
+    def momentum(x,y):
+        return math.sqrt((ENERGY**2-(x+y)**2)*(ENERGY**2-(x-y)**2))
+    exact = 2*LIMIT*389379338.*square*momentum(c,d)/(32*math.pi*ENERGY**2*momentum(a,b))
+    require(math.isfinite(exact) and exact > 0, "Invalid constant angular integral")
+    residuals = [abs(float(row["square"])/square-1) for row in reference]
+    residuals.extend(abs(value/exact-1) for value in
+                     (rate[0],out["madloop_8_pb"],out["madloop_16_pb"]))
+    require(all(math.isfinite(x) and x <= 1.e-12 for x in residuals),
+            "Zero error requires agreement with the constant integral and both MadLoop grids")
+    out.update(constant_pb=exact, constant_points=len(measured),
+               constant_max_relative=max(max(residuals),out.get("constant_max_relative",0.)))
+
+
 def resolved_native_rate(rate, fine):
     """A large Monte Carlo error can hide even an order-of-magnitude discrepancy."""
     return math.isfinite(fine) and 0 < rate[1] < abs(fine)
@@ -125,7 +151,7 @@ def check(path, i, label):
             for key,r in zip(("n_calchep","madevent"),(ch,me)):
                 k = "ch" if key=="n_calchep" else "me"
                 result[key+"_pb"],result[k+"_error_pb"],result[k+"_calls"] = r
-                require(r[1]>0,"Zero host sampling error")
+                require(r[1]>0 or complete(ml),"Zero host error needs an independent grid")
     else:
         status.append("HOST_MISSING")
     probe = latest(path,"probe",i) if not zero else None
@@ -169,12 +195,17 @@ def check(path, i, label):
                 status.append("POINT_REVIEW")
         if not zero and complete(host):
             common = calchep_common_pb(ch)
-            result.update(ch_vs_ml=pull(ch,(fine,0.)),me_vs_ml=pull(me,(fine,0.)),
-                          ch_common_pb=common[0], ch_common_error_pb=common[1],
-                          ch_common_vs_ml=pull(common,(fine,0.)))
-            if abs(fine-coarse)>min(ch[1],me[1]):
+            result.update(ch_common_pb=common[0], ch_common_error_pb=common[1])
+            if ch[1]:
+                result["ch_vs_ml"] = pull(ch,(fine,0.))
+            for key,rate in (("ch_common_vs_ml",common),("me_vs_ml",me)):
+                if rate[1]:
+                    result[key] = pull(rate,(fine,0.))
+                else:
+                    check_constant_rate(result,rate,h,m,data["masses"])
+            if any(0 < err < abs(fine-coarse) for err in (ch[1],me[1])):
                 status.append("QUADRATURE_REVIEW")
-            if max(abs(result[k]) for k in ("ch_common_vs_ml","me_vs_ml"))>4:
+            if any(abs(result[k])>4 for k in ("ch_common_vs_ml","me_vs_ml") if k in result):
                 status.append("HOST_REVIEW")
     if not zero and weight(legs)=="loop squared":
         follow = latest(path,"confirm",i)

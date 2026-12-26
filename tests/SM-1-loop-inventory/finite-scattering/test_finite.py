@@ -269,6 +269,19 @@ Running Configuration Number: 1
             with self.assertRaisesRegex(ValueError,"Correlated"):
                 check(Path(temp),0,label)
 
+    def test_flat_integral_uses_the_physical_flux(self):
+        from audit import check_constant_rate
+        masses=[0.,0.,120.,120.]
+        value=2*LIMIT*389379338./(32*math.pi*ENERGY**2)*math.sqrt(1-4*(120./ENERGY)**2)
+        grid=[dict(order=n, cosine=z, weight=w, square=1.) for n,z,w in angles()]
+        output=dict(madloop_8_pb=value,madloop_16_pb=value)
+        check_constant_rate(output,(value,0,120),grid,grid,masses)
+        self.assertAlmostEqual(output['constant_pb'],value)
+        with self.assertRaises(ValueError):
+            check_constant_rate(output,(value,0,120),grid,grid,[0.]*4)
+        with self.assertRaises(ValueError):
+            check_constant_rate(output,(value,0,120),grid,grid[:-1],masses)
+
     def test_constant_unit_conversion(self):
         # A tiny MC error on an isotropic integrand must not amplify the
         # conversion convention into an apparent dynamics discrepancy.
