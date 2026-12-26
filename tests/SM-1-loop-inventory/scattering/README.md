@@ -128,10 +128,12 @@ MadFKS integration. A radiative rate needs the independently audited
 native estimate and both unmodified host runs, all at the same settings.
 For a loop-induced reaction the reference includes a native MadEvent
 survey. For finite interference it is the MadLoop angular integral.
-For a missing native loop-induced survey, pass the audited retry from
+For loop-induced rates, a native statistical error as large as the
+16-angle cross section leaves the comparison open even if the pull is
+small. For a missing or flagged native survey, pass the audited retry from
 [the finite survey procedure](../finite-scattering/README.md) as
 `--finite-supplement combined.tsv`. This records the original status,
-the native method, the number of pole warnings and the new result
+the original native estimate if present, the method, pole warnings and the new result
 separately. The beam order, both public host rates, MadLoop stability,
 angular convergence, independent seed and statistical pulls must pass
 the checks before the comparison counts.

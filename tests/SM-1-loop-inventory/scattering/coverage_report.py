@@ -373,6 +373,12 @@ def add_finite(items, rows, extra=False):
                       int(r['native_calls'])>0, 'Missing loop-induced MG5 integration')
             check(all(k in d for k in ('CH_pb','ME_pb','madloop_16_pb')) and d['point']=='compared',
                   'Incomplete finite pass')
+            # A small pull says little when the independent survey cannot
+            # even resolve the entire cross section from the angular grid.
+            if weight(d['family'].split())=='loop squared' and not (
+                    0 < float(d['native_error_pb']) < float(d['madloop_16_pb'])):
+                d.update(integrated='review', notes='NATIVE_REVIEW', original_mark=mark)
+                continue
             d['integrated']='compared'
         elif 'REVIEW' in mark:
             d['integrated']='review'
@@ -385,9 +391,10 @@ def add_supplement(items, rows):
     d = items[identity(r['process'])]
     check(d.get('finite_report') in ('primary', 'crossed') and
           d['family'] not in NULLS and weight(d['family'].split()) == 'loop squared' and
-          d['integrated'] == 'pending' and d['point'] in ('pending', 'compared') and
-          d['notes'] in ('NATIVE_MISSING', 'INCOMPLETE', 'HOST_MISSING,NATIVE_MISSING') and
-          'supplement_method' not in d, 'Not a missing loop-induced survey')
+          d['integrated'] in ('pending', 'review') and d['point'] in ('pending', 'compared') and
+          d['notes'] in ('NATIVE_MISSING', 'INCOMPLETE', 'HOST_MISSING,NATIVE_MISSING',
+                         'NATIVE_REVIEW', 'HOST_MISSING,NATIVE_REVIEW', 'RATE_REVIEW', 'HOST_MISSING') and
+          'supplement_method' not in d, 'Not an outstanding loop-induced survey')
     check(r['method'] in ('MG5_aMC_full_weight', 'MG5_aMC_stock') and
           0 < int(r['seed']) <= 30080 and int(r['host_seed']) != int(r['seed']),
           'Unexpected reference method or seed')
@@ -410,13 +417,25 @@ def add_supplement(items, rows):
     fine = float(r['madloop_16_pb'])
     check(isfinite(fine) and fine > 0, 'Invalid angular reference')
     native, uncertainty = float(r['native_pb']), float(r['native_error_pb'])
+    check(0 < uncertainty < fine, 'Unresolved native statistical error')
+    if 'madloop_16_pb' in d:
+        check(math.isclose(float(d['madloop_16_pb']), fine, rel_tol=1e-9),
+              'Changed angular reference')
+    if 'native_pb' in d:
+        if 'REVIEW' in d['notes']:
+            check((native, uncertainty) != (float(d['native_pb']),float(d['native_error_pb'])),
+                  'Unchanged flagged native estimate')
+        for field in ('native_pb','native_error_pb','native_calls'):
+            if field in d:
+                d['original_'+field] = d[field]
     for name, prefix in (('native','native'), ('ch','CH'), ('me','ME')):
         value, error = float(r[name+'_pb']), float(r[name+'_error_pb'])
         check(isfinite(value) and value > 0 and 0 < error < math.inf and
               int(r[name+'_calls']) > 0 and abs(fine - float(r['madloop_8_pb'])) <= error,
               'Invalid finite survey or unconverged grid')
         for suffix, v in (('_pb', value), ('_error_pb', error)):
-            check(prefix+suffix not in d or math.isclose(float(d[prefix+suffix]), v, rel_tol=1e-12),
+            check(name=='native' or prefix+suffix not in d or
+                  math.isclose(float(d[prefix+suffix]), v, rel_tol=1e-12),
                   'Repeat changed the original host')
         scale = 389379338./389379660. if name == 'ch' else 1.
         tests = [('_pull', (scale*value-fine)/(scale*error))]
@@ -595,7 +614,8 @@ def review_repeat(items, rows, native=False):
                   'Different initial or repeat survey')
             value, error = float(r['follow_pb']), float(r['follow_error_pb'])
             grid = float(d['madloop_16_pb'])
-            check(grid==float(r['madloop_16_pb']) and int(r['initial_calls'])==d['native_calls'],
+            check(error < grid and grid==float(r['madloop_16_pb']) and
+                  int(r['initial_calls'])==d['native_calls'],
                   'Different quadrature or initial survey')
             pulls = {'follow_pull': (value-grid)/error}
             for host in ('CH','ME'):

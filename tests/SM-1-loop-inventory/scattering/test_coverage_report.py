@@ -110,6 +110,20 @@ class Evidence(unittest.TestCase):
         self.assertEqual(d['supplement_method'], 'MG5_aMC_full_weight')
         with self.assertRaises(ValueError):
             cov.add_supplement(items, [report])
+        def flagged():
+            items = original()
+            items[cov.identity(name)].update(notes='NATIVE_REVIEW', integrated='review',
+                 point='compared', native_pb='59', native_error_pb='22', native_calls=120,
+                 madloop_16_pb='2', CH_pb=2./scale, ME_pb=2.)
+            return items
+        items = flagged()
+        cov.add_supplement(items, [report])
+        d = items[cov.identity(name)]
+        self.assertEqual((d['original_native_pb'], d['native_pb']), ('59', 2.04))
+        self.assertEqual((d['original_native_calls'],d['native_calls']), (120,160))
+        for change in (dict(ch_pb=2.1), dict(native_error_pb=2), dict(madloop_16_pb=2.1)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                cov.add_supplement(flagged(), [dict(report, **change)])
         for change in (dict(seed=41), dict(samples=123), dict(me_native_pull=0),
                        dict(ch_error_pb=0.), dict(exceptional=1), dict(max_point_relative=1e-5),
                        dict(flows=0), dict(madloop_8_pb=2.4)):
@@ -188,6 +202,10 @@ class Evidence(unittest.TestCase):
         items=item(label,'finite')
         cov.add_finite(items,[dict(sample,native_pb='1',native_error_pb='.1',native_calls='800')])
         self.assertEqual(items[cov.identity(label)]['integrated'],'compared')
+
+        items=item(label,'finite')
+        cov.add_finite(items,[dict(sample,native_pb='17',native_error_pb='12',native_calls='800')])
+        self.assertEqual(items[cov.identity(label)]['integrated'],'review')
 
     def test_chiral_spins(self):
         name='Ne e -> Nm m'
