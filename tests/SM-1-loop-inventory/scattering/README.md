@@ -177,6 +177,51 @@ runs with the first native estimate. The `CH_confirm_pull` and
 absolute pull above three leaves the reaction under review. A rate
 comparison cannot clear an unresolved point check.
 
+If you plan both reruns together, use `--madfks-confirm` for those
+reactions even when the larger host survey agrees with the first native
+estimate. Leave those entries out of `--madfks-repeat`. The larger native
+calculation still has to pass against the new hosts. The original host
+pulls against that calculation are recorded under `CH_original_confirm_pull`
+and `ME_original_confirm_pull`.
+
+For a persistent discrepancy in a signed two-component survey, fix the
+replica count, seeds and statistics before running any further comparisons.
+Keep the previous `--madfks-confirm` and add `--madfks-replicas plan.json`.
+The following example specifies two independent estimates of the same
+two correction orders. The option audits completed results.
+
+```json
+{
+  "process": "e d -> e d",
+  "hosts": ["initial", "repeat", "higher"],
+  "reports": ["vs-repeat", "vs-higher"],
+  "points": 524288,
+  "grid": 16384,
+  "replicas": [
+    {"run": 10, "seeds": {"QCD": 201, "QED": 202}},
+    {"run": 11, "seeds": {"QCD": 301, "QED": 302}}
+  ]
+}
+```
+
+Paths are relative to the plan. The three host folders contain the original
+`run_hosts.py` outputs in order of increasing statistics. For each native
+run, use the sector reporter twice with the same native files and the two
+larger host folders. For run 10, put the resulting `orders.tsv` and
+`comparison.tsv` in `vs-repeat/10/` and `vs-higher/10/`. Include only this
+reaction's native orders in each run. Keep all planned runs, including
+outliers. The audit checks both sets of exported rates, the original
+measurements, distinct seeds and the signed orders in both reports.
+
+Each native result enters the mean once. For *n* independent replicas,
+the propagated error is the quadrature sum of their errors divided by *n*.
+The observed standard error is reported separately in `ensemble_scatter_pb`.
+Every pair of native estimates must agree within three combined standard
+errors. Both hosts in each of the two larger surveys must also agree with
+the mean within three combined standard errors. A failure keeps the
+reaction under review. See `ensemble_runs` for the individual contributions
+and pulls.
+
 The `CH_error_over_reference` and `ME_error_over_reference` columns
 give the reported one-standard-error uncertainty divided by the
 absolute reference rate. A value of 0.2 means a 20% uncertainty on

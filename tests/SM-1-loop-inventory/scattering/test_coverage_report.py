@@ -1,5 +1,9 @@
 """A public export is neither a point comparison nor an integrated rate."""
+import csv
+import json
 import math
+from pathlib import Path
+import tempfile
 import unittest
 
 import coverage_report as cov
@@ -275,6 +279,7 @@ class Evidence(unittest.TestCase):
         cov.review_repeat(self.items,[repeat])
         self.assertEqual(d['integrated'],'compared')
         self.assertEqual(d['CH_pb'],10)
+        self.assertEqual(d['CH_pull'],6.)
         self.assertEqual(d['CH_repeat_pb'],'8')
 
     def madfks_confirmation(self, discrepant=False):
@@ -315,6 +320,135 @@ class Evidence(unittest.TestCase):
         cov.add_fks(items,[summary(old,initial=True)])
         items[cov.identity(name)]['point']='compared'
         return items,summary(old),old,summary(new),new
+
+    def make_ensemble(self, root, values=(-10.0125,-9.9875), offset=0.):
+        args = self.madfks_confirmation(discrepant=True)
+        cov.confirm_madfks(*args)
+        d = args[0][cov.identity(args[1]['process'])]
+        name = args[1]['process']
+        plan = dict(process=name,hosts=['base','repeat','fresh'],reports=['a','b'],
+                    points=524288,grid=16384,replicas=[])
+        def write(path, rows):
+            path.parent.mkdir(exist_ok=True,parents=True)
+            with path.open('w') as stream:
+                w = csv.DictWriter(stream,fieldnames=rows[0],delimiter='\t')
+                w.writeheader()
+                w.writerows(rows)
+        hosts = {}
+        for i,prefix in enumerate(('', '_repeat', '_ensemble')):
+            path = root/plan['hosts'][i]
+            rates = []
+            for label,h in [('CH','n_calchep'),('ME','MadEvent')]:
+                if i==2:
+                    val,err,calls = -10.+offset,.01,32000
+                else:
+                    val,err,calls = [d[label+prefix+k] for k in ('_pb','_error_pb','_calls')]
+                rates.append(dict(host=h,process=name,value_pb=val,error_pb=err,calls=calls))
+            write(path/'rates.tsv',rates)
+            data = dict(status='available',legs=name.replace(' -> ',' ').split(),incoming_count=2,
+                        seed=401+i,points=128*(i+1),iterations=4,radiation_samples=32,
+                        sampling='signed smooth',abs_cos_max=.8)
+            (path/'inputs.json').write_text(json.dumps(data))
+            hosts[i] = rates
+        for i,v in enumerate(values):
+            run = str(110+i)
+            orders = [dict(r,run=run,points='524288',grid='16384',error_pb=str((.012,.016)[j]),
+                           seed=str(500+2*i+j),signed_pb=str((-2.,v+2.)[j]))
+                      for j,r in enumerate(args[4])]
+            plan['replicas'].append(dict(run=run,seeds={r['order']:int(r['seed']) for r in orders}))
+            for j,folder in enumerate(plan['reports'],1):
+                summary = dict(args[3],native_pb=v,native_error_pb=.02,status='compared')
+                for row in hosts[j]:
+                    h = row['host']
+                    pull = (float(row['value_pb'])-v)/math.hypot(float(row['error_pb']),.02)
+                    if abs(pull)>3:
+                        summary['status']='review'
+                    for key,field in zip(('_pb','_error_pb','_calls'),('value_pb','error_pb','calls')):
+                        summary[h+key]=row[field]
+                    summary[h+'_pull']=pull
+                write(root/folder/run/'comparison.tsv',[summary])
+                write(root/folder/run/'orders.tsv',orders)
+        path = root/'plan.json'
+        path.write_text(json.dumps(plan))
+        return args[0],d,path
+
+    def test_planned_native_rerun_is_checked_even_if_new_hosts_alone_would_pass(self):
+        args = self.madfks_confirmation(discrepant=True)
+        for row in (args[1],args[3]):
+            row['n_calchep_pb']='-10.0625'
+            row['n_calchep_pull']=str((-10.0625-float(row['native_pb'])) /
+                                      math.hypot(.015,float(row['native_error_pb'])))
+            row['status']='compared' if abs(float(row['n_calchep_pull']))<=3 else 'review'
+        self.assertEqual((args[1]['status'],args[3]['status']),('compared','review'))
+        cov.confirm_madfks(*args)
+        d=args[0][cov.identity(args[1]['process'])]
+        self.assertEqual(d['integrated'],'review')
+        self.assertGreater(abs(d['CH_confirm_pull']),3)
+
+    def test_replicas_preserve_confirmation_and_count_each_native_run_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            items,d,path=self.make_ensemble(Path(folder))
+            cov.madfks_replicas(items,path)
+            self.assertEqual(d['integrated'],'compared')
+            self.assertEqual(float(d['confirm_pb']),-10.25)
+            self.assertEqual(d['ensemble_pb'],-10.)
+            self.assertAlmostEqual(d['ensemble_error_pb'],.02/math.sqrt(2))
+            self.assertAlmostEqual(d['ensemble_scatter_pb'],.0125)
+            self.assertEqual(len(json.loads(d['ensemble_runs'])),2)
+            cov.survey_precision(d)
+            self.assertEqual(d['ME_error_over_reference'],.001)
+            with self.assertRaises(ValueError):
+                cov.madfks_replicas(items,path)
+
+    def test_replicas_keep_disagreements_open(self):
+        for estimates,offset in [((-10.,-10.),.06),((-10.1,-9.9),0.),((-10.12,-10.12),-.12)]:
+            with self.subTest(estimates=estimates), tempfile.TemporaryDirectory() as folder:
+                items,d,path=self.make_ensemble(Path(folder),estimates,offset)
+                cov.madfks_replicas(items,path)
+                self.assertEqual(d['integrated'],'review')
+
+    def test_replicas_reject_mismatched_evidence(self):
+        for change in ('seed','settings','missing','duplicate','pair','host','calls','cut','point','pull','native'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder)
+                items,d,path=self.make_ensemble(root)
+                plan=json.loads(path.read_text())
+                f=root/'fresh'/'inputs.json'
+                data=json.loads(f.read_text())
+                if change=='missing':
+                    plan['replicas'].pop()
+                elif change=='duplicate':
+                    plan['replicas'][0]=plan['replicas'][1]
+                elif change=='settings':
+                    plan['grid']*=2
+                elif change=='seed':
+                    data['seed']=401+15040
+                elif change=='cut':
+                    data['abs_cos_max']=.9
+                elif change=='native':
+                    plan['replicas'][0]['seeds']['QCD']=400
+                    for label in ('a','b'):
+                        order=root/label/'110'/'orders.tsv'
+                        order.write_text(order.read_text().replace('500','400'))
+                elif change=='pair':
+                    order=root/'b'/'110'/'orders.tsv'
+                    order.write_text(order.read_text().replace('500','900'))
+                elif change=='host':
+                    d['ME_repeat_pb']='1'
+                elif change=='calls':
+                    data['points']=128
+                elif change=='pull':
+                    summary=root/'b'/'110'/'comparison.tsv'
+                    rows=cov.table(summary)
+                    summary.write_text(summary.read_text().replace(rows[0]['MadEvent_pull'],'0'))
+                else:
+                    d['point']='review'
+                f.write_text(json.dumps(data))
+                path.write_text(json.dumps(plan))
+                with self.assertRaises(ValueError):
+                    cov.madfks_replicas(items,path)
+                self.assertNotIn('ensemble_pb',d)
+                self.assertEqual(d['integrated'],'review')
 
     def test_madfks_confirmation_preserves_the_original_surveys(self):
         args=self.madfks_confirmation()
