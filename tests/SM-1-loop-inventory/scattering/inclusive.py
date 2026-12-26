@@ -56,6 +56,11 @@ def check_components(path, data, rates):
     """Reconstruct both reported integrals from their two unmodified surveys."""
     if not data.get("inclusive_qcd"):
         return
+    check_signed_components(path, data, rates)
+
+
+def check_signed_components(path, data, rates):
+    """Check both signs and streams, including for scattering with a veto."""
     if data.get("sampling")!="signed smooth":
         raise ValueError("Missing signed integration prescription")
     with (path/"components.tsv").open() as f:

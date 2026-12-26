@@ -182,6 +182,13 @@ over. You can change `--survey-workers` on a resumed run. Only the missing
 components are scheduled. To make an independent statistical check, start a fresh run with a
 new seed and omit the resume option.
 
+Keep `inputs.json`, `components.tsv` and `rates.tsv` together after each
+signed integration. The [scattering audit](../../tests/SM-1-loop-inventory/scattering/README.md)
+can check both random streams and recalculate each host's signed rate and
+error from its components. For a native MadFKS confirmation, supply the
+initial and repeat integration directories with `--madfks-hosts` on the
+coverage command.
+
 For the earlier inverse muon annihilation example the C++ equivalent is
 `construct_one_loop({"m","M","E","e"}, sm, loop_order::initial_pair)`
 in namespace `hepcat`. This option requires a matching four-point host.

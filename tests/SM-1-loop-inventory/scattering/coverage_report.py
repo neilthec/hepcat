@@ -12,7 +12,7 @@ import re
 import sys
 
 from inventory import table, key, crossed, check
-from inclusive import cases
+from inclusive import cases, check_signed_components
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE/'finite-scattering'))
@@ -816,13 +816,15 @@ def replica_host(folder, name):
     check(data['legs']==name.replace(' -> ',' ').split() and data['status']=='available'
           and data['incoming_count']==2 and data['sampling']=='signed smooth',
           'Wrong exported reaction or sampling')
+    records = table(folder/'rates.tsv')
+    check_signed_components(folder,data,records)
     seed = data.pop('seed')
     check(type(seed) is int and 1<=seed<=30080, 'Invalid survey seed')
     settings = tuple(data.pop(k) for k in ('points','iterations','radiation_samples'))
     check(all(type(x) is int and x>0 for x in settings), 'Invalid survey settings')
     rates = {}
     hosts = {'n_calchep':'CH', 'MadEvent':'ME'}
-    for row in table(folder/'rates.tsv'):
+    for row in records:
         h = hosts.get(row['host'])
         check(row['process']==name and h and h not in rates, 'Unexpected or duplicate host')
         val,err,calls = float(row['value_pb']),float(row['error_pb']),int(row['calls'])
@@ -830,6 +832,37 @@ def replica_host(folder, name):
         rates[h] = (val,err,calls)
     check(len(rates)==2, 'Need both public integrations')
     return data,seed,settings,rates
+
+
+def verify_host_pair(d, initial, repeat):
+    """Bind a confirmation to distinct public surveys of the same observable."""
+    check(initial[0]==repeat[0] and initial[1]%15040!=repeat[1]%15040,
+          'Changed observable or reused host seed')
+    check(math.prod(repeat[2][:2])>math.prod(initial[2][:2]) and repeat[2][2]>=initial[2][2],
+          'Insufficient host sampling')
+    for host,rate in initial[3].items():
+        check(repeat[3][host][2]>rate[2], 'Insufficient host calls')
+        for prefix,observed in (('',rate),('_repeat',repeat[3][host])):
+            expected = tuple(float(d[host+prefix+k]) for k in ('_pb','_error_pb','_calls'))
+            check(observed==expected, 'Export does not match recorded host history')
+
+
+def confirmation_hosts(items, pairs):
+    """When raw exports are supplied, require a pair for every native confirmation."""
+    remaining = {k for k,d in items.items() if 'confirm_spin_factor' in d}
+    checked = {}
+    for original,larger in pairs:
+        legs = json.loads((original/'inputs.json').read_text())['legs']
+        name = ' '.join(reaction(legs))
+        k = identity(name)
+        check(k in remaining, 'Unexpected or repeated confirmation host pair')
+        initial,repeat = (replica_host(folder,name) for folder in (original,larger))
+        verify_host_pair(items[k],initial,repeat)
+        checked[k] = f'{initial[1]},{repeat[1]}'
+        remaining.remove(k)
+    check(not remaining, 'Missing public surveys for a native confirmation')
+    for k,seeds in checked.items():
+        items[k]['confirm_host_seeds'] = seeds
 
 
 def madfks_replicas(items, filename):
@@ -841,16 +874,15 @@ def madfks_replicas(items, filename):
           and 'confirm_pb' in d and 'ensemble_pb' not in d, 'Need an unresolved native repeat')
     root = filename.parent
     initial,repeat,fresh = [replica_host(root/path,name) for path in plan['hosts']]
-    # Each signed survey also uses the stream displaced by half the seed range.
-    check(initial[0]==repeat[0]==fresh[0] and
-          len({s%15040 for _,s,_,_ in (initial,repeat,fresh)})==3,
+    verify_host_pair(d,initial,repeat)
+    if 'confirm_host_seeds' in d:
+        check(d['confirm_host_seeds']==f'{initial[1]},{repeat[1]}', 'Different confirmation exports')
+    # The second sign uses a stream displaced by half the seed range.
+    check(repeat[0]==fresh[0] and fresh[1]%15040 not in (initial[1]%15040,repeat[1]%15040),
           'Changed observable or reused host seed')
-    for prefix,old,new in [('',initial,repeat),('_repeat',repeat,fresh)]:
-        check(math.prod(new[2][:2])>math.prod(old[2][:2]) and new[2][2]>=old[2][2],
-              'Insufficient host sampling')
-        for h,rate in old[3].items():
-            check(rate==tuple(float(d[h+prefix+k]) for k in ('_pb','_error_pb','_calls'))
-                  and new[3][h][2]>rate[2], 'Different host history or insufficient calls')
+    check(math.prod(fresh[2][:2])>math.prod(repeat[2][:2]) and fresh[2][2]>=repeat[2][2]
+          and all(fresh[3][h][2]>rate[2] for h,rate in repeat[3].items()),
+          'Insufficient host sampling')
 
     # Require the complete planned list before examining any of the estimates.
     a,b = [root/path for path in plan['reports']]
@@ -900,6 +932,12 @@ def madfks_replicas(items, filename):
     data = dict(ensemble_pb=value,ensemble_error_pb=error,ensemble_scatter_pb=scatter,
                 ensemble_max_pair_pull=spread,ensemble_runs=json.dumps(details,separators=(',',':')),
                 ensemble_host_seeds=','.join(str(host[1]) for host in (initial,repeat,fresh)))
+    # The same total can hide opposite shifts in the separate orders.
+    # Keep these diagnostics distinct from the prespecified total-rate test.
+    for order in specs:
+        parts = [tuple(map(float,r['orders'][order][1:])) for r in details]
+        data['ensemble_'+order+'_max_pair_pull'] = max(
+            abs(x-y)/math.hypot(ex,ey) for (x,ex),(y,ey) in combinations(parts,2))
     passed = spread<=3
     for h,(val,err,calls) in fresh[3].items():
         data[h+'_ensemble_pb'],data[h+'_ensemble_error_pb'],data[h+'_ensemble_calls'] = val,err,calls
@@ -1044,6 +1082,9 @@ def main():
     p.add_argument('--madfks-confirm',type=Path,nargs=2,action='append',default=[],
                    metavar=('HOST_REPEAT','NATIVE_REPEAT'),
                    help='Compare two sector reports with the same exports and independent native surveys')
+    p.add_argument('--madfks-hosts',type=Path,nargs=2,action='append',default=[],
+                   metavar=('INITIAL_EXPORT','REPEAT_EXPORT'),
+                   help='Audit signed public components for each --madfks-confirm reaction')
     p.add_argument('--madfks-replicas',type=Path,action='append',default=[],metavar='PLAN',
                    help='Audit all planned native replicas and a further pair of exported host surveys')
     p.add_argument('--interference-repeat',type=Path,action='append',default=[])
@@ -1111,6 +1152,8 @@ def main():
         review_repeat(items,table(path))
     for first,second in a.madfks_confirm:
         madfks_confirmations(items,first,second)
+    if a.madfks_hosts:
+        confirmation_hosts(items,a.madfks_hosts)
     for path in a.madfks_replicas:
         madfks_replicas(items,path)
     for path in a.interference_repeat:

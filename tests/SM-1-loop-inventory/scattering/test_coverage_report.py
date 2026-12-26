@@ -349,6 +349,14 @@ class Evidence(unittest.TestCase):
                         seed=401+i,points=128*(i+1),iterations=4,radiation_samples=32,
                         sampling='signed smooth',abs_cos_max=.8)
             (path/'inputs.json').write_text(json.dumps(data))
+            pieces = []
+            for sign,seed in [('positive',401+i),('negative',15441+i)]:
+                for row in rates:
+                    pieces.append(dict(host=row['host'],square=sign,seed=seed,
+                                       pb=0 if sign=='positive' else -float(row['value_pb']),
+                                       error_pb=0 if sign=='positive' else row['error_pb'],
+                                       calls=int(row['calls'])//2))
+            write(path/'components.tsv',pieces)
             hosts[i] = rates
         for i,v in enumerate(values):
             run = str(110+i)
@@ -399,6 +407,85 @@ class Evidence(unittest.TestCase):
             self.assertEqual(d['ME_error_over_reference'],.001)
             with self.assertRaises(ValueError):
                 cov.madfks_replicas(items,path)
+
+    def test_signed_exports_bind_both_host_results(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            items,d,path=self.make_ensemble(root)
+            pair = (root/'base',root/'repeat')
+            for pairs in ([],[pair,pair],[(root/'base',root/'fresh')]):
+                with self.assertRaises(ValueError):
+                    cov.confirmation_hosts(items,pairs)
+                self.assertNotIn('confirm_host_seeds',d)
+            cov.confirmation_hosts(items,[pair])
+            self.assertEqual(d['confirm_host_seeds'],'401,402')
+            cov.madfks_replicas(items,path)
+            self.assertEqual(d['integrated'],'compared')
+
+    def test_signed_components_with_exchanged_random_streams_are_dependent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            items,d,path=self.make_ensemble(root)
+            # Use the original negative stream for the positive repeat, and
+            # the original positive stream for the negative repeat.
+            f=root/'repeat'/'inputs.json'
+            f.write_text(json.dumps(dict(json.loads(f.read_text()),seed=15441)))
+            pieces=root/'repeat'/'components.tsv'
+            rows=cov.table(pieces)
+            for row in rows:
+                row['seed']='15441' if row['square']=='positive' else '401'
+            with pieces.open('w') as fp:
+                w=csv.DictWriter(fp,fieldnames=rows[0],delimiter='\t')
+                w.writeheader()
+                w.writerows(rows)
+            with self.assertRaisesRegex(ValueError,'reused host seed'):
+                cov.confirmation_hosts(items,[(root/'base',root/'repeat')])
+            with self.assertRaisesRegex(ValueError,'reused host seed'):
+                cov.madfks_replicas(items,path)
+
+    def test_reject_stale_component_rows_despite_unchanged_totals(self):
+        for change in ('missing','duplicate','seed','value','calls','error','negative'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder)
+                items,d,path=self.make_ensemble(root)
+                pieces=root/'repeat'/'components.tsv'
+                rows=cov.table(pieces)
+                if change=='missing':
+                    rows.pop()
+                elif change=='duplicate':
+                    rows[-1]=rows[1]
+                else:
+                    k,v={'seed':('seed','15441'),'value':('pb','1'),'calls':('calls','1'),
+                         'error':('error_pb','nan'),'negative':('pb','-1')}[change]
+                    rows[-1][k]=v
+                with pieces.open('w') as f:
+                    w=csv.DictWriter(f,fieldnames=rows[0],delimiter='\t')
+                    w.writeheader()
+                    w.writerows(rows)
+                with self.assertRaises(ValueError):
+                    cov.confirmation_hosts(items,[(root/'base',root/'repeat')])
+                with self.assertRaises(ValueError):
+                    cov.madfks_replicas(items,path)
+                self.assertEqual(d['integrated'],'review')
+                self.assertNotIn('ensemble_pb',d)
+
+    def test_native_orders_expose_cancellations_in_the_sum(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            items,d,path=self.make_ensemble(root,values=(-10.,-10.))
+            for report in ('a','b'):
+                f=root/report/'110'/'orders.tsv'
+                rows=cov.table(f)
+                rows[0]['signed_pb']='-1'
+                rows[1]['signed_pb']='-9'
+                with f.open('w') as fp:
+                    w=csv.DictWriter(fp,fieldnames=rows[0],delimiter='\t')
+                    w.writeheader()
+                    w.writerows(rows)
+            cov.madfks_replicas(items,path)
+            self.assertEqual(d['ensemble_max_pair_pull'],0)
+            self.assertAlmostEqual(d['ensemble_QCD_max_pair_pull'],1/math.hypot(.012,.012))
+            self.assertAlmostEqual(d['ensemble_QED_max_pair_pull'],1/math.hypot(.016,.016))
 
     def test_replicas_keep_disagreements_open(self):
         for estimates,offset in [((-10.,-10.),.06),((-10.1,-9.9),0.),((-10.12,-10.12),-.12)]:

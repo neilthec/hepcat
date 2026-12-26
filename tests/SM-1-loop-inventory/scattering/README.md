@@ -184,6 +184,17 @@ calculation still has to pass against the new hosts. The original host
 pulls against that calculation are recorded under `CH_original_confirm_pull`
 and `ME_original_confirm_pull`.
 
+For signed positive and negative surveys, add
+`--madfks-hosts initial-export repeat-export` for **each** reaction in
+the native confirmations. Use the two integration directories that
+contain `inputs.json`, `components.tsv` and `rates.tsv`. The audit checks
+the original and larger runs against the corresponding rates in the
+reports. It reconstructs the difference of the two parts, the error
+in quadrature and the number of calls in each host. The physics settings
+must agree and neither random stream may be reused. See
+`confirm_host_seeds` for the original and repeat seeds. If you omit this
+option, the two-report comparison alone cannot verify the host streams.
+
 For a persistent discrepancy in a signed two-component survey, fix the
 replica count, seeds and statistics before running any further comparisons.
 Keep the previous `--madfks-confirm` and add `--madfks-replicas plan.json`.
@@ -221,6 +232,13 @@ errors. Both hosts in each of the two larger surveys must also agree with
 the mean within three combined standard errors. A failure keeps the
 reaction under review. See `ensemble_runs` for the individual contributions
 and pulls.
+
+The replica audit always checks the three sets of host components.
+Compare `ensemble_max_pair_pull` with `ensemble_QCD_max_pair_pull` and
+`ensemble_QED_max_pair_pull` when both orders occur. A small shift of
+the sum can hide opposite shifts of separate contributions. The latter
+columns are diagnostics. Inspect large shifts in the individual orders
+even when the total-rate test passes.
 
 The `CH_error_over_reference` and `ME_error_over_reference` columns
 give the reported one-standard-error uncertainty divided by the
