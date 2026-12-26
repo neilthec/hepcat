@@ -384,16 +384,38 @@ def add_finite(items, rows, extra=False):
             d['integrated']='review'
 
 
+def checked_replay(d, row):
+    # The point test and the integrations are separate evidence. Reusing the
+    # latter requires a match to the exact independently audited grid.
+    path = Path(row['reference_grid'])
+    for kind in ('precision_beam','precision','beam','null'):
+        prefix = 'probe_'+kind+'_'
+        if d.get(prefix+'status') != 'REPLAY_AGREES' or prefix+'index' not in d:
+            continue
+        if path.parts[-3:] != (d[prefix+'job'], d[prefix+'index'], 'points.tsv'):
+            continue
+        check(all(math.isclose(float(row['max_'+part]), d[prefix+part], rel_tol=1e-10)
+                  for part in ('single','double')) and
+              abs(float(row['max_point_relative'])-d[prefix+'error']) <= 1.1e-10,
+              'Unmatched replay residuals')
+        return kind
+    raise ValueError('No matching independent beam or precision replay')
+
+
 def add_supplement(items, rows):
     """Keep the unavailable original survey and the independent retry distinct."""
     check(len(rows) == 1, 'Expected one audited finite survey')
     r = rows[0]
     d = items[identity(r['process'])]
+    flags=set(d['notes'].split(','))
+    replay = ('POINT_REVIEW' in flags and d.get('finite_report')=='crossed' and
+              flags <= {'POINT_REVIEW','GRID_REVIEW','RATE_REVIEW','UNSTABLE',
+                        'SINGLE_POLE_REVIEW','DOUBLE_POLE_REVIEW'})
     check(d.get('finite_report') in ('primary', 'crossed') and
           d['family'] not in NULLS and weight(d['family'].split()) == 'loop squared' and
-          d['integrated'] in ('pending', 'review') and d['point'] in ('pending', 'compared') and
-          d['notes'] in ('NATIVE_MISSING', 'INCOMPLETE', 'HOST_MISSING,NATIVE_MISSING',
-                         'NATIVE_REVIEW', 'HOST_MISSING,NATIVE_REVIEW', 'RATE_REVIEW', 'HOST_MISSING') and
+          d['integrated'] in ('pending', 'review') and
+          (replay or (d['point'] in ('pending','compared') and d['notes'] in ('NATIVE_MISSING', 'INCOMPLETE', 'HOST_MISSING,NATIVE_MISSING',
+                         'NATIVE_REVIEW', 'HOST_MISSING,NATIVE_REVIEW', 'RATE_REVIEW', 'HOST_MISSING'))) and
           'supplement_method' not in d, 'Not an outstanding loop-induced survey')
     check(r['method'] in ('MG5_aMC_full_weight', 'MG5_aMC_stock') and
           0 < int(r['seed']) <= 30080 and int(r['host_seed']) != int(r['seed']),
@@ -402,6 +424,7 @@ def add_supplement(items, rows):
         check(all(int(r[k]) > 0 for k in ('config','amplitudes','flows','spins','divisor')) and
               int(r['samples']) == int(r['native_calls']), 'Missing full-weight data')
     d.update(supplement_method=r['method'], supplement_status=r['status'],
+             supplement_grid=r.get('reference_grid',''),
              supplement_native=r['native_dir'], supplement_seed=r['seed'],
              supplement_pole_warnings=r.get('pole_warnings_printed',''))
     if r['status'] != 'SUPPLEMENT_AGREES':
@@ -418,11 +441,21 @@ def add_supplement(items, rows):
     check(isfinite(fine) and fine > 0, 'Invalid angular reference')
     native, uncertainty = float(r['native_pb']), float(r['native_error_pb'])
     check(0 < uncertainty < fine, 'Unresolved native statistical error')
-    if 'madloop_16_pb' in d:
+    if replay:
+        kind = checked_replay(d, r)
+        for prefix, name in (('native','native'),('CH','ch'),('ME','me')):
+            check(all(float(d[prefix+k]) == float(r[name+k])
+                      for k in ('_pb','_error_pb','_calls')),
+                  'Point replay cannot replace integrated samples')
+        d.update(original_max_point_relative=d['max_point_relative'],
+                 original_madloop_16_pb=d['madloop_16_pb'],
+                 point_resolution=kind.replace('_',' ')+' replay with original integrals',
+                 max_point_relative=r['max_point_relative'])
+    elif 'madloop_16_pb' in d:
         check(math.isclose(float(d['madloop_16_pb']), fine, rel_tol=1e-9),
               'Changed angular reference')
     if 'native_pb' in d:
-        if 'REVIEW' in d['notes']:
+        if not replay and 'REVIEW' in d['notes']:
             check((native, uncertainty) != (float(d['native_pb']),float(d['native_error_pb'])),
                   'Unchanged flagged native estimate')
         for field in ('native_pb','native_error_pb','native_calls'):
@@ -540,6 +573,10 @@ def induced_replay(items, rows, kind):
         error=float(r['max_point_relative'])
         check(r['status']==('POINT_REVIEW' if error>1.e-7 else 'REPLAY_AGREES'),
               'Unverified replay comparison')
+        if r.get('index') is not None:
+            d[prefix+'index']=str(r['index'])
+            d[prefix+'single']=float(r['max_single'])
+            d[prefix+'double']=float(r['max_double'])
         d[prefix+'error']=error
         d[prefix+'mode']=r['CTModeRun']
         d[prefix+'host_change']=r['max_host_change']

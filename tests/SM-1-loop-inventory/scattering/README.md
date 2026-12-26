@@ -138,6 +138,13 @@ separately. The beam order, both public host rates, MadLoop stability,
 angular convergence, independent seed and statistical pulls must pass
 the checks before the comparison counts.
 
+If the direct inverse grid failed, a separate beam or precision replay
+can resolve that flag only when the supplemental audit uses the exact
+replay grid, reproduces the point and pole residuals and retains all
+three original Monte Carlo measurements. The report preserves the first
+point discrepancy and angular integral. A replay of the points by itself
+does not validate a rate.
+
 A verified zero needs a point check only. One-adjoint color controls
 remain visible and are outside the physical reaction count.
 

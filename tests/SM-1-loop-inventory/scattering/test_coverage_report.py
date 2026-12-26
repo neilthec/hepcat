@@ -124,6 +124,33 @@ class Evidence(unittest.TestCase):
         for change in (dict(ch_pb=2.1), dict(native_error_pb=2), dict(madloop_16_pb=2.1)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 cov.add_supplement(flagged(), [dict(report, **change)])
+        def point_flag():
+            items = original()
+            d = items[cov.identity(name)]
+            d.update(notes='POINT_REVIEW,GRID_REVIEW', point='review', integrated='review',
+                     max_point_relative=.001, madloop_16_pb=2.02)
+            for prefix, source in (('native','native'),('CH','ch'),('ME','me')):
+                for k in ('_pb','_error_pb','_calls'):
+                    d[prefix+k] = report[source+k]
+            raw = dict(process=name,job='point-1',status='POINT_REVIEW',points=24,
+                       max_point_relative=.001,max_single=0,max_double=0,
+                       stability_codes='211',CTModeRun=-1)
+            cov.induced_probes(items,[raw])
+            fixed = dict(raw,index='12',job='point-2',raw_job='point-1',raw_CTModeRun=-1,
+                         CTModeRun=4,raw_max_point_relative=.001,max_host_change=0.,
+                         max_point_relative=2e-9,stability_codes='120',status='REPLAY_AGREES')
+            cov.induced_replay(items,[fixed],'precision')
+            return items
+        replay = dict(report,reference_grid='quad/point-2/12/points.tsv',max_single=0,max_double=0)
+        for change in (dict(reference_grid='quad/point-2/13/points.tsv'),dict(max_single=1),
+                       dict(native_calls=161,samples=161),dict(ch_calls=300)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                cov.add_supplement(point_flag(),[dict(replay,**change)])
+        items = point_flag()
+        cov.add_supplement(items,[replay])
+        d = items[cov.identity(name)]
+        self.assertEqual((d['original_max_point_relative'],d['max_point_relative']),(.001,2e-9))
+        self.assertEqual((d['integrated'],d['point']),('compared','compared'))
         for change in (dict(seed=41), dict(samples=123), dict(me_native_pull=0),
                        dict(ch_error_pb=0.), dict(exceptional=1), dict(max_point_relative=1e-5),
                        dict(flows=0), dict(madloop_8_pb=2.4)):
