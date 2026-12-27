@@ -423,7 +423,7 @@ def checked_replay(d, row):
     raise ValueError('No matching independent beam or precision replay')
 
 
-def verify_quadruple_grids(folder, row):
+def verify_quadruple_grids(folder, row, *, fixed_legs=None):
     """Check the arithmetic used for every native call, including initialization."""
     grids = table(folder/'madloop_status.tsv')
     check(grids and len({g['grid'] for g in grids}) == len(grids), 'Missing or duplicate grids')
@@ -450,19 +450,78 @@ def verify_quadruple_grids(folder, row):
               n == int(g['madloop_calls']) == sum(h) == sum(t) == t[2]+t[4] > 0 and
               h[1:5] == [int(g[k]) for k in fields] and h[4] == 0,
               'Unverified native quadruple-precision calls')
+    cards = []
     root = folder/'process/SubProcesses'
     if root.is_dir():
         for f in root.glob('P*/G*/results.dat'):
             verify(str(f.parent.relative_to(root)), f.read_text())
     else:
-        with tarfile.open(folder/'log.tgz') as archive:
+        # The standalone driver archives native/. A complete export puts
+        # it under project/integration beside a separate host MadEvent run.
+        source = folder/'log.tgz'
+        if not source.is_file() and folder.name == 'native':
+            source = folder.parent/'log.tgz'
+        check(source.is_file(), 'Missing native grid archive')
+        prefixes = set()
+        with tarfile.open(source) as archive:
             for member in archive:
+                if not member.isfile():
+                    continue
                 parts = Path(member.name).parts
-                if (member.isfile() and len(parts) >= 5 and
-                        parts[-5:-3] == ('process','SubProcesses') and parts[-1]=='results.dat'
-                        and parts[-3].startswith('P') and parts[-2].startswith('G')):
+                if parts[-3:] == ('process','Source','run_card.inc'):
+                    # Only cards in the same project as the native grids count.
+                    if fixed_legs is not None:
+                        prefixes.add(parts[:-3])
+                        cards.append(archive.extractfile(member).read().decode())
+                if (len(parts) >= 5 and parts[-5:-3] == ('process','SubProcesses')
+                        and parts[-1]=='results.dat' and parts[-3].startswith('P')
+                        and parts[-2].startswith('G')):
+                    prefixes.add(parts[:-5])
                     verify('/'.join(parts[-3:-1]), archive.extractfile(member).read().decode())
+            check(len(prefixes) <= 1 and len(cards) <= 1, 'Ambiguous native grid archive')
+            if prefixes and source.parent != folder:
+                # The parent archive also contains the host's rates. Tie
+                # the selected native project to the compact copies.
+                prefix, = prefixes
+                for name in ('inputs.json','rates.tsv','madloop_status.tsv'):
+                    copies = [m for m in archive if m.isfile() and Path(m.name).parts == prefix+(name,)]
+                    check(len(copies)==1 and archive.extractfile(copies[0]).read()==(folder/name).read_bytes(),
+                          'Mismatched native archive '+name)
     check(not expected, 'Missing native grid results')
+    if fixed_legs is not None:
+        from native_mg import verify_fixed_beams
+        for path in (folder/'run_card.inc', folder/'process/Source/run_card.inc'):
+            if path.is_file():
+                cards.append(path.read_text())
+        check(cards, 'Missing compiled beam card')
+        check(len(set(cards))==1, 'Conflicting compiled beam cards')
+        verify_fixed_beams(cards[0], fixed_legs)
+
+
+def native_survey_inputs(row, mode):
+    """Tie a stock native measurement to its process, seed and precision."""
+    check(row['method']=='MG5_aMC_stock', 'Expected a stock native survey')
+    folder = Path(row['native_dir'])
+    data = json.loads((folder/'inputs.json').read_text())
+    card = data['run_card']
+    check(card.pop('CTModeRun') == mode == int(row['reduction']) and
+          data['seed'] == card['iseed'] == int(row['seed']) and
+          card['survey_randinit'] == int(row['randinit']) and
+          data['legs'] == row['process'].replace(' -> ',' ').split(),
+          'Wrong native precision, process or seed')
+    rate, = table(folder/'rates.tsv')
+    check(rate['host']=='MG5_aMC' and rate['process']==row['process'] and
+          float(rate['value_pb']) == float(row['native_pb']) and
+          float(rate['error_pb']) == float(row['native_error_pb']) and
+          int(rate['calls']) == int(row['native_calls']), 'Changed native measurement')
+    return data
+
+
+def verify_fixed_survey(row):
+    """Require original evidence even when there was no usable earlier rate."""
+    data = native_survey_inputs(row, 4)
+    verify_quadruple_grids(Path(row['native_dir']), row, fixed_legs=data['legs'])
+    return data
 
 
 def check_native_precision(old, new, *, fixed_beams=False):
@@ -476,36 +535,14 @@ def check_native_precision(old, new, *, fixed_beams=False):
     check(old['status']=='RATE_REVIEW' and old['method']=='MG5_aMC_stock' and
           all(old[k] == new[k] for k in same) and same_location('host_dir') and
           same_location('reference_grid'), 'Changed hosts, reference grid or seeds')
-    inputs = []
-    for row, mode in ((old,4 if fixed_beams else -1),(new,4)):
-        folder = Path(row['native_dir'])
-        data = json.loads((folder/'inputs.json').read_text())
-        card = data['run_card']
-        check(card.pop('CTModeRun') == mode == int(row['reduction']) and
-              data['seed'] == card['iseed'] == int(row['seed']) and
-              card['survey_randinit'] == int(row['randinit']) and
-              data['legs'] == row['process'].replace(' -> ',' ').split(),
-              'Wrong native precision, process or seed')
-        inputs.append(data)
-        rate, = table(folder/'rates.tsv')
-        check(rate['host']=='MG5_aMC' and rate['process']==row['process'] and
-              float(rate['value_pb']) == float(row['native_pb']) and
-              float(rate['error_pb']) == float(row['native_error_pb']) and
-              int(rate['calls']) == int(row['native_calls']), 'Changed native measurement')
+    inputs = [native_survey_inputs(old, 4 if fixed_beams else -1),
+              verify_fixed_survey(new) if fixed_beams else native_survey_inputs(new, 4)]
     check(inputs[0] == inputs[1], 'Changed native physics or survey settings')
-    verify_quadruple_grids(Path(new['native_dir']), new)
     if fixed_beams:
-        folder = Path(new['native_dir'])
-        check(not folder.samefile(old['native_dir']), 'Expected a fresh fixed-beam run')
+        check(not Path(new['native_dir']).samefile(old['native_dir']), 'Expected a fresh fixed-beam run')
         verify_quadruple_grids(Path(old['native_dir']), old)
-        # A fixed-energy card with both lpp entries zero can still compile
-        # with the process default PDF label. Check the actual include file.
-        from native_mg import verify_fixed_beams
-        card = folder/'run_card.inc'
-        if not card.is_file():
-            card = folder/'process/Source/run_card.inc'
-        check(card.is_file(), 'Missing compiled beam card')
-        verify_fixed_beams(card.read_text(), inputs[1]['legs'])
+    else:
+        verify_quadruple_grids(Path(new['native_dir']), new)
 
 
 def add_supplement(items, rows, precision=None, fixed_beams=None):
@@ -1188,6 +1225,8 @@ def main():
     p.add_argument('--finite-native-beams',type=Path,nargs=2,action='append',default=[],
                    metavar=('FLAGGED','REPEAT'),
                    help='Check a fixed-precision native repeat with a verified fixed-beam card')
+    p.add_argument('--finite-fixed-survey',type=Path,action='append',default=[],
+                   help='Check a stock quadruple-precision supplement against its compiled beam card and grids')
     p.add_argument('--finite-supplement',type=Path,action='append',default=[],
                    help='One independently audited finite-scattering/supplemental.py result')
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
@@ -1297,6 +1336,11 @@ def main():
                        table(repeat) if repeat else None)
     check(not fixed, 'Unmatched native precision replay')
     check(not beams, 'Unmatched native beam replay')
+    for path in a.finite_fixed_survey:
+        row, = table(path)
+        verify_fixed_survey(row)
+        add_supplement(items, [row])
+        items[identity(row['process'])]['fixed_beam_card'] = 'verified'
     for path in a.precision_repeat:
         finite_precision_repeat(items,table(path))
     for d in items.values():

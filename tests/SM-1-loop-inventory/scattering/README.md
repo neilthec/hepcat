@@ -210,6 +210,16 @@ The audit records the two counts in `confirm_spin_workers` and requires
 the same angular map, cuts and model parameters. A resumed survey still
 requires the original spin worker count.
 
+For a stock quadruple-precision survey without an earlier measurement,
+pass `--finite-fixed-survey combined.tsv` instead of `--finite-supplement`
+to `coverage_report.py`. This also checks the compiled beam settings,
+individual MadLoop grid counters and the original native rate. Keep
+`process/Source/run_card.inc` and the original `results.dat` files.
+For an archived export, `log.tgz` in the parent of `native/` must
+contain the native project and its matching `inputs.json`, `rates.tsv`
+and `madloop_status.tsv`. The separate MadEvent integration of the
+HEPCAT result cannot provide this evidence.
+
 If an independent loop-induced survey fails, keep its original
 `--finite-supplement` report. To check a precision replay, add
 `--finite-native-precision original.tsv quadruple.tsv`. If the

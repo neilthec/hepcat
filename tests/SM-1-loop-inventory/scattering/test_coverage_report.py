@@ -93,6 +93,61 @@ class Evidence(unittest.TestCase):
             cov.survey_precision(d)
             self.assertNotIn('CH_error_over_reference',d)
 
+    def test_check_fixed_survey_from_export_archive(self):
+        # An export includes a second (host) MadEvent project. Its compiled
+        # beam settings and grid may not supply the independent evidence.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root/'native'
+            folder.mkdir()
+            row = dict(process='Z Z -> A A',method='MG5_aMC_stock',native_dir=folder,
+                       reduction=4,seed=121,randinit=124,native_pb=1.,native_error_pb=.03,
+                       native_calls=120,samples=120,iterations=3,madloop_calls=140,
+                       stability_unknown=140,stable=0,rescued=0,exceptional=0)
+            data = dict(legs=['Z','Z','A','A'],seed=121,
+                        run_card=dict(CTModeRun=4,iseed=121,survey_randinit=124))
+            (folder/'inputs.json').write_text(json.dumps(data))
+            (folder/'rates.tsv').write_text('process\thost\tvalue_pb\terror_pb\tcalls\n'
+                                            'Z Z -> A A\tMG5_aMC\t1.\t0.03\t120\n')
+            (folder/'madloop_status.tsv').write_text(
+                'grid\tsamples\titerations\tmadloop_calls\tstability_unknown\tstable\trescued\texceptional\n'
+                'P0/G1\t120\t3\t140\t140\t0\t0\t0\n')
+            card = ("PDLABEL = 'none'\nPDSUBLABEL(1) = 'none'\nPDSUBLABEL(2) = 'none'\n"
+                    "LPP(1) = 0\nLPP(2) = 0\nPB1 = 0\nPB2 = 0\n")
+            grid = ('0 0 0 120 0 3\n<n_evals>140</n_evals>'
+                    '<h_return_code>0,140,0,0,0</h_return_code>'
+                    '<t_return_code>0,0,0,0,140</t_return_code>')
+            def pack(compiled=card, result=grid):
+                base = './project/integration/'
+                with tarfile.open(root/'log.tgz','w:gz') as arc:
+                    for name in ('inputs.json','rates.tsv','madloop_status.tsv'):
+                        arc.add(folder/name,arcname=base+'native/'+name)
+                    for dirname, settings, counters in [('me-scattering/',card,grid),
+                                                         ('native/process/',compiled,result)]:
+                        for name, value in [('Source/run_card.inc',settings),
+                                            ('SubProcesses/P0/G1/results.dat',counters)]:
+                            if value is not None:
+                                (root/'data').write_text(value)
+                                arc.add(root/'data',arcname=base+dirname+name)
+            pack()
+            self.assertEqual(cov.verify_fixed_survey(row)['legs'],data['legs'])
+            for edit in ({'reduction':1},{'seed':137},{'native_pb':2.},{'native_calls':119}):
+                with self.subTest(edit=edit), self.assertRaises(ValueError):
+                    cov.verify_fixed_survey(dict(row,**edit))
+            (folder/'run_card.inc').write_text(card.replace('none','eva'))
+            with self.assertRaisesRegex(ValueError,'Conflicting'):
+                cov.verify_fixed_survey(row)
+            (folder/'run_card.inc').unlink()
+            for settings, result in ((None,grid),(card,None),(card.replace('none','eva'),grid),
+                                     (card,grid.replace('0,0,0,0,140','0,1,0,0,139'))):
+                pack(settings,result)
+                with self.assertRaises(ValueError):
+                    cov.verify_fixed_survey(row)
+            pack()
+            (folder/'inputs.json').write_text(json.dumps(dict(data,energy=550)))
+            with self.assertRaisesRegex(ValueError,'Mismatched native archive'):
+                cov.verify_fixed_survey(row)
+
     def test_finite_supplement_requires_matched_stable_survey(self):
         name = 'h ne -> h ne'
         def original():
