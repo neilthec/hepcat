@@ -96,6 +96,17 @@ The identical-particle divisor applies to fully integrated rates.
 With a hard photon in the final state its energy distinguishes it from
 a vetoed photon, independent of the ordering in the real event.
 
+To sample both ends of the accepted angular interval more often, add
+`--angular-map poles` to `hosts.py`. The wrapper passes this option to
+the exported `run_hosts.py`. Use a new directory and keep the same cuts.
+A second run with the same seed tests the sampling change but is
+statistically correlated with the first. Use independent seeds and
+the same map for the two surveys in a confirmation.
+
+The default uses one CPU. With 16 CPUs, for example, pass
+`--survey-workers 4 --spin-workers 4` to run both signed components
+of each host concurrently and evaluate four spin projections at a time.
+
 For two identical outgoing charged particles, MadFKS integrates a
 single final-state photon sector including its multiplicity. The two
 incident legs remain distinct. For example, $W^+W^+\to W^+W^+$ has

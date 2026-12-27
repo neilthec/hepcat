@@ -492,6 +492,30 @@ class Evidence(unittest.TestCase):
             cov.madfks_replicas(items,path)
             self.assertEqual(d['integrated'],'compared')
 
+    def test_independent_spin_scheduling_preserves_survey_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            items,d,_=self.make_ensemble(root)
+            pair = (root/'base',root/'repeat')
+            for directory, count in zip(pair,(1,4)):
+                f=directory/'inputs.json'
+                data=dict(json.loads(f.read_text()),provider='charged_boson',spin_workers=count)
+                f.write_text(json.dumps(data))
+            for change in (dict(spin_workers=0),dict(spin_workers=82),dict(spin_workers=True),
+                           dict(provider='boson_pair'),dict(angular_map='poles'),
+                           dict(abs_cos_max=.81),dict(spin_workers=None),{}):
+                modified=dict(data,**change)
+                if not change:
+                    del modified['spin_workers']
+                f.write_text(json.dumps(modified))
+                with self.subTest(change=change),self.assertRaises(ValueError):
+                    cov.confirmation_hosts(items,[pair])
+                self.assertNotIn('confirm_spin_workers',d)
+            f.write_text(json.dumps(data))
+            cov.confirmation_hosts(items,[pair])
+            self.assertEqual(d['confirm_spin_workers'],'1,4')
+            self.assertEqual(d['confirm_host_seeds'],'401,402')
+
     def test_signed_components_with_exchanged_random_streams_are_dependent(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)

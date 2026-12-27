@@ -204,6 +204,12 @@ calculation still has to pass against the new hosts. The original host
 pulls against that calculation are recorded under `CH_original_confirm_pull`
 and `ME_original_confirm_pull`.
 
+For charged boson comparisons the two fresh surveys may use different
+numbers of spin workers. The projections are summed in a fixed order.
+The audit records the two counts in `confirm_spin_workers` and requires
+the same angular map, cuts and model parameters. A resumed survey still
+requires the original spin worker count.
+
 For signed positive and negative surveys, add
 `--madfks-hosts initial-export repeat-export` for **each** reaction in
 the native confirmations. Use the two integration directories that

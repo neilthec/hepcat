@@ -903,6 +903,13 @@ def replica_host(folder, name):
           'Wrong exported reaction or sampling')
     records = table(folder/'rates.tsv')
     check_signed_components(folder,data,records)
+    # The spin projections are summed in a fixed order. The worker count
+    # may change between independent runs, never in a resumed survey.
+    count = None
+    if 'spin_workers' in data:
+        count = data.pop('spin_workers')
+        check(data.get('provider')=='charged_boson' and type(count) is int and 1<=count<=81,
+              'Invalid spin worker count')
     seed = data.pop('seed')
     check(type(seed) is int and 1<=seed<=30080, 'Invalid survey seed')
     settings = tuple(data.pop(k) for k in ('points','iterations','radiation_samples'))
@@ -916,11 +923,12 @@ def replica_host(folder, name):
         check(isfinite(val) and 0<err<math.inf and calls>0, 'Invalid host result')
         rates[h] = (val,err,calls)
     check(len(rates)==2, 'Need both public integrations')
-    return data,seed,settings,rates
+    return data,seed,settings,rates,count
 
 
 def verify_host_pair(d, initial, repeat):
     """Bind a confirmation to distinct public surveys of the same observable."""
+    check((initial[4] is None)==(repeat[4] is None),'Inconsistent spin worker metadata')
     check(initial[0]==repeat[0] and initial[1]%15040!=repeat[1]%15040,
           'Changed observable or reused host seed')
     check(math.prod(repeat[2][:2])>math.prod(initial[2][:2]) and repeat[2][2]>=initial[2][2],
@@ -943,11 +951,13 @@ def confirmation_hosts(items, pairs):
         check(k in remaining, 'Unexpected or repeated confirmation host pair')
         initial,repeat = (replica_host(folder,name) for folder in (original,larger))
         verify_host_pair(items[k],initial,repeat)
-        checked[k] = f'{initial[1]},{repeat[1]}'
+        checked[k] = dict(confirm_host_seeds=f'{initial[1]},{repeat[1]}')
+        if initial[4] is not None:
+            checked[k]['confirm_spin_workers'] = f'{initial[4]},{repeat[4]}'
         remaining.remove(k)
     check(not remaining, 'Missing public surveys for a native confirmation')
-    for k,seeds in checked.items():
-        items[k]['confirm_host_seeds'] = seeds
+    for k,metadata in checked.items():
+        items[k].update(metadata)
 
 
 def madfks_replicas(items, filename):
@@ -963,6 +973,7 @@ def madfks_replicas(items, filename):
     if 'confirm_host_seeds' in d:
         check(d['confirm_host_seeds']==f'{initial[1]},{repeat[1]}', 'Different confirmation exports')
     # The second sign uses a stream displaced by half the seed range.
+    check((repeat[4] is None)==(fresh[4] is None),'Inconsistent spin worker metadata')
     check(repeat[0]==fresh[0] and fresh[1]%15040 not in (initial[1]%15040,repeat[1]%15040),
           'Changed observable or reused host seed')
     check(math.prod(fresh[2][:2])>math.prod(repeat[2][:2]) and fresh[2][2]>=repeat[2][2]

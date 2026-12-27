@@ -65,6 +65,9 @@ constexpr bool hc_born={int(data['weight'].startswith('Born'))};
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"#define HC_NU_PAIR_TRANSFER {mapping['nu_pair_sign']}\n")
             f.write(f"constexpr bool hc_like={int(mapping['like'])};\n")
+    if data.get('angular_map')=='poles':
+        with (dst/'inputs.hpp').open('a') as f:
+            f.write('#define HC_POLE_MAP\n')
     if "virtual_cosine_sign" in mapping:
         with (dst/'inputs.hpp').open('a') as f:
             f.write(f"#define HC_BOSON_INVERSE {mapping['virtual_cosine_sign']}\n")
@@ -438,6 +441,9 @@ def main(project):
     p.add_argument('--calchep', type=Path)
     if data.get('radiation') in ('massive subtraction','gluon jets'):
         compare.nlo_reference.add_options(p)
+        p.add_argument('--angular-map', choices=('linear','poles'), default='linear',
+                       help='For total rates sample the accepted cosine uniformly (linear) or '
+                            'emphasize both ends of the interval (poles).')
         p.add_argument('--map-cut', action=argparse.BooleanOptionalAction,
                        default=data.get('sampling') == 'signed smooth' and data['incoming_count'] == 2,
                        help='Sample the accepted angular interval directly for total rates (default). '
@@ -555,6 +561,15 @@ def main(project):
         p.error("Fermion annihilation to bosons has no final-state quark tags")
     if tagged and args.native_ufo:
         p.error('The separate UFO veto calculation has different cuts. For tagged photon fusion use tests/SM-1-loop-inventory/native-top/compare-jets.py.')
+    # Keep old linear-survey manifests byte-compatible. A change of map
+    # invalidates a partial survey, even when the physical cuts agree.
+    data.pop('angular_map', None)
+    if getattr(args,'angular_map',None)=='poles':
+        if not args.map_cut:
+            p.error('--angular-map poles requires --map-cut')
+        if decay or inclusive or not 0 < args.cut < 1:
+            p.error('--angular-map poles requires two incoming particles and 0 < cut < 1')
+        data['angular_map']='poles'
     if getattr(args,'map_cut',False):
         if data.get('sampling') != 'signed smooth':
             p.error('The angular map requires a signed radiation survey')

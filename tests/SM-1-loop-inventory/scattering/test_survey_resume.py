@@ -47,7 +47,7 @@ class SavedSurveys(TestCase):
 
     def test_rejects_changes(self):
         for edit in [dict(legs=['W-','e','W-','e']),dict(seed=1),dict(radiation_samples=4),
-                     dict(sampling='coherent-minus-loop')]:
+                     dict(angular_map='poles'),dict(spin_workers=4),dict(sampling='coherent-minus-loop')]:
             with self.subTest(edit=edit), self.assertRaises(ValueError):
                 integrate.saved_components(self.args,dict(self.data,**edit))
 

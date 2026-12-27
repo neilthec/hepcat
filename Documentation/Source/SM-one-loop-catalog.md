@@ -164,6 +164,27 @@ two worker counts. A single unfinished component can use only one survey
 worker. Increasing the worker count leaves the independent native reference
 integration unchanged.
 
+### Sample forward and backward peaks
+
+For scattering with a radiation veto or gluon jets, the default
+`--angular-map linear` maps the host angle uniformly onto the accepted
+interval. If exchange near either end dominates the rate, try
+`--angular-map poles` with a fresh output directory. Both hosts then
+sample more often near the angular cuts. A smooth distribution in the
+middle of the interval can be more precise with the default map.
+
+Write $c$ for the upper bound on $|\cos\theta|$ and $u$ for the host
+cosine. The second option solves
+$z/(1-z^2)=u c/(1-c^2)$ for the physical cosine $z$. Each weight
+includes $dz/du$. This cancels the angular variation of a density
+proportional to $(1-z)^{-2}+(1+z)^{-2}$. The cuts, spin sums and
+normalization stay the same.
+
+Use this option only for total rates with `--map-cut` and $0<c<1$.
+Direct evaluations at supplied momenta and the independent reference
+integral keep their own coordinates. Keep the same map when resuming a
+run. For an independent confirmation also change the seed.
+
 ### Continue an interrupted integration
 
 Some scattering weights are integrated as the difference of two positive

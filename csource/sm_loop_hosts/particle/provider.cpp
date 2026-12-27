@@ -1,5 +1,8 @@
 // One unpolarized SPINAS callback for the two integration engines.
 #include "inputs.hpp"
+#ifdef HC_POLE_MAP
+#include "angular_map.hpp"
+#endif
 #include "model.hpp"
 #include "sm_ew.hpp"
 #include HC_HEADER
@@ -293,8 +296,15 @@ long double event(const double* p, int part, bool map_cut) {
     // to avoid a step at the boundary of a VEGAS cell. This is a change
     // of variable in the total integral only.
     if (!map_cut && std::abs(z)>=hc_cut) return 0;
+#ifdef HC_POLE_MAP
+    // A direct event or a point check always uses the supplied momenta.
+    const auto sample = map_cut ? hepcat::sm_loop::pole_sample(z,hc_cut)
+                                : hepcat::sm_loop::angular_sample{z,1.L};
+    const auto cosine=sample.cosine, jacobian=sample.jacobian;
+#else
     const auto cosine=map_cut ? hc_cut*std::clamp(z,-1.,1.) : z;
     const auto jacobian=map_cut ? hc_cut : 1.;
+#endif
 #ifdef HC_FINITE_ORDER
     // averaged() still uses the original incoming spin and color average.
     // The phase space and daughter divisor already refer to the new order.

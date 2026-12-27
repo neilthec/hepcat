@@ -1,5 +1,10 @@
 """Check the native photon sector bookkeeping independently of the rates."""
+import json
+from pathlib import Path
+import runpy
+import sys
 import unittest
+from unittest.mock import patch
 
 from fks import Request, TASKS, denominator, emitter_groups, verify_sectors
 
@@ -16,6 +21,27 @@ def info(representatives, partners):
 
 
 class PhotonSectors(unittest.TestCase):
+    def test_public_host_options(self):
+        script = Path(__file__).with_name('hosts.py')
+        flags = ['--survey-workers','4','--spin-workers','4','--angular-map','poles']
+        legs = list(TASKS[24])
+        manifest = json.dumps(dict(legs=legs,channel=''.join(legs)))
+        for extra in ([],flags):
+            argv = [str(script),'24','--build','build','--spinas','spin',
+                    '--madgraph','mg','--calchep','ch',*extra]
+            with patch.object(sys,'argv',argv), patch.object(Path,'read_text',return_value=manifest), \
+                    patch('subprocess.run',side_effect=[None,InterruptedError]) as run, \
+                    self.assertRaises(InterruptedError):
+                runpy.run_path(str(script),run_name='__main__')
+            cmd=run.call_args.args[0]
+            self.assertEqual(cmd[3].name,'run_hosts.py')
+            self.assertEqual(cmd[cmd.index('--seed')+1],'23725')
+            for flag in flags[::2]:
+                self.assertEqual(cmd.count(flag),int(bool(extra)))
+                if extra:
+                    self.assertEqual(cmd[cmd.index(flag)+1],extra[extra.index(flag)+1])
+
+
     def test_identical_final_pair(self):
         for charge in ('W+','W-'):
             legs=(charge,)*4

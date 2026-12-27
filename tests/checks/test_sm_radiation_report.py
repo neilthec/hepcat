@@ -213,6 +213,7 @@ integrate.main(Path.cwd())
         for sample in (info,jets):
             (self.root/'integration.json').write_text(json.dumps(sample))
             for key,flags,enabled in [('default',[],True),('map',['--map-cut'],True),
+                                      ('poles',['--angular-map','poles'],True),
                                       ('direct',['--no-map-cut'],False)]:
                 dest = self.root/(sample['provider']+'-'+key)
                 command = [sys.executable,'-B','-c',launcher,str(source),'--build','.',
@@ -223,6 +224,11 @@ integrate.main(Path.cwd())
                 self.assertEqual(bool(data.get('map_cut')),enabled)
                 self.assertEqual('#define HC_MAP_CUT' in (dest/'inputs.h').read_text(),enabled)
                 self.assertEqual(data['abs_cos_max'],sample['abs_cos_max'])
+                self.assertEqual(data.get('angular_map','linear'),'poles' if key=='poles' else 'linear')
+            invalid = subprocess.run(command+['--angular-map','poles'], cwd=self.root,
+                                     text=True,capture_output=True)
+            self.assertNotEqual(invalid.returncode,0)
+            self.assertIn('--angular-map poles requires --map-cut',invalid.stderr)
 
     def test_survey_angular_options(self):
         benchmark = ['--benchmark','--calchep','ch','--madgraph','mg','--native-ufo','ufo']

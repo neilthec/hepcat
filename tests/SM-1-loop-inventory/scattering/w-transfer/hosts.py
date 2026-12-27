@@ -28,6 +28,12 @@ def run(args):
          '--calchep',args.calchep,'--roots','500','--cut','.8','--radiation-fraction','.04',
          '--seed',str(args.seed),'--points',str(args.points),'--iterations','3',
          '--radiation-samples',str(args.samples)]
+    if args.angular_map != 'linear':
+        cmd.extend(['--angular-map',args.angular_map])
+    if args.survey_workers != 1:
+        cmd.extend(['--survey-workers',str(args.survey_workers)])
+    if args.spin_workers != 1:
+        cmd.extend(['--spin-workers',str(args.spin_workers)])
     if args.ufo:
         cmd.extend(['--native-ufo',args.ufo,'--reference-points',str(args.angles),
                     '--reference-samples',str(args.reference_samples)])
@@ -56,6 +62,11 @@ if __name__=='__main__':
     parser.add_argument('--samples',type=int,default=32)
     parser.add_argument('--angles',type=int,default=16)
     parser.add_argument('--reference-samples',type=int,default=1024)
+    parser.add_argument('--angular-map',choices=('linear','poles'),default='linear')
+    parser.add_argument('--survey-workers',type=int,choices=range(1,5),default=1,
+                        help='Independent signed host surveys to run at once')
+    parser.add_argument('--spin-workers',type=int,choices=range(1,82),metavar='N',default=1,
+                        help='Spin projections to compute concurrently per survey')
     parser.add_argument('--seed',type=int)
     args=parser.parse_args()
     if args.seed is None:
