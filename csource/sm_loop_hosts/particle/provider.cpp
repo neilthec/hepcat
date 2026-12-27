@@ -6,6 +6,11 @@
 #include "model.hpp"
 #include "sm_ew.hpp"
 #include HC_HEADER
+#ifdef HC_GLUON_FUSION
+#include <type_traits>
+// Early SPINAS exports only have process(model, key, energy, cosine).
+namespace gluon_fusion_project { struct channel; }
+#endif
 #ifdef HC_MASSIVE_IR
 #include "radiative_event.hpp"
 #elif defined(HC_FOUR_GLUON)
@@ -141,6 +146,24 @@ long double inclusive_strong(const hepcat::sm_loop::pair_gluon_result& g,
     return g.virt.finite+norm*final.finite;
 }
 #endif
+#ifdef HC_GLUON_FUSION
+template<class Channel>
+long double fusion_weight(const hepcat::model& sm, long double e, long double z) {
+    using gluon_fusion_project::process;
+    constexpr bool prepared=std::is_constructible_v<process,const Channel&,long double,long double>;
+#ifdef HC_FUSION_TRANSFER
+    static_assert(prepared, "Re-export the gluon fusion project for spacelike transfer");
+    z*=HC_FUSION_TRANSFER;
+#endif
+    if constexpr (prepared) {
+        static const Channel channel(sm,hc_key);
+        return process(channel,e,z).amp2();
+    } else {
+        return process(sm,hc_key,e,z).amp2();
+    }
+}
+#endif
+
 long double averaged(long double z, int part) {
     const auto& sm=model_point();
     constexpr long double e=hc_energy;
@@ -211,11 +234,7 @@ long double averaged(long double z, int part) {
 #endif
     return p.amp2()+v.finite.real();
 #elif defined(HC_GLUON_FUSION)
-    static const gluon_fusion_project::channel prepared(sm,hc_key);
-#ifdef HC_FUSION_TRANSFER
-    z*=HC_FUSION_TRANSFER;
-#endif
-    return gluon_fusion_project::process(prepared,e,z).amp2();
+    return fusion_weight<gluon_fusion_project::channel>(sm,e,z);
 #elif defined(HC_GLUON_CURRENT)
     return gluon_current_project::evaluate(sm,hc_key,{{e,z}}).at(0).averaged();
 #elif defined(HC_GLUON_LEPTON)
