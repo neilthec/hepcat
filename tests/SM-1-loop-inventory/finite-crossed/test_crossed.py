@@ -11,6 +11,7 @@ from unittest.mock import patch
 import inverse
 
 from inverse import SOURCES, channels, ZERO, weight, physical_beams
+import native_mg
 from native_mg import beam_polarizations
 from neutral import REGIONS
 from host import copy_integration_records
@@ -140,6 +141,54 @@ class Crossings(unittest.TestCase):
             self.assertEqual(ids,[j for j,s in enumerate(states,1) if s[1]==sign])
             with self.assertRaises(ValueError):
                 physical_beams(legs,source,table,card,"PB2 = 0")
+
+    def test_fixed_beams_disable_pdf_defaults_in_both_cards(self):
+        for pdf in (' eva = pdlabel ! shared\n', ' eva = pdlabel1\n none = pdlabel2\n'):
+            with self.subTest(pdf=pdf), tempfile.TemporaryDirectory() as root:
+                args = SimpleNamespace(output=Path(root), precision='quadruple', seed=22879)
+                proc = args.output/'process'
+                cards = proc/'Cards'
+                cards.mkdir(parents=True)
+                (proc/'SubProcesses').mkdir()
+                (proc/'SubProcesses/dummy_fct.f').write_text('dummy_cuts=.true.\n')
+                fields = 'lpp1 lpp2 ebeam1 ebeam2 iseed fixed_ren_scale scale nhel use_syst fixed_fac_scale'
+                text = '#eva = pdlabel (comment)\n'+pdf+''.join(f' 1 = {k}\n' for k in fields.split())
+                paths = (cards/'run_card.dat',cards/'run_card_default.dat')
+                for card in paths:
+                    card.write_text(text)
+                data = dict(energy_GeV=500, abs_cos_max=.8, masses=[80,80,0,0],
+                            legs=['W+','W-','G','G'], model={'scale':91.2})
+                with patch.object(native_mg, 'configure_model'), patch.object(native_mg, 'match_card_alpha_s'):
+                    native_mg.configure_scattering(args,data)
+                for card in paths:
+                    self.assertIn('#eva = pdlabel (comment)',card.read_text())
+                    self.assertEqual(card.read_text().count('none = pdlabel'), pdf.count('= pdlabel'))
+                self.assertEqual(data['run_card']['nhel'],0)
+        for invalid in ('', 'eva = pdlabel1\n', 'eva = pdlabel\neva = pdlabel2\n'):
+            with self.assertRaises(ValueError):
+                native_mg.fixed_beam_labels(invalid)
+
+    def test_compiled_beam_average_is_checked(self):
+        card = ("PDLABEL = 'none'\nPDSUBLABEL(1) = 'none'\nPDSUBLABEL(2) = 'none'\n"
+                "LPP(1) = 0\nLPP(2) = 0\nPB1 = 0\nPB2 = 0\nEBEAM(1) = 250\nEBEAM(2) = 250\n"
+                "SCALE = 91.2\nFIXED_REN_SCALE = .TRUE.\n")
+        with tempfile.TemporaryDirectory() as root, patch.object(native_mg,'parameters',return_value={'aS':.1}):
+            proc = Path(root)
+            (proc/'Source').mkdir()
+            (proc/'Source/param_card.inc').write_text('AS = 0.1\nMP__AS = 0.1_16\n')
+            data = dict(model={'scale':91.2}, incoming_count=2, legs=['Z','Z','A','A'],
+                        run_card={'ebeam1':250,'ebeam2':250})
+            def check(text):
+                (proc/'Source/run_card.inc').write_text(text)
+                native_mg.verify_model_inputs(proc, data)
+            check(card)
+            for key in ('PDLABEL','PDSUBLABEL(1)','PDSUBLABEL(2)'):
+                with self.assertRaisesRegex(ValueError,'beam label'):
+                    check(card.replace(key+" = 'none'",key+" = 'eva'"))
+            data['legs'] = ['ne','Ne','A','A']
+            with self.assertRaisesRegex(ValueError,'PB1'):
+                check(card)
+            check(card.replace('PB1 = 0','PB1 = -100').replace('PB2 = 0','PB2 = 100'))
 
     def test_beams(self):
         source = "DATA IDEN/ 8/\nDATA HELAVGFACTOR/4/"

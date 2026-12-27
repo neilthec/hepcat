@@ -3,6 +3,7 @@ import csv
 import json
 import math
 from pathlib import Path
+import shutil
 import tempfile
 import tarfile
 import unittest
@@ -204,6 +205,42 @@ class Evidence(unittest.TestCase):
             self.assertEqual((d['integrated'],d['original_native_pb'],d['native_pb']),
                              ('compared',7.,2.04))
             self.assertEqual(pair(status='RATE_REVIEW')['integrated'], 'review')
+            # First replay fixes the precision but still fails. Preserve it
+            # while testing a second run with compiled beam settings.
+            fixed = Path(temp)/'beams'
+            shutil.copytree(new, fixed)
+            alias = Path(temp)/'same-folder'
+            alias.symlink_to(old, target_is_directory=True)
+            def beam_pair(**changes):
+                initial = dict(before, host_dir=old)
+                intermediate = dict(after, host_dir=alias, status='RATE_REVIEW',
+                                    native_pb=5., native_pull=75.)
+                repeat = dict(after,host_dir=old,native_dir=fixed)
+                repeat.update(changes)
+                items = point_flag()
+                items[cov.identity(name)]['native_pb'] = 7.
+                cov.add_supplement(items,[initial],[intermediate],[repeat])
+                return items[cov.identity(name)]
+            ok = (new/'rates.tsv').read_text()
+            (new/'rates.tsv').write_text(ok.replace('2.04','5.0'))
+            with self.assertRaisesRegex(ValueError, 'Missing compiled beam card'):
+                beam_pair()
+            card = ("PDLABEL = 'none'\nPDSUBLABEL(1) = 'none'\nPDSUBLABEL(2) = 'none'\n"
+                    "LPP(1) = 0\nLPP(2) = 0\nPB1 = 0\nPB2 = -100\n")
+            for bad in (card.replace('none','eva',1),card.replace('PB1 = 0','PB1 = 10'),
+                        card.replace('LPP(2) = 0','LPP(2) = 1')):
+                (fixed/'run_card.inc').write_text(bad)
+                with self.assertRaisesRegex(ValueError,'compiled'):
+                    beam_pair()
+            (fixed/'run_card.inc').write_text(card)
+            checked = beam_pair()
+            self.assertEqual((checked['original_native_pb'],checked['before_beam_pb'],
+                              checked['native_pb'],checked['integrated']), (7.,5.,2.04,'compared'))
+            self.assertEqual(beam_pair(status='RATE_REVIEW')['integrated'], 'review')
+            for change in (dict(seed=500),dict(reduction=-1),dict(host_dir=new)):
+                with self.assertRaises(ValueError):
+                    beam_pair(**change)
+            (new/'rates.tsv').write_text(ok)
             for change in (dict(seed=7001),dict(reference_grid='other'),dict(native_pb=2.07),
                            dict(reduction=-1),dict(native_pull=2.),dict(ch_error_pb=.5)):
                 with self.subTest(change=change), self.assertRaises(ValueError):

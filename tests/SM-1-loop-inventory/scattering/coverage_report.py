@@ -17,6 +17,7 @@ from inclusive import cases, check_signed_components
 
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE/'finite-scattering'))
+sys.path.insert(0, str(BASE.parent.parent/'csource/sm_loop_hosts'))
 from sector import ZERO, channels, weight
 
 NULLS = {' '.join(sorted(crossed(row.split()))) for row in ZERO}
@@ -464,15 +465,19 @@ def verify_quadruple_grids(folder, row):
     check(not expected, 'Missing native grid results')
 
 
-def check_native_precision(old, new):
-    """Permit a change of native precision alone on a flagged stock survey."""
-    same = ('process','method','host_seed','seed','randinit','host_dir','reference_grid',
+def check_native_precision(old, new, *, fixed_beams=False):
+    """Verify a precision change or a second fixed-precision survey with fixed beams."""
+    def same_location(key):
+        a,b = old[key],new[key]
+        return a == b or (Path(a).exists() and Path(b).exists() and Path(a).samefile(b))
+    same = ('process','method','host_seed','seed','randinit',
             'max_point_relative','max_single','max_double','madloop_8_pb','madloop_16_pb',
             'ch_calls','ch_pb','ch_error_pb','me_calls','me_pb','me_error_pb')
     check(old['status']=='RATE_REVIEW' and old['method']=='MG5_aMC_stock' and
-          all(old[k] == new[k] for k in same), 'Changed hosts, reference grid or seeds')
+          all(old[k] == new[k] for k in same) and same_location('host_dir') and
+          same_location('reference_grid'), 'Changed hosts, reference grid or seeds')
     inputs = []
-    for row, mode in ((old,-1),(new,4)):
+    for row, mode in ((old,4 if fixed_beams else -1),(new,4)):
         folder = Path(row['native_dir'])
         data = json.loads((folder/'inputs.json').read_text())
         card = data['run_card']
@@ -489,9 +494,21 @@ def check_native_precision(old, new):
               int(rate['calls']) == int(row['native_calls']), 'Changed native measurement')
     check(inputs[0] == inputs[1], 'Changed native physics or survey settings')
     verify_quadruple_grids(Path(new['native_dir']), new)
+    if fixed_beams:
+        folder = Path(new['native_dir'])
+        check(not folder.samefile(old['native_dir']), 'Expected a fresh fixed-beam run')
+        verify_quadruple_grids(Path(old['native_dir']), old)
+        # A fixed-energy card with both lpp entries zero can still compile
+        # with the process default PDF label. Check the actual include file.
+        from native_mg import verify_fixed_beams
+        card = folder/'run_card.inc'
+        if not card.is_file():
+            card = folder/'process/Source/run_card.inc'
+        check(card.is_file(), 'Missing compiled beam card')
+        verify_fixed_beams(card.read_text(), inputs[1]['legs'])
 
 
-def add_supplement(items, rows, precision=None):
+def add_supplement(items, rows, precision=None, fixed_beams=None):
     """Keep the unavailable original survey and the independent retry distinct."""
     check(len(rows) == 1, 'Expected one audited finite survey')
     r = rows[0]
@@ -534,6 +551,13 @@ def add_supplement(items, rows, precision=None):
                  native_precision_error_pb=precision[0]['native_error_pb'],
                  native_precision_pull=precision[0]['native_pull'])
         r = precision[0]
+    if fixed_beams is not None:
+        check(len(fixed_beams)==1, 'Expected one fixed-beam replay')
+        check_native_precision(r, fixed_beams[0], fixed_beams=True)
+        d.update(before_beam_native=r['native_dir'], before_beam_status=r['status'],
+                 before_beam_pb=r['native_pb'], before_beam_error_pb=r['native_error_pb'],
+                 before_beam_pull=r['native_pull'], fixed_beam_card='verified')
+        r = fixed_beams[0]
     if r['method'] == 'MG5_aMC_full_weight':
         check(all(int(r[k]) > 0 for k in ('config','amplitudes','flows','spins','divisor')) and
               int(r['samples']) == int(r['native_calls']), 'Missing full-weight data')
@@ -1161,6 +1185,9 @@ def main():
     p.add_argument('--finite-native-precision',type=Path,nargs=2,action='append',default=[],
                    metavar=('ORIGINAL','FIXED'),
                    help='Pair a flagged --finite-supplement with its native precision replay')
+    p.add_argument('--finite-native-beams',type=Path,nargs=2,action='append',default=[],
+                   metavar=('FLAGGED','REPEAT'),
+                   help='Check a fixed-precision native repeat with a verified fixed-beam card')
     p.add_argument('--finite-supplement',type=Path,action='append',default=[],
                    help='One independently audited finite-scattering/supplemental.py result')
     p.add_argument('--inverse-points',type=Path,action='append',default=[])
@@ -1261,10 +1288,15 @@ def main():
         review_repeat(items,table(path),native=True)
     fixed = {old.resolve(): new for old,new in a.finite_native_precision}
     check(len(fixed)==len(a.finite_native_precision), 'Duplicate native precision replay')
+    beams = {old.resolve(): new for old,new in a.finite_native_beams}
+    check(len(beams)==len(a.finite_native_beams), 'Duplicate native beam replay')
     for path in a.finite_supplement:
         new = fixed.pop(path.resolve(), None)
-        add_supplement(items,table(path),table(new) if new else None)
+        repeat = beams.pop((new or path).resolve(), None)
+        add_supplement(items,table(path),table(new) if new else None,
+                       table(repeat) if repeat else None)
     check(not fixed, 'Unmatched native precision replay')
+    check(not beams, 'Unmatched native beam replay')
     for path in a.precision_repeat:
         finite_precision_repeat(items,table(path))
     for d in items.values():

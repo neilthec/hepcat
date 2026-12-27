@@ -210,6 +210,18 @@ The audit records the two counts in `confirm_spin_workers` and requires
 the same angular map, cuts and model parameters. A resumed survey still
 requires the original spin worker count.
 
+If an independent loop-induced survey fails, keep its original
+`--finite-supplement` report. To check a precision replay, add
+`--finite-native-precision original.tsv quadruple.tsv`. If the
+quadruple-precision survey still fails and the generated beam settings
+were wrong, also supply
+`--finite-native-beams quadruple.tsv fixed-beams.tsv`. Retain the new
+`process/Source/run_card.inc` or copy it into the new native results
+directory alongside `inputs.json`. The audit checks the compiled PDF
+labels, polarizations and beam types. It requires unchanged seeds,
+physics, host rates and angular reference, and verifies both native
+quadruple-precision runs against their individual grid counters.
+
 For signed positive and negative surveys, add
 `--madfks-hosts initial-export repeat-export` for **each** reaction in
 the native confirmations. Use the two integration directories that

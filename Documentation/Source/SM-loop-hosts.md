@@ -77,6 +77,14 @@ beam 1 and daughter 1 in the center-of-mass frame. An independent
 native loop-induced survey requested with `--native-ufo` generates the
 requested physical process.
 
+For fixed incident particles the exporter sets the PDF labels to
+`none` in both the active and default MadEvent cards of the generated
+process. For example, a pair of incident $W$ bosons can otherwise inherit
+the effective vector boson approximation (EVA) from the default card.
+Even with both `lpp` entries zero, this changes the weights of the spin
+states. The comparison checks the compiled labels, beam energies and
+polarizations before accepting the native rate.
+
 For a model-1 neutrino beam the only physical incident helicity is
 left-handed. For an antineutrino it is right-handed. The native run card
 uses `polbeam1` or `polbeam2` at -100 or +100 respectively. These values

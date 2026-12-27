@@ -185,6 +185,34 @@ def beam_polarizations(legs):
     return {f'polbeam{i}': signs[leg] for i, leg in enumerate(legs[:2], 1) if leg in signs}
 
 
+def fixed_beam_labels(text):
+    """Disable both shared and per-beam PDF defaults for fixed incident states."""
+    labels = []
+
+    def replace(match):
+        labels.append(match[2].lower())
+        return '  none' + match[1]
+
+    text = re.sub(r'(?im)^[ \t]*[^#!\s]+([ \t]*=[ \t]*(pdlabel[12]?)\b)', replace, text)
+    if sorted(labels) not in (['pdlabel'], ['pdlabel1', 'pdlabel2']):
+        raise ValueError('Expected one shared PDF label or two individual beam labels')
+    return text
+
+
+def verify_fixed_beams(compiled, legs):
+    """Reject effective beam polarizations even with LPP and PB both zero."""
+    for name in ('PDLABEL', 'PDSUBLABEL(1)', 'PDSUBLABEL(2)'):
+        values = re.findall(r'(?im)^[ \t]*'+re.escape(name)+r'[ \t]*=[ \t]*(\S+)', compiled)
+        if len(values) != 1 or values[0].lower() not in ("'none'", '"none"'):
+            raise ValueError(f'Unexpected compiled beam label {name}')
+    polarizations = beam_polarizations(legs)
+    for i in (1, 2):
+        for key, expected in ((f'PB{i}', polarizations.get(f'polbeam{i}', 0)), (f'LPP({i})', 0)):
+            values = re.findall(r'(?im)^[ \t]*'+re.escape(key)+r'[ \t]*=[ \t]*(\S+)', compiled)
+            if len(values) != 1 or float(values[0].upper().replace('D', 'E')) != expected:
+                raise ValueError(f'Unexpected compiled setting {key}')
+
+
 def configure_scattering(args, data):
     # By default test both orderings and recover in quadruple precision.
     mode = {'auto': -1, 'double': 1, 'quadruple': 4}[args.precision]
@@ -193,7 +221,12 @@ def configure_scattering(args, data):
     process = args.output/'process'
     match_card_alpha_s(process, data, applied)
     card = process/'Cards/run_card.dat'
-    text = card.read_text()
+    # After resolving the two sublabels, MadEvent can read the common
+    # label again from the process default. An inherited EVA label changes
+    # helicity weights in setrun even for two fixed, unpolarized beams.
+    defaults = process/'Cards/run_card_default.dat'
+    default_text = fixed_beam_labels(defaults.read_text())
+    text = fixed_beam_labels(card.read_text())
     energy, cut = data['energy_GeV'], data['abs_cos_max']
     a,b,c,d = data['masses']
     if not (0 < cut < 1 and math.isfinite(energy) and energy > max(a+b, c+d)):
@@ -219,6 +252,7 @@ def configure_scattering(args, data):
             raise ValueError(f'Unexpected {key} in run_card.dat')
         if n:
             applied[key] = value
+    defaults.write_text(default_text)
     card.write_text(text)
     hook = process/'SubProcesses/dummy_fct.f'
     text = hook.read_text()
@@ -251,8 +285,8 @@ def verify_model_inputs(process, data):
         raise ValueError('MadEvent did not use a fixed renormalization scale')
     settings = {'SCALE': data['model']['scale']}
     if data['incoming_count'] == 2:
-        for i in (1,2):
-            settings[f'LPP({i})'] = 0
+        verify_fixed_beams(compiled, data['legs'])
+        for i in (1, 2):
             settings[f'EBEAM({i})'] = data['run_card'][f'ebeam{i}']
     for name, value in settings.items():
         match = re.search(r'(?m)^\s*'+re.escape(name)+r'\s*=\s*(\S+)', compiled)
