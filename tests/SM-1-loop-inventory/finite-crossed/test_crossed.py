@@ -5,6 +5,10 @@ from pathlib import Path
 import json
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import inverse
 
 from inverse import SOURCES, channels, ZERO, weight, physical_beams
 from native_mg import beam_polarizations
@@ -28,6 +32,27 @@ def label(legs):
 
 
 class Crossings(unittest.TestCase):
+    def test_inverse_requires_the_probe_before_integration(self):
+        legs=next(x for x in SOURCES.values() if weight(x)=='loop squared')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(inverse,"HERE",Path(tmp)), \
+                patch.object(inverse.subprocess,"run") as run:
+            with self.assertRaisesRegex(FileNotFoundError,'inverse[.]f'):
+                inverse.run_export(None,legs,legs[2:]+legs[:2],"CPT",123)
+            run.assert_not_called()
+
+    def test_worker_limit_reaches_the_exported_program(self):
+        legs=next(x for x in SOURCES.values() if weight(x)=='loop squared')
+        args=SimpleNamespace(build=Path('b'),spinas='s',calchep='ch',madgraph='mg',ufo='ufo',
+                             survey_workers=3,precision='quadruple')
+        with patch.object(inverse.subprocess,"run",side_effect=[None,InterruptedError]) as run:
+            with self.assertRaises(InterruptedError):
+                inverse.run_export(args,legs,legs[2:]+legs[:2],"CPT",123)
+        command=run.call_args.args[0]
+        self.assertEqual(command[3].name,'run_hosts.py')
+        for flag,value in (('--survey-workers','3'),('--precision','quadruple'),
+                           ('--native-ufo','ufo'),('--seed','123')):
+            self.assertEqual(command[command.index(flag)+1],value)
+
     def test_compact_native_records_preserve_madgraph_request(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder, saved = Path(tmp)/"integration", Path(tmp)/"saved"

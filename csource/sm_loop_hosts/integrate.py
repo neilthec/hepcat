@@ -333,17 +333,20 @@ def saved_components(args, data):
 
 
 def survey_tasks(args, labels):
-    """One independent host invocation per sign, in the public report order."""
+    """Preserve the ordinary host paths, even when both run concurrently."""
     tasks = {}
-    for part, label in enumerate(labels, start=1):
-        folder = args.output / label
-        folder.mkdir()
+    for part, label in enumerate(labels or (None,), start=1):
+        folder = args.output
+        if label is not None:
+            folder = folder / label
+            folder.mkdir()
         for host, option in (('n_calchep','calchep'), ('MadEvent','madgraph')):
             if not getattr(args,option):
                 continue
             sub = copy(args)
-            sub.seed = survey_seed(args.seed,part)
-            sub.component = part
+            if label is not None:
+                sub.seed = survey_seed(args.seed,part)
+                sub.component = part
             sub.output = folder
             # CalcHEP uses ch-scattering. MadEvent has its own MG and me-scattering.
             if option=='calchep':
@@ -402,8 +405,9 @@ def survey_results(tasks, data, saved, workers):
 def surveys(args, data, saved=None):
     """Combine each host's independent nonnegative surveys exactly once."""
     labels = survey_labels(data)
-    if not labels:
-        yield from integrate(args, data)
+    workers = getattr(args,'survey_workers',1)
+    if not labels and (workers==1 or data['incoming_count']!=2):
+        yield from integrate(args,data)
         return
     # For the coherent subtraction, |B+V|^2 - |V|^2 = |B|^2 + 2 Re(B*V).
     # Both components are nonnegative. Independent seeds let us add the
@@ -411,21 +415,25 @@ def surveys(args, data, saved=None):
     tasks = survey_tasks(args,labels)
     saved = saved or {}
     results = {}
-    hosts = [name for name,label in tasks if label==labels[0]]
-    workers = getattr(args,'survey_workers',1)
+    parts = labels or (None,)
+    hosts = [name for name,label in tasks if label==parts[0]]
     for key,result in survey_results(tasks,data,saved,workers):
         if key in saved:
             print(f'Reusing {key[0]} {key[1]} from {args.resume_from}',flush=True)
         results[key] = result
-        checkpoint(args.output,tasks,results)
-        # Return the hosts in the same order for every worker count.
-        while hosts and all((hosts[0],part) in results for part in labels):
+        if labels:
+            checkpoint(args.output,tasks,results)
+        # Flush each rate as soon as it is available in serial report order.
+        while hosts and all((hosts[0],part) in results for part in parts):
             name = hosts.pop(0)
+            if not labels:
+                yield name,results[name,None],None
+                continue
             a,b,n = results[name,labels[0]]
             c,d,m = results[name,labels[1]]
             yield name,(a-c,math.hypot(b,d),n+m),None
     if hosts:
-        raise ValueError('Missing signed survey')
+        raise ValueError('Missing host survey')
 
 
 def main(project):
@@ -454,7 +462,8 @@ def main(project):
                    help='Choose a supported two-body order, including fermion beams for electroweak boson pairs')
     p.add_argument('--output', type=Path, default=project/'integration')
     p.add_argument('--survey-workers',type=int,choices=(1,2,3,4),default=1,
-                   help='Run independent signed surveys concurrently, at most one per host and sign.')
+                   help='Number of concurrent scattering surveys. Use two for both hosts, '
+                        'three to include a native loop square, or four for two signed hosts.')
     p.add_argument('--resume-from', type=Path, metavar='OLD_OUTPUT',
                    help='Reuse completed signed surveys from a matching run. Write to a new --output.')
     decay = data['incoming_count'] == 1
@@ -700,8 +709,8 @@ def main(project):
                     iterations=args.iterations, seed=args.seed)
     if data.get('yukawa_scale_GeV'):
         data['weight'] += f", MSbar Yukawas at {args.yukawa_scale:g} GeV in Born and QCD"
-    if args.survey_workers>1 and (args.build_only or decay or not survey_labels(data)):
-        p.error('--survey-workers requires a two-component scattering integration')
+    if args.survey_workers>1 and (args.build_only or decay):
+        p.error('--survey-workers requires a scattering integration')
     saved = saved_components(args,data)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -727,6 +736,32 @@ def main(project):
             raise ValueError('Invalid error on the resolved jet integral')
         (args.output/'radiation.json').write_text(json.dumps(
             dict(shared_sampling_error_pb=shared_error),indent=2)+'\n')
+    run_surveys(args,data,saved,shared_error,process)
+
+
+def run_surveys(args,data,saved,shared_error,process):
+    """Only compare after successful completion and closing both rates files."""
+    if not args.native_ufo:
+        write_rates(args,data,saved,shared_error,process)
+        return
+    expected = ['n_calchep','MadEvent'] if args.calchep else ['MadEvent']
+    # The loop-induced native driver is an independent process with its
+    # own MG project and cards. It needs only the finalized inputs.json.
+    if (args.survey_workers>len(expected) and data['incoming_count']==2
+            and not survey_labels(data) and compare.native_driver(data)=='native_mg.py'):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            native = pool.submit(compare.native_survey,copy(args),data)
+            write_rates(args,data,saved,shared_error,process)
+            folder = native.result()
+        compare.compare(args.output,folder,expected)
+    else:
+        write_rates(args,data,saved,shared_error,process)
+        compare.run_native(args,data,expected)
+
+
+def write_rates(args,data,saved,shared_error,process):
+    decay = data['incoming_count']==1
     unit = 'GeV' if decay else 'pb'
     args.signed_weight = decay_weight(args, data) if decay else 1
     signed = args.signed_weight < 0
@@ -749,6 +784,3 @@ def main(project):
             writer.writerow([process, name, value, error, calls])
             f.flush()
             print(f'{name:12} {value:.10g} +/- {error:.4g} {unit} ({calls} calls)', flush=True)
-    if args.native_ufo:
-        expected = ['n_calchep','MadEvent'] if args.calchep else ['MadEvent']
-        compare.run_native(args, data, expected)

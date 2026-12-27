@@ -148,7 +148,21 @@ physical order. Compare the signed total and its sampling error with
 the [independent MadFKS run](../../tests/SM-1-loop-inventory/scattering/compton-fks/README.md)
 at the same energy, cuts and masses.
 
-### Run signed surveys on several CPUs
+### Run scattering surveys on several CPUs
+
+When each host integrates a single weight, add `--survey-workers 2`
+to the exported `run_hosts.py` command to run CalcHEP and MadEvent
+at the same time. For a loop-induced reaction with `--native-ufo`,
+`--survey-workers 3` also starts the independent native MadGraph
+survey in parallel. With just MadEvent and the native reference,
+two workers suffice.
+
+Each uses its own project directory. The comparison waits for the
+requested surveys to finish and checks their inputs and MadLoop
+stability records. The seed, cuts, and order of results in `rates.tsv`
+are independent of how many workers you choose. Decays run serially.
+
+#### Signed scattering weights
 
 For a two-body scattering integral with two signed components, add
 `--survey-workers 4` to the exported `run_hosts.py` command when you
@@ -161,8 +175,7 @@ in the serial run.
 Each live task needs memory and a working directory. If you also specify
 `--spin-workers` for a supported process, allow for the product of the
 two worker counts. A single unfinished component can use only one survey
-worker. Increasing the worker count leaves the independent native reference
-integration unchanged.
+worker. For a signed weight the reference runs after the host surveys.
 
 ### Sample forward and backward peaks
 

@@ -136,3 +136,121 @@ class SavedSurveys(TestCase):
             with self.subTest(name=name,value=value), mock.patch.object(integrate,'integrate',
                     return_value=[(name,(value,.25,5),None)]),self.assertRaises(ValueError):
                 integrate.single_survey('n_calchep',args,self.data)
+
+
+class UnsignedSurveys(TestCase):
+    def setUp(self):
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.args=Namespace(seed=42,calchep=Path('ch'),madgraph=Path('mg'),
+                            survey_workers=2,output=Path(tmp.name),resume_from=None)
+        self.data=dict(incoming_count=2,weight='loop squared',legs=['Z','Z','G','G'],seed=42)
+        self.rows=[('n_calchep',(3.,.25,120),None),('MadEvent',(3.1,.4,212),None)]
+
+    def test_parallel_hosts_keep_the_same_coordinates_and_report_order(self):
+        from threading import Barrier, Event
+        for workers in (2,4):
+            self.args.survey_workers=workers
+            original=vars(self.args).copy()
+            both=Barrier(2)
+            mad_event_done=Event()
+
+            def run(sub,data):
+                self.assertEqual((sub.seed,sub.output),(42,self.args.output))
+                self.assertFalse(hasattr(sub,'component'))
+                self.assertIn((sub.calchep,sub.madgraph),[(Path('ch'),None),(None,Path('mg'))])
+                both.wait(timeout=5)
+                if sub.madgraph:
+                    yield self.rows[1]
+                    mad_event_done.set()
+                else:
+                    self.assertTrue(mad_event_done.wait(timeout=5))
+                    yield self.rows[0]
+
+            with self.subTest(workers=workers), mock.patch.object(integrate,'integrate',side_effect=run) as call:
+                self.assertEqual(list(integrate.surveys(self.args,self.data)),self.rows)
+                self.assertEqual(call.call_count,2)
+                self.assertEqual(vars(self.args),original)
+                self.assertEqual(list(self.args.output.iterdir()),[])
+
+    def test_only_the_requested_host_runs(self):
+        for index,omit in enumerate(('madgraph','calchep')):
+            args=Namespace(**vars(self.args))
+            setattr(args,omit,None)
+            expected=[self.rows[index]]
+            with self.subTest(omit=omit), mock.patch.object(integrate,'integrate',return_value=expected) as call:
+                self.assertEqual(list(integrate.surveys(args,self.data)),expected)
+                call.assert_called_once()
+                sub=call.call_args.args[0]
+                self.assertIsNone(getattr(sub,omit))
+                self.assertEqual(sub.seed,42)
+                self.assertFalse(hasattr(sub,'component'))
+
+    def test_failed_host_propagates(self):
+        def run(sub,data):
+            if sub.madgraph:
+                raise RuntimeError('MadEvent integration failed')
+            return self.rows[:1]
+
+        with mock.patch.object(integrate,'integrate',side_effect=run):
+            results=integrate.surveys(self.args,self.data)
+            self.assertEqual(next(results),self.rows[0])
+            with self.assertRaisesRegex(RuntimeError,'MadEvent integration failed'):
+                next(results)
+
+    def test_native_has_a_separate_worker_but_comparison_waits_for_all_three(self):
+        from threading import Barrier
+        ready=Barrier(3,timeout=5)
+        args=self.args
+        args.native_ufo=Path('ufo')
+        args.survey_workers=3
+        args.points,args.iterations=40,3
+        args.precision='quadruple'
+        self.data.update(status='available',widths=0,pdf=False)
+        (args.output/'inputs.json').write_text(json.dumps(self.data))
+
+        def host(sub,data):
+            ready.wait()
+            return [self.rows[int(bool(sub.madgraph))]]
+
+        def native(cmd,check):
+            self.assertTrue(check)
+            self.assertEqual(Path(cmd[2]).name,'native_mg.py')
+            self.assertEqual(json.loads(Path(cmd[3]).read_text()),self.data)
+            self.assertEqual(cmd[cmd.index('--precision')+1],'quadruple')
+            self.assertEqual(cmd[cmd.index('--seed')+1],'15082')
+            ready.wait()
+            folder=Path(cmd[cmd.index('--output')+1])
+            folder.mkdir()
+            (folder/'inputs.json').write_text(json.dumps(dict(self.data,seed=15082)))
+            (folder/'rates.tsv').write_text(
+                'process\thost\tvalue_pb\terror_pb\tcalls\nZ Z -> G G\tMG5_aMC\t3.\t.1\t180\n')
+            (folder/'madloop_status.tsv').write_text(
+                'madloop_calls\tstable\trescued\tstability_unknown\texceptional\n200\t190\t10\t0\t0\n')
+
+        with mock.patch.object(integrate,'integrate',side_effect=host), \
+                mock.patch.object(integrate.compare.subprocess,'run',side_effect=native) as run, \
+                redirect_stdout(io.StringIO()):
+            integrate.run_surveys(args,self.data,{},0.,'Z Z -> G G')
+        run.assert_called_once()
+        entries=(args.output/'native/comparison.tsv').read_text().splitlines()
+        self.assertEqual([r.split('\t')[1] for r in entries[1:]],['n_calchep','MadEvent'])
+
+    def test_no_comparison_after_failed_native(self):
+        self.args.native_ufo=Path('ufo')
+        self.args.survey_workers=3
+        self.data.update(status='available',widths=0,pdf=False)
+        with mock.patch.object(integrate,'surveys',return_value=self.rows), \
+                mock.patch.object(integrate.compare,'native_survey',side_effect=RuntimeError('failed reference')), \
+                mock.patch.object(integrate.compare,'compare') as compare,redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError,'failed reference'):
+                integrate.run_surveys(self.args,self.data,{},0.,'Z Z -> G G')
+        compare.assert_not_called()
+        self.assertEqual(len((self.args.output/'rates.tsv').read_text().splitlines()),3)
+
+    def test_native_waits_without_a_spare_worker(self):
+        self.args.native_ufo=Path('ufo')
+        with mock.patch.object(integrate,'surveys',return_value=self.rows), \
+                mock.patch.object(integrate.compare,'run_native') as serial,redirect_stdout(io.StringIO()):
+            integrate.run_surveys(self.args,self.data,{},0.,'Z Z -> G G')
+        serial.assert_called_once_with(self.args,self.data,['n_calchep','MadEvent'])

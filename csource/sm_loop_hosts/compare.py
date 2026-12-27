@@ -94,14 +94,14 @@ def compare(hosts, native, expected=('n_calchep','MadEvent')):
     print(f'Comparison saved in {report}')
 
 
-def run_native(args, data, expected):
+def native_survey(args, data):
+    """Run the independent generator and survey without reading the host rates."""
     driver = Path(__file__).resolve().with_name(native_driver(data))
     native = args.output / 'native'
     seed = (data.get('seed', 8411) + 15039) % 30080 + 1
     if driver.name == 'nlo_reference.py':
         nlo_reference.run(args, data, native, seed)
-        compare(args.output, native, expected)
-        return
+        return native
     cmd = [sys.executable, '-B', str(driver), str(args.output / 'inputs.json'),
            '--madgraph', str(args.madgraph), '--ufo', str(args.native_ufo),
            '--output', str(native), '--seed', str(seed)]
@@ -112,6 +112,11 @@ def run_native(args, data, expected):
         # The unpolarized two-body width is isotropic.
         cmd.extend(['--points', '10', '--iterations', '3'])
     subprocess.run(cmd, check=True)
+    return native
+
+
+def run_native(args, data, expected):
+    native = native_survey(args, data)
     compare(args.output, native, expected)
 
 

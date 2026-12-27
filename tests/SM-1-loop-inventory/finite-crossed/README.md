@@ -101,6 +101,13 @@ charges of each pair in the original display order. The host applies
 CPT and restores the requested ordering. See the original indices
 under [finite-scattering](../finite-scattering).
 
+With three CPUs, add `--survey-workers 3` to `inverse.py`. The script
+passes the option to the exported `run_hosts.py`. For loop-induced
+scattering, this runs CalcHEP, MadEvent and the independent native
+survey concurrently. With two workers the two hosts run concurrently
+and the native survey follows. The default is one worker. The point
+checks in the generated project still follow the integrations.
+
 In the 33 channels with no Born contribution, the tests request an
 independent native survey from the standard `--native-ufo` option. After
 the survey the test checks the process in the MadGraph generation command

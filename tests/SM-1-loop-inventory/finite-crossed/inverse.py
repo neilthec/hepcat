@@ -123,6 +123,8 @@ def main():
         p.add_argument("--"+key,type=Path,required=True)
     p.add_argument("--precision", choices=("auto","double","quadruple"),default="auto",
                    help="MadLoop precision for the independent loop-induced survey")
+    p.add_argument("--survey-workers",type=int,choices=range(1,5),default=1,
+                   help="Pass the worker limit to the exported run_hosts.py")
     p.add_argument("--points",type=int,default=40)
     p.add_argument("--iterations",type=int,default=3)
     args = p.parse_args()
@@ -139,6 +141,9 @@ def main():
 
 def run_export(args, original, legs, method, seed):
     """Run both public hosts and a fresh native loop-induced comparison."""
+    induced = weight(original)=="loop squared"
+    if induced and not (HERE/"inverse.f").is_file():
+        raise FileNotFoundError(f"Missing {HERE/'inverse.f'} for the independent MadLoop point checks")
     project = Path("project").resolve()
     subprocess.run([args.build/"hepcat-loop", ROOT/"models", *original, "--spinas",project],check=True)
     command = [sys.executable,"-B","-u",project/"run_hosts.py","--build",args.build,
@@ -146,7 +151,8 @@ def run_export(args, original, legs, method, seed):
                "--madgraph",args.madgraph,"--calchep",args.calchep,
                "--roots",str(ENERGY),"--cut",str(LIMIT),"--seed",str(seed),
                "--points",str(getattr(args,"points",40)),"--iterations",str(getattr(args,"iterations",3))]
-    induced = weight(original)=="loop squared"
+    if getattr(args,"survey_workers",1)>1:
+        command.extend(["--survey-workers",str(args.survey_workers)])
     if induced:
         command.extend(["--native-ufo",args.ufo])
         if getattr(args,"precision","auto")!="auto":
