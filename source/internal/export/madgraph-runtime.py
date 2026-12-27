@@ -751,8 +751,8 @@ def bounded_jamp(self, *args, **kwargs):
     if (not isinstance(options, dict) or not isinstance(rows, list)
             or not all(isinstance(row, list) for row in rows)):
         return original(self, *args, **kwargs)
-    # A long signed sum is expensive to compile. Independently, the native
-    # color optimizer can exhaust memory while searching across many rows.
+    # Long color sums can exhaust memory during optimization or leave
+    # the Fortran compiler with very large expressions across color rows.
     # Let MadGraph emit the original rows in blocks in either case. It still
     # handles every color coefficient, including fractions and phases.
     terms = sum(map(len, rows))
@@ -761,7 +761,7 @@ def bounded_jamp(self, *args, **kwargs):
             or not isinstance(term[0], (tuple, list)) or len(term[0]) != 4
             for row in rows for term in row):
         return original(self, *args, **kwargs)
-    if terms < 32768 and (len(rows) != 1 or any(
+    if terms < 16384 and (len(rows) != 1 or any(
             weight not in ((1, 1, False, 0), (-1, 1, False, 0))
             for weight, _ in rows[0])):
         return original(self, *args, **kwargs)

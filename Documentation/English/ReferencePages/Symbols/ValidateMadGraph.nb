@@ -244,12 +244,12 @@ long expressions and leaves the normal simulation build untouched. The \
 exported amplitude is the same."}], "Notes"],
   Cell[TextData[{"At eight or nine external particles, HEPCAT asks MadGraph \
 to write a single color sum in groups of 128 when it has at least 4096 terms \
-with coefficients of +1 or -1. Optimizing many color sums together can also \
-exhaust memory. At 32,768 terms in total, HEPCAT requests the same grouping \
-for each sum, regardless of the coefficients. Starting at ten external \
-particles, HEPCAT requests splitting for all processes. This uses the native \
-MadGraph exporter when available and preserves the diagrams, coefficients and \
-helicities."}], "Notes"],
+with coefficients of +1 or -1. For large color sums this also reduces the \
+memory needed for optimization and compilation. At 16,384 terms in total, \
+HEPCAT requests the same grouping for each sum, regardless of the \
+coefficients. Starting at ten external particles, HEPCAT requests splitting \
+for all processes. This uses the native MadGraph exporter when available and \
+preserves the diagrams, coefficients and helicities."}], "Notes"],
   Cell[TextData[{Cell[BoxData[RowBox[{"\"TimeConstraint\"", " ", "->", " ",
          "600"}]], "InlineFormula"], " bounds generation and compilation of \
 the MadGraph reference. HEPCAT's C++ export and build, and the evaluation of \

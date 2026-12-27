@@ -359,8 +359,8 @@ calls = [call([rows[0][:-1]]), call(rows), call(matrix), call(rows, 17), call(ro
 for weight in [(1, Fraction(1, 2), False, 0), (1, 1, True, 0), (1, 1, False, 1)]:
     rows[0][0] = (weight, 1)
     calls.append(call(rows))
-weighted = [[((-1, Fraction(1, 6), True, -1), 1)] * 16384,
-            [], [((1, Fraction(1, 2), False, 0), 2)] * 16383]
+weighted = [[((-1, Fraction(1, 6), True, -1), 1)] * 8192,
+            [], [((1, Fraction(1, 2), False, 0), 2)] * 8191]
 calls.append(call(weighted))
 weighted[-1].append(((1, 1, False, 0), 2))
 calls.extend([call(weighted), call(weighted, 256), native.cmd_options is options])
@@ -385,7 +385,7 @@ Path(sys.argv[-1]).write_text(json.dumps(calls))
                           [-1, True], [-1, True], [-1, True], [-1, True],
                           [-1, True], [128, False], [256, True], True, [-1, True], True])
         self.assertEqual((output / "native-jamp-bootstrap.terms").read_text().split(),
-                         ["4096", "4096", "32768"])
+                         ["4096", "4096", "16384"])
 
     def test_unselected_jamp_split_keeps_native_cli_and_writes_no_bootstrap(self):
         output = self.directory / "output"
