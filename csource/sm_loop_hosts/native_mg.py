@@ -213,6 +213,27 @@ def verify_fixed_beams(compiled, legs):
                 raise ValueError(f'Unexpected compiled setting {key}')
 
 
+def add_worker_option(parser):
+    parser.add_argument('--native-workers', type=int, default=1, metavar='N',
+                        help='Use N CPUs for independent MadEvent channel groups '
+                             'for a loop-induced scattering (default 1).')
+
+
+def survey_card(text, workers):
+    """Keep each native grid intact, including its adaptive iterations and counters."""
+    if workers < 1:
+        raise ValueError('Expected a positive number of native workers')
+    if workers == 1:
+        return text
+    # MG5_aMC 3.8.1 otherwise splits a loop-induced grid within each
+    # iteration. Ask MG to parallelize complete channels instead.
+    text,n = re.subn(r'(?im)^[ \t]*[^#!\s=]+([ \t]*=[ \t]*survey_splitting\b)',
+                     lambda m: '  0'+m[1], text)
+    if n>1:
+        raise ValueError('Duplicate survey_splitting in run_card.dat')
+    return text if n else text.rstrip('\n')+'\n  0 = survey_splitting\n'
+
+
 def configure_scattering(args, data):
     # By default test both orderings and recover in quadruple precision.
     mode = {'auto': -1, 'double': 1, 'quadruple': 4}[args.precision]
@@ -252,6 +273,8 @@ def configure_scattering(args, data):
             raise ValueError(f'Unexpected {key} in run_card.dat')
         if n:
             applied[key] = value
+    workers = getattr(args, 'native_workers', 1)
+    text = survey_card(text, workers)
     defaults.write_text(default_text)
     card.write_text(text)
     hook = process/'SubProcesses/dummy_fct.f'
@@ -262,7 +285,8 @@ def configure_scattering(args, data):
     hook.write_text(text.replace('dummy_cuts=.true.', f'''dummy_cuts=P(3,3)**2.lt.{bound}
      &    *(P(1,3)**2+P(2,3)**2+P(3,3)**2)'''))
     with (process/'Cards/me5_configuration.txt').open('a') as f:
-        f.write('\nautomatic_html_opening = False\nauto_update = 0\nrun_mode = 0\nnb_core = 1\n')
+        f.write('\nautomatic_html_opening = False\nauto_update = 0\n')
+        f.write(f'run_mode = {2 if workers > 1 else 0}\nnb_core = {workers}\n')
     data.update(run_card=applied)
     (args.output/'inputs.json').write_text(json.dumps(data, indent=2)+'\n')
 
@@ -292,6 +316,24 @@ def verify_model_inputs(process, data):
         match = re.search(r'(?m)^\s*'+re.escape(name)+r'\s*=\s*(\S+)', compiled)
         if not match or not math.isclose(float(match[1].replace('D','e')), value, rel_tol=2e-14):
             raise ValueError(f'Unexpected compiled setting {name}')
+
+
+def verify_channel_set(process):
+    """Match the complete grid set selected by MadEvent's own symmetry table."""
+    root = process/'SubProcesses'
+    expected = set()
+    for name in (root/'subproc.mg').read_text().split():
+        for row in (root/name/'symfact.dat').read_text().splitlines():
+            tag, factor = row.split()
+            if int(factor) > 0:
+                channel = Path(name)/('G'+tag)
+                if channel in expected:
+                    raise RuntimeError(f'Repeated native channel {channel}')
+                expected.add(channel)
+    actual = {p.parent.relative_to(root) for p in root.glob('P*/G*/results.dat')}
+    if not expected or expected != actual:
+        raise RuntimeError(f'Incomplete or split native survey. Missing {sorted(expected-actual)}, '
+                           f'unexpected {sorted(actual-expected)}')
 
 
 def survey_diagnostics(output):
@@ -357,6 +399,8 @@ def survey(args, data):
     path = process/'SubProcesses/results.dat'
     if not path.is_file():
         raise RuntimeError(f'Native survey produced no results. See {process}/survey.log')
+    if getattr(args, 'native_workers', 1) > 1:
+        verify_channel_set(process)
     survey_diagnostics(args.output)
     row = path.read_text().splitlines()[0].split()
     value = float(row[9])
@@ -385,7 +429,10 @@ def main():
     parser.add_argument('--points', type=int, default=1000, help='Starting points per survey channel')
     parser.add_argument('--iterations', type=int, default=4)
     parser.add_argument('--seed', type=int, default=8411)
+    add_worker_option(parser)
     args = parser.parse_args()
+    if args.native_workers < 1:
+        parser.error('--native-workers must be positive')
     if args.precision != 'auto':
         print('A fixed precision was selected. MadLoop will not compare reduction orderings.',
               flush=True)

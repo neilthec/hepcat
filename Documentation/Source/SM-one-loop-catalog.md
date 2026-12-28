@@ -162,6 +162,19 @@ requested surveys to finish and checks their inputs and MadLoop
 stability records. The seed, cuts, and order of results in `rates.tsv`
 are independent of how many workers you choose. Decays run serially.
 
+For loop-induced scattering, add \`--native-workers 3\` to give the
+independent MadGraph survey up to three CPUs. MadEvent can run groups
+of channels concurrently. Each channel keeps its original grid and
+iterations. This helps when several groups take substantial time.
+A single group still uses one CPU. The default is one native worker.
+
+For example, with both hosts and \`--survey-workers 3 --native-workers 3\`,
+reserve five CPUs. Two run the HEPCAT integrations and three are available
+to the native survey. Without \`--survey-workers\`, the two HEPCAT
+integrations finish before the native survey starts, so three CPUs suffice.
+The comparison checks the parallel survey against MadEvent's channel
+list and rejects a missing or split grid.
+
 #### Signed scattering weights
 
 For a two-body scattering integral with two signed components, add

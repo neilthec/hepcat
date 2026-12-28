@@ -146,6 +146,8 @@ class Crossings(unittest.TestCase):
         for pdf in (' eva = pdlabel ! shared\n', ' eva = pdlabel1\n none = pdlabel2\n'):
             with self.subTest(pdf=pdf), tempfile.TemporaryDirectory() as root:
                 args = SimpleNamespace(output=Path(root), precision='quadruple', seed=22879)
+                if 'pdlabel1' in pdf:
+                    args.native_workers = 3
                 proc = args.output/'process'
                 cards = proc/'Cards'
                 cards.mkdir(parents=True)
@@ -164,6 +166,13 @@ class Crossings(unittest.TestCase):
                     self.assertIn('#eva = pdlabel (comment)',card.read_text())
                     self.assertEqual(card.read_text().count('none = pdlabel'), pdf.count('= pdlabel'))
                 self.assertEqual(data['run_card']['nhel'],0)
+                options = (cards/'me5_configuration.txt').read_text()
+                if hasattr(args,'native_workers'):
+                    self.assertIn('run_mode = 2\nnb_core = 3\n',options)
+                    self.assertIn('0 = survey_splitting',paths[0].read_text())
+                else:
+                    self.assertIn('run_mode = 0\nnb_core = 1\n',options)
+                    self.assertNotIn('survey_splitting',paths[0].read_text())
         for invalid in ('', 'eva = pdlabel1\n', 'eva = pdlabel\neva = pdlabel2\n'):
             with self.assertRaises(ValueError):
                 native_mg.fixed_beam_labels(invalid)

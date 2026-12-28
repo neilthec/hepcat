@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import nlo_reference
+import native_mg
 from sm_measurement import check_veto_reference, physical, same_inputs
 
 
@@ -99,12 +100,17 @@ def native_survey(args, data):
     driver = Path(__file__).resolve().with_name(native_driver(data))
     native = args.output / 'native'
     seed = (data.get('seed', 8411) + 15039) % 30080 + 1
+    workers = getattr(args, 'native_workers', 1)
+    if workers < 1 or (workers != 1 and driver.name != 'native_mg.py'):
+        raise ValueError('--native-workers requires a positive count and a loop-induced scattering')
     if driver.name == 'nlo_reference.py':
         nlo_reference.run(args, data, native, seed)
         return native
     cmd = [sys.executable, '-B', str(driver), str(args.output / 'inputs.json'),
            '--madgraph', str(args.madgraph), '--ufo', str(args.native_ufo),
            '--output', str(native), '--seed', str(seed)]
+    if workers > 1:
+        cmd.extend(['--native-workers', str(workers)])
     if data['incoming_count'] == 2:
         cmd.extend(['--points', str(args.points), '--iterations', str(args.iterations),
                     '--precision', getattr(args,'precision','auto')])
@@ -129,17 +135,20 @@ def main():
     parser.add_argument('--points', type=int, default=200)
     parser.add_argument('--iterations', type=int, default=4)
     parser.add_argument('--precision', choices=['auto','double','quadruple'], default='auto')
+    native_mg.add_worker_option(parser)
     nlo_reference.add_options(parser)
     args = parser.parse_args()
     if args.reference:
-        if args.madgraph or args.native_ufo:
+        if args.madgraph or args.native_ufo or args.native_workers != 1:
             parser.error('Use --reference alone to compare an existing native run')
         compare(args.output, args.reference)
         return
     if not (args.native_ufo and args.madgraph):
         parser.error('A new reference requires --madgraph and --native-ufo')
     data = json.loads((args.output/'inputs.json').read_text())
-    native_driver(data)
+    driver = native_driver(data)
+    if args.native_workers < 1 or (args.native_workers != 1 and driver != 'native_mg.py'):
+        parser.error('--native-workers requires a positive count and a loop-induced scattering')
     if data['incoming_count'] == 1 and args.precision != 'auto':
         parser.error('Decay validation uses the higher precision by default')
     expected = ['n_calchep','MadEvent']

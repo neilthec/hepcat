@@ -12,6 +12,7 @@ import run
 import currents
 import scatter
 import compare
+import native_mg
 from sm_measurement import check_jet_resolution, check_transfers
 
 SOURCE = run.HERE/'particle'
@@ -524,6 +525,7 @@ def main(project):
         elif not inclusive:
             p.add_argument('--cut', type=float, default=data['abs_cos_max'], help='Upper bound on |cos(theta)|')
     if not decay and data.get("weight")=="loop squared":
+        native_mg.add_worker_option(p)
         p.add_argument("--precision",choices=("auto","double","quadruple"),default="auto",
                        help="Native loop-induced MadLoop survey precision with --native-ufo")
     if data['provider'] == 'charged_boson':
@@ -535,6 +537,9 @@ def main(project):
         data.pop("sampling",None)
     if getattr(args,"precision","auto")!="auto" and (not args.native_ufo or args.build_only):
         p.error("--precision requires a native comparison with --native-ufo")
+    if getattr(args, 'native_workers', 1) != 1 and (
+            args.native_workers < 1 or not args.native_ufo or args.build_only):
+        p.error('--native-workers requires a positive count and a comparison with --native-ufo')
     if args.physical_order:
         if data["provider"] in ("boson_pair","gluon_quark"):
             from boson_inverse import reorder

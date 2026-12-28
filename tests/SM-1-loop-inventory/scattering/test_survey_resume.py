@@ -204,6 +204,7 @@ class UnsignedSurveys(TestCase):
         args=self.args
         args.native_ufo=Path('ufo')
         args.survey_workers=3
+        args.native_workers=2
         args.points,args.iterations=40,3
         args.precision='quadruple'
         self.data.update(status='available',widths=0,pdf=False)
@@ -218,6 +219,7 @@ class UnsignedSurveys(TestCase):
             self.assertEqual(Path(cmd[2]).name,'native_mg.py')
             self.assertEqual(json.loads(Path(cmd[3]).read_text()),self.data)
             self.assertEqual(cmd[cmd.index('--precision')+1],'quadruple')
+            self.assertEqual(cmd[cmd.index('--native-workers')+1],'2')
             self.assertEqual(cmd[cmd.index('--seed')+1],'15082')
             ready.wait()
             folder=Path(cmd[cmd.index('--output')+1])

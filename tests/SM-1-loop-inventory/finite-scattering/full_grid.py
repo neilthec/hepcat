@@ -204,7 +204,10 @@ def main():
     parser.add_argument('--retry-stock', action='store_true',
                         help='Try a standard survey first, then measure a direct MadLoop grid')
     parser.add_argument('--precision', choices=('auto','double','quadruple'), default='auto')
+    native_mg.add_worker_option(parser)
     args = parser.parse_args()
+    if args.native_workers < 1:
+        parser.error('--native-workers must be positive')
     data = json.loads(args.inputs.read_text())
     if (data['status'] != 'available' or data['weight'] != 'loop squared' or data['widths']
             or data['pdf'] or data['incoming_count'] != 2 or len(data['legs']) != 4
@@ -229,6 +232,8 @@ def main():
     if (f'Using random number seed offset = {args.seed}\n' not in log
             or 'INFO: End survey' not in log or (process/'error').exists()):
         raise RuntimeError('Unverified native setup, see survey.log')
+    if args.native_workers > 1:
+        native_mg.verify_channel_set(process)
     subs = process/'SubProcesses'
     channel, = [p for p in subs.glob('P*') if (p/'madevent').is_file()]
     if len(list(channel.glob('matrix[0-9]*.f'))) != 1:

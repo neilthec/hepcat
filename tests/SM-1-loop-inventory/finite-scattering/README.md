@@ -47,6 +47,15 @@ MadEvent survey calls [the standard native driver](../../../csource/sm_loop_host
 with its automatic stability rescue. It receives the process and
 parameters from the export. Neither reference calls the SPINAS library.
 
+On a multicore allocation, \`--native-workers N\` lets MadEvent 3.8.1 run
+independent groups of survey channels in parallel. The option works in
+\`run_hosts.py\` with \`--native-ufo\`, the standalone \`native_mg.py\`, and
+\`full_grid.py\`. Each channel retains its own iterations. The survey checks
+the set of result files against the positive entries in \`symfact.dat\`.
+An empty mapping still invalidates the ordinary survey. In a full-weight
+check, this option parallelizes only the setup survey. The final integral
+uses one unsuppressed map and never includes a partial survey sum.
+
 For the grid, let $W$ be the spin and color average, including $1/2$
 for identical daughters. At each angle it is either the loop square or
 the sum of the Born square and twice the real part of the interference.

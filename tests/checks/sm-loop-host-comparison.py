@@ -11,9 +11,9 @@ import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'csource/sm_loop_hosts'))
-from compare import compare, native_driver
+from compare import compare, native_driver, native_survey
 from nlo_reference import seeds
-from native_mg import survey_diagnostics
+from native_mg import survey_card, survey_diagnostics, verify_channel_set
 
 
 class Matching(unittest.TestCase):
@@ -67,6 +67,41 @@ class Matching(unittest.TestCase):
             p.write_text(content)
             with self.assertRaises(ValueError):
                 self.read()
+
+    def test_workers_keep_the_native_iterations_together(self):
+        card = '# 4 = survey_splitting\n 42 = iseed\n'
+        self.assertEqual(survey_card(card,1), card)
+        parallel = card+'  0 = survey_splitting\n'
+        self.assertEqual(survey_card(card,3), parallel)
+        self.assertEqual(survey_card(parallel,8), parallel)
+        self.assertEqual(survey_card('  4 = Survey_Splitting ! keep\n',2),
+                         '  0 = Survey_Splitting ! keep\n')
+        with self.assertRaises(ValueError):
+            survey_card(parallel+' -1 = survey_splitting\n',2)
+        with self.assertRaises(ValueError):
+            survey_card(card,0)
+
+    def test_parallel_native_channel_inventory(self):
+        base = self.ref/'process'
+        sub = base/'SubProcesses'
+        for tag in ('P0/G1','P0/G3','P1/G1'):
+            (sub/tag).mkdir(parents=True)
+            (sub/tag/'results.dat').touch()
+        (sub/'subproc.mg').write_text('P0\nP1\n')
+        table = sub/'P0/symfact.dat'
+        table.write_text('1 2\n2 -1\n3 1\n')
+        (sub/'P1/symfact.dat').write_text('1 1\n')
+        verify_channel_set(base)
+        table.write_text('1 2\n2 1\n3 1\n')
+        with self.assertRaisesRegex(RuntimeError,'P0/G2'):
+            verify_channel_set(base)
+        table.write_text('1 1\n1 1\n3 1\n')
+        with self.assertRaisesRegex(RuntimeError,'Repeated'):
+            verify_channel_set(base)
+        table.write_text('1 2\n2 -1\n3 1\n')
+        (sub/'P0/G3').rename(sub/'P0/G3_1')
+        with self.assertRaisesRegex(RuntimeError,'G3_1'):
+            verify_channel_set(base)
 
     def test_status(self):
         folder = self.ref/'process/SubProcesses/P0/G1'
@@ -136,6 +171,14 @@ class Matching(unittest.TestCase):
         native.write_text(native.read_text().replace('1024','0'))
         with self.assertRaises(ValueError):
             self.read()
+
+    def test_native_workers_require_loop_induced_scattering(self):
+        args = SimpleNamespace(output=self.host,native_workers=2)
+        for data in (dict(self.data, incoming_count=1, legs=['h','A','A']),
+                     dict(self.data, legs=['A','A','b','B'], weight='NLO QCD',
+                          radiation='massive subtraction', sampling='signed smooth')):
+            with self.assertRaisesRegex(ValueError,'--native-workers'):
+                native_survey(args,data)
 
     def test_no_born_only(self):
         with self.assertRaises(ValueError):
