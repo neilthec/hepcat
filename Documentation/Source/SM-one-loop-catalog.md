@@ -54,6 +54,11 @@ families again and checks for missing regression inputs. To repeat the
 numerical comparisons, build the corresponding test executables and run
 the commands below.
 
+For fixed-energy two-body scattering with an infrared-finite event
+weight, the exported `run_hosts.py --angular` also provides
+[deterministic angular integration](SM-loop-hosts.md#deterministic-angular-integration).
+Use a Monte Carlo survey for observables that include real radiation.
+
 ## Select the beams for a comparison
 
 The family label alone leaves the choice of incident particles open.

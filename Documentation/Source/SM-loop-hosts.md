@@ -41,7 +41,7 @@ and couplings against the export.
 
 The launcher builds the exported SPINAS project, compiles `n_calchep` and
 a MadEvent survey worker, and integrates the same matrix element in both.
-Specifying one installation runs only that program. Omitting both uses
+Specifying one installation runs only that program. For a Monte Carlo run, omitting both uses
 `../CalcHEP/calchep_3.9.2` and `../MadGraph`. SPINAS defaults to
 `../spinas`. If the HEPCAT source tree moves, regenerate the export or
 set `HEPCAT_SM_HOST_ROOT` to its `csource/sm_loop_hosts` directory.
@@ -56,6 +56,58 @@ by two for identical daughters. The hosts integrate the labeled phase
 space. A survey reports the number of evaluations the host actually used.
 MadEvent can increase it between iterations. Use these outputs for integrated
 rates, not event generation.
+
+### Deterministic angular integration
+
+With fixed incident energy and two particles in the final state, the
+unpolarized rate depends on only one angle. For a finite loop square or
+a finite Born term plus its virtual interference, use `--angular` to
+integrate the compiled SPINAS weight directly. For example, for two
+gluons going to two photons at 500 GeV, run
+
+```sh
+d=examples/results/loop-gg-aa
+"$b/hepcat-loop" models G G A A --spinas "$d"
+python3 "$d/run_hosts.py" --build "$b" --spinas "$SP" --angular --roots 500 --cut 0.8
+cat "$d/integration/angular.json"
+```
+
+This command needs neither Monte Carlo installation. For a comparison,
+add `--calchep "$CH" --madgraph "$MG"` and use a fresh `--output` directory.
+The requested surveys write their usual `rates.tsv` separately. The angular
+calculation also respects `--physical-order` when the export supports that
+crossing. In every case, check the beam ordering and masses in `inputs.json`.
+
+For an angular cut $|z|<c$ with $z=\cos\theta$, HEPCAT computes
+
+$$
+\sigma = \frac{|\mathbf p_{\rm out}|}{32\pi s |\mathbf p_{\rm in}|}
+\int_{-c}^{c} dz\, w(z).
+$$
+
+The momentum magnitudes are evaluated in the center-of-mass frame with
+the actual four masses. The event weight $w$ already contains the initial
+spin and color averages and the final-state symmetry factor. The result is
+reported in pb. The example gives approximately 0.00039172477 pb with
+model 1. This checks the integration of the same amplitude. Comparing
+the result with a separate MadLoop calculation checks the amplitude too.
+
+Gauss-Legendre integration starts at `--angular-order 8` and doubles the
+order up to `--angular-max-order 128`. It stops when two successive grids
+sample a nonzero contribution and the absolute change is at most the larger
+of `--angular-atol-pb` (default zero) and `--angular-rtol` (default
+$10^{-6}$) times the magnitude of the latest rate. For a signed rate close
+to zero, choose a meaningful absolute tolerance in pb. The report records
+each order, the total number of calls and the final change. This change
+measures convergence. It supplies neither a Monte Carlo uncertainty nor
+a guaranteed error bound. Increase the order to check a sharply peaked
+integrand. An unresolved run saves its history with `converged: false`
+and exits with a failure status.
+
+Use the Monte Carlo options for observables requiring additional radiation,
+jet measurements or subtraction. A two-body angular integral alone would
+omit contributions. The angular option requires fixed energy, zero widths,
+no PDFs and a cut strictly between zero and one.
 
 ### Choosing the beams of a finite two-body process
 

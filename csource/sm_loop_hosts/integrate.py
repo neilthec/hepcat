@@ -437,6 +437,44 @@ def surveys(args, data, saved=None):
         raise ValueError('Missing host survey')
 
 
+def angular_options(parser):
+    group = parser.add_argument_group('Deterministic finite two-body integration')
+    group.add_argument('--angular', action='store_true',
+                       help='Use Gauss-Legendre integration over the accepted CM cosine. '
+                            'Specify --calchep or --madgraph to run those surveys too.')
+    group.add_argument('--angular-order', type=int, help='First quadrature order (default 8)')
+    group.add_argument('--angular-max-order', type=int, help='Final allowed order (default 128)')
+    group.add_argument('--angular-rtol', type=float, help='Relative refinement tolerance (default 1e-6)')
+    group.add_argument('--angular-atol-pb', type=float, help='Absolute refinement tolerance in pb (default 0)')
+
+
+def angular_settings(parser, args):
+    settings = {k: getattr(args, 'angular_'+k) for k in ('order', 'max_order', 'rtol', 'atol_pb')}
+    settings = {k: v for k, v in settings.items() if v is not None}
+    if not args.angular and settings:
+        parser.error('Quadrature settings require --angular')
+    if args.angular and args.build_only:
+        parser.error('Choose --angular or --build-only')
+    if args.angular and not (args.calchep or args.madgraph or args.native_ufo):
+        if args.survey_workers != 1 or args.resume_from:
+            parser.error('Survey workers and restart files require a Monte Carlo host')
+    return settings
+
+
+def write_angular(args, data, settings):
+    import angular
+    result = angular.integrate(args.provider, data, **settings)
+    result.update(method='Gauss-Legendre', legs=data['legs'], weight=data['weight'],
+                  energy_GeV=args.roots, abs_cos_max=args.cut)
+    path = args.output/'angular.json'
+    path.write_text(json.dumps(result, indent=2, allow_nan=False)+'\n')
+    print(f"Gauss-Legendre   {result['value_pb']:.12g} pb   order {result['order']}   "
+          f"{result['calls']} calls   last change {result['difference_pb']:.4g} pb", flush=True)
+    if not result['converged']:
+        raise SystemExit(f'Angular quadrature did not converge. See {path} before increasing '
+                         '--angular-max-order or changing the tolerance.')
+
+
 def main(project):
     data = json.loads((project/'integration.json').read_text())
     if data['status'] != 'available':
@@ -531,7 +569,9 @@ def main(project):
     if data['provider'] == 'charged_boson':
         p.add_argument('--spin-workers', type=int, default=1,
                        help='Parallel spin projections for an outgoing W pair')
+    angular_options(p)
     args = p.parse_args()
+    refinement = angular_settings(p, args)
     if getattr(args, "ew_only", False):
         data.update(inclusive_qcd=False, weight="NLO EW inclusive, no QCD")
         data.pop("sampling",None)
@@ -594,7 +634,8 @@ def main(project):
         if not 1 <= args.spin_workers <= 81:
             p.error('Use between 1 and 81 spin workers')
         data['spin_workers'] = args.spin_workers
-    if not (args.build_only or args.calchep or args.madgraph):
+    # Angular-only runs do not require either external generator.
+    if not (args.build_only or args.calchep or args.madgraph) and (not args.angular or args.native_ufo):
         args.calchep = ROOT.parent/'CalcHEP/calchep_3.9.2'
         args.madgraph = ROOT.parent/'MadGraph'
     if args.native_ufo:
@@ -716,6 +757,12 @@ def main(project):
         data['weight'] += f", MSbar Yukawas at {args.yukawa_scale:g} GeV in Born and QCD"
     if args.survey_workers>1 and (args.build_only or decay):
         p.error('--survey-workers requires a scattering integration')
+    if args.angular:
+        import angular
+        try:
+            angular.validate(data, **refinement)
+        except ValueError as exc:
+            p.error(str(exc))
     saved = saved_components(args,data)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -732,6 +779,10 @@ def main(project):
     if args.build_only:
         print(f'Event callback {args.provider}')
         return
+    if args.angular:
+        write_angular(args, data, refinement)
+        if not (args.madgraph or args.calchep):
+            return
     shared_error = 0.
     if data['provider']=='four_gluon' or tagged:
         hard=ctypes.CDLL(str(args.provider)).hc_jet_error_pb
