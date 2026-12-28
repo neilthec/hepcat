@@ -138,6 +138,13 @@ separately. The beam order, both public host rates, MadLoop stability,
 angular convergence, independent seed and statistical pulls must pass
 the checks before the comparison counts.
 
+For a primary loop-induced reaction, the coverage table keeps the original
+`madevent_job`, rate and call count alongside the optional `confirm_job`,
+`confirm_pb`, `confirm_error_pb` and `confirm_calls`. The columns
+`ch_vs_confirm`, `me_vs_confirm` and `confirm_vs_ml` give the signed pulls
+from the finite survey report. A requested confirmation marked
+`CONFIRM_MISSING` stays open even when the original survey has finished.
+
 If the direct inverse grid failed, a separate beam or precision replay
 can resolve that flag only when the supplemental audit uses the exact
 replay grid, reproduces the point and pole residuals and retains all

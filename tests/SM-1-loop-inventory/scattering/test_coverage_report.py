@@ -401,6 +401,37 @@ class Evidence(unittest.TestCase):
         cov.add_finite(items,[dict(sample,native_pb='17',native_error_pb='12',native_calls='800')])
         self.assertEqual(items[cov.identity(label)]['integrated'],'review')
 
+    def test_primary_native_confirmation_keeps_both_surveys(self):
+        label='A A -> A A'
+        initial=dict(process=label, status='PASS', n_calchep_pb='1',ch_error_pb='.2',
+                     madevent_pb='1',me_error_pb='.3',max_relative_diff='2e-15',
+                     madloop_16_pb='1',madloop_8_pb='1',madevent_job='me-12',
+                     native_pb='.9',native_error_pb='.1',native_calls='800',
+                     native_vs_ml='-1',confirm_job='confirm-34')
+        def record(row):
+            items=item(label,'finite')
+            cov.add_finite(items,[row])
+            return items[cov.identity(label)]
+        pending=record(dict(initial,status='CONFIRM_MISSING'))
+        self.assertEqual((pending['integrated'],pending['notes'],pending['confirm_job']),
+                         ('pending','CONFIRM_MISSING','confirm-34'))
+        self.assertNotIn('confirm_calls',pending)
+        follow=dict(initial,confirm_pb='1.05',confirm_error_pb='.05',confirm_calls='2500',
+                    ch_vs_confirm=str(-.05/math.hypot(.2,.05)),
+                    me_vs_confirm=str(-.05/math.hypot(.3,.05)),confirm_vs_ml='1')
+        d=record(follow)
+        self.assertEqual(d['integrated'],'compared')
+        for field in ('madevent_job','native_pb','native_error_pb','native_vs_ml',
+                      'confirm_job','confirm_pb','confirm_error_pb','ch_vs_confirm',
+                      'me_vs_confirm','confirm_vs_ml'):
+            self.assertEqual(d[field],follow[field])
+        self.assertEqual((d['native_calls'],d['confirm_calls']),(800,2500))
+        for bad in (initial,dict(follow,confirm_job=''),dict(follow,confirm_calls=''),
+                    dict(follow,confirm_calls='0'),dict(follow,confirm_error_pb=''),
+                    dict(follow,confirm_pb=''),dict(follow,confirm_vs_ml='3')):
+            with self.subTest(row=bad), self.assertRaises(ValueError):
+                record(bad)
+
     def test_zero_error_requires_independent_angular_evidence(self):
         label='A A -> A A'
         flat=dict(process=label,status='PASS',n_calchep_pb=389379660./389379338.,

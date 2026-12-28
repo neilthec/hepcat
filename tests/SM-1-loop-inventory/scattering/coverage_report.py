@@ -352,6 +352,37 @@ def rates(d, r, left, right, finite=False):
             d[col] = r[col]
 
 
+def primary_surveys(d, row):
+    """Keep both native draws, including a requested confirmation still in progress."""
+    for field in ('host_job','madloop_job','madevent_job','confirm_job'):
+        if row.get(field):
+            d[field] = row[field]
+    pulls = ('ch_vs_confirm','me_vs_confirm','confirm_vs_ml')
+    for field in ('ch_vs_native','me_vs_native','native_vs_ml',*pulls):
+        if row.get(field) not in (None,''):
+            check(isfinite(float(row[field])), 'Invalid finite survey pull')
+            d[field] = row[field]
+    if row.get('confirm_calls') not in (None,''):
+        d['confirm_calls'] = int(row['confirm_calls'])
+    confirmation = ('confirm_job','confirm_calls','confirm_pb','confirm_error_pb',*pulls)
+    if row['status'] != 'PASS' or not any(k in d for k in confirmation):
+        return
+    check(d.get('confirm_job') and d.get('confirm_calls',0)>0 and
+          all(k in d for k in ('CH_pb','ME_pb','madloop_16_pb')) and
+          float(d.get('confirm_pb',0))>0 and
+          0<float(d.get('confirm_error_pb',0))<float(d['madloop_16_pb']),
+          'Incomplete native confirmation')
+    # The primary audit uses the raw CalcHEP units for the survey pair.
+    value, error = float(d['confirm_pb']), float(d['confirm_error_pb'])
+    expected = [(float(d[h+'_pb'])-value)/math.hypot(float(d[h+'_error_pb']),error)
+                for h in ('CH','ME')]
+    expected.append((value-float(d['madloop_16_pb']))/error)
+    for field, pull in zip(pulls, expected):
+        check(abs(pull)<=4 and (field not in d or
+              math.isclose(float(d[field]),pull,rel_tol=1e-9,abs_tol=1e-10)),
+              'Inconsistent native confirmation pull')
+
+
 def add_finite(items, rows, extra=False):
     for r in rows:
         d = items[identity(r['process'])]
@@ -386,6 +417,8 @@ def add_finite(items, rows, extra=False):
             d['reference']='MG5 loop squared'
         elif 'madloop_16_pb' in d and weight(d['family'].split())!='loop squared':
             d['reference']='MadLoop quadrature'
+        if not extra:
+            primary_surveys(d,r)
         if mark=='PASS':
             check(d['family'] not in NULLS, 'Expected a null grid')
             # A loop-induced rate also needs a direct event integration.
